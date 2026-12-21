@@ -1,20 +1,26 @@
 import {
   type CheckAttempt,
   type CheckEnd,
+  type CheckFreshness,
   type CheckRound,
   type CheckSpec,
+  ChecksMessages,
   type Checks as ChecksSpec,
   type CommandEnd,
   checkSecondsOf,
+  filesNamed,
   type Refused,
   type Run,
   type RunChecks,
   type RunChecksEvent,
+  type Snapshot,
   stateOfRound,
   withRound,
 } from "@daive/sdk/contracts"
-import { Clock, Context, Duration, Effect, Layer, PubSub, Stream } from "effect"
+import { Clock, Context, Duration, Effect, FileSystem, Layer, PubSub, Stream } from "effect"
 import { type Outputs, printedText, Redactor, ShellCommands } from "../../platform/index.ts"
+import { GitReads, GitSnapshots } from "../../workspaces/index.ts"
+import { checkStampKey, secondTryWorth } from "../domain/checkStamps.ts"
 import { CheckFiles } from "./CheckFiles.ts"
 import { RunLog } from "./RunLog.ts"
 import { RunStore } from "./RunStore.ts"
@@ -49,6 +55,9 @@ const lineOf = (name: string, end: CheckEnd, durationMs: number): string => {
   }
 }
 
+/** One try of a command: how it ended, how long it took, what it printed (scrubbed). */
+type Tried = Omit<CheckAttempt, "name" | "run" | "second">
+
 /** A change of what the checks of a run show: kept, or printed by the command under way. */
 interface Told {
   readonly run: string
@@ -64,6 +73,13 @@ interface Told {
  * it ended, never its output: a line with no room left is missing, the command counts all the
  * same. What the command under way prints lives in memory alone, told four times a second at most.
  * Interrupted (Stop, Pause), the command's process group is stopped with it.
+ *
+ * Around each command, it takes a stamp of the folder's checkout (`GitSnapshots`, key
+ * `check-<run>`, in Daive's own store: nothing is written in the repository). The stamps tell the
+ * files that moved while the round ran (`unsettled`), allow a failed command its second try on the
+ * same files at once (`flaky` when it then passes), and tell what the one repair changed, from
+ * the stamp after the round that failed to the one before the next. A stamp that fails or takes
+ * too long is `null`: the round goes on without it, never failing the run.
  */
 export class Checks extends Context.Service<
   Checks,
@@ -80,6 +96,11 @@ export class Checks extends Context.Service<
     ) => Effect.Effect<void>
     /** What the checks of `run` kept; `null` before their first round. */
     readonly kept: (run: string) => Effect.Effect<RunChecks | null>
+    /**
+     * Whether the folder of `run` still holds the files its last round saw: a stamp now against
+     * the one taken after that round. Refused for a run it does not know.
+     */
+    readonly freshness: (run: string) => Effect.Effect<CheckFreshness, Refused>
     /** What the checks of `run` kept, then each change; what the command under way prints. */
     readonly watch: (run: string) => Stream.Stream<RunChecksEvent, Refused>
   }
@@ -92,6 +113,9 @@ export class Checks extends Context.Service<
       const log = yield* RunLog
       const files = yield* CheckFiles
       const redactor = yield* Redactor
+      const snapshots = yield* GitSnapshots
+      const git = yield* GitReads
+      const fs = yield* FileSystem.FileSystem
       const told = yield* PubSub.unbounded<Told>()
       /** What the command under way of each run printed so far, by run. */
       const live = new Map<string, Extract<RunChecksEvent, { readonly _tag: "Live" }>>()
@@ -106,8 +130,26 @@ export class Checks extends Context.Service<
           ),
         )
 
-      /** Runs the command `spec` of the run `run`: how it ended and what it printed, scrubbed. */
-      const attempt = (run: Run, spec: CheckSpec) =>
+      /** The top of the checkout the run `run` works in; `null` when it is in none. */
+      const rootOf = (run: Run) =>
+        git.root(run.placement.path).pipe(Effect.orElseSucceed(() => null))
+
+      /** A stamp of the checkout `root` now, for the run `id`; `null` when none could be taken. */
+      const stamp = (root: string | null, id: string) =>
+        root === null
+          ? Effect.succeed(null)
+          : snapshots.take(root, checkStampKey(id)).pipe(
+              Effect.map((snapshot): Snapshot | null => snapshot),
+              Effect.catchCause((cause) =>
+                Effect.as(
+                  Effect.logWarning("A stamp of a run's checkout was not taken", cause),
+                  null,
+                ),
+              ),
+            )
+
+      /** Runs the command `spec` of the run `run` once: how it ended and what it printed, scrubbed. */
+      const tryOnce = (run: Run, spec: CheckSpec, again: boolean) =>
         Effect.gen(function* () {
           const since = yield* Clock.currentTimeMillis
           yield* current(run.id, { name: spec.name, since })
@@ -133,39 +175,113 @@ export class Checks extends Context.Service<
           const durationMs = (yield* Clock.currentTimeMillis) - since
           const printed = yield* shown(ran.outputs)
           const end = checkEndOf(ran.end, spec, printed.stderr)
-          yield* log.note(run.id, lineOf(spec.name, end, durationMs))
-          return {
-            name: spec.name,
-            run: yield* redactor.scrub(spec.run),
-            end,
-            durationMs,
-            stdout: printed.stdout,
-            stderr: printed.stderr,
-            second: null,
-          } satisfies CheckAttempt
+          const line = lineOf(again ? `${spec.name} (second try)` : spec.name, end, durationMs)
+          yield* log.note(run.id, line)
+          return { end, durationMs, stdout: printed.stdout, stderr: printed.stderr } satisfies Tried
         })
 
       const round = Effect.fn("runs.Checks.round")(function* (run: Run, checks: ChecksSpec) {
         yield* Effect.annotateCurrentSpan({ run: run.id, "checks.count": checks.commands.length })
         const at = yield* Clock.currentTimeMillis
-        const n = ((yield* files.read(run.id))?.rounds.at(-1)?.n ?? 0) + 1
+        const held = yield* files.read(run.id)
+        const n = (held?.rounds.at(-1)?.n ?? 0) + 1
+        const root = yield* rootOf(run)
+        const before = yield* stamp(root, run.id)
         const attempts: Array<CheckAttempt> = []
-        for (const spec of checks.commands) attempts.push(yield* attempt(run, spec))
+        // The stamp before the command under way: a second try needs the same files.
+        let last = before
+        let partial = (before?.skipped ?? 0) > 0
+        for (const spec of checks.commands) {
+          const first = yield* tryOnce(run, spec, false)
+          let now = yield* stamp(root, run.id)
+          let second: Tried | null = null
+          if (
+            secondTryWorth(first.end) &&
+            last !== null &&
+            now !== null &&
+            last.tree === now.tree
+          ) {
+            second = yield* tryOnce(run, spec, true)
+            now = yield* stamp(root, run.id)
+          }
+          partial ||= (now?.skipped ?? 0) > 0
+          attempts.push({ name: spec.name, run: yield* redactor.scrub(spec.run), ...first, second })
+          last = now
+        }
         yield* current(run.id, null)
+        // A stamp missing after a command: the round cannot tell what moved.
+        const after = attempts.length === 0 ? before : last
+        const moved = yield* changedSince(root, run.id, before?.tree ?? null, after)
+        // What the one repair changed: from the stamp after the round it followed to this one's first.
+        const repair = held?.repair ?? null
+        const failedRound = held?.rounds.find((one) => one.n === repair?.afterRound)
+        const repairChanged =
+          repair !== null && repair.changed === null && repair.afterRound === n - 1
+            ? yield* changedSince(root, run.id, failedRound?.after ?? null, before)
+            : null
         const kept: CheckRound = {
           n,
           at,
-          state: stateOfRound(attempts, null, null),
+          state: stateOfRound(attempts, before?.tree ?? null, after?.tree ?? null),
           attempts,
-          before: null,
-          after: null,
-          moved: [],
-          partial: false,
+          before: before?.tree ?? null,
+          after: after?.tree ?? null,
+          moved: moved === null ? [] : [...moved.files],
+          partial,
         }
-        const checksNow = yield* files.update(run.id, (held) => withRound(held, kept))
+        const checksNow = yield* files.update(run.id, (now) => {
+          const next = withRound(now, kept)
+          return repairChanged === null || next.repair === null
+            ? next
+            : { ...next, repair: { ...next.repair, changed: repairChanged } }
+        })
         yield* PubSub.publish(told, { run: run.id, event: { _tag: "Kept", checks: checksNow } })
         yield* Effect.annotateCurrentSpan({ "checks.state": kept.state })
         return kept
+      })
+
+      /** What changed from the tree `from` of the run `id`'s store to the stamp `to`, named. */
+      const changedSince = (
+        root: string | null,
+        id: string,
+        from: string | null,
+        to: Snapshot | null,
+      ) =>
+        Effect.gen(function* () {
+          if (root === null || from === null || to === null) return null
+          if (from === to.tree) return filesNamed([])
+          const paths = yield* snapshots
+            .changedFiles(root, checkStampKey(id), from, to.tree)
+            .pipe(Effect.orElseSucceed(() => null))
+          return paths === null ? null : filesNamed(paths)
+        })
+
+      const freshness = Effect.fn("runs.Checks.freshness")(function* (id: string) {
+        const run = yield* store.get(id)
+        const unknown = (reason: "gone" | "notGit" | "tooMany" | "unknown"): CheckFreshness => ({
+          _tag: "Unknown",
+          reason: ChecksMessages.text(`fresh.${reason}`),
+        })
+        const last = (yield* files.read(id))?.rounds.at(-1)
+        if (!(yield* fs.exists(run.placement.path).pipe(Effect.orElseSucceed(() => false)))) {
+          return unknown("gone")
+        }
+        const root = yield* rootOf(run)
+        if (root === null) return unknown("notGit")
+        if (last === undefined || last.after === null) return unknown("unknown")
+        if (last.partial) return unknown("tooMany")
+        const now = yield* stamp(root, id)
+        if (now === null) return unknown("unknown")
+        if (now.skipped > 0) return unknown("tooMany")
+        const since = yield* changedSince(root, id, last.after, now)
+        if (since === null) return unknown("unknown")
+        return since.files.length === 0
+          ? ({ _tag: "Same" } satisfies CheckFreshness)
+          : ({
+              _tag: "Changed",
+              files: [...since.files],
+              more: since.more,
+            } satisfies CheckFreshness)
       })
 
       const noteRepair = Effect.fn("runs.Checks.noteRepair")(function* (
@@ -201,7 +317,7 @@ export class Checks extends Context.Service<
         return yield* files.read(id)
       })
 
-      return Checks.of({ round, kept, noteRepair, watch })
+      return Checks.of({ round, kept, noteRepair, watch, freshness })
     }),
   )
 }

@@ -3,6 +3,8 @@ import { Clock, Context, Effect, Layer, Schedule, Stream, SubscriptionRef } from
 import { Catalog } from "../../catalog/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import { WouldDos } from "../../shadow/index.ts"
+import { GitSnapshots } from "../../workspaces/index.ts"
+import { checkStampKey } from "../domain/checkStamps.ts"
 import { purgeable } from "../domain/retention.ts"
 import { CheckFiles } from "./CheckFiles.ts"
 import { REATTACH_WAIT } from "./Launcher.ts"
@@ -16,7 +18,7 @@ export const PURGE_EVERY = "1 day"
  * The runs Daive keeps for a settable time (`Preferences.runs.keepDays`, 30 days by default). Once
  * at start, every day after, and when the setting changes, the families of runs that all ended
  * more than that ago (`purgeable`) are deleted: their file, their log, what a dry run held
- * (`WouldDos`), what their checks kept, their line in the index,
+ * (`WouldDos`), what their checks kept and the stamps they took, their line in the index,
  * their `produced` links; then each one's kind forgets what it kept of it (`ActionKind.forget`),
  * once that kind is registered (after a start, the plugins load after the core: it waits for them
  * as `reattach` does).
@@ -35,6 +37,7 @@ export class RunRetention extends Context.Service<
       const log = yield* RunLog
       const wouldDos = yield* WouldDos
       const checkFiles = yield* CheckFiles
+      const snapshots = yield* GitSnapshots
       const preferences = yield* Preferences
       const catalog = yield* Catalog
       const layerScope = yield* Effect.scope
@@ -77,7 +80,7 @@ export class RunRetention extends Context.Service<
               log.forget(run.id),
               Effect.andThen(
                 run.grant.shadow ? wouldDos.forget(run.id) : Effect.void,
-                checkFiles.forget(run.id),
+                Effect.andThen(checkFiles.forget(run.id), snapshots.forget(checkStampKey(run.id))),
               ),
             ),
           { discard: true },

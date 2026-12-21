@@ -1,4 +1,4 @@
-import { defineMessages } from "../../i18n/index.ts"
+import { defineMessages, type Formatters } from "../../i18n/index.ts"
 
 /**
  * What the checks of a run say, namespace `core.checks`: the save-time issues of an action's
@@ -45,6 +45,24 @@ export const ChecksMessages = defineMessages("core.checks", {
     "repair.asked": (p: { names: string }) => `Repair · Claude got what ${p.names} printed`,
     "repair.failed": (p: { reason: string }) => `Claude could not finish the repair: ${p.reason}`,
     "repair.session": "Session",
+    "repair.changedNothing": "The repair changed no file.",
+    "repair.changedTest": (p: { files: string }) => `The repair changed a test: ${p.files}.`,
+    "repair.changedAlso": (p: { files: string }) => `Also ${p.files}.`,
+    /** A sentence, then another that adds to it. */
+    andAlso: (p: { first: string; also: string }) => `${p.first} ${p.also}`,
+    "repair.changed": (p: { files: string }) => `The repair changed ${p.files}.`,
+    /** Files named, then how many more. */
+    andMore: (p: { files: string; more: number }) => `${p.files} and ${p.more} more`,
+    "moved.files": (p: { files: string }) => `Files changed while it ran: ${p.files}.`,
+    secondTry: "Its second try, on the same files:",
+    firstTry: "Its first try:",
+    "fresh.same": "Still the files it checked",
+    "fresh.changed": (p: { count: number; files: string }, f: Formatters) =>
+      `${f.plural(p.count, { one: "1 file", other: `${p.count} files` })} changed since: ${p.files}`,
+    "fresh.tooMany": "Too many files changed to tell.",
+    "fresh.notGit": "Not a git folder: Daive cannot tell.",
+    "fresh.gone": "The folder is gone.",
+    "fresh.unknown": "Daive could not read the folder to tell.",
     "end.exit": (p: { code: number }) => `exit ${p.code}`,
     "end.timedOut": (p: { minutes: string }) => `Stopped after ${p.minutes} min`,
     "end.notFound": "Command not found",

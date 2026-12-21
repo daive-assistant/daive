@@ -21,6 +21,7 @@ import {
 } from "../../../src/server/runs/index.ts"
 import { Preferences } from "../../../src/server/settings/index.ts"
 import { WouldDos } from "../../../src/server/shadow/index.ts"
+import { GitSnapshots } from "../../../src/server/workspaces/index.ts"
 import { eventually } from "../../helpers.ts"
 import { runsApp, storedRun } from "./runsKit.ts"
 
@@ -84,6 +85,9 @@ const retentionAt = (home: string) =>
         EventsLive,
         Preferences.layer,
         WouldDos.layer,
+        Layer.succeed(GitSnapshots, {
+          forget: () => Effect.void,
+        } as unknown as GitSnapshots["Service"]),
         Layer.succeed(Catalog, {
           snapshot: Stream.never,
           kindOf: () => Effect.fail(new Refused({ message: literal("no kind") })),

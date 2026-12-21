@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
-import { RunChecksEvent } from "../checks/RunChecks.ts"
+import { CheckFreshness, RunChecksEvent } from "../checks/RunChecks.ts"
 import { LaunchRefused, LaunchRequest } from "../launch/Launch.ts"
 import { RunStart } from "../queue/QueueRpcs.ts"
 import { WouldDos } from "../shadow/WouldDo.ts"
@@ -86,6 +86,15 @@ export class RunRpcs extends RpcGroup.make(
     success: RunChecksEvent,
     error: Refused,
     stream: true,
+  }),
+  /**
+   * Whether its folder still holds the files its last round of checks saw: a stamp of the folder
+   * now, against the one taken after that round (never written in the repository).
+   */
+  Rpc.make("ReadCheckFreshness", {
+    payload: { run: Schema.String },
+    success: CheckFreshness,
+    error: Refused,
   }),
   /**
    * Final: the run ends `cancelled`. For a run whose kind has a path of its own for that, and that
