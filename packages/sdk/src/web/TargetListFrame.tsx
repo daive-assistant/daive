@@ -1,7 +1,13 @@
 import { useAtomValue } from "@effect/atom-react"
 import { Pencil, Play, Plus, X } from "lucide-react"
 import { type ReactNode, useState } from "react"
-import { pageField, type TargetSnapshot, targetKey, type ViewPage } from "../contracts/index.ts"
+import {
+  pageField,
+  type TargetRef,
+  type TargetSnapshot,
+  targetKey,
+  type ViewPage,
+} from "../contracts/index.ts"
 import { useT, useText } from "../i18n/react.tsx"
 import {
   AsyncContent,
@@ -102,6 +108,27 @@ export interface TargetListFrameProps {
 }
 
 /**
+ * `Launch on 12`: the launch dialog on the rows I selected, in their order, as a batch (one run per
+ * target) once there are two or more. Nothing while none is selected. The host's frame draws it;
+ * a page that draws `TargetListFrameView` itself gives it as the frame's `extras`.
+ */
+export const LaunchOnSelected = ({ targets }: { readonly targets: ReadonlyArray<TargetRef> }) => {
+  const t = useT(SdkWebMessages)
+  const launch = useLaunch()
+  if (targets.length === 0) return null
+  return (
+    <Button
+      size="sm"
+      variant="secondary"
+      icon={Play}
+      onClick={() => launch({ targets, ...(targets.length > 1 ? { batch: true } : {}) })}
+    >
+      {t("launchOn", { n: targets.length })}
+    </Button>
+  )
+}
+
+/**
  * The frame of a list of targets of one kind, offered as views by a plugin. The frame owns, the
  * same for every plugin: the views as rows of stage tabs with their icons, tones and counts (from
  * the kind and its `TargetLook.stages`), the blocks as red filters, the text filter, the stage's
@@ -143,7 +170,6 @@ export const TargetListFrame = ({
 }: TargetListFrameProps) => {
   const t = useT(SdkWebMessages)
   const words = useText()
-  const launch = useLaunch()
   const info = useAtomValue(targetKindAtom(kind))
   const looks = useTargetLooks().get(kind)?.value.stages
   const [ownFilter, setOwnFilter] = useState("")
@@ -182,19 +208,7 @@ export const TargetListFrame = ({
         const chosen = model.rows.filter((target) => selectedKeys.has(targetKey(target.ref)))
         const launchOn =
           chosen.length === 0 ? null : (
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={Play}
-              onClick={() =>
-                launch({
-                  targets: chosen.map((target) => target.ref),
-                  ...(chosen.length > 1 ? { batch: true } : {}),
-                })
-              }
-            >
-              {t("launchOn", { n: chosen.length })}
-            </Button>
+            <LaunchOnSelected targets={chosen.map((target) => target.ref)} />
           )
         return (
           <>
