@@ -144,6 +144,11 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     denyAndGo: "Deny and go on",
     denyReason: "Why (Claude reads it)",
     resolvedAllowed: "Allowed",
+    /** A compact card of a request that a yes from one line would not show whole. */
+    readAndAnswer: "Read and answer",
+    /** The request a card showed was answered somewhere else (another tab, the desk). */
+    answeredElsewhere: "Answered elsewhere",
+    requestAsks: "What Claude asks me",
     resolvedAlways: "Always allowed:",
     resolvedDenied: "Denied",
     resolvedDeniedWhy: (p: { reason: string }) => `Denied: ${p.reason}`,

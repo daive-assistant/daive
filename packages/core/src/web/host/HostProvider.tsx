@@ -17,6 +17,7 @@ import {
   makeAppComposer,
   SessionConversation,
   SessionLink,
+  SessionRequest,
   SessionTile,
 } from "../features/sessions/index.ts"
 import { registerShortcut } from "../shortcuts/registry.ts"
@@ -41,6 +42,7 @@ const host: Omit<AppHost, "composer"> = {
   SessionLink,
   SessionConversation,
   SessionTile,
+  SessionRequest,
   RunTile,
   SessionClash,
   CloseSessionDialog: HostCloseSessionDialog,

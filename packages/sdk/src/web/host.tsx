@@ -6,7 +6,7 @@ import {
   useEffect,
   useMemo,
 } from "react"
-import type { RunStart, Subject, TargetRef, Text, Value } from "../contracts/index.ts"
+import type { RunStart, Session, Subject, TargetRef, Text, Value } from "../contracts/index.ts"
 import { PluginScopeContext, type ShortcutSpec } from "./plugin.ts"
 
 /**
@@ -113,6 +113,20 @@ export interface SessionTileProps {
   readonly marksRead?: boolean
 }
 
+/** What `Host.SessionRequest` shows: one request of a session, by its id. */
+export interface SessionRequestProps {
+  readonly session: Session
+  /** The id of the request shown: an answer is always to this one, never to one that came since. */
+  readonly request: string
+  /**
+   * `full`: the card as the session's page draws it. `compact`: one line, with `Allow` and `Deny`
+   * when `askOf` says `simple`, else `Read and answer`; never `Always allow`.
+   */
+  readonly size: "full" | "compact"
+  /** `Read and answer` was pressed: the surface opens the session where the card can be read. */
+  readonly onRead?: (() => void) | undefined
+}
+
 /** What `Host.RunTile` shows a run with. */
 export interface RunTileProps {
   /** The run's id; one Daive does not know shows a line that says so. */
@@ -193,6 +207,11 @@ export interface Host {
    * a size container.
    */
   readonly SessionTile: ComponentType<SessionTileProps>
+  /**
+   * What a session asks me, answered by the core's own buttons (`useRequestAnswer`'s pace): the
+   * request shown, or `Answered elsewhere` for 4 s once another surface answered it.
+   */
+  readonly SessionRequest: ComponentType<SessionRequestProps>
   /**
    * A run in a tile, beside `SessionTile` (`RunTileView`, wired by the app on `runAtom` and
    * `workAtom`): its title and state, the plugins' buttons and the surface's; what it asks me,
@@ -338,6 +357,12 @@ export const SessionConversation: Host["SessionConversation"] = (props) => {
 /** A live session in a panel of its own, its keys scoped to it (`Host.SessionTile`). */
 export const SessionTile: Host["SessionTile"] = (props) => {
   const { SessionTile: Component } = useHost()
+  return <Component {...props} />
+}
+
+/** What a session asks me, compact or whole (`Host.SessionRequest`). */
+export const SessionRequest: Host["SessionRequest"] = (props) => {
+  const { SessionRequest: Component } = useHost()
   return <Component {...props} />
 }
 

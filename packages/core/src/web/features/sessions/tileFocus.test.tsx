@@ -92,6 +92,35 @@ describe("a session tile a surface opens", () => {
   })
 
   it("puts the focus on the card of what the session asks when asked for the request", async () => {
+    const edit = new PermissionRequest({
+      id: "p1",
+      tool: "Edit",
+      input: { file_path: "src/checkout.ts", old_string: "a", new_string: "b" },
+      title: null,
+      reason: null,
+      preview: null,
+    })
+    const fake = makeFakeDaive()
+    await fake.setSessions([session({ status: "waiting", pending: [edit] })])
+    await fake.addEntries(
+      "s1",
+      numbered([
+        new UserMessage({ text: "Fix the checkout test" }),
+        new ToolUse({ id: "p1", tool: "Edit", input: edit.input }),
+        new PermissionAsked({ request: edit }),
+      ]),
+    )
+    const mounted = await mountOn(
+      fake,
+      <SessionTile session="s1" actions={null} focus="request" />,
+    )
+    await settle()
+    const card = mounted.container.querySelector("#request-p1")
+    assert.isNotNull(card, "the request's card is drawn in the tile")
+    assert.strictEqual(document.activeElement, card, "an edit is read on its card")
+  })
+
+  it("puts the focus on the real Allow of a simple request", async () => {
     const fake = makeFakeDaive()
     await fake.setSessions([session({ status: "waiting", pending: [request] })])
     await fake.addEntries("s1", asking)
@@ -100,9 +129,10 @@ describe("a session tile a surface opens", () => {
       <SessionTile session="s1" actions={null} focus="request" />,
     )
     await settle()
-    const card = mounted.container.querySelector("#request-p1")
-    assert.isNotNull(card, "the request's card is drawn in the tile")
-    assert.strictEqual(document.activeElement, card)
+    const allow = mounted.container.querySelector("#request-p1 [data-request-allow]")
+    assert.isNotNull(allow, "the card's Allow is drawn")
+    assert.strictEqual(document.activeElement, allow)
+    assert.strictEqual(allow?.textContent, "Allow")
   })
 
   it("takes the focus once: the session moving does not take it back", async () => {
