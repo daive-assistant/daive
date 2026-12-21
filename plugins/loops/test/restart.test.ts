@@ -1,10 +1,11 @@
+import { join } from "node:path"
 import { coreClient, pluginClient, sandboxClient } from "@daive/sandbox/testing"
 import { isEnded } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem } from "effect"
 import { SLEEP_MINUTES } from "../src/sandbox/index.ts"
-import { LoopsPlugin } from "../src/shared/index.ts"
+import { LoopsPlugin, spentUsd } from "../src/shared/index.ts"
 import {
   held,
   launch,
@@ -71,6 +72,43 @@ describe("a loop at rest, asleep or cut", () => {
             assert.deepStrictEqual(valuesOf(next), [14, 11, 11])
             // An hour of planned rest counts toward its hours.
             assert.isAtLeast(next.restedMs, 59 * 60_000)
+            yield* (yield* coreClient).StopRun({ id })
+          }),
+        )
+      }),
+    ),
+  )
+
+  it.live("its file unreadable: it measures again, its dollars from the run's usage", () =>
+    onAHome((home) =>
+      Effect.gen(function* () {
+        const { id, cost } = yield* onHome(
+          home,
+          Effect.gen(function* () {
+            const id = yield* launch({ ...TESTS_PASS, every: 60 })
+            yield* loopUntil(id, (loop) => loop.resting !== null)
+            const waiting = yield* runUntil(id, (run) => run.status === "waiting")
+            return { id, cost: waiting.usage?.costUsd ?? 0 }
+          }),
+        )
+        assert.isAbove(cost, 0)
+        // Its file, broken while Daive was off.
+        const fs = yield* FileSystem.FileSystem
+        const all = yield* fs.readDirectory(home, { recursive: true })
+        const file = all.find((one) => one.endsWith(join("loops", "runs", `${id}.json`)))
+        assert.isDefined(file)
+        yield* fs.writeFileString(join(home, file ?? ""), "{ not json")
+        yield* onHome(
+          home,
+          Effect.gen(function* () {
+            // Started again empty: round 0 measures where it stands, and carries what it spent.
+            const again = yield* loopUntil(
+              id,
+              (loop) => loop.run === id && (roundsOf(loop)[0]?.endedAt ?? null) !== null,
+            )
+            assert.deepStrictEqual(valuesOf(again).slice(0, 1), [11])
+            assert.strictEqual(roundsOf(again)[0]?.usd, cost)
+            assert.isAtLeast(spentUsd(again), cost)
             yield* (yield* coreClient).StopRun({ id })
           }),
         )

@@ -303,6 +303,11 @@ export const makeLoopKind = Effect.gen(function* () {
         scope.run.grant.maxMode,
       )
       let marked = scope.run.readOutside
+      /**
+       * What the run spent before its file was set aside (unreadable, the loop starts again empty):
+       * its first round writes it, so that its dollars start from `Run.usage`, not from nothing.
+       */
+      let carried = 0
 
       const now = Clock.currentTimeMillis
       yield* loops.open(run, yield* now)
@@ -319,7 +324,9 @@ export const makeLoopKind = Effect.gen(function* () {
                 const round = yield* scope.check({
                   commands: [{ name: "check", run: check, timeout: LOOP_LIMITS.checkSeconds }],
                 })
-                return measuredOf(plan, round, at, (yield* now) - at)
+                // How long the command ran: never the wait for my yes before it.
+                const ran = round === null ? 0 : round.attempts[0]?.durationMs
+                return measuredOf(plan, round, at, ran ?? (yield* now) - at)
               }),
             )
 
@@ -500,12 +507,16 @@ export const makeLoopKind = Effect.gen(function* () {
         yield* scope.now(t("now.start"))
         const startedAt = yield* now
         const measured = yield* measureBeside
+        const endedAt = yield* now
         const round: Round = {
           ...blankRound(0, startedAt),
-          endedAt: yield* now,
+          endedAt,
           measure: measured?.measure ?? null,
+          usd: carried,
+          waitedMs: waitedAfter(startedAt, endedAt, measured),
         }
         yield* closeRound(round, measured)
+        carried = 0
       })
 
       /** One round of Claude: kept or new session, the loop's message, its turn followed, measured. */
@@ -529,6 +540,7 @@ export const makeLoopKind = Effect.gen(function* () {
             session: own.id,
             newTack: fresh && next.newTack,
             lateMs: lateMs >= LATE_MS ? lateMs : 0,
+            usd: carried,
           }
           loop = yield* loops.update(run, (one) => ({
             ...withRound(one, round),
@@ -536,6 +548,7 @@ export const makeLoopKind = Effect.gen(function* () {
             sessionRounds: (fresh ? 0 : one.sessionRounds) + 1,
             resting: null,
           }))
+          carried = 0
           const last = lastMeasured(loop)
           const tail =
             last === undefined
@@ -611,30 +624,35 @@ export const makeLoopKind = Effect.gen(function* () {
             outcome: words.outcome,
             did: words.did,
             learned: words.learned,
-            usd: end?.usd ?? 0,
+            // What it carried, and what its turn cost.
+            usd: round.usd + (end?.usd ?? 0),
             error,
+            waitedMs: round.waitedMs + (end?.waitedMs ?? 0),
           }
           if (end !== null) yield* loops.update(run, (loop) => withRound(loop, said))
           if (asleep && held.current !== null) {
             // Claude's wake-up opens the next round.
             yield* SubscriptionRef.update(held.current.follow, (one) => followWake(one, n + 1))
           }
+          const turnEnded = end?.at ?? (yield* now)
           if (!asleep && end !== null) yield* settle(n, round.startedAt)
           yield* measureAndClose(said, own, {
             measure: !(asleep || (error !== null && end?.finished.stopped === true)),
             asleep,
+            turnEnded,
           })
           if (end === null) yield* release
         })
 
       /**
-       * Ends `round`: whether its session read text from outside (the run marked so), Claude's
-       * sleep, and the measure, unless it fell asleep or I stopped it (the loop then waits for me).
+       * Ends `round`, whose turn ended at `turnEnded`: whether its session read text from outside
+       * (the run marked so), Claude's sleep, and the measure, unless it fell asleep or I stopped it
+       * (the loop then waits for me). From its turn's end, only the measure's run is work.
        */
       const measureAndClose = (
         round: Round,
         own: OwnSession,
-        how: { readonly measure: boolean; readonly asleep: boolean },
+        how: { readonly measure: boolean; readonly asleep: boolean; readonly turnEnded: number },
       ) =>
         Effect.gen(function* () {
           const summary = yield* Effect.option(own.summary)
@@ -649,13 +667,15 @@ export const makeLoopKind = Effect.gen(function* () {
               ? { deadline: slept.deadline, reason: slept.about ?? "" }
               : null
           const measured = how.measure ? yield* measureBeside : null
+          const endedAt = yield* now
           yield* closeRound(
             {
               ...round,
-              endedAt: yield* now,
+              endedAt,
               outside,
               sleep,
               measure: measured?.measure ?? null,
+              waitedMs: round.waitedMs + waitedAfter(how.turnEnded, endedAt, measured),
             },
             measured,
           )
@@ -904,6 +924,7 @@ export const makeLoopKind = Effect.gen(function* () {
       // for me) is followed from the end of its replay; one it cut is measured, then done again
       // under its number. A session that is gone gives a new one, with the notebook.
       let loop = yield* loops.open(run, yield* now)
+      if (loop.beats.length === 0) carried = Math.max(0, scope.run.usage?.costUsd ?? 0)
       if (loop.session !== null) yield* attach(loop.session)
       let redo: number | null = null
       const cut = loop.beats.at(-1)
@@ -918,13 +939,16 @@ export const makeLoopKind = Effect.gen(function* () {
           const session = held.current
           const summary = Option.getOrNull(yield* Effect.option(session.own.summary))
           if (summary !== null && isTurning(summary)) {
-            yield* SubscriptionRef.update(session.follow, (one) => followTurn(one, cut.n))
+            // A request of it that waits for me waits from now on, as far as its hours know.
+            const asking = summary.status === "waiting" ? yield* now : null
+            yield* SubscriptionRef.update(session.follow, (one) => followTurn(one, cut.n, asking))
             yield* followRound(cut, session.own)
           } else {
             // Its turn had ended: what it said is in the file; it settles, then is measured.
+            const turnEnded = yield* now
             yield* settle(cut.n, cut.startedAt)
             yield* scope.unwait(`hands-${cut.n}`)
-            yield* measureAndClose(cut, session.own, { measure: true, asleep: false })
+            yield* measureAndClose(cut, session.own, { measure: true, asleep: false, turnEnded })
           }
         } else {
           const measured = yield* measureBeside
@@ -999,6 +1023,13 @@ interface Held {
 const isTurning = (summary: SessionSummary): boolean =>
   summary.status === "running" || summary.status === "waiting"
 
+/**
+ * What a round waited between `from` (its turn's end, or its start for round 0) and `endedAt`:
+ * all of it but the run of its measure.
+ */
+const waitedAfter = (from: number, endedAt: number, measured: Measured | null): number =>
+  Math.max(0, endedAt - from - (measured?.measure.ms ?? 0))
+
 /** A round that has just started, with nothing yet. */
 const blankRound = (n: number, startedAt: number): Round => ({
   _tag: "Round",
@@ -1018,6 +1049,7 @@ const blankRound = (n: number, startedAt: number): Round => ({
   mark: null,
   usd: 0,
   error: null,
+  waitedMs: 0,
 })
 
 /** Registers the `loop` kind for as long as the plugin is loaded. */

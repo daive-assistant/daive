@@ -66,6 +66,7 @@ const round = (n: number, over: Partial<Round> = {}): Round => ({
   mark: null,
   usd: 0.1,
   error: null,
+  waitedMs: 0,
   ...over,
 })
 
@@ -514,6 +515,25 @@ describe("activeMs", () => {
     expect(activeMs({ ...loop, restedMs: 15 * MIN }, T0 + 10 * 60 * MIN)).toBe(21 * MIN)
     const under = withRound(loop, round(3, { endedAt: null }))
     expect(activeMs(under, T0 + 31 * MIN)).toBe(7 * MIN)
+  })
+
+  it("leaves out what a round waited: a permission card, the hands' rest, the session beside", () => {
+    const p = plan()
+    const loop = measured(p, [14])
+    // Round 1 spans an hour and a half, of which an hour waited on my card and 20 minutes beside.
+    const waited = withRound(
+      loop,
+      round(1, { endedAt: T0 + 10 * MIN + 90 * MIN, waitedMs: 80 * MIN }),
+    )
+    expect(activeMs(waited, T0 + 10 * 60 * MIN)).toBe(2 * MIN + 10 * MIN)
+    // Folded rounds keep what they waited.
+    const watch = plan({ check: null, until: null })
+    let folded: LoopRun = emptyLoop("r", T0)
+    for (const n of [1, 2]) {
+      folded = played(watch, folded, round(n, { outcome: "nothing", waitedMs: MIN }))
+    }
+    expect(folded.beats).toHaveLength(1)
+    expect(folded.beats[0]).toMatchObject({ _tag: "Nothing", waitedMs: 2 * MIN })
   })
 })
 

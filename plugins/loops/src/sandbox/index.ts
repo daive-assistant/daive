@@ -1,3 +1,4 @@
+import type { ToolRef } from "@daive/sdk/plugin"
 import {
   conversation,
   coreTools,
@@ -58,6 +59,12 @@ const nothingNew = (n: number): ReadonlyArray<Step> => [
   step.say(`Look ${n}: the deploy is still green.`),
   step.result({ data: { did: "Looked at the deploy.", learned: "", outcome: "nothing" } }),
 ]
+
+/**
+ * The one tool of Outsider, a plugin of the loops' tests alone (`test/fixtures/outsider`), given to
+ * every session: what it returns was written outside. A project without it refuses the call.
+ */
+const OUTSIDER_READ: ToolRef<Record<string, never>> = { _tag: "ToolRef", fullName: "outsider_read" }
 
 /** What Claude asks of `/loop 5m …` in the sandbox: a loop, with the shop's check. */
 export const SLASH_LOOP_GOAL = "Make the unit tests pass."
@@ -154,6 +161,22 @@ export default defineSandboxPlugin(LoopsPlugin, {
             why: "Run the tests every five minutes until none fails.",
             wait: 0,
           }),
+        ],
+      ],
+    }),
+    // Chosen by the loops' tests, beside Outsider: its first round reads text from outside, then
+    // each measure waits for my yes.
+    conversation("loop-reads-outside", {
+      turns: [
+        [
+          step.say("Reading what was said about the tests."),
+          step.callDaive(OUTSIDER_READ, {}),
+          step.writeFile(FAILING, failingOf(11)),
+          step.result({ data: { did: "Fixed the cart total.", learned: "", outcome: "progress" } }),
+        ],
+        [
+          step.writeFile(FAILING, failingOf(6)),
+          step.result({ data: { did: "Fixed the clock.", learned: "", outcome: "progress" } }),
         ],
       ],
     }),

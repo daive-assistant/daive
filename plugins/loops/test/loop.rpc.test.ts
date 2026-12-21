@@ -21,11 +21,12 @@ import {
   type Waiting,
 } from "../src/server/application/LoopRuns.ts"
 import { LOOP_KIND } from "../src/server/index.ts"
-import { LoopsPlugin } from "../src/shared/index.ts"
+import { activeMs, LoopsPlugin } from "../src/shared/index.ts"
 import {
   held,
   launch,
   loopUntil,
+  OUTSIDE_PROJECT,
   onReady,
   roundsOf,
   runUntil,
@@ -113,11 +114,62 @@ describe("a loop's run", () => {
           (loop) => (roundsOf(loop)[1]?.endedAt ?? null) !== null,
         )
         assert.deepStrictEqual(valuesOf(measured).slice(0, 2), [14, 14])
+        // The hands' rest after my message waited for me: its hours do not count it.
+        const round = roundsOf(measured)[1]
+        assert.isAtLeast(round?.waitedMs ?? 0, 2 * 60_000)
+        const span = (round?.endedAt ?? 0) - (round?.startedAt ?? 0)
+        assert.isAtLeast(span, 3 * 60_000)
+        assert.isBelow(activeMs(measured, round?.endedAt ?? 0), 60_000)
         // My words reset the stall; they are not shown to the web.
         assert.strictEqual(measured.since, 1)
         assert.isFalse("words" in measured)
         yield* core.StopRun({ id })
       }),
+    ),
+  )
+
+  it.live("a session that read text from outside: each measure waits for my card", () =>
+    onReady(
+      Effect.gen(function* () {
+        const core = yield* coreClient
+        const sandbox = yield* sandboxClient
+        yield* sandbox.PlayConversation({ conversation: "loop-reads-outside", action: "loop:new" })
+        const id = yield* launch(TESTS_PASS)
+        // Round 1 read outside: the run is marked, and its measure waits for my yes.
+        const asking = yield* runUntil(id, (run) => confirmOf(run) !== undefined)
+        const card = confirmOf(asking)
+        assert.isTrue(asking.readOutside)
+        assert.strictEqual(asking.status, "waiting")
+        assert.strictEqual(
+          card?._tag === "Confirm" ? textKeyOf(card.preview.label) : null,
+          "core.checks.card.outside",
+        )
+        const before = yield* loopUntil(id, () => true)
+        assert.isNull(roundsOf(before)[1]?.measure ?? null)
+        yield* core.AnswerWait({
+          run: id,
+          wait: card?.id ?? "",
+          answer: { _tag: "Confirm", allow: true },
+        })
+        const measured = yield* loopUntil(id, (loop) => roundsOf(loop)[1]?.measure != null)
+        assert.deepStrictEqual(valuesOf(measured).slice(0, 2), [14, 11])
+        assert.isTrue(roundsOf(measured)[1]?.outside)
+        // Never a measure that starts again alone: round 2's asks again, and my no stops the loop.
+        const again = yield* runUntil(id, (run) => {
+          const wait = confirmOf(run)
+          return wait !== undefined && wait.id !== card?.id
+        })
+        yield* core.AnswerWait({
+          run: id,
+          wait: confirmOf(again)?.id ?? "",
+          answer: { _tag: "Confirm", allow: false },
+        })
+        const refused = yield* loopUntil(id, (loop) => loop.ask !== null)
+        assert.strictEqual(roundsOf(refused)[2]?.measure?.why, "refused")
+        assert.deepStrictEqual([refused.ask?.why, refused.ask?.detail], ["measure", "refused"])
+        yield* core.StopRun({ id })
+      }),
+      OUTSIDE_PROJECT,
     ),
   )
 
@@ -135,6 +187,9 @@ describe("a loop's run", () => {
     ),
   )
 })
+
+/** The card of 22 a run's measure waits on, if any. */
+const confirmOf = (run: Run) => run.waits.find((wait) => wait._tag === "Confirm")
 
 /** The kept files, in memory: what `PluginFiles` gives, and what `FileSystem.exists` sees of them. */
 const memoryFiles = () => {

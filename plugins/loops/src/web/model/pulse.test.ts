@@ -65,6 +65,7 @@ const round = (n: number, over: Partial<Round> = {}): Round => ({
   mark: "same",
   usd: 0.5,
   error: null,
+  waitedMs: 0,
   ...over,
 })
 
@@ -75,6 +76,7 @@ const nothing = (from: number, to: number): Nothing => ({
   startedAt: from * 1_000,
   endedAt: to * 1_000 + 500,
   usd: 0.1,
+  waitedMs: 0,
 })
 
 const viewOf = (beats: ReadonlyArray<Beat>, over: Partial<LoopView> = {}): LoopView => {
