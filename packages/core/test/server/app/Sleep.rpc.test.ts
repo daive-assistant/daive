@@ -1,4 +1,4 @@
-import { ME_GRANT, type Session, type SessionEntry } from "@daive/sdk/contracts"
+import { literal, ME_GRANT, type Session, type SessionEntry } from "@daive/sdk/contracts"
 import { conversation, coreTools, step } from "@daive/sdk/sandbox"
 import { assert, layer } from "@effect/vitest"
 import { Effect, Fiber, Stream } from "effect"
@@ -13,6 +13,7 @@ import {
 } from "../../../src/testing/index.ts"
 import { Tally } from "../../fixtures/plugins/tally/src/shared/plugin.ts"
 import { eventually, FIXTURE_PLUGINS, first, keyOf, TALLY } from "../../helpers.ts"
+import { facadeOf } from "./pluginFacade.ts"
 
 /** A folder that exists and that git knows, for sessions to work in. */
 const FOLDER = FIXTURE_PLUGINS
@@ -192,6 +193,44 @@ layer(
       assert.isTrue(
         all.some(({ event }) => event._tag === "SleepCancelled" && event.why === "wrote"),
       )
+    }),
+  )
+
+  it.effect(
+    "a plugin's labelled message resets its wakes in a row, like any that is not a wake",
+    () =>
+      Effect.gen(function* () {
+        const held = yield* HeldSessions
+        const own = yield* (yield* facadeOf("probe")).create({ cwd: FOLDER, title: "Rounds" })
+        yield* own.send("/conversation sleepsOnDeadline")
+        const fell = yield* sessionWhen(own.id, asleep)
+        const sleep = fell.sleep
+        if (sleep === null || sleep === undefined) return yield* Effect.die("Not asleep.")
+        yield* held.wake(own.id, sleep.id, { _tag: "Deadline", lateMs: 0, why: "onTime" })
+        yield* sessionWhen(own.id, awake(2))
+        assert.strictEqual((yield* held.get(own.id)).wakesInARow, 1)
+        yield* own.send("Round 2 of 20", { label: literal("Round 2") })
+        yield* entries(own.id, 3)
+        assert.strictEqual((yield* held.get(own.id)).wakesInARow, 0)
+      }),
+  )
+
+  it.effect("a plugin that stops its own asleep session cancels its sleep, stopped", () =>
+    Effect.gen(function* () {
+      const own = yield* (yield* facadeOf("probe")).create({ cwd: FOLDER, title: "Rest" })
+      yield* own.send("/conversation sleepsOnDeadline")
+      yield* sessionWhen(own.id, asleep)
+      yield* own.interrupt
+      yield* sessionWhen(own.id, (one) => (one.sleep ?? null) === null)
+      const all = yield* (yield* coreClient).WatchSession({ id: own.id }).pipe(
+        Stream.takeUntil(({ event }) => event._tag === "SleepCancelled"),
+        Stream.runCollect,
+      )
+      const cancelled = [...all].flatMap(({ event }) =>
+        event._tag === "SleepCancelled" ? [event.why] : [],
+      )
+      assert.deepStrictEqual(cancelled, ["stopped"])
+      assert.strictEqual((yield* own.summary).status, "idle")
     }),
   )
 

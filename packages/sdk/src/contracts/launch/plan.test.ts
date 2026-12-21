@@ -289,6 +289,49 @@ describe("plan", () => {
     assert.deepStrictEqual(needsOf(unnamed), ["Checkout:core.launch.noName"])
   })
 
+  it("places a switched-off isolated copy in the checkout of the session it is launched from", () => {
+    const switched = launchable("switched", {
+      inputs: [
+        input("name", "string", { required: false }),
+        input("isolated", "boolean", { required: false, default: false }),
+      ],
+      placement: { _tag: "Isolated", name: "name", when: "isolated" },
+    })
+    const worktree = {
+      _tag: "Existing",
+      branch: "feat/z",
+      path: "/code/api/.claude/worktrees/feat-z",
+    } as const
+    const inSession = { workspace: "api", checkout: worktree } as const
+    const off = plan(
+      planInput(switched, [wsApi], {
+        here: inSession,
+        choices: { ...NO_CHOICES, inputs: { name: "AMP-12" } },
+      }),
+    )
+    assert.deepStrictEqual(off.placement, {
+      workspace: "api",
+      checkout: worktree,
+      path: "/code/api/.claude/worktrees/feat-z",
+    })
+    // Switched on, it is the isolated copy, whatever session it is launched from.
+    const on = plan(
+      planInput(switched, [wsApi], {
+        here: inSession,
+        choices: { ...NO_CHOICES, inputs: { name: "AMP-12", isolated: true } },
+      }),
+    )
+    assert.strictEqual(on.placement?.checkout._tag, "Isolated")
+    // Another workspace's session: the main folder, as without one.
+    const elsewhere = plan(
+      planInput(switched, [wsApi], {
+        here: { workspace: "web", checkout: worktree },
+        choices: { ...NO_CHOICES, inputs: { name: "AMP-12" } },
+      }),
+    )
+    assert.deepStrictEqual(elsewhere.placement?.checkout, { _tag: "Main" })
+  })
+
   it("creates the branch an input names, apart from the worktree's name, when git takes it", () => {
     const branched = launchable("branched", {
       inputs: [input("name", "string"), input("branch", "string", { required: false })],

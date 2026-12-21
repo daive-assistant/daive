@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
+import { Schema } from "effect"
 import { ME_GRANT } from "../launch/Grant.ts"
 import { literal } from "../values/Text.ts"
 import {
@@ -7,6 +8,7 @@ import {
   resultJsonSchemaOf,
   SESSION_DEFAULTS,
   Session,
+  SessionSummary,
   sessionSummaryOf,
 } from "./Session.ts"
 
@@ -125,6 +127,29 @@ describe("sessionSummaryOf", () => {
       grant: ME_GRANT,
       ...(pause === undefined ? {} : { pause }),
     })
+
+  it("carries its context and whether it read outside, which a plugin's view of it reads", () => {
+    const context = {
+      model: "sonnet",
+      inputTokens: 10,
+      cacheReadTokens: 20,
+      cacheCreationTokens: 30,
+      outputTokens: 5,
+      windowTokens: 200_000,
+    }
+    const summary = sessionSummaryOf(new Session({ ...sessionWith(), context, readOutside: true }))
+    assert.deepStrictEqual(summary.context, context)
+    assert.isTrue(summary.readOutside)
+    // It is the wire's own shape: what the row decodes to is what a plugin reads.
+    const decoded = Schema.decodeUnknownSync(SessionSummary)(
+      JSON.parse(JSON.stringify(summary)) as unknown,
+    )
+    assert.deepStrictEqual(decoded.context, context)
+    assert.isTrue(decoded.readOutside)
+    const fresh = sessionSummaryOf(sessionWith())
+    assert.isNull(fresh.context)
+    assert.isFalse(fresh.readOutside)
+  })
 
   it("carries the pause of a turn that waits for the limit to reset", () => {
     const pause = { window: "session", model: null, since: 1, until: 2, refusals: 0 } as const

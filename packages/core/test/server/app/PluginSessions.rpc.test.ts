@@ -3,48 +3,24 @@ import {
   isTextKey,
   literal,
   ME_GRANT,
-  PluginManifest,
   parsePluginMessage,
   type Refused,
   WORKSPACE_KIND,
   type Workspace,
 } from "@daive/sdk/contracts"
-import * as Sdk from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
-import { Context, Effect, FileSystem, Option, Stream } from "effect"
+import { Effect, FileSystem, Option, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
-import { PluginEnvFactory } from "../../../src/server/plugins/index.ts"
 import { Launcher } from "../../../src/server/runs/index.ts"
 import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
 import { first } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
+import { facadeOf } from "./pluginFacade.ts"
 
 // Two Daives one after the other, on a real repository: more than the default under load.
 vi.setConfig({ testTimeout: 60_000 })
-
-/** The facade the plugin `id` is given, as its layer receives it; `kinds`: its manifest's. */
-const facadeOf = (id: string, kinds: ReadonlyArray<string> = []) =>
-  Effect.gen(function* () {
-    const factory = Option.getOrThrow(yield* Effect.serviceOption(PluginEnvFactory))
-    const env = yield* factory.make(
-      {
-        manifest: new PluginManifest({
-          id,
-          name: id,
-          description: "",
-          ...(kinds.length === 0 ? {} : { actionKinds: kinds }),
-        }),
-        directory: "/nowhere",
-        entries: {},
-        options: {},
-      },
-      yield* Effect.scope,
-      { settings: [], notices: [], events: [], store: null },
-    )
-    return Context.get(env, Sdk.Sessions)
-  })
 
 /** The sentence of a refusal: a key and its parameters. */
 const sentenceOf = (refused: Refused) =>
@@ -122,6 +98,11 @@ describe("the sessions a plugin is given", () => {
         // Its own, whole: it reads it, writes in it, stops holding it.
         const again = yield* probe.own(own.id)
         assert.strictEqual((yield* again.summary).title, "Probe's")
+        // What a plugin reads of a session beside its title: its context and what it read outside.
+        const summary = yield* again.summary
+        assert.deepStrictEqual([summary.context, summary.readOutside], [null, false])
+        for (const row of rows)
+          assert.deepStrictEqual([row.context, row.readOutside], [null, false])
         yield* again.send("hello")
         yield* first(held.changes, (all) =>
           all.some((one) => one.id === own.id && one.status === "idle" && one.started),
