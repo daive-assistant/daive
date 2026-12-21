@@ -17,6 +17,7 @@ import {
   type Launchable,
   type LaunchedBy,
   type Need,
+  type OnSchedule,
   Rule,
   type RuleMode,
   type RuleShadow,
@@ -102,11 +103,15 @@ const specFieldsOf = (spec: RuleSpec): RuleSpec => {
     inputs: spec.inputs,
     ...(spec.workspace === undefined ? {} : { workspace: spec.workspace }),
     ...(spec.editor === undefined ? {} : { editor: spec.editor }),
-    ...(spec.schedule === undefined
-      ? {}
-      : { schedule: { when: spec.schedule.when, late: spec.schedule.late } }),
+    ...(spec.schedule === undefined ? {} : { schedule: scheduleFieldsOf(spec.schedule) }),
   }
 }
+
+/** A rule's moment, its pause kept only when there is one: a rule saved without stays as it was. */
+const scheduleFieldsOf = (schedule: OnSchedule): OnSchedule =>
+  typeof schedule.notBefore === "number"
+    ? { when: schedule.when, late: schedule.late, notBefore: schedule.notBefore }
+    : { when: schedule.when, late: schedule.late }
 
 /** Whether `rule` starts at a time another than `previous`'s (or `previous` started on events). */
 const anotherTime = (previous: Rule, spec: RuleSpec): boolean =>
@@ -446,6 +451,36 @@ export const replacedCountOf = (
     (count, run) => count + 1 + (firings.find((one) => one.run === run)?.replaced ?? 0),
     0,
   )
+
+/** What `WatchFirings` asks for: the firings of one rule, or of every rule of an owner. */
+export interface FiringsQuery {
+  readonly owner: string
+  readonly rule?: string
+  readonly after: number
+  readonly limit: number
+}
+
+/**
+ * The firings of `held` (the newest first) of the rule `query.rule` of `query.owner`, or of every
+ * rule of that owner, that fired after `query.after`: the newest first, at most `query.limit`.
+ */
+export const firingsOf = (
+  held: ReadonlyArray<Firing>,
+  query: FiringsQuery,
+): ReadonlyArray<Firing> =>
+  held
+    .filter(
+      (one) =>
+        one.owner === query.owner &&
+        (query.rule === undefined || one.rule === query.rule) &&
+        one.at > query.after,
+    )
+    .slice(0, Math.max(0, query.limit))
+
+/** Two lists of firings that say the same: the same firings, each settled at the same moment. */
+export const sameFirings = (a: ReadonlyArray<Firing>, b: ReadonlyArray<Firing>): boolean =>
+  a.length === b.length &&
+  a.every((one, i) => one.id === b[i]?.id && one.settledAt === b[i]?.settledAt)
 
 /** A due time as `core.clock.due` says it, and whether it is still run; `null` when it is not one. */
 export const dueOf = (

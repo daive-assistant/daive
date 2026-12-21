@@ -1,23 +1,33 @@
+import { Span } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 
 export const CLOCK_FILE_NAME = "clock.json"
-export const CLOCK_FILE_VERSION = 1
+export const CLOCK_FILE_VERSION = 2
 
 /**
- * `clock.json` v1: the last due time each alarm rang for, and nothing else. An alarm belongs to its
- * owner, which sets it again when the server starts.
+ * `clock.json` v2: the last due time each alarm rang for (an alarm belongs to its owner, which sets
+ * it again when the server starts), and when Daive ran (`presence`, the oldest first).
  */
 export const ClockFile = Schema.Struct({
   version: Schema.Literal(CLOCK_FILE_VERSION),
   last: Schema.Record(Schema.String, Schema.Number),
+  presence: Schema.Array(Span),
 })
 export type ClockFile = typeof ClockFile.Type
+
+/** v1 (`last` alone) to v2: nothing was measured of when Daive ran. */
+export const clockFileV1toV2 = (json: unknown): unknown => ({
+  ...(json as Record<string, unknown>),
+  version: 2,
+  presence: [],
+})
 
 /** How `clock.json` is opened through `Home.file`. */
 export const CLOCK_FILE_SPEC = {
   schema: ClockFile,
   version: CLOCK_FILE_VERSION,
-  empty: { version: CLOCK_FILE_VERSION, last: {} },
+  migrations: { 1: clockFileV1toV2 },
+  empty: { version: CLOCK_FILE_VERSION, last: {}, presence: [] },
 } as const
 
 /** `last` as the file keeps it. Pure. */

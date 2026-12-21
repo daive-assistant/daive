@@ -1,10 +1,12 @@
 import {
   type Alarm,
   alarmOwnerOf,
+  type ClockView,
   CORE_EVENTS_OWNER,
   LOOK_EVERY,
   look as lookAt,
   type Ring,
+  type Span,
 } from "@daive/sdk/contracts"
 import {
   Cause,
@@ -18,16 +20,21 @@ import {
   Queue,
   type Scope,
   Semaphore,
+  type Stream,
+  SubscriptionRef,
 } from "effect"
 import { Events } from "../../events/index.ts"
 import { Home } from "../../platform/index.ts"
 import { CLOCK_FILE_NAME, CLOCK_FILE_SPEC, lastRecordOf } from "../domain/clockFile.ts"
+import { presenceAfterLook, presenceWithin } from "../domain/presence.ts"
 import { LocalZone } from "../ports/LocalZone.ts"
 
 /** How long a ring's owner is waited for: it writes and returns, what is slow starts later. */
 export const RING_WAIT = "5 seconds"
 /** How many owners are rung at once. */
 const RINGS_AT_ONCE = 8
+/** How often, at most, the current span of presence is written as it grows. */
+const PRESENCE_WRITE_MS = 5 * 60_000
 
 /** What rings the alarms of an owner: a short, lasting write. */
 type RingHandler = (ring: Ring) => Effect.Effect<void>
@@ -40,7 +47,9 @@ type RingHandler = (ring: Ring) => Effect.Effect<void>
  * `clock.json`. A ring that fails or takes longer keeps its `last`: it rings again at the next look,
  * its owner's write stopping a double effect. A look long after the one before records
  * `core.clock.slept`. Nothing rings before `start`, which `app/` calls once every owner set its
- * alarms again.
+ * alarms again. Each look also keeps when Daive ran (`presence`, in `clock.json`): a look less
+ * than 90 s after the one before extends the current span, any other opens a new one; a span that
+ * begins is written at once, one that grows every 5 minutes at most, beside the looks.
  */
 export class Alarms extends Context.Service<
   Alarms,
@@ -57,6 +66,10 @@ export class Alarms extends Context.Service<
     readonly start: Effect.Effect<void>
     /** Looks now (a sandbox whose clock jumped). */
     readonly look: Effect.Effect<void>
+    /** When Daive ran over the last `days` days, the oldest first. */
+    readonly presence: (days: number) => Effect.Effect<ReadonlyArray<Span>>
+    /** What the clock tells: at once, then each time a span of presence begins. */
+    readonly view: Stream.Stream<ClockView>
   }
 >()("@daive/core/server/clock/Alarms") {
   /** The clock of the home. Needs `Home`, `Events` and `LocalZone`. */
@@ -70,7 +83,10 @@ export class Alarms extends Context.Service<
 
       const alarms = new Map<string, Alarm>()
       const handlers = new Map<string, RingHandler>()
-      let last: Map<string, number> = new Map(Object.entries((yield* file.read).last))
+      const stored = yield* file.read
+      let last: Map<string, number> = new Map(Object.entries(stored.last))
+      let presence: ReadonlyArray<Span> = stored.presence
+      const view = yield* SubscriptionRef.make<ClockView>({ presenceChangedAt: null })
       let before: number | null = null
       /** The alarms whose failure was logged: once each, until one of their rings goes through. */
       const failing = new Set<string>()
@@ -80,7 +96,19 @@ export class Alarms extends Context.Service<
       const changed = yield* Queue.sliding<void>(1)
       const looking = yield* Semaphore.make(1)
 
-      const save = Effect.suspend(() => file.write({ version: 1, last: lastRecordOf(last) }))
+      const saving = yield* Semaphore.make(1)
+      /** Writes what is held now, one write at a time: the last one holds the newest. */
+      const save = saving.withPermits(1)(
+        Effect.suspend(() => file.write({ version: 2, last: lastRecordOf(last), presence })),
+      )
+      /** Presence to write: told by a look, written beside it so that no look waits on the disk. */
+      const presenceMoved = yield* Queue.sliding<void>(1)
+      let presenceWrittenAt = Number.NEGATIVE_INFINITY
+      yield* Effect.forever(Queue.take(presenceMoved).pipe(Effect.andThen(save))).pipe(
+        Effect.forkScoped,
+      )
+      // Stopped, the clock keeps how far the current span went.
+      yield* Effect.addFinalizer(() => (before === null ? Effect.void : Effect.ignore(save)))
 
       const logOnce = (id: string, message: string, cause?: unknown) =>
         failing.has(id)
@@ -116,6 +144,14 @@ export class Alarms extends Context.Service<
         const zone = yield* zones.now
         const seen = new Map(alarms)
         const looked = lookAt([...seen.values()], last, { now, zone, startedAt, before })
+        const measured = presenceAfterLook(presence, { now, before })
+        presence = measured.spans
+        if (measured.opened) yield* SubscriptionRef.set(view, { presenceChangedAt: now })
+        // A span that begins is written at once, one that grows from time to time.
+        if (measured.opened || now - presenceWrittenAt >= PRESENCE_WRITE_MS) {
+          presenceWrittenAt = now
+          yield* Queue.offer(presenceMoved, undefined)
+        }
         before = now
         if (looked.slept !== null) {
           yield* events
@@ -230,7 +266,20 @@ export class Alarms extends Context.Service<
         yield* Queue.offer(changed, undefined)
       }).pipe(Effect.withSpan("clock.Alarms.look"))
 
-      return Alarms.of({ set, cancel, handle, sleepUntil, start, look })
+      const presenceOf = Effect.fn("clock.Alarms.presence")(function* (days: number) {
+        return presenceWithin(presence, days, yield* Clock.currentTimeMillis)
+      })
+
+      return Alarms.of({
+        set,
+        cancel,
+        handle,
+        sleepUntil,
+        start,
+        look,
+        presence: presenceOf,
+        view: SubscriptionRef.changes(view),
+      })
     }),
   )
 }

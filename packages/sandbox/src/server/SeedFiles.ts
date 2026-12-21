@@ -1,4 +1,7 @@
 import {
+  CLOCK_FILE_NAME,
+  CLOCK_FILE_VERSION,
+  ClockFile,
   isolatedUserHome,
   PLAYED_FILE_NAME,
   PlayedFile,
@@ -11,7 +14,14 @@ import { Run, RunIndexLine, type SeedInfo, UserMessage, WorkspaceId } from "@dai
 import type { RepoSpec } from "@daive/sdk/sandbox"
 import { Effect, FileSystem, Path, Schema } from "effect"
 import { parse as parseYaml } from "yaml"
-import { HEAVY, type HeavyShape, heavyRuns, heavySessions, READY_WORKSPACE } from "./coreSeeds.ts"
+import {
+  HEAVY,
+  type HeavyShape,
+  heavyRuns,
+  heavySessions,
+  READY_WORKSPACE,
+  readyPresence,
+} from "./coreSeeds.ts"
 import { SandboxUsageError, SEED_NAME, SEED_PROFILES, type SeedProfile } from "./SandboxOptions.ts"
 
 /**
@@ -446,5 +456,28 @@ export const writeHeavySeed = (
     yield* fs.writeFileString(
       path.join(home, RUNS_INDEX_FILE),
       `${JSON.stringify({ version: 2, runs: Schema.encodeSync(Schema.Array(RunIndexLine))(lines) }, null, 2)}\n`,
+    )
+  }).pipe(Effect.orDie)
+
+/**
+ * Writes when Daive ran over the two weeks before `now` in `zone` (`readyPresence`) into the new
+ * home `home`, as the clock keeps it in `clock.json`, before the clock opens it: the clock reads it
+ * then as its own, and goes on from it.
+ */
+export const writePresenceSeed = (
+  home: string,
+  now: number,
+  zone: string,
+): Effect.Effect<void, never, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.writeFileString(
+      path.join(home, CLOCK_FILE_NAME),
+      jsonOf(ClockFile, {
+        version: CLOCK_FILE_VERSION,
+        last: {},
+        presence: readyPresence(now, zone),
+      }),
     )
   }).pipe(Effect.orDie)

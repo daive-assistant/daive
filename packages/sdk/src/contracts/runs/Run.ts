@@ -386,6 +386,13 @@ export const RunFilter = Schema.Struct({
   parent: Schema.optionalKey(Schema.String),
   /** The runs launched from this session (`LaunchedBy.Session`). */
   session: Schema.optionalKey(Schema.String),
+  /**
+   * The runs a rule launched (`LaunchedBy.Rule`): the rule `id` of `owner`, or every rule of
+   * `owner` without `id`.
+   */
+  rule: Schema.optionalKey(
+    Schema.Struct({ owner: Schema.String, id: Schema.optionalKey(Schema.String) }),
+  ),
   limit: Schema.Number,
 })
 export type RunFilter = typeof RunFilter.Type

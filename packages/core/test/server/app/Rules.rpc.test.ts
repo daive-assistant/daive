@@ -7,6 +7,7 @@ import {
   type CatalogSnapshot,
   CORE_RPC_PATH,
   DEFAULT_AUTOMATIONS,
+  DEFAULT_LATE,
   DEFAULT_RULE_MODE,
   type EntityRef,
   type EventScope,
@@ -27,6 +28,7 @@ import {
   subjectKey,
   type TargetLookup,
   TriggerRpcs,
+  WORKSPACE_KIND,
 } from "@daive/sdk/contracts"
 import type { ActionKind, OperationSpec, TargetKind } from "@daive/sdk/server"
 import { NodeServices, NodeSocket } from "@effect/platform-node"
@@ -34,6 +36,7 @@ import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem, Layer, Stream, SubscriptionRef } from "effect"
 import { HttpServer } from "effect/http"
 import { RpcClient, RpcSerialization } from "effect/rpc"
+import { dueEventOf } from "../../../src/server/app/index.ts"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
 import { Launcher, ruleRunIdOf, runNoticeKey } from "../../../src/server/runs/index.ts"
@@ -857,5 +860,116 @@ describe("the checks of a rule's run", () => {
           }),
         ),
       ),
+  )
+})
+
+/** The kind `clocky`, whose action `daily` runs in a workspace and ends at once. */
+const registerClocky = Effect.flatMap(Catalog, (catalog) =>
+  catalog.registerActionKind("probe", {
+    kind: "clocky",
+    label: literal("Clocky"),
+    definitions: Stream.concat(
+      Stream.make([{ ...definition("daily"), bindings: [{ kind: WORKSPACE_KIND }] }]),
+      Stream.never,
+    ),
+    start: () => Effect.void,
+  }),
+)
+
+/** A rule of mine that launches `clocky:daily` every day at 09:00 in `workspace`. */
+const dailyRule = (id: string, workspace: string): RuleSpec => ({
+  id,
+  name: id,
+  enabled: true,
+  on: [],
+  where: {},
+  subject: { kind: "clocky", name: "daily" },
+  inputs: {},
+  workspace,
+  schedule: {
+    when: { _tag: "Days", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], at: ["09:00"] },
+    late: DEFAULT_LATE,
+  },
+})
+
+const NINE = Date.parse("2026-12-18T09:00:00Z")
+const DAY = 86_400_000
+
+/** A due time of the rule `id` of mine, as its alarm rings it; the event's id. */
+const dueOf = (id: string, dueAt: number, lateMinutes = 0) =>
+  Effect.flatMap(Events, (events) =>
+    events.dispatch(
+      dueEventOf({
+        alarm: `rule/core/${id}`,
+        dueAt,
+        lateMs: lateMinutes * 60_000,
+        missed: lateMinutes === 0 ? 0 : 1,
+        why: lateMinutes === 0 ? "onTime" : "off",
+        run: true,
+      }),
+    ),
+  ).pipe(Effect.map((dispatched) => dispatched.event.id))
+
+describe("the firings of one rule", () => {
+  it.live("are watched by the rule, with the due time each came of, the newest first", () =>
+    withApp((home) =>
+      onApp(home, (workspace) =>
+        Effect.gen(function* () {
+          const client = yield* triggersClient
+          yield* registerClocky
+          yield* client.SaveRule({ rule: dailyRule("daily", workspace), alone: null })
+          yield* client.SaveRule({ rule: dailyRule("other", workspace), alone: null })
+          const late = yield* dueOf("daily", NINE, 52)
+          yield* dueOf("other", NINE)
+          const onTime = yield* dueOf("daily", NINE + DAY)
+          const settled = (all: ReadonlyArray<Firing>) =>
+            all.length === 2 && all.every((one) => one.status !== "launching")
+          const daily = yield* first(
+            client.WatchFirings({ owner: "core", rule: "daily", after: 0, limit: 10 }),
+            settled,
+          )
+          assert.deepStrictEqual(
+            daily.map((one) => [one.event.id, one.rule, one.due]),
+            [
+              [onTime, "daily", { at: NINE + DAY, lateMinutes: 0, missed: 0, why: "onTime" }],
+              [late, "daily", { at: NINE, lateMinutes: 52, missed: 1, why: "off" }],
+            ],
+          )
+          // Its limit: the newest; after a moment: those that fired after it.
+          const newest = yield* first(
+            client.WatchFirings({ owner: "core", rule: "daily", after: 0, limit: 1 }),
+          )
+          assert.deepStrictEqual(
+            newest.map((one) => one.event.id),
+            [onTime],
+          )
+          const after = yield* first(
+            client.WatchFirings({
+              owner: "core",
+              rule: "daily",
+              after: daily[1]?.at ?? 0,
+              limit: 10,
+            }),
+          )
+          assert.deepStrictEqual(
+            after.map((one) => one.event.id),
+            [onTime],
+          )
+          // Every rule of the owner; another owner's none.
+          const mine = yield* first(
+            client.WatchFirings({ owner: "core", after: 0, limit: 500 }),
+            (all) => all.length === 3,
+          )
+          assert.sameMembers(
+            mine.map((one) => one.rule),
+            ["daily", "daily", "other"],
+          )
+          assert.deepStrictEqual(
+            yield* first(client.WatchFirings({ owner: "probe", after: 0, limit: 10 })),
+            [],
+          )
+        }),
+      ),
+    ),
   )
 })

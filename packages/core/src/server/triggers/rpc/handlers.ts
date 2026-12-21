@@ -1,7 +1,8 @@
 import { CORE_RULES_OWNER, TriggerRpcs } from "@daive/sdk/contracts"
-import { Effect } from "effect"
+import { Effect, Stream } from "effect"
 import { Rules } from "../application/Rules.ts"
 import { TriggerEngine } from "../application/TriggerEngine.ts"
+import { firingsOf, sameFirings } from "../domain/rules.ts"
 
 /**
  * `TriggerRpcs`: the rules and the latest firings, as `Rules` holds them; the rules I write myself,
@@ -14,6 +15,12 @@ export const TriggerHandlers = TriggerRpcs.toLayer(
     const engine = yield* TriggerEngine
     return TriggerRpcs.of({
       WatchAutomations: () => rules.view,
+      // One rule's firings (or one owner's), not the latest of every rule.
+      WatchFirings: (query) =>
+        rules.firingsChanges.pipe(
+          Stream.map((held) => firingsOf(held, query)),
+          Stream.changesWith(sameFirings),
+        ),
       SaveRule: ({ rule, alone }) => rules.save(CORE_RULES_OWNER, rule, alone),
       // Whether a rule starts alone is mine to say, whoever owns it.
       AllowAlone: ({ owner, rule, seen }) => rules.allow(owner, rule, seen),

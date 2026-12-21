@@ -164,6 +164,7 @@ describe("rules and firings", () => {
       [...TriggerRpcs.requests.keys()],
       [
         "WatchAutomations",
+        "WatchFirings",
         "SaveRule",
         "AllowAlone",
         "AskFirst",
