@@ -22,6 +22,10 @@ export const READ_MERGE_REQUEST = "gitlab.read_merge_request"
  * shows the person each comment and waits for a yes.
  */
 export const POST_REVIEW = "gitlab.post_review"
+/** The event of the GitLab plugin that tells a merge request now conflicts with its target branch. */
+const HAS_CONFLICTS = "gitlab.merge_request.conflicts"
+/** The agent a template offers when its session hears a conflict: the template `rebase`, by its name. */
+const REBASE_AGENT = "rebase"
 
 /**
  * A ready-made agent the person copies and makes their own. Its words are `Text`s of this plugin's
@@ -121,6 +125,16 @@ export const TEMPLATES: ReadonlyArray<AgentTemplate> = [
       placement: { _tag: "TargetBranch" },
       effects: "external",
       tools: [READ_MERGE_REQUEST],
+      // While its session is active, a conflict on its merge request reaches Claude, who may offer
+      // the agent `rebase`: with no agent of that name, the subscription is cut alone and the
+      // agent starts as it would without it (`subscriptionProblems`).
+      subscriptions: [
+        {
+          on: HAS_CONFLICTS,
+          say: "{{ target }} now conflicts with its target branch. Finish what you are doing, then offer to rebase it before you push again.",
+          offer: REBASE_AGENT,
+        },
+      ],
     },
   },
   {
