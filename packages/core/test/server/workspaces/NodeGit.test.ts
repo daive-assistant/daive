@@ -6,6 +6,7 @@ import { ChildEnvIsolated, isolatedUserHome } from "../../../src/server/platform
 import {
   filtersOff,
   gitEnvWith,
+  mergeDriversOff,
   PERSON_SCOPES,
 } from "../../../src/server/workspaces/adapters/NodeGit.ts"
 import { GitRunner, NodeGit } from "../../../src/server/workspaces/index.ts"
@@ -134,6 +135,79 @@ describe("NodeGit, the hardened git runner", () => {
       }),
     ),
   )
+})
+
+describe("merge drivers (merge-tree)", () => {
+  /**
+   * A repository whose config names `merge.evil.driver` (a tripwire), and two commits that change
+   * the same line of `a.txt` from the base. Gives the three commits and the marker.
+   */
+  const twoSides = (root: string) =>
+    Effect.gen(function* () {
+      const { repo } = yield* makeRepo(root, "api")
+      const marker = `${root}/merged`
+      yield* tripwire(`${root}/driver.sh`, marker)
+      yield* git(repo, ["config", "merge.evil.driver", `${root}/driver.sh %O %A %B`])
+      yield* git(repo, ["config", "merge.default", "evil"])
+      yield* commit(repo, { "a.txt": "one\ntwo\nthree\n" })
+      const base = (yield* git(repo, ["rev-parse", "HEAD"])).trim()
+      yield* commit(repo, { "a.txt": "one\nTWO\nthree\n" })
+      const ours = (yield* git(repo, ["rev-parse", "HEAD"])).trim()
+      yield* git(repo, ["switch", "--quiet", "--create", "theirs", base])
+      yield* commit(repo, { "a.txt": "one\n2\nthree\n" })
+      const theirs = (yield* git(repo, ["rev-parse", "HEAD"])).trim()
+      return { repo, marker, base, ours, theirs }
+    })
+
+  const mergeTree = (repo: string, base: string, ours: string, theirs: string) =>
+    Effect.flatMap(GitRunner, (runner) =>
+      runner.run(
+        repo,
+        ["merge-tree", "--write-tree", "-z", "--messages", `--merge-base=${base}`, ours, theirs],
+        { okExitCodes: [0, 1] },
+      ),
+    )
+
+  it.live("never runs one a .gitattributes asks for: the lines conflict", () =>
+    inFolder((root) =>
+      Effect.gen(function* () {
+        const { repo, marker, base, ours, theirs } = yield* twoSides(root)
+        yield* write(repo, { ".gitattributes": "*.txt merge=evil\n" })
+        const output = yield* mergeTree(repo, base, ours, theirs)
+        assert.strictEqual(output.exitCode, 1)
+        assert.include(output.stdout, "a.txt")
+        assert.isFalse(yield* exists(marker))
+        // The conflict is written diff3: the base's lines are in it.
+        const tree = output.stdout.split("\0")[0] ?? ""
+        const merged = yield* git(repo, ["cat-file", "blob", `${tree}:a.txt`])
+        assert.include(merged, `||||||| ${base}\ntwo\n`)
+      }),
+    ),
+  )
+
+  it.live("never runs one .git/info/attributes asks for: it fails, so the lines conflict", () =>
+    inFolder((root) =>
+      Effect.gen(function* () {
+        const { repo, marker, base, ours, theirs } = yield* twoSides(root)
+        yield* write(repo, { ".git/info/attributes": "*.txt merge=evil\n" })
+        const output = yield* mergeTree(repo, base, ours, theirs)
+        assert.strictEqual(output.exitCode, 1)
+        assert.isFalse(yield* exists(marker))
+      }),
+    ),
+  )
+
+  it("turns every driver named into a command that fails", () => {
+    const off = mergeDriversOff(["merge.evil.driver", "merge.Other.driver", ""].join("\0"))
+    assert.deepStrictEqual(off.slice(3), [
+      ["merge.evil.driver", "exit 1"],
+      ["merge.Other.driver", "exit 1"],
+    ])
+    assert.deepStrictEqual(off.slice(0, 2), [
+      ["merge.conflictStyle", "diff3"],
+      ["merge.default", "text"],
+    ])
+  })
 })
 
 describe("filter drivers on a checkout (NodeGit.layerForPerson)", () => {
