@@ -1,6 +1,7 @@
 import {
   type ActionKindInfo,
   type FieldType,
+  fenceUntrusted,
   type HoldReason,
   isEnded,
   isRequired,
@@ -72,6 +73,11 @@ export interface RunForModel {
   readonly outputs?: Readonly<Record<string, Value>>
   readonly error?: string
   readonly cut?: true
+  /**
+   * What came of a run that read text written by others (its target, summary, verdict, outputs
+   * and error), fenced as data (`fenceUntrusted`), in place of those fields.
+   */
+  readonly data?: string
 }
 
 /** A field type as one word, or its JSON (`{"choice":["small","large"]}`). */
@@ -316,7 +322,8 @@ export const runForModel = (
 
 /**
  * `runs` as `core_runs` gives them: each with its outputs while `OUTPUT_CHARS.read` holds them, a
- * queued one with why it waits (`held`).
+ * queued one with why it waits (`held`), one that read text written by others fenced
+ * (`fencedForModel`).
  */
 export const runsForModel = (
   runs: ReadonlyArray<Run>,
@@ -327,8 +334,26 @@ export const runsForModel = (
   return runs.slice(0, RUNS_AT_MOST).map((run) => {
     const one = runForModel(run, english, room, held)
     if (one.outputs !== undefined) room -= JSON.stringify(one.outputs).length
-    return one
+    return run.readOutside ? fencedForModel(one) : one
   })
+}
+
+/**
+ * `one`, of a run that read text written by others, as Claude may read it: what came of it
+ * fenced as data under `data`, as the `runs` letter fences it; how it stands left as is.
+ */
+export const fencedForModel = (one: RunForModel): RunForModel => {
+  const { run, action, page, status, why, cut, data: _data, ...came } = one
+  if (Object.keys(came).length === 0) return one
+  return {
+    run,
+    action,
+    page,
+    status,
+    ...(why === undefined ? {} : { why }),
+    ...(cut === undefined ? {} : { cut }),
+    data: fenceUntrusted(JSON.stringify(came), "outside"),
+  }
 }
 
 /**
