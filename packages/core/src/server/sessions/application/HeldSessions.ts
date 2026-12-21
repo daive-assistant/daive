@@ -79,6 +79,12 @@ export class HeldSessions extends Context.Service<
      */
     readonly send: (id: string, text: string, options?: SendOptions) => Effect.Effect<void, Refused>
     /**
+     * Sends `text` I typed to the session `id` (`SendToSession`), as `send` does: its message is
+     * `mine`, and each `@agent-<key>` it names of a subagent the session is offered starts once
+     * without a card in the turn it opens. No other sender's text gives such a pass.
+     */
+    readonly sendMine: (id: string, text: string) => Effect.Effect<void, Refused>
+    /**
      * "Send when…": my `text` is queued in the session `id`, whatever it does, and leaves once
      * what `when` says happens (`release`). A deadline past or more than 7 days ahead is refused.
      */

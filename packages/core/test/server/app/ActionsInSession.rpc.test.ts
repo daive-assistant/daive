@@ -759,6 +759,47 @@ describe("Claude launches, I confirm", () => {
     ),
   )
 
+  it.live(
+    "never finds nor launches a kind whose definitions work as subagents, in any session",
+    () =>
+      withApp((folder) =>
+        Effect.gen(function* () {
+          const catalog = yield* Catalog
+          yield* catalog.registerActionKind("probe", {
+            kind: "probe_agent",
+            label: literal("Probe agent"),
+            definitions: Stream.concat(
+              Stream.make([definition("rebase", "Rebases the thing.")]),
+              Stream.never,
+            ),
+            subagent: {
+              look: (def) => Effect.succeed({ label: def.name, description: "Rebases." }),
+              brief: () => Effect.succeed("Rebase it."),
+            },
+            start: () => Effect.void,
+          })
+          yield* requestFor({ kind: "probe_agent", name: "rebase" })
+          const kinds = (yield* first((yield* coreClient).WatchCatalog())).actionKinds
+          assert.isTrue(kinds.find((one) => one.kind === "probe_agent")?.subagents)
+          assert.isUndefined(kinds.find((one) => one.kind === "probe")?.subagents)
+          const { id } = yield* opened(folder, { grant: ME_GRANT })
+          const found = JSON.parse((yield* answerOf(id, "find")).text)
+          assert.deepStrictEqual(
+            found.actions.map((one: { action: string }) => one.action),
+            ["probe:quick", "probe:slow"],
+          )
+          const other = (yield* opened(folder, { grant: ME_GRANT })).id
+          const launched = yield* said(
+            other,
+            launchCall({ action: "probe_agent:rebase", targets: ["thing#1"], why: "." }),
+          )
+          assert.isTrue(launched.isError)
+          assert.include(launched.text, LAUNCH_TEXTS.unknownAction("probe_agent:rebase"))
+          assert.lengthOf((yield* (yield* HeldSessions).get(other)).pending, 0)
+        }),
+      ),
+  )
+
   it.live("gives every input of a session that read outside text the trust outside", () =>
     withApp((folder) =>
       Effect.gen(function* () {

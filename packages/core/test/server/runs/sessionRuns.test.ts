@@ -19,6 +19,7 @@ import {
   dueLetters,
   FOUND_AT_MOST,
   foundActions,
+  launchableFromSession,
   nextOf,
   reportedRuns,
   runForModel,
@@ -116,7 +117,7 @@ describe("the actions Claude finds", () => {
         description: literal("Puts a merge request up for review."),
       }),
     ]
-    const found = foundActions(all, undefined, english)
+    const found = foundActions(all, [], undefined, english)
     assert.deepStrictEqual(
       found.actions.map((one) => one.action),
       ["script:ready-for-review", "script:summarize"],
@@ -124,17 +125,32 @@ describe("the actions Claude finds", () => {
     assert.strictEqual(found.total, 2)
     assert.isTrue(found.actions[1]?.writesOutside)
     assert.deepStrictEqual(
-      foundActions(all, "MERGE review", english).actions.map((one) => one.action),
+      foundActions(all, [], "MERGE review", english).actions.map((one) => one.action),
       ["script:ready-for-review"],
     )
-    assert.deepStrictEqual(foundActions(all, "deploy", english), { actions: [], total: 0 })
+    assert.deepStrictEqual(foundActions(all, [], "deploy", english), { actions: [], total: 0 })
+  })
+
+  it("leaves out every kind whose definitions work as subagents, whatever the session", () => {
+    const all = [launchable("agent", "rebase"), launchable("script", "summarize")]
+    const kinds = [
+      { kind: "agent", plugin: "agents", label: literal("Agent"), subagents: true },
+      { kind: "script", plugin: "scripts", label: literal("Script") },
+    ]
+    assert.deepStrictEqual(
+      foundActions(all, kinds, undefined, english).actions.map((one) => one.action),
+      ["script:summarize"],
+    )
+    assert.deepStrictEqual(foundActions(all, kinds, "rebase", english), { actions: [], total: 0 })
+    assert.isFalse(launchableFromSession(all[0] as (typeof all)[number], kinds))
+    assert.isTrue(launchableFromSession(all[0] as (typeof all)[number], []))
   })
 
   it("gives twenty at most, and how many matched", () => {
     const many = Array.from({ length: 30 }, (_, index) =>
       launchable("script", `s${String(index).padStart(2, "0")}`),
     )
-    const found = foundActions(many, undefined, english)
+    const found = foundActions(many, [], undefined, english)
     assert.strictEqual(found.actions.length, FOUND_AT_MOST)
     assert.strictEqual(found.total, 30)
   })
@@ -157,6 +173,7 @@ describe("the actions Claude finds", () => {
           issues: [{ code: "script.fileGone" }],
         }),
       ],
+      [],
       undefined,
       english,
     ).actions

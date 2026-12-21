@@ -171,13 +171,14 @@ export const SessionRunToolsLive = Layer.effectDiscard(
       sessionTool({
         name: "find_actions",
         description:
-          "Lists the actions the person has in Daive that run apart from this conversation, such as the scripts they wrote. Gives each one's inputs and what it works on. Use it when the person asks to run one of them, or when a task clearly matches an action they already have. Reads only.",
+          "Lists the actions the person has in Daive that run apart from this conversation, such as the scripts they wrote. Gives each one's inputs and what it works on. Use it when the person asks to run one of them, or when a task clearly matches an action they already have. Their agents are not here: those that work on what this session works on are your subagents. Reads only.",
         parameters: FindActions,
         handler: ({ query }) =>
           Effect.gen(function* () {
             const snapshot = yield* Stream.runHead(catalog.snapshot)
             const launchables = Option.isNone(snapshot) ? [] : snapshot.value.launchables
-            const found = foundActions(launchables, query, english)
+            const kinds = Option.isNone(snapshot) ? [] : snapshot.value.actionKinds
+            const found = foundActions(launchables, kinds, query, english)
             return found.total === 0 && query === undefined
               ? { ...found, next: LAUNCH_TEXTS.none }
               : found

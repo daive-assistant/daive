@@ -1,4 +1,5 @@
 import {
+  type ActionKindInfo,
   type FieldType,
   type HoldReason,
   isEnded,
@@ -11,6 +12,7 @@ import {
   subjectKey,
   type Value,
   WORKSPACE_KIND,
+  worksAsSubagentOf,
 } from "@daive/sdk/contracts"
 import { type English, LAUNCH_TEXTS } from "./launchTexts.ts"
 import { SESSION_KIND } from "./notices.ts"
@@ -99,11 +101,15 @@ export const actionForModel = (
 
 /**
  * Whether Claude may find and launch `launchable` from a session: never the core's `session`
- * kind (a session it opened would have the tools in turn). The unlisted actions are not in
- * `launchables` at all.
+ * kind (a session it opened would have the tools in turn), never a kind whose definitions work as
+ * subagents (`kinds`, `ActionKindInfo.subagents`): from a session, those work in its conversation,
+ * never apart. The unlisted actions are not in `launchables` at all.
  */
-export const launchableFromSession = (launchable: Pick<Launchable, "subject">): boolean =>
-  launchable.subject.kind !== SESSION_KIND
+export const launchableFromSession = (
+  launchable: Pick<Launchable, "subject">,
+  kinds: ReadonlyArray<ActionKindInfo>,
+): boolean =>
+  launchable.subject.kind !== SESSION_KIND && !worksAsSubagentOf(kinds, launchable.subject.kind)
 
 /**
  * Whether the launch card asks me `need` as a field (a value, the workspace, a read, a target to
@@ -127,10 +133,11 @@ export const cardAsks = (need: Need): boolean => {
 /**
  * What `core_find_actions` gives for `query`: the actions whose name, label and description hold
  * every word of it (all of them without one), sorted by label, `FOUND_AT_MOST` at most, and how
- * many matched.
+ * many matched. Only those Claude may launch from a session (`launchableFromSession`, on `kinds`).
  */
 export const foundActions = (
   launchables: ReadonlyArray<Launchable>,
+  kinds: ReadonlyArray<ActionKindInfo>,
   query: string | undefined,
   english: English,
 ): { readonly actions: ReadonlyArray<ActionForModel>; readonly total: number } => {
@@ -139,7 +146,7 @@ export const foundActions = (
     .split(/\s+/)
     .filter((word) => word !== "")
   const found = launchables
-    .filter(launchableFromSession)
+    .filter((launchable) => launchableFromSession(launchable, kinds))
     .map((launchable) => actionForModel(launchable, english))
     .filter((action) => {
       const text = `${action.action} ${action.label} ${action.description}`.toLowerCase()

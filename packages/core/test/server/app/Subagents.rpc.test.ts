@@ -577,4 +577,76 @@ describe("the gate and the card of a subagent", () => {
         ).pipe(Effect.provide(daive()), Effect.scoped)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it.live(
+    "@agent-fix I typed starts it without a card, once; the same words from anyone else ask",
+    () =>
+      withApp(() =>
+        Effect.gen(function* () {
+          probe.hidden = new Set(["hidden"])
+          const client = yield* coreClient
+          const session = yield* sessionOfLaunch(OPEN)
+          yield* client.SendToSession({
+            id: session.id,
+            text: "/conversation probe-calls-fix Hand it to @agent-fix",
+          })
+          const lines = yield* restingAfter(session.id)
+          assert.include(lines, "AssistantText: Back.")
+          assert.notInclude(lines, "PermissionAsked")
+          const thread = yield* firstOfThread(session.id, "Fix the thing")
+          assert.isTrue(thread.startsWith('UserMessage: <daive-agent key="fix">'))
+          assert.include(thread, "What the session asks:\nFix it now.")
+          const queued = yield* (yield* HeldSessions).get(session.id)
+          assert.deepStrictEqual(queued.pending, [])
+
+          // The pass ended with its turn: called again without my word, it asks.
+          yield* client.SendToSession({ id: session.id, text: "/conversation probe-calls-fix" })
+          const again = yield* waitingOn(session.id)
+          assert.strictEqual(again.subagent?.key, "fix")
+          yield* client.AnswerPermission({
+            id: session.id,
+            requestId: again.id,
+            decision: new Deny({ reason: "" }),
+          })
+          yield* restingAfter(session.id, 2)
+
+          // The same words sent by someone else (an agent's first message, a plugin): a card.
+          yield* (yield* HeldSessions).send(
+            session.id,
+            "/conversation probe-calls-fix Hand it to @agent-fix",
+            { by: "plugin" },
+          )
+          const other = yield* waitingOn(session.id)
+          assert.strictEqual(other.subagent?.key, "fix")
+          yield* client.AnswerPermission({
+            id: session.id,
+            requestId: other.id,
+            decision: new Deny({ reason: "" }),
+          })
+          yield* restingAfter(session.id, 3)
+        }),
+      ),
+  )
+
+  it.live("@agent-fixer names no key: a mention is a whole word", () =>
+    withApp(() =>
+      Effect.gen(function* () {
+        probe.hidden = new Set(["hidden"])
+        const client = yield* coreClient
+        const session = yield* sessionOfLaunch(OPEN)
+        yield* client.SendToSession({
+          id: session.id,
+          text: "/conversation probe-calls-fix Hand it to @agent-fixer",
+        })
+        const asked = yield* waitingOn(session.id)
+        assert.strictEqual(asked.subagent?.key, "fix")
+        yield* client.AnswerPermission({
+          id: session.id,
+          requestId: asked.id,
+          decision: new Deny({ reason: "" }),
+        })
+        yield* restingAfter(session.id)
+      }),
+    ),
+  )
 })
