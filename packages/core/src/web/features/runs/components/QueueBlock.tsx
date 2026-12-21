@@ -12,6 +12,7 @@ import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import {
   Banner,
   Button,
+  Dialog,
   ErrorState,
   IconButton,
   Input,
@@ -26,8 +27,10 @@ import {
   toast,
 } from "@daive/sdk/ui"
 import {
+  atOfLocalInput,
   causeTextOf,
   failureTextOf,
+  localInputOf,
   navigate,
   runMarkOf,
   targetKindAtom,
@@ -39,6 +42,7 @@ import { AsyncResult } from "effect/reactivity"
 import {
   ArrowDown,
   ArrowUp,
+  CalendarClock,
   ChevronDown,
   CirclePause,
   Ellipsis,
@@ -323,9 +327,90 @@ interface LineNow {
   readonly standstill: Text | null
 }
 
+const HOUR = 3_600_000
+
+/**
+ * Not before: the moment a run up next starts no sooner than, typed in the browser's zone. It keeps
+ * its turn (`SetRunStart { NotBefore }`); the next whole hour is offered first.
+ */
+const NotBeforeDialog = ({
+  id,
+  name,
+  open,
+  onOpenChange,
+}: {
+  readonly id: string
+  readonly name: string
+  readonly open: boolean
+  readonly onOpenChange: (open: boolean) => void
+}) => {
+  const t = useT(RunsWebMessages)
+  const field = useId()
+  const set = useAtomSet(setRunStartAtom, { mode: "promiseExit" })
+  const [typed, setTyped] = useState(() =>
+    localInputOf(Math.ceil((serverNow() + HOUR) / HOUR) * HOUR),
+  )
+  const [pending, setPending] = useState(false)
+  const at = atOfLocalInput(typed)
+  const valid = at !== null && at > serverNow()
+  const submit = async () => {
+    if (at === null || !valid) return
+    setPending(true)
+    const exit = await set({ payload: { id, start: { _tag: "NotBefore", at } } })
+    setPending(false)
+    tell(exit, t("queue.notBeforeSet"))
+    if (Exit.isSuccess(exit)) onOpenChange(false)
+  }
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      size="sm"
+      title={t("queue.notBeforeTitle", { name })}
+      description={t("queue.notBeforeHelp")}
+      footer={
+        <>
+          <Button variant="secondary" onClick={() => onOpenChange(false)}>
+            {t("queue.notBeforeCancel")}
+          </Button>
+          <Button
+            variant="primary"
+            pending={pending}
+            disabled={!valid}
+            onClick={() => void submit()}
+          >
+            {t("queue.notBeforeSave")}
+          </Button>
+        </>
+      }
+    >
+      <form
+        className="flex flex-col gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void submit()
+        }}
+      >
+        <label htmlFor={field} className="text-body font-medium text-primary">
+          {t("queue.notBefore")}
+        </label>
+        <Input
+          id={field}
+          type="datetime-local"
+          className="w-60"
+          invalid={!valid}
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+        />
+        {valid ? null : <p className="text-small text-danger">{t("queue.notBeforeInvalid")}</p>}
+      </form>
+    </Dialog>
+  )
+}
+
 /**
  * A run up next: its grip, its place, why it waits, around when it starts (and how a move changes
- * it); Retry when its target is mute; its menu (`a`): the moves, Start now, Remove.
+ * it); Retry when its target is mute; its menu (`a`): the moves, Start now, Not before, Remove.
  */
 const UpNextRow = ({
   line,
@@ -347,6 +432,7 @@ const UpNextRow = ({
   const t = useT(RunsWebMessages)
   const show = useText()
   const retry = useAtomSet(setRunStartAtom, { mode: "promiseExit" })
+  const [notBefore, setNotBefore] = useState(false)
   const mute = line.reasons.some((reason: HoldReason) => reason._tag === "Unreachable")
   const time = heldByMe(line.reasons) ? null : now.shift !== undefined ? (
     <ShiftedTime shift={now.shift} />
@@ -372,6 +458,12 @@ const UpNextRow = ({
               ? t("queue.startNowHere")
               : t("queue.startNowMissing"),
           }),
+    },
+    {
+      key: "notBefore",
+      label: t("queue.notBefore"),
+      icon: CalendarClock,
+      onSelect: () => setNotBefore(true),
     },
     {
       key: "remove",
@@ -401,20 +493,25 @@ const UpNextRow = ({
       }
       time={time}
       actions={
-        <Menu
-          align="end"
-          aria-label={t("queue.actions", { name })}
-          items={menu}
-          trigger={
-            <IconButton
-              icon={Ellipsis}
-              size="sm"
-              label={t("queue.actions", { name })}
-              shortcut="A"
-              data-actions=""
-            />
-          }
-        />
+        <>
+          <Menu
+            align="end"
+            aria-label={t("queue.actions", { name })}
+            items={menu}
+            trigger={
+              <IconButton
+                icon={Ellipsis}
+                size="sm"
+                label={t("queue.actions", { name })}
+                shortcut="A"
+                data-actions=""
+              />
+            }
+          />
+          {notBefore ? (
+            <NotBeforeDialog id={line.id} name={name} open onOpenChange={setNotBefore} />
+          ) : null}
+        </>
       }
       controls={
         mute ? (

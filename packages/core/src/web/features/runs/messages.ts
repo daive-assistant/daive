@@ -171,6 +171,13 @@ export const RunsWebMessages = defineMessages("web.runs", {
     "queue.removed": "Removed from the queue.",
     "queue.retry": "Retry",
     "queue.retried": "It tries again in its turn.",
+    "queue.notBefore": "Not before",
+    "queue.notBeforeTitle": (p: { name: string }) => `Start ${p.name} not before`,
+    "queue.notBeforeHelp": "It keeps its turn and starts no sooner than this moment.",
+    "queue.notBeforeInvalid": "Pick a moment to come.",
+    "queue.notBeforeCancel": "Cancel",
+    "queue.notBeforeSave": "Save",
+    "queue.notBeforeSet": "It starts no sooner than then.",
     "queue.changes": "What changed",
     "queue.shift": (p: { from: number; to: number }, f: Formatters) =>
       `${f.time(p.from)} → ≈ ${f.time(p.to)}`,
