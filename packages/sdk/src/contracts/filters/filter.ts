@@ -28,7 +28,10 @@ export type ConditionType =
   | "glob"
   | "number"
 
-/** A field a condition reads: its name in the text (lower case, `_` allowed) and its type. */
+/**
+ * A field a condition reads: its name in the text and its type. A name starts with a letter or
+ * `_`, then letters, digits, `_` and `.` (`review.findings.count`); the text reads it in any case.
+ */
 export interface FilterField {
   readonly name: string
   readonly type: ConditionType
@@ -181,7 +184,7 @@ const FLAG_VALUES: Readonly<Record<string, boolean>> = {
 const conditionOf = (grammar: FilterGrammar, word: string, at: number): FilterCondition => {
   const negated = word.startsWith("-") && word.length > 1
   const body = negated ? word.slice(1) : word
-  const match = /^([A-Za-z_]+)(?:([:><])(.*))?$/s.exec(body)
+  const match = /^([A-Za-z_][A-Za-z0-9_.]*)(?:([:><])(.*))?$/s.exec(body)
   if (match === null) return fail(FiltersMessages.text("error.condition", { word }), at)
   const name = (match[1] ?? "").toLowerCase()
   const field = fieldOf(grammar, name)

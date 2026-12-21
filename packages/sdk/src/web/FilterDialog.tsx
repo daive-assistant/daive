@@ -291,6 +291,45 @@ const GroupEditor = ({
   )
 }
 
+export interface ConditionsFieldProps {
+  readonly grammar: FilterGrammar
+  readonly words: FilterWords
+  /** The conditions, as a tree: the top group joins them by AND or OR. */
+  readonly value: FilterGroup
+  readonly onChange: (value: FilterGroup) => void
+  /** The field a new condition starts on. */
+  readonly firstField: string
+  /** What the value field offers as I type, by field. */
+  readonly suggestions?: ((field: string) => ReadonlyArray<string>) | undefined
+  /** Said while it has no condition. */
+  readonly empty: string
+}
+
+/**
+ * The group editor of `FilterDialog` alone, for a form of its own (a step's `If`, `Repeat` or
+ * `Wait until`): conditions on the grammar's fields, in groups joined by AND or OR, each negated
+ * or not. A field's name may hold dots and digits (`review.findings.count`). What it holds is the
+ * tree as I build it: `completeFilter` leaves out what is not filled yet, `printFilter` writes it.
+ */
+export const ConditionsField = ({
+  grammar,
+  words,
+  value,
+  onChange,
+  firstField,
+  suggestions = () => [],
+  empty,
+}: ConditionsFieldProps) => (
+  <GroupEditor
+    group={value}
+    path={[]}
+    tree={value}
+    onTree={onChange}
+    context={{ grammar, words, suggestions, firstField }}
+    empty={empty}
+  />
+)
+
 /** What a view or a filter saves: its id (`null` for a new one), its name, its filter as text. */
 export interface FilterSave {
   readonly id: string | null
@@ -368,7 +407,6 @@ export const FilterDialog = <A,>({
   const dirty =
     draft.name !== initial.name || draft.text !== initial.text || draft.tree !== initial.tree
   const nameMissing = draft.name.trim() === ""
-  const context: EditorContext = { grammar, words, suggestions, firstField }
   const view = what === "view"
   const submit = async () => {
     setNameShown(true)
@@ -447,12 +485,13 @@ export const FilterDialog = <A,>({
           </Field>
           <section className="flex flex-col gap-2" aria-label={t("filterEditor.conditions")}>
             <h3 className="text-body font-medium text-primary">{t("filterEditor.conditions")}</h3>
-            <GroupEditor
-              group={draft.tree}
-              path={[]}
-              tree={draft.tree}
-              onTree={(tree) => setDraft(withTree(grammar, draft, tree))}
-              context={context}
+            <ConditionsField
+              grammar={grammar}
+              words={words}
+              value={draft.tree}
+              onChange={(tree) => setDraft(withTree(grammar, draft, tree))}
+              firstField={firstField}
+              suggestions={suggestions}
               empty={empty}
             />
           </section>
