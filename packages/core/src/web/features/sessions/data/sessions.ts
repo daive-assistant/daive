@@ -20,6 +20,7 @@ import {
 } from "@daive/sdk/web"
 import { Effect, Option, Stream } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
+import { othersInCheckout } from "../../reviews/index.ts"
 import { emptyFold, type Folded, foldOnto, sameValue } from "../model/conversationModel.ts"
 import { type PendingState, pendingStateOf } from "../model/requests.ts"
 import {
@@ -49,6 +50,17 @@ export const openSessionsAtom = Atom.make((get): ReadonlyArray<Session> => {
   const sessions = get(sessionsAtom)
   return AsyncResult.isSuccess(sessions) ? openSessions(sessions.value) : []
 })
+
+/**
+ * How many other open sessions work in the checkout of the session `id` (their changes show in
+ * its review too): a number, so a session that moves elsewhere draws nothing again of its page.
+ */
+export const othersInCheckoutAtom = Atom.family((id: string) =>
+  Atom.make((get): number => {
+    const session = get(sessionAtom(id))
+    return session == null ? 0 : othersInCheckout(session, get(openSessionsAtom))
+  }),
+)
 
 /**
  * Whether the session `id` was opened by an action (it has a run and an origin; "New session"

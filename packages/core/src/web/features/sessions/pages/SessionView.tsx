@@ -18,7 +18,7 @@ import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit } from "effect"
 import { FlaskConical } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { othersInCheckout, SessionReview } from "../../reviews/index.ts"
+import { SessionReview } from "../../reviews/index.ts"
 import { TargetSidePane, useSessionTargets, useTargetSides, WorksOn } from "../../runs/index.ts"
 import { ConversationSession, useToggleLine } from "../components/conversation/folds.tsx"
 import { requestAnchor } from "../components/conversation/RequestCard.tsx"
@@ -31,7 +31,7 @@ import { RunSide, TaskSide } from "../components/session/TaskSide.tsx"
 import { reveal, useSessionReading } from "../components/session/useSessionReading.ts"
 import {
   closeSessionAtom,
-  openSessionsAtom,
+  othersInCheckoutAtom,
   sessionRefusedAtom,
   setSessionOptionsAtom,
 } from "../data/sessions.ts"
@@ -339,7 +339,7 @@ export const SessionView = ({
   )
   // `v`: the next density, the turn I read kept in place.
   const [density, setDensity] = useAtom(densityAtom("page"))
-  const openSessions = useAtomValue(openSessionsAtom)
+  const others = useAtomValue(othersInCheckoutAtom(id))
   useShortcut(
     {
       id: "core.sessionDensity",
@@ -470,7 +470,7 @@ export const SessionView = ({
             session={id}
             working={isUnderWay(session.status)}
             turnEnd={lastEnd?.seq ?? 0}
-            others={othersInCheckout(session, openSessions)}
+            others={others}
           />
         </div>
       ) : null}
