@@ -12,7 +12,7 @@ import {
 import type { PluginLoader } from "../plugins/index.ts"
 import { ScriptedClaudeCode, ScriptedHub, type ScriptedOptions } from "../sessions/index.ts"
 import { FileVault, MemoryVault } from "../settings/index.ts"
-import { NodeCloner, NodeGit } from "../workspaces/index.ts"
+import { NodeCloner, NodeGit, NodePortProbe } from "../workspaces/index.ts"
 import { devAdaptersOf } from "./DevReloads.ts"
 import { type CoreServices, makeApp } from "./makeApp.ts"
 import type { PlatformServices } from "./ports.ts"
@@ -83,7 +83,7 @@ export const isolatedApp = (
         port: options.port ?? null,
       }),
     ).pipe(
-      Layer.provideMerge(Layer.merge(NodeGit.layer, NodeCloner.layer)),
+      Layer.provideMerge(Layer.mergeAll(NodeGit.layer, NodeCloner.layer, NodePortProbe.layer)),
       Layer.provideMerge(ChildEnvIsolated(options.home)),
     ),
     plugins: options.project.plugins,

@@ -10,7 +10,7 @@ import {
 } from "../platform/index.ts"
 import { ClaudeCodeSdk } from "../sessions/adapters/ClaudeCodeSdk.ts"
 import { FileVault } from "../settings/index.ts"
-import { NodeCloner, NodeGit } from "../workspaces/index.ts"
+import { NodeCloner, NodeGit, NodePortProbe } from "../workspaces/index.ts"
 import { devAdaptersOf } from "./DevReloads.ts"
 import type { CorePorts, PlatformServices } from "./ports.ts"
 
@@ -45,6 +45,8 @@ export const RealAdapters = (
         port: config.port,
       }),
     ),
-    Layer.provideMerge(Layer.merge(NodeGit.layerForPerson, NodeCloner.layer)),
+    Layer.provideMerge(
+      Layer.mergeAll(NodeGit.layerForPerson, NodeCloner.layer, NodePortProbe.layer),
+    ),
     Layer.provideMerge(ChildEnvFromProcess),
   )

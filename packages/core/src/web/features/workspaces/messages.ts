@@ -266,6 +266,25 @@ export const WorkspacesWebMessages = defineMessages("web.workspaces", {
     leftOutLabel: "Left out",
     morePaths: (p: { count: number }, f: Formatters) =>
       f.plural(p.count, { one: "And 1 more path.", other: `And ${p.count} more paths.` }),
+    removeAnswering: (p: { ports: string }) =>
+      p.ports.includes(",")
+        ? `Something still answers on ports ${p.ports}.`
+        : `Something still answers on port ${p.ports}.`,
+    portAnswers: (p: { port: number }) => `:${p.port} answers`,
+    portOpen: (p: { port: number; name: string }) => `Open port ${p.port} of ${p.name}`,
+    portsLabel: "Ports",
+    portsRange: (p: { first: number; last: number }) =>
+      p.first === p.last ? `${p.first}` : `${p.first} to ${p.last}`,
+    portSilent: (p: { port: number }) => `${p.port}, nothing answers`,
+    recipePorts: "Ports per worktree",
+    recipePortsHelp: "Claude is told to use them.",
+    recipeEnv: "Environment",
+    recipeEnvHelp: "Kept in clear on this machine: no secret here.",
+    recipeEnvName: "Name",
+    recipeEnvValue: "Value",
+    recipeEnvAdd: "Add",
+    recipeEnvRemove: (p: { name: string }) => `Remove ${p.name || "this variable"}`,
+    recipeEnvTemplates: "{port}, {port+1} and {name} are filled in for each worktree.",
     staleLockfile: (p: { file: string }) =>
       `${p.file} differs from the one its dependencies were cloned with: they are a head start only.`,
   },

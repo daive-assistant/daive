@@ -18,7 +18,7 @@ export const SETUP_AT_MOST = 500
 const PLACEHOLDER = /\{(port(?:\+(\d{1,3}))?|name)\}/g
 
 /** A name Daive or the programs it starts keep for themselves: `DAIVE_*`, or what a child always gets. */
-const isReserved = (name: string): boolean =>
+export const isReservedEnvName = (name: string): boolean =>
   name.startsWith("DAIVE_") || Object.keys(pick({ [name]: "x" }, CLAUDE_CODE_ALLOW)).length > 0
 
 const oneLine = (text: string) =>
@@ -57,7 +57,7 @@ export const recipeIssues = (recipe: WorktreeRecipe): ReadonlyArray<Issue> => {
   }
   const set = new Set<string>()
   recipe.env.forEach((variable, index) => {
-    if (isReserved(variable.name)) {
+    if (isReservedEnvName(variable.name)) {
       issues.push(
         issueOf(
           WorkspacesMessages.text("recipe.envReserved", { name: variable.name }),

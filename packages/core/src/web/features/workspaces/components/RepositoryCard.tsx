@@ -248,6 +248,7 @@ export const RepositoryCard = ({ workspace }: { readonly workspace: Workspace })
   const [removing, setRemoving] = useState<{
     readonly path: string
     readonly branch: string
+    readonly answering: ReadonlyArray<number>
   } | null>(null)
   if (!AsyncResult.isSuccess(git)) {
     return (
@@ -279,7 +280,11 @@ export const RepositoryCard = ({ workspace }: { readonly workspace: Workspace })
                 onRemove={() =>
                   worktree.branch === null
                     ? undefined
-                    : setRemoving({ path: worktree.path, branch: worktree.branch })
+                    : setRemoving({
+                        path: worktree.path,
+                        branch: worktree.branch,
+                        answering: worktree.answering,
+                      })
                 }
               />
             ))}

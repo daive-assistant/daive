@@ -73,7 +73,11 @@ const MarkChip = ({
 }
 
 /** A worktree to delete: its folder and its branch (`null`: detached). */
-type RemovalTarget = { readonly path: string; readonly branch: string | null }
+type RemovalTarget = {
+  readonly path: string
+  readonly branch: string | null
+  readonly answering: ReadonlyArray<number>
+}
 
 const WorktreeRow = ({
   workspace,
@@ -135,7 +139,8 @@ const WorktreeRow = ({
                     : block === "busy"
                       ? t("removeBusy")
                       : undefined,
-                onSelect: () => onRemove({ path: worktree.path, branch }),
+                onSelect: () =>
+                  onRemove({ path: worktree.path, branch, answering: worktree.answering }),
               },
             ]}
           />

@@ -96,7 +96,7 @@ import {
 } from "../../platform/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import { WouldDos } from "../../shadow/index.ts"
-import { Workspaces, Worktrees } from "../../workspaces/index.ts"
+import { Workspaces, WorktreePreparation, Worktrees } from "../../workspaces/index.ts"
 import {
   closeRefusal,
   idlest,
@@ -423,6 +423,7 @@ export const SessionsService = Layer.effectContext(
     const gate = yield* PluginGate
     const worktrees = yield* Worktrees
     const workspaces = yield* Workspaces
+    const preparation = yield* WorktreePreparation
     const fs = yield* FileSystem.FileSystem
     const confinement = yield* Confinement
     const home = yield* Home
@@ -1554,11 +1555,22 @@ export const SessionsService = Layer.effectContext(
           spec.daiveTools,
           isMine(spec),
         )).filter((tool) => sleeps || tool.name !== SLEEP_TOOL_NAME)
-        const instructions = given.some((tool) => tool.name === SLEEP_TOOL_NAME)
-          ? [spec.instructions, SESSION_MODEL_TEXTS.sleepHint]
-              .filter((line) => line !== undefined && line !== "")
-              .join("\n\n")
-          : spec.instructions
+        // A worktree Daive prepared: its variables, and what Claude is told of it (its ports).
+        const prepared = session.worktree === null ? null : yield* preparation.given(session.cwd)
+        const told = prepared?.told ?? null
+        const hints = [
+          ...(given.some((tool) => tool.name === SLEEP_TOOL_NAME)
+            ? [SESSION_MODEL_TEXTS.sleepHint]
+            : []),
+          ...(told === null ? [] : [SESSION_MODEL_TEXTS.worktree(told)]),
+        ]
+        const instructions =
+          hints.length === 0
+            ? spec.instructions
+            : [spec.instructions, ...hints]
+                .filter((line) => line !== undefined && line !== "")
+                .join("\n\n")
+        const env = prepared?.env ?? {}
         return {
           cwd: session.cwd,
           sessionId: session.id,
@@ -1583,6 +1595,7 @@ export const SessionsService = Layer.effectContext(
           plugins: isolated ? [] : yield* registry.claudePlugins,
           ...(isolated ? { isolated: true } : {}),
           ...(configRoot === undefined ? {} : { configRoot }),
+          ...(Object.keys(env).length === 0 ? {} : { env }),
           // Stopping a turn stops the turn alone: its tasks of the background go on.
           perTaskStopAffordance: true,
           // In a dry run, what Claude Code asks is held and refused; the cards of Daive's own

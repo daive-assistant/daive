@@ -269,7 +269,7 @@ const WorktreePage = ({ params }: PageProps) => {
       />
       <RemoveWorktreeDialog
         workspace={workspace.id}
-        worktree={removing ? { path: worktree.path, branch } : null}
+        worktree={removing ? { path: worktree.path, branch, answering: worktree.answering } : null}
         onOpenChange={setRemoving}
         onRemoved={() => navigate(workspaceRoute)}
       />

@@ -111,6 +111,11 @@ export interface ConversationRequest {
    */
   readonly configRoot?: string | undefined
   /**
+   * Variables of the worktree it runs in, beside those of the process (`DAIVE_PORT`, what its
+   * workspace's recipe adds): never a name the process's own allow-list holds.
+   */
+  readonly env?: Readonly<Record<string, string>> | undefined
+  /**
    * Stopping a turn stops only it and what it waits on in the foreground: the tasks of the
    * background go on (`perTaskStopAffordance` of Claude Code). Absent: they stop with it.
    */

@@ -47,6 +47,37 @@ export const SESSION_MODEL_TEXTS = {
     "The person ran this command themselves, in their own shell and environment, from the session's folder, instead of letting you run it. Use its output below as the result of this call; do not run it again unless asked.",
   /** Added to the instructions of a session given `sleep_until`. */
   sleepHint: "To wait for something, call sleep_until and end your turn.",
+  /**
+   * Added to the instructions of a session in a worktree Daive prepared: only what is true. Never
+   * what its setup printed, which comes from the branch's code.
+   */
+  worktree: (told: {
+    readonly ports: { readonly first: number; readonly count: number } | null
+    readonly staleLockfile: string | null
+    readonly setupFailed: { readonly command: string; readonly exitCode: number | null } | null
+  }): string => {
+    const ports = told.ports
+    const lines = [
+      ports === null
+        ? "Daive prepared this worktree."
+        : ports.count === 1
+          ? `Daive prepared this worktree. Port ${ports.first} is reserved for it: start any server there (it is in DAIVE_PORT), never on a default port.`
+          : `Daive prepared this worktree. Ports ${ports.first} to ${ports.first + ports.count - 1} are reserved for it: start any server there (the first one is in DAIVE_PORT), never on a default port.`,
+    ]
+    if (told.staleLockfile !== null) {
+      lines.push(
+        `node_modules was cloned from a checkout whose ${told.staleLockfile} differs from this branch's: install before you trust a test.`,
+      )
+    }
+    if (told.setupFailed !== null) {
+      lines.push(
+        told.setupFailed.exitCode === null
+          ? `The setup command \`${told.setupFailed.command}\` was stopped before it ended. Run it again if the work needs it.`
+          : `The setup command \`${told.setupFailed.command}\` failed with exit code ${told.setupFailed.exitCode}. Run it again if the work needs it.`,
+      )
+    }
+    return lines.join("\n")
+  },
 } as const
 
 /** "45 minutes", "3 hours", "2 days": a span as the model reads it. */

@@ -199,6 +199,10 @@ describe("the sandbox", () => {
             assert.isFalse(yield* fs.exists(join(cwd, "node_modules")))
             assert.strictEqual(prepared?.skipped[0]?.path, "node_modules")
           }
+          // Ports of its own, a sandbox's (5100 to 5199), the first in its DAIVE_PORT.
+          assert.strictEqual(prepared?.ports?.count, 5)
+          assert.isAtLeast(prepared?.ports?.first ?? 0, 5100)
+          assert.isAtMost((prepared?.ports?.first ?? 0) + 4, 5199)
           // The plugin's seed, through the real services.
           assert.strictEqual(
             (yield* (yield* PluginSettingsStore).values("greeter")).greeting,

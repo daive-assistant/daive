@@ -84,3 +84,30 @@ export const sameRecipe = (a: WorktreeRecipe, b: WorktreeRecipe): boolean =>
     ...b,
     choices: b.choices.toSorted((x, y) => x.name.localeCompare(y.name)),
   })
+
+/** The most ports a worktree holds. */
+export const PORTS_AT_MOST = 10
+
+/** `recipe` with the ports typed in its field, kept between 0 and `PORTS_AT_MOST`. */
+export const withPorts = (recipe: WorktreeRecipe, typed: string): WorktreeRecipe => {
+  const count = Number.parseInt(typed, 10)
+  return {
+    ...recipe,
+    ports: Number.isNaN(count) ? 0 : Math.min(PORTS_AT_MOST, Math.max(0, count)),
+  }
+}
+
+/**
+ * `recipe` with its variable at `index` replaced, added (`index` past the end) or removed
+ * (`null`).
+ */
+export const withEnv = (
+  recipe: WorktreeRecipe,
+  index: number,
+  variable: WorktreeRecipe["env"][number] | null,
+): WorktreeRecipe => {
+  const env = [...recipe.env]
+  if (variable === null) env.splice(index, 1)
+  else env[index] = variable
+  return { ...recipe, env }
+}

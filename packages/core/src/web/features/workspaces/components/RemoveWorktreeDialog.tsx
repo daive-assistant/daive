@@ -1,5 +1,5 @@
 import { useT } from "@daive/sdk/i18n/react"
-import { Checkbox, ConfirmDialog } from "@daive/sdk/ui"
+import { Banner, Checkbox, ConfirmDialog } from "@daive/sdk/ui"
 import { useAtomSet } from "@effect/atom-react"
 import { useEffect, useState } from "react"
 import { removeWorktreeAtom } from "../data/workspaces.ts"
@@ -20,8 +20,15 @@ export const RemoveWorktreeDialog = ({
   onRemoved,
 }: {
   readonly workspace: string
-  /** The worktree to delete (`branch: null`: detached); `null` closes the dialog. */
-  readonly worktree: { readonly path: string; readonly branch: string | null } | null
+  /**
+   * The worktree to delete (`branch: null`: detached), with its ports something answers on (a
+   * warning that does not block); `null` closes the dialog.
+   */
+  readonly worktree: {
+    readonly path: string
+    readonly branch: string | null
+    readonly answering?: ReadonlyArray<number>
+  } | null
   /** Offers "Delete even if work would be lost". */
   readonly forcible?: boolean
   readonly onOpenChange: (open: boolean) => void
@@ -36,6 +43,7 @@ export const RemoveWorktreeDialog = ({
   }, [open])
   const path = worktree?.path ?? ""
   const branch = worktree?.branch ?? null
+  const answering = worktree?.answering ?? []
   return (
     <ConfirmDialog
       open={open}
@@ -51,6 +59,9 @@ export const RemoveWorktreeDialog = ({
               ? t("removeDetachedBody", { path })
               : t("removeWorktreeBody", { path, branch })}
           </p>
+          {answering.length === 0 ? null : (
+            <Banner tone="warning">{t("removeAnswering", { ports: answering.join(", ") })}</Banner>
+          )}
           {forcible ? (
             <Checkbox
               checked={force}

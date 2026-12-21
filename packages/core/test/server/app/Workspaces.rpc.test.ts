@@ -1,6 +1,8 @@
 import {
   DEFAULT_WORKTREE_RECIPE,
+  ME_GRANT,
   Refused,
+  ranCommandOf,
   type Workspace,
   type WorkspaceGit,
 } from "@daive/sdk/contracts"
@@ -8,8 +10,8 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem } from "effect"
 import { BY_ME, Workspaces } from "../../../src/server/workspaces/index.ts"
-import { coreClient, TestApp } from "../../../src/testing/index.ts"
-import { first, keyOf } from "../../helpers.ts"
+import { ClaudeCodeCalls, coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
+import { conversation, first, keyOf } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { commit, git, makeRepo, write } from "../workspaces/repos.ts"
 
@@ -333,5 +335,68 @@ describe("workspaces over WebSocket", () => {
         assert.strictEqual(keyOf(gone), "core.workspaces.unknown")
       }),
     ),
+  )
+
+  it.live(
+    "gives a worktree it prepares ports of its own, its processes the variables, and tells Claude",
+    () =>
+      withApp(() =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          yield* client.AddWorkspace({ path: "~/api" })
+          yield* client.UpdateWorkspace({
+            id: "api",
+            recipe: { ...DEFAULT_WORKTREE_RECIPE, env: [{ name: "PORT", value: "{port+1}" }] },
+          })
+          const workspaces = yield* Workspaces
+          const isolated = (name: string) =>
+            workspaces.place("api", { _tag: "Isolated", name, branch: name, base: null }, BY_ME)
+          // Two at once: never the same ports.
+          const [placed, other] = yield* Effect.all([isolated("abc-8"), isolated("abc-9")], {
+            concurrency: 2,
+          })
+          const git = yield* workspaces.git("api")
+          const portsOf = (path: string) =>
+            git.worktrees.find((one) => one.path === path)?.prepared?.ports ?? null
+          const ports = portsOf(placed.path)
+          const others = portsOf(other.path)
+          assert.strictEqual(ports?.count, 5)
+          assert.isAtLeast(ports?.first ?? 0, 5100)
+          assert.isAtMost((ports?.first ?? 0) + 4, 5199)
+          assert.notStrictEqual(ports?.first, others?.first)
+
+          const { id } = yield* (yield* HeldSessions).create({
+            grant: ME_GRANT,
+            cwd: placed.path,
+            workspace: "api",
+            worktree: { path: placed.path, branch: "abc-8", owned: true },
+          })
+          yield* client.SendToSession({ id, text: "hi" })
+          yield* conversation(client.WatchSession({ id }))
+          const opened = (yield* ClaudeCodeCalls).opened.findLast((one) => one.sessionId === id)
+          const base = ports?.first ?? 0
+          assert.deepStrictEqual(opened?.env, {
+            PORT: String(base + 1),
+            DAIVE_WORKTREE: "abc-8",
+            DAIVE_PORT: String(base),
+            DAIVE_PORTS: [0, 1, 2, 3, 4].map((n) => base + n).join(","),
+          })
+          assert.include(
+            opened?.instructions ?? "",
+            `Ports ${base} to ${base + 4} are reserved for it`,
+          )
+
+          // My own commands there get them too.
+          yield* client.RunCommand({ id, command: "echo $DAIVE_PORT $PORT" })
+          const ran = yield* first(
+            client.WatchSession({ id }),
+            ({ event }) => event._tag === "UserMessage" && ranCommandOf(event.text) !== null,
+          )
+          assert.strictEqual(
+            ran.event._tag === "UserMessage" ? ranCommandOf(ran.event.text)?.stdout : null,
+            `${base} ${base + 1}\n`,
+          )
+        }),
+      ),
   )
 })

@@ -103,6 +103,8 @@ describe("placing a session (Workspaces.place)", () => {
           ahead: 0,
           behind: 0,
           dirty: 0,
+          // Nothing answers on its ports in a test.
+          answering: [],
         })
 
         // The root is kept out of the main checkout's status.

@@ -12,7 +12,7 @@ import {
   worktreePathFor,
 } from "@daive/sdk/contracts"
 import { Cause, Clock, Context, Effect, FileSystem, Layer, Path, Semaphore } from "effect"
-import { Home, isWithin } from "../../platform/index.ts"
+import { AppInfo, Home, isWithin } from "../../platform/index.ts"
 import {
   bounded,
   groupsOf,
@@ -29,9 +29,20 @@ import {
   secondsOf,
 } from "../domain/recipe.ts"
 import type { OwnedWorktree } from "../domain/workspacesFile.ts"
+import {
+  freeSlicesOf,
+  type PortSlice,
+  portRangeOf,
+  portsOf,
+  toldOf,
+  type WorktreeTold,
+  worktreeEnvOf,
+} from "../domain/worktreePorts.ts"
 import { BusyCheckouts } from "../ports/BusyCheckouts.ts"
 import { Cloner } from "../ports/Cloner.ts"
+import { PortProbe } from "../ports/PortProbe.ts"
 import { GitReads } from "./GitReads.ts"
+import { isReservedEnvName } from "./recipeIssues.ts"
 import { refused } from "./refusals.ts"
 import { WorkspaceRecords } from "./WorkspaceRecords.ts"
 
@@ -59,6 +70,15 @@ const CLONES_AT_ONCE = 2
 
 type Skip = { readonly path: string; readonly why: Text }
 
+/** What a process in a worktree Daive prepared gets, and what Claude is told of it. */
+export interface WorktreeGiven {
+  readonly env: Readonly<Record<string, string>>
+  /** What its sentences tell Claude (`SESSION_MODEL_TEXTS.worktree`); `null`: nothing. */
+  readonly told: WorktreeTold | null
+}
+
+const NOTHING_GIVEN: WorktreeGiven = { env: {}, told: null }
+
 /**
  * Prepares the worktrees Daive makes: what git ignores in the main checkout and a new worktree
  * takes (`.env*`, `node_modules`) is copied (a file) or cloned (a folder, never copied in full), a
@@ -79,6 +99,12 @@ export class WorktreePreparation extends Context.Service<
      * there, by name, and whether the disk clones. Writes a probe file there and deletes it.
      */
     readonly preview: (workspace: string) => Effect.Effect<RecipePreview, Refused>
+    /**
+     * What a process in `cwd` gets when `cwd` is a worktree Daive prepared: its variables
+     * (`DAIVE_PORT`, `DAIVE_PORTS`, `DAIVE_WORKTREE`, the recipe's), and what Claude is told of it.
+     * Nothing elsewhere.
+     */
+    readonly given: (cwd: string) => Effect.Effect<WorktreeGiven>
   }
 >()("@daive/core/server/workspaces/WorktreePreparation") {
   static readonly layer = Layer.effect(
@@ -88,7 +114,9 @@ export class WorktreePreparation extends Context.Service<
       const reads = yield* GitReads
       const cloner = yield* Cloner
       const busy = yield* BusyCheckouts
+      const probe = yield* PortProbe
       const home = yield* Home
+      const range = portRangeOf((yield* AppInfo).mode)
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const clones = yield* Semaphore.make(CLONES_AT_ONCE)
@@ -269,6 +297,57 @@ export class WorktreePreparation extends Context.Service<
           return null
         })
 
+      /**
+       * Gives the worktree `folder` of `id` `count` ports of its own, written at once under the
+       * records' lock so that two worktrees prepared together never get the same: the lowest slice
+       * no worktree of any workspace holds and on which nothing answers. `null` when none is free.
+       */
+      const takePorts = (id: string, folder: string, count: number) =>
+        records
+          .change((current) =>
+            Effect.gen(function* () {
+              const held = current.flatMap((record) =>
+                record.owned.flatMap((owned) => {
+                  const ports = owned.prepared?.ports ?? null
+                  return ports === null ? [] : [ports]
+                }),
+              )
+              let ports: PortSlice | null = null
+              for (const slice of freeSlicesOf(range, count, held)) {
+                if ((yield* probe.answering(portsOf(slice))).length === 0) {
+                  ports = slice
+                  break
+                }
+              }
+              if (ports === null) return [null, current] as const
+              return [
+                ports,
+                current.map((record) =>
+                  record.id !== id
+                    ? record
+                    : {
+                        ...record,
+                        owned: record.owned.map(
+                          (owned): OwnedWorktree =>
+                            owned.path === folder && owned.prepared !== undefined
+                              ? { ...owned, prepared: { ...owned.prepared, ports } }
+                              : owned,
+                        ),
+                      },
+                ),
+              ] as const
+            }),
+          )
+          .pipe(
+            Effect.tap(records.touch),
+            Effect.catchCause((cause) =>
+              Effect.as(
+                Effect.logWarning("A worktree's ports were not kept", Cause.pretty(cause)),
+                null,
+              ),
+            ),
+          )
+
       const run = (
         id: string,
         folder: string,
@@ -384,6 +463,18 @@ export class WorktreePreparation extends Context.Service<
               : cloned.length > 0
                 ? yield* staleLockfileOf(own, folder)
                 : null
+
+          // 7. Ports of its own, once: the lowest slice no worktree holds and nothing answers on.
+          if (what === "all" && previous.ports === null && recipe.ports > 0) {
+            const ports = yield* takePorts(id, folder, recipe.ports)
+            yield* context.note(
+              ports === null
+                ? "no free ports"
+                : ports.count === 1
+                  ? `port ${ports.first}`
+                  : `ports ${ports.first}-${ports.first + ports.count - 1}`,
+            )
+          }
 
           // 9. What each copy weighs as Daive leaves it, then ready.
           const facts = yield* Effect.forEach(copied, (file) =>
@@ -549,7 +640,27 @@ export class WorktreePreparation extends Context.Service<
         }),
       )
 
-      return WorktreePreparation.of({ prepare, preview })
+      const given = Effect.fn("workspaces.WorktreePreparation.given")((cwd: string) =>
+        Effect.gen(function* () {
+          const real = yield* resolved(cwd)
+          for (const record of yield* records.all) {
+            const owned = record.owned.find((it) => it.path === real || it.path === cwd)
+            if (owned?.prepared === undefined) continue
+            return {
+              env: worktreeEnvOf({
+                ports: owned.prepared.ports,
+                name: path.basename(owned.path),
+                recipe: record.recipe ?? DEFAULT_WORKTREE_RECIPE,
+                allowed: (name) => !isReservedEnvName(name),
+              }),
+              told: toldOf(owned.prepared),
+            } satisfies WorktreeGiven
+          }
+          return NOTHING_GIVEN
+        }),
+      )
+
+      return WorktreePreparation.of({ prepare, preview, given })
     }),
   )
 }

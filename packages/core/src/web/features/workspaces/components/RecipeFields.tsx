@@ -6,17 +6,28 @@ import {
   Banner,
   Button,
   EmptyState,
+  Field,
   FormSection,
+  IconButton,
+  Input,
   SkeletonText,
   Switch,
 } from "@daive/sdk/ui"
 import { loadableOf } from "@daive/sdk/web"
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react"
-import { PackageOpen } from "lucide-react"
-import { useState } from "react"
+import { PackageOpen, Plus, X } from "lucide-react"
+import { type ReactNode, useState } from "react"
 import { recipePreviewAtom } from "../data/workspaces.ts"
 import { WorkspacesWebMessages } from "../messages.ts"
-import { gainOf, type RecipeRow, rowsOf, visibleRowsOf, withChoice } from "../model/recipeModel.ts"
+import {
+  gainOf,
+  type RecipeRow,
+  rowsOf,
+  visibleRowsOf,
+  withChoice,
+  withEnv,
+  withPorts,
+} from "../model/recipeModel.ts"
 
 const Row = ({
   row,
@@ -128,6 +139,110 @@ const Reading = ({
 }
 
 /**
+ * The ports each worktree holds, which Claude is told to use, and the variables its processes get
+ * beside `DAIVE_PORT`: fields of the form, usable whatever the preview of the checkout says.
+ */
+const PortsAndEnv = ({
+  recipe,
+  onChange,
+  errorOf,
+}: {
+  readonly recipe: WorktreeRecipe
+  readonly onChange: (recipe: WorktreeRecipe) => void
+  readonly errorOf: (at: string) => ReactNode
+}) => {
+  const t = useT(WorkspacesWebMessages)
+  return (
+    <div className="flex flex-col gap-4 border-t border-subtle pt-4">
+      <Field label={t("recipePorts")} help={t("recipePortsHelp")} error={errorOf("recipe.ports")}>
+        {(ids) => (
+          <Input
+            id={ids.id}
+            aria-describedby={ids.describedBy}
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={10}
+            className="w-24"
+            value={recipe.ports}
+            invalid={ids.invalid}
+            onChange={(event) => onChange(withPorts(recipe, event.target.value))}
+          />
+        )}
+      </Field>
+      <Field label={t("recipeEnv")} help={`${t("recipeEnvHelp")} ${t("recipeEnvTemplates")}`}>
+        {(ids) => (
+          <div id={ids.id} aria-describedby={ids.describedBy} className="flex flex-col gap-2">
+            {recipe.env.map((variable, index) => (
+              <div
+                key={index}
+                className="flex flex-col gap-1"
+              >
+                <div className="flex items-center gap-2">
+                  <Input
+                    aria-label={t("recipeEnvName")}
+                    placeholder="PORT"
+                    className="w-48 font-mono"
+                    spellCheck={false}
+                    value={variable.name}
+                    invalid={errorOf(`recipe.env.${index}.name`) !== undefined}
+                    onChange={(event) =>
+                      onChange(withEnv(recipe, index, { ...variable, name: event.target.value }))
+                    }
+                  />
+                  <span aria-hidden className="text-tertiary">
+                    =
+                  </span>
+                  <Input
+                    aria-label={t("recipeEnvValue")}
+                    placeholder="{port}"
+                    className="min-w-0 flex-1 font-mono"
+                    spellCheck={false}
+                    value={variable.value}
+                    invalid={errorOf(`recipe.env.${index}.value`) !== undefined}
+                    onChange={(event) =>
+                      onChange(withEnv(recipe, index, { ...variable, value: event.target.value }))
+                    }
+                  />
+                  <IconButton
+                    icon={X}
+                    size="sm"
+                    label={t("recipeEnvRemove", { name: variable.name })}
+                    onClick={() => onChange(withEnv(recipe, index, null))}
+                  />
+                </div>
+                {[errorOf(`recipe.env.${index}.name`), errorOf(`recipe.env.${index}.value`)]
+                  .filter((error) => error !== undefined)
+                  .map((error, at) => (
+                    <span key={at} className="text-small text-danger">
+                      {error}
+                    </span>
+                  ))}
+              </div>
+            ))}
+            {errorOf("recipe.env") === undefined ? null : (
+              <span className="text-small text-danger">{errorOf("recipe.env")}</span>
+            )}
+            <div>
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={Plus}
+                onClick={() =>
+                  onChange(withEnv(recipe, recipe.env.length, { name: "", value: "" }))
+                }
+              >
+                {t("recipeEnvAdd")}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Field>
+    </div>
+  )
+}
+
+/**
  * What a new worktree gets, read from the workspace's main checkout: one switch per name git
  * ignores there. The recipe is a draft of the form (saved with it); the summary is counted here, at
  * each switch, without asking the server again. Loading, empty and error each have their words; a
@@ -137,10 +252,13 @@ export const RecipeFields = ({
   workspace,
   recipe,
   onChange,
+  errorOf = () => undefined,
 }: {
   readonly workspace: Workspace
   readonly recipe: WorktreeRecipe
   readonly onChange: (recipe: WorktreeRecipe) => void
+  /** What the server said of a field of the recipe (`recipe.env.0.name`), if anything. */
+  readonly errorOf?: (at: string) => ReactNode
 }) => {
   const t = useT(WorkspacesWebMessages)
   const atom = recipePreviewAtom(workspace.id)
@@ -175,6 +293,7 @@ export const RecipeFields = ({
           <Reading workspace={workspace} preview={value} recipe={recipe} onChange={onChange} />
         )}
       </AsyncContent>
+      <PortsAndEnv recipe={recipe} onChange={onChange} errorOf={errorOf} />
     </FormSection>
   )
 }

@@ -81,6 +81,7 @@ describe("changesCountOf", () => {
         behind: 0,
         dirty: 3,
         prepared: null,
+        answering: [],
       },
     ],
     readAt: 0,

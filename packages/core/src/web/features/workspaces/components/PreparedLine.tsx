@@ -2,7 +2,14 @@ import type { Worktree } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import { Disclosure } from "@daive/sdk/ui"
 import { hrefOf } from "@daive/sdk/web"
-import { CircleCheck, CircleDashed, CircleDotDashed, TriangleAlert } from "lucide-react"
+import {
+  ArrowUpRight,
+  CircleCheck,
+  CircleDashed,
+  CircleDot,
+  CircleDotDashed,
+  TriangleAlert,
+} from "lucide-react"
 import type { ReactNode } from "react"
 import { WorkspacesWebMessages } from "../messages.ts"
 import { preparedStateOf } from "../model/workspacesModel.ts"
@@ -29,6 +36,35 @@ const PathList = ({
       </ul>
     </div>
   )
+
+/** Each port something answers on, as a link that opens it. */
+const AnsweringPorts = ({
+  worktree,
+  name,
+}: {
+  readonly worktree: Worktree
+  readonly name: string
+}) => {
+  const t = useT(WorkspacesWebMessages)
+  return worktree.answering.length === 0 ? null : (
+    <span className="inline-flex flex-wrap items-center gap-x-2 text-small">
+      {worktree.answering.map((port) => (
+        <a
+          key={port}
+          href={`http://localhost:${port}`}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={t("portOpen", { port, name })}
+          className="relative z-[1] inline-flex items-center gap-1 text-success underline-offset-2 hover:underline focus-visible:underline"
+        >
+          <CircleDot aria-hidden className="size-3" />
+          {t("portAnswers", { port })}
+          <ArrowUpRight aria-hidden className="size-3" />
+        </a>
+      ))}
+    </span>
+  )
+}
 
 /**
  * What Daive did to a worktree it made, on its line: preparing (with its run), ready and how long
@@ -89,12 +125,23 @@ export const PreparedLine = ({
         )
     }
   })()
+  const ports = prepared.ports
   const hasDetails =
     prepared.copied.length + prepared.cloned.length + prepared.skipped.length > 0 ||
-    prepared.staleLockfile !== null
+    prepared.staleLockfile !== null ||
+    ports !== null
+  const silent =
+    ports === null
+      ? []
+      : Array.from({ length: ports.count }, (_, index) => ports.first + index).filter(
+          (port) => !worktree.answering.includes(port),
+        )
   return (
     <div className="relative z-[1] flex flex-col gap-1">
-      {head}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {head}
+        <AnsweringPorts worktree={worktree} name={name} />
+      </div>
       {!hasDetails ? null : (
         <Disclosure
           title={t("preparedDetails")}
@@ -117,6 +164,19 @@ export const PreparedLine = ({
               <span className="text-small text-tertiary">
                 {t("morePaths", { count: prepared.more })}
               </span>
+            )}
+            {ports === null ? null : (
+              <div className="flex flex-col gap-1">
+                <span className="text-caption text-tertiary">{t("portsLabel")}</span>
+                <span className="font-mono text-mono-sm text-primary">
+                  {t("portsRange", { first: ports.first, last: ports.first + ports.count - 1 })}
+                </span>
+                {silent.length === 0 || silent.length === ports.count ? null : (
+                  <span className="text-small text-secondary">
+                    {silent.map((port) => t("portSilent", { port })).join(" · ")}
+                  </span>
+                )}
+              </div>
             )}
             {prepared.staleLockfile === null ? null : (
               <span className="text-small text-warning">
