@@ -129,6 +129,7 @@ const recordingScope = (
       values: () => Effect.die(new Error("an agent writes no step")),
       read: () => Effect.succeed({}),
       of: () => Effect.succeed(new Map()),
+      valuesOf: () => Effect.succeed({}),
     },
   }
   return { scope, calls }

@@ -1025,16 +1025,19 @@ export class Launcher extends Context.Service<
               .values(run.id, key, side, values)
               .pipe(Effect.catchTag("Refused", (refused) => Effect.die(refused))),
           read: (key) => Effect.orDie(runSteps.valuesOf(run.id, key)),
-          of: (other) =>
-            Effect.gen(function* () {
-              const found = yield* store.get(other)
-              if (found.id !== run.id && found.grant.behind !== "me") {
-                return yield* new Refused({ message: RunMessages.text("steps.notMine") })
-              }
-              return yield* runSteps.all(other)
-            }),
+          of: (other) => Effect.andThen(stepsMine(run.id, other), runSteps.all(other)),
+          valuesOf: (other, key) =>
+            Effect.andThen(stepsMine(run.id, other), runSteps.valuesOf(other, key)),
         },
       })
+
+      /** Whether the run `reader` may read the steps of `other`: its own, or one I am behind. */
+      const stepsMine = (reader: string, other: string) =>
+        Effect.flatMap(store.get(other), (found) =>
+          found.id === reader || found.grant.behind === "me"
+            ? Effect.void
+            : Effect.fail(new Refused({ message: RunMessages.text("steps.notMine") })),
+        )
 
       /** The run `id`, when it is a child of `parent`. */
       const childOf = (parent: string, id: string) =>
