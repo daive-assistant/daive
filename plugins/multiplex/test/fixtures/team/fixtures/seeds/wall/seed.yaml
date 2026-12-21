@@ -2,7 +2,10 @@
 # playing its own scripted conversation: three that keep working (`api-auth-refactor`,
 # `docs-sweep`, `triage-bot on team/web!311`), one that works without a word (`fix flaky checkout
 # test`), one that asks me to run a command (`pairing-notes`), one that ends (`bump-node-24`) and
-# one that fails (`changelog`). Never more than six at work at once.
+# one that fails (`changelog`). Never more than six at work at once. Then the roots: the script
+# « List the kinds of targets » already ended on `api`, and the agent `review` on `team/api!42`,
+# whose session fans out to four subagents (`wall-fanout`), two of them done fast: one tile, four
+# marks.
 # `daive happen multiplex/wall-arrive` opens one more; `multiplex/wall-ask` makes a working one
 # ask; `multiplex/wall-seventh` and `multiplex/wall-thirty` fill the wall.
 # Tried with `daive sandbox --seed wall` in `examples/team`.
@@ -10,3 +13,4 @@ version: 1
 base: ready
 cues:
   - cue: multiplex/wall-sessions
+  - cue: multiplex/wall-roots

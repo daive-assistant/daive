@@ -26,6 +26,15 @@ export const WALL_ASKS = "wall-asks"
 export const WALL_ENDS = "wall-ends"
 /** What a session that fails plays. */
 export const WALL_FAILS = "wall-fails"
+/** What the review of `team/api!42` plays: four subagents at once, two of them done fast. */
+export const WALL_FANOUT = "wall-fanout"
+
+/** The agent of the `ready` seed that reviews a merge request, by its action. */
+export const REVIEW_ACTION = "agent:review"
+/** The script of the `ready` seed that lists the kinds of targets: it needs neither Claude nor GitLab. */
+export const LIST_TARGETS_ACTION = "script:list-targets"
+/** `team/api!42` in the GitLab sandbox's fake, named as text: a plugin imports no other. */
+const REVIEWED = { kind: "gitlab.merge_request", id: "1042" } as const
 
 /**
  * What a steady session's side task waits for before it asks: `multiplex/wall-ask` releases the
@@ -61,7 +70,36 @@ const steadyWork: ReadonlyArray<Step> = Array.from({ length: 200 }, (_, n) => [
   }),
 ]).flat()
 
+/** A subagent of the review: it reads `files`, one every 3 seconds, `rounds` times over. */
+const reviewer = (label: string, files: ReadonlyArray<string>, rounds: number): Step =>
+  step.task({
+    kind: "agent",
+    label,
+    detail: "general-purpose",
+    background: true,
+    steps: Array.from({ length: rounds }, () =>
+      files.flatMap((file) => [
+        step.wait(3_000),
+        step.tool({ tool: "Read", input: { file_path: file }, result: `${file}: read` }),
+      ]),
+    ).flat(),
+    end: { state: "done", summary: `${label}: nothing blocks.` },
+  })
+
 const CONVERSATIONS = [
+  conversation(WALL_FANOUT, {
+    turns: [
+      [
+        step.say("I review team/api!42 with four reviewers, one per part."),
+        reviewer("Review the payments", ["src/pay/charge.ts"], 1),
+        reviewer("Review the retries", ["src/pay/retry.ts"], 1),
+        reviewer("Review the auth", ["src/auth/token.ts", "src/auth/session.ts"], 100),
+        reviewer("Review the tests", ["test/pay.test.ts", "test/auth.test.ts"], 100),
+        step.wait(10 * 60_000),
+        step.say("The four reviews are in: nothing blocks the merge."),
+      ],
+    ],
+  }),
   conversation(WALL_STEADY, {
     turns: [
       [
@@ -155,6 +193,21 @@ const start = (session: WallSession) =>
     })
   })
 
+/**
+ * The roots of the wall beyond its sessions: « List the kinds of targets » run on `api`, already
+ * ended (a run without a session: its tile opens as a run), then the agent `review` on
+ * `team/api!42`, whose session fans out to four subagents: one tile, four marks.
+ */
+const roots = Effect.gen(function* () {
+  const control = yield* SandboxControl
+  yield* control.launch({
+    action: LIST_TARGETS_ACTION,
+    targets: [{ kind: WORKSPACE_KIND, id: API }],
+  })
+  yield* control.playConversation(WALL_FANOUT, { action: REVIEW_ACTION })
+  yield* control.launch({ action: REVIEW_ACTION, targets: [REVIEWED] })
+})
+
 const CUES = [
   defineCue({
     name: "wall-sessions",
@@ -162,6 +215,13 @@ const CUES = [
       "The wall's seven sessions: three steady, one quiet, one asks, one ends, one fails",
     routes: ["/*"],
     run: () => Effect.forEach(WALL_SESSIONS, start, { discard: true }),
+  }),
+  defineCue({
+    name: "wall-roots",
+    description:
+      "« List the kinds of targets » ended on api, and the review of team/api!42 fanning out to four subagents",
+    routes: ["/*"],
+    run: () => roots,
   }),
   defineCue({
     name: "wall-arrive",
@@ -206,8 +266,9 @@ const CUES = [
 ]
 
 /**
- * Only the sandbox loads this: the wall's conversations and the cues that start its sessions. It
- * seeds nothing by itself: the project's seed `wall` plays `multiplex/wall-sessions`.
+ * Only the sandbox loads this: the wall's conversations and the cues that start its sessions and
+ * its runs. It seeds nothing by itself: the project's seed `wall` plays `multiplex/wall-sessions`,
+ * then `multiplex/wall-roots`.
  */
 export default defineSandboxPlugin(Multiplex, {
   cues: CUES,
