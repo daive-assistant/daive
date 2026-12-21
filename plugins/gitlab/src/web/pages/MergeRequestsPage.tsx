@@ -1,4 +1,4 @@
-import { type FilterDraft, pageField } from "@daive/sdk/contracts"
+import { type FilterDraft, pageField, targetKey } from "@daive/sdk/contracts"
 import { literal } from "@daive/sdk/i18n"
 import { useT, useText } from "@daive/sdk/i18n/react"
 import {
@@ -24,6 +24,7 @@ import {
   ActivityBadge,
   CustomFilters,
   hrefOf,
+  LaunchOnSelected,
   loadableOf,
   navigate,
   PagePart,
@@ -381,6 +382,8 @@ const ReadyList = ({
 }) => {
   const t = useT(GitLabMessages)
   const text = useText()
+  // The rows I selected, by `targetKey`: what `Launch on 12` launches on, as a batch.
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const phase = listPhaseOf(state.views)
   // Nothing ever read (nor kept from before), and the read fails: an error, never an empty list.
   const failing = state.views.find((view) => isNotRead(view.status))?.status ?? null
@@ -398,6 +401,10 @@ const ReadyList = ({
   const shown = model.view
   // A view not read yet (one I just made): it says so, never that it is empty.
   const unread = shown === null ? null : viewPhaseOf(shown)
+  // What is selected among the rows shown, in their order.
+  const chosen = model.rows
+    .map((item) => targetRefOf(item.mergeRequest))
+    .filter((ref) => selected.has(targetKey(ref)))
   const empty =
     unread === "loading"
       ? GitLabMessages.text("list.firstRead")
@@ -487,6 +494,7 @@ const ReadyList = ({
             />
           </>
         }
+        extras={chosen.length === 0 ? undefined : <LaunchOnSelected targets={chosen} />}
         sort={<SortMenu query={query} onQuery={onQuery} />}
         // In the views' column a block is a place, not a filter: it stays.
         onClearFilters={() => onQuery((now) => ({ ...clearFilters(now), block: now.block }))}
@@ -494,7 +502,9 @@ const ReadyList = ({
         <List
           aria-label={t("list.title")}
           items={model.rows}
-          getKey={(item) => item.mergeRequest.id}
+          getKey={(item) => targetKey(targetRefOf(item.mergeRequest))}
+          selection={{ selected, onChange: setSelected }}
+          selectLabel={(item) => t("list.select", { reference: referenceOf(item.mergeRequest) })}
           renderRow={(item) => (
             <MergeRequestRow
               item={item}

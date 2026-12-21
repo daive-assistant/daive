@@ -336,6 +336,7 @@ export const GitLabMessages = defineMessages("gitlab", {
 
     "nav.mergeRequests": "Merge requests",
     "list.title": "Merge requests",
+    "list.select": (p: { reference: string }) => `Select ${p.reference}`,
     "list.subtitle":
       "My open merge requests on GitLab, written by me or assigned to me, and those I review.",
     "list.notConfigured.title": "Connect GitLab",
