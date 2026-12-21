@@ -9,6 +9,7 @@ import { makeFolders } from "./application/folders.ts"
 import { makeGaps } from "./application/gaps.ts"
 import { makeIssues } from "./application/issues.ts"
 import { registerKind } from "./application/kind.ts"
+import { makeNotices } from "./application/notices.ts"
 import { registerOperations } from "./application/operations.ts"
 import { readConnection } from "./application/settings.ts"
 import { makePace, makeSync } from "./application/sync.ts"
@@ -40,6 +41,7 @@ const Live = Layer.unwrap(
     const readOnlyTeams = yield* SubscriptionRef.make<ReadonlyArray<string>>([])
     const works = yield* makeWorks
     const gaps = yield* makeGaps({ works })
+    const notices = yield* makeNotices
     const sync = yield* makeSync({
       graphql,
       connection,
@@ -49,6 +51,7 @@ const Live = Layer.unwrap(
       readOnlyTeams,
       works,
       gaps,
+      notices,
     })
     const folders = yield* makeFolders({ sync, following })
     const issues = yield* makeIssues({ graphql, connection, pace, sync, folders, works })

@@ -70,6 +70,20 @@ An issue is under an agent while a session a run on it opened still exists and i
 
 The sentence names the fields, the states and the time, never the text of the issue. `Dismiss` takes it away; so does `Tell the session`, and the end of every session it concerns. What changed is kept in `drift.json` of the plugin's data, on this machine.
 
+## Events and notifications
+
+Each pass of the copy that finds a change records what happened, about the issue, in Daive's journal (`linear.issue.<name>`, kept 30 days): the key of the issue, the types of states, the names of fields, never a title or a text. Rules and scripts follow them like any other event.
+
+| Event | When | Notification |
+|---|---|---|
+| `assigned` | An issue becomes mine. | Yes |
+| `unblocked` | The last open blocker of one of my issues closes. | Yes |
+| `mentioned`, `commented` | Linear notifies me of a mention, a comment or a reply. | Yes |
+| `changedUnderWork` | Linear changed an issue under an agent (see above): `fields` names what moved. | Yes |
+| `stateChanged`, `completed`, `canceled` | An issue changes state (`from`, `to`: the types of the states). | No |
+
+Nothing is told for the first read, nor while the copy is not yet live, nor for a change Daive made itself: that one is recorded, marked as Daive's own, and no notification leaves, nor does a rule fire on it. A read tells five notifications at most; the issues left are one more line, `12 more issues changed`. A notification is told once, whatever the number of times Linear lists it. Daive marks nothing as read in Linear. Each notification can be muted in Settings › Notifications.
+
 ## The page of an issue
 
 A row of the list opens its issue beside the list (`#/p/linear/issue/ENG-31`); in a narrow window, the issue shows alone. Going from one issue to another changes the address only: the list keeps its filter, its focus and what I checked. Close goes back to the list as it was. The same body shows beside a session that works on the issue.

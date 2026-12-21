@@ -4,6 +4,7 @@ import { Effect, Ref, type Scope, Stream, SubscriptionRef } from "effect"
 import {
   type Drift,
   type DriftEntry,
+  type DriftField,
   DriftFile,
   driftOf,
   driftOfEntry,
@@ -61,12 +62,15 @@ export interface Works {
   readonly changes: Stream.Stream<void>
   /**
    * What a live read of the copy changed, not by Daive: each issue an agent works on now, whose
-   * state, assignee, title, description or priority moved, is kept as drifted.
+   * state, assignee, title, description or priority moved, is kept as drifted. Gives those, with
+   * the fields that moved in this read, for the plugin to tell.
    */
   readonly changed: (
     changes: ReadonlyArray<{ readonly before: Issue; readonly after: Issue }>,
     at: number,
-  ) => Effect.Effect<void>
+  ) => Effect.Effect<
+    ReadonlyArray<{ readonly after: Issue; readonly fields: ReadonlyArray<DriftField> }>
+  >
   /** Takes the drifts of these issues away. */
   readonly dismiss: (ids: ReadonlyArray<string>) => Effect.Effect<void>
 }
@@ -201,14 +205,17 @@ export const makeWorks: Effect.Effect<
     changed: Effect.fn("linear.Works.changed")(function* (changes, at) {
       const value = yield* indexNow
       let items = yield* Ref.get(drifts)
+      const told: Array<{ readonly after: Issue; readonly fields: ReadonlyArray<DriftField> }> = []
       for (const { before, after } of changes) {
         const sessions = agentSessionsOf(after.id, value)
         if (sessions.length === 0) continue
         const fields = driftOf(before, after)
         if (fields.length === 0) continue
         items = withDrift(items, { before, after, fields, sessions, at })
+        told.push({ after, fields })
       }
       if (items !== (yield* Ref.get(drifts))) yield* saveDrifts(items)
+      return told
     }),
     dismiss: Effect.fn("linear.Works.dismiss")(function* (ids) {
       const held = yield* Ref.get(drifts)
