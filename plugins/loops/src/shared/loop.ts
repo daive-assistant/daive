@@ -52,6 +52,12 @@ export const Round = Schema.TaggedStruct("Round", {
   mark: Schema.NullOr(Mark),
   usd: Schema.Number,
   error: Schema.NullOr(Text),
+  /**
+   * Of its span, what was not work: the permission cards of its turn that waited for me, then,
+   * between the end of its turn and its end, all but the run of its measure (the hands' rest
+   * after my message, the conversation beside it, my yes to the measure). Hours never count it.
+   */
+  waitedMs: Schema.Number,
 })
 export type Round = typeof Round.Type
 
@@ -62,6 +68,8 @@ export const Nothing = Schema.TaggedStruct("Nothing", {
   startedAt: Schema.Number,
   endedAt: Schema.Number,
   usd: Schema.Number,
+  /** The `waitedMs` of its rounds. */
+  waitedMs: Schema.Number,
 })
 export type Nothing = typeof Nothing.Type
 
@@ -255,10 +263,13 @@ export const countedRounds = (loop: LoopView): number =>
 export const spentUsd = (loop: LoopView): number =>
   loop.beats.reduce((sum, beat) => sum + beat.usd, 0)
 
-/** Σ (endedAt − startedAt) of rounds, a round under way counted until `now`, plus `restedMs`. */
+/**
+ * Σ (endedAt − startedAt − waitedMs) of rounds, a round under way counted until `now`, plus
+ * `restedMs`: work and planned rests, never a wait for me.
+ */
 export const activeMs = (loop: LoopView, now: number): number =>
   loop.beats.reduce(
-    (sum, beat) => sum + Math.max(0, (beat.endedAt ?? now) - beat.startedAt),
+    (sum, beat) => sum + Math.max(0, (beat.endedAt ?? now) - beat.startedAt - beat.waitedMs),
     loop.restedMs,
   )
 
@@ -481,6 +492,7 @@ export const withRound = (loop: LoopRun, round: Round): LoopRun => {
               startedAt: last.startedAt,
               endedAt: last.endedAt,
               usd: last.usd,
+              waitedMs: last.waitedMs,
             }
           : null
     if (previous !== null && previous.to === round.n - 1) {
@@ -492,6 +504,7 @@ export const withRound = (loop: LoopRun, round: Round): LoopRun => {
         startedAt: previous.startedAt,
         endedAt: round.endedAt,
         usd: previous.usd + round.usd,
+        waitedMs: previous.waitedMs + round.waitedMs,
       }
       return {
         ...loop,

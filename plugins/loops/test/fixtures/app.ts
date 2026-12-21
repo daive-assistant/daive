@@ -32,10 +32,13 @@ const PROJECT = fileURLToPath(new URL("./loops", import.meta.url))
 
 export const SUBJECT = { kind: LOOP_KIND, name: "new" } as const
 
-/** The test `body` on the sandbox of the project, seeded `ready`, on a home of its own. */
-export const onReady = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+/** The loops plugin beside Outsider, whose tool gives every session text written outside. */
+export const OUTSIDE_PROJECT = fileURLToPath(new URL("./outside", import.meta.url))
+
+/** The test `body` on the sandbox of `project` (the loops' own), seeded `ready`, on a home of its own. */
+export const onReady = <A, E, R>(body: Effect.Effect<A, E, R>, project = PROJECT) =>
   body.pipe(
-    Effect.provide(SandboxTestApp({ project: PROJECT, seed: "ready" })),
+    Effect.provide(SandboxTestApp({ project, seed: "ready" })),
     Effect.scoped,
     Effect.scoped,
     Effect.provide(NodeServices.layer),

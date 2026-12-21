@@ -1,0 +1,6 @@
+{
+  "id": "outsider",
+  "name": "Outsider",
+  "description": "A test plugin whose one tool, given to every session, returns text written outside.",
+  "category": "work"
+}

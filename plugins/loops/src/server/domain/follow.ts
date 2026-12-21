@@ -26,13 +26,26 @@ export const roundOfLabel = (label: Text): number | null => {
   return typeof n === "number" ? n : null
 }
 
-/** A round's turn, ended: how, what it declared during it, what it cost. */
+/** A round's turn, ended: how, what it declared during it, what it cost, when and how long it waited for me. */
 export interface RoundEnded {
   readonly n: number
   readonly finished: TurnFinished
   readonly declared: ResultDeclared | null
   readonly usd: number
+  /** When its turn ended. */
+  readonly at: number
+  /** How long its turn waited on a request of mine (a permission, a question, a plan). */
+  readonly waitedMs: number
 }
+
+/** The requests of the turn under way that wait for me, by id, and since when one does. */
+export interface Asking {
+  readonly since: number
+  readonly open: ReadonlyArray<string>
+}
+
+/** A request whose id the follower never saw asked: one that waited when Daive started again. */
+export const UNSEEN_REQUEST = "*"
 
 /** What a loop knows of its session between two entries. */
 export interface Follow {
@@ -56,6 +69,10 @@ export interface Follow {
   readonly wokeAt: number | null
   /** Its conversation is gone (the session was closed or removed). */
   readonly lost: boolean
+  /** What waits for me in the turn under way; `null`: nothing. */
+  readonly asking: Asking | null
+  /** How long the turn under way waited for me, its requests now open aside. */
+  readonly waitedMs: number
 }
 
 /** A follower of a session that cost `cost` at `since`. */
@@ -70,15 +87,34 @@ export const followFrom = (since: number, cost: number): Follow => ({
   wake: null,
   wokeAt: null,
   lost: false,
+  asking: null,
+  waitedMs: 0,
 })
 
-/** The follower once the turn of round `n` is known to be under way (a restart came during it). */
-export const followTurn = (state: Follow, n: number): Follow => ({
+/**
+ * The follower once the turn of round `n` is known to be under way (a restart came during it);
+ * `asking` since then when a request of it waits for me.
+ */
+export const followTurn = (state: Follow, n: number, asking: number | null = null): Follow => ({
   ...state,
   busy: true,
   ours: n,
   declared: null,
+  asking: asking === null ? null : { since: asking, open: [UNSEEN_REQUEST] },
+  waitedMs: 0,
 })
+
+/** `state` once the request `id` is answered at `at`: the wait ends with the last one open. */
+const answered = (state: Follow, id: string, at: number): Follow => {
+  const asking = state.asking
+  if (asking === null) return state
+  const gone = asking.open.includes(id) ? id : UNSEEN_REQUEST
+  const open = asking.open.filter((one) => one !== gone)
+  if (open.length === asking.open.length) return state
+  return open.length > 0
+    ? { ...state, asking: { ...asking, open } }
+    : { ...state, asking: null, waitedMs: state.waitedMs + Math.max(0, at - asking.since) }
+}
 
 /** The follower once a round ended asleep: Claude's wake-up opens round `n`. */
 export const followWake = (state: Follow, n: number): Follow => ({ ...state, wake: n })
@@ -107,12 +143,21 @@ export const advanceFollow = (
       const labelled = parsePluginMessage(event.text)
       if (labelled !== null) {
         const n = roundOfLabel(labelled.label)
-        return [{ ...state, busy: true, ours: n, declared: null }, null]
+        return [{ ...state, busy: true, ours: n, declared: null, asking: null, waitedMs: 0 }, null]
       }
       const wake = parseWakeMessage(event.text)
       if (wake !== null && !wake.cancelled) {
         return [
-          { ...state, busy: true, ours: state.wake, declared: null, wake: null, wokeAt: entry.at },
+          {
+            ...state,
+            busy: true,
+            ours: state.wake,
+            declared: null,
+            wake: null,
+            wokeAt: entry.at,
+            asking: null,
+            waitedMs: 0,
+          },
           null,
         ]
       }
@@ -130,14 +175,45 @@ export const advanceFollow = (
     }
     case "ResultDeclared":
       return [{ ...state, declared: event }, null]
+    case "PermissionAsked": {
+      const asking = state.asking ?? { since: entry.at, open: [] }
+      const open = asking.open.includes(event.request.id)
+        ? asking.open
+        : [...asking.open, event.request.id]
+      return [{ ...state, asking: { ...asking, open } }, null]
+    }
+    case "PermissionAnswered":
+      return [answered(state, event.requestId, entry.at), null]
     case "TurnFinished": {
       const cost = event.costUsd ?? state.cost
       const usd = Math.max(0, cost - state.cost)
+      // A request still open when the turn ends waited until then.
+      const waitedMs =
+        state.waitedMs + (state.asking === null ? 0 : Math.max(0, entry.at - state.asking.since))
       const ended =
         state.ours === null
           ? state.ended
-          : { n: state.ours, finished: event, declared: state.declared, usd }
-      return [{ ...state, cost, busy: false, ours: null, declared: null, ended }, null]
+          : {
+              n: state.ours,
+              finished: event,
+              declared: state.declared,
+              usd,
+              at: entry.at,
+              waitedMs,
+            }
+      return [
+        {
+          ...state,
+          cost,
+          busy: false,
+          ours: null,
+          declared: null,
+          ended,
+          asking: null,
+          waitedMs: 0,
+        },
+        null,
+      ]
     }
     default:
       return [state, null]
