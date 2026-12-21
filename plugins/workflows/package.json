@@ -1,7 +1,6 @@
 {
   "name": "@daive/plugin-workflows",
   "version": "0.1.0",
-  "private": true,
   "description": "Workflows for Daive: a job done once, step by step, on real data, kept as a recipe that waits, repeats, asks and survives a restart.",
   "license": "MIT",
   "homepage": "https://daive-assistant.github.io/daive/",
@@ -21,8 +20,14 @@
     "./messages": "./src/messages.ts",
     "./sandbox": "./src/sandbox/index.ts"
   },
+  "files": [
+    "dist",
+    "daive-plugin.json",
+    "docs"
+  ],
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepack": "node ../../scripts/build-packages.mjs ."
   },
   "peerDependencies": {
     "@daive/sdk": "workspace:*",
@@ -42,5 +47,15 @@
     "effect": "catalog:",
     "lucide-react": "catalog:",
     "react": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      "./shared": "./dist/shared/index.js",
+      "./server": "./dist/server/index.js",
+      "./web": "./dist/web/index.js",
+      "./messages": "./dist/messages.js",
+      "./sandbox": "./dist/sandbox/index.js"
+    }
   }
 }

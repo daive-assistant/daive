@@ -254,12 +254,21 @@ importers:
       '@daive/plugin-linear':
         specifier: workspace:*
         version: link:../../plugins/linear
+      '@daive/plugin-loops':
+        specifier: workspace:*
+        version: link:../../plugins/loops
+      '@daive/plugin-multiplex':
+        specifier: workspace:*
+        version: link:../../plugins/multiplex
       '@daive/plugin-schedules':
         specifier: workspace:*
         version: link:../../plugins/schedules
       '@daive/plugin-scripts':
         specifier: workspace:*
         version: link:../../plugins/scripts
+      '@daive/plugin-workflows':
+        specifier: workspace:*
+        version: link:../../plugins/workflows
     devDependencies:
       '@daive/sandbox':
         specifier: workspace:*

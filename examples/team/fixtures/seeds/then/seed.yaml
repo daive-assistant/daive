@@ -1,0 +1,9 @@
+# The review of `team/api!42` already over: « Review for correctness », which `ready` writes as mine
+# with the workflows, ended with its four findings, so that Then on its run offers « Fix the
+# findings », ready with them. The findings come from the workflows' sandbox entry (the agent it
+# writes and its scripted conversation): this seed needs no file of its own.
+# Tried with `daive sandbox --seed then` in `examples/team`.
+version: 1
+base: ready
+cues:
+  - cue: workflows/review-done
