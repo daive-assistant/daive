@@ -29,6 +29,7 @@ import { assert, describe, it, vi } from "@effect/vitest"
 import { Cause, Effect, Exit, Fiber, FileSystem, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { LAUNCH_TEXTS, Launcher } from "../../../src/server/runs/index.ts"
+import { RUNS_AT_MOST } from "../../../src/server/runs/domain/sessionRuns.ts"
 import { SessionInbox } from "../../../src/server/sessions/index.ts"
 import { Preferences } from "../../../src/server/settings/index.ts"
 import { ClaudeCodeCalls, coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
@@ -60,6 +61,16 @@ const RUNS_NOW = conversation("runs-now", {
 })
 const RUNS_WAIT = conversation("runs-wait", {
   turns: [[step.callDaive(core<{ wait?: number }>("runs"), { wait: 20 }), step.say("Read.")]],
+})
+/** Reads the runs a moment after the message that asked for it, once they ended. */
+const RUNS_LATER = conversation("runs-later", {
+  turns: [
+    [
+      step.wait(3000),
+      step.callDaive(core<{ wait?: number }>("runs"), { wait: 30 }),
+      step.say("Read."),
+    ],
+  ],
 })
 const RUNS_OTHER = conversation("runs-other", {
   turns: [
@@ -140,7 +151,7 @@ const daiveAt = <A, E, R>(root: string, test: (folder: string) => Effect.Effect<
     Effect.provide(
       TestApp({
         home: `${root}/home`,
-        conversations: [FIND, FIND_SLOW, RUNS_NOW, RUNS_WAIT, RUNS_OTHER],
+        conversations: [FIND, FIND_SLOW, RUNS_NOW, RUNS_WAIT, RUNS_LATER, RUNS_OTHER],
       }),
     ),
     Effect.scoped,
@@ -172,7 +183,7 @@ const withApp = <A, E, R>(test: (folder: string) => Effect.Effect<A, E, R>) =>
       Effect.provide(
         TestApp({
           home: `${root}/home`,
-          conversations: [FIND, FIND_SLOW, RUNS_NOW, RUNS_WAIT, RUNS_OTHER],
+          conversations: [FIND, FIND_SLOW, RUNS_NOW, RUNS_WAIT, RUNS_LATER, RUNS_OTHER],
         }),
       ),
     )
@@ -1267,6 +1278,54 @@ describe("The end comes back to Claude", () => {
           { id: run.id, label: "quick" },
         ])
         yield* first(client.WatchRun({ id: run.id }), (one: Run) => one.tell === "told")
+      }),
+    ),
+  )
+
+  it.live("core_runs tells the ends it gives, and those past its last go with my next message", () =>
+    withApp((folder) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const { id } = yield* opened(folder, { grant: ME_GRANT })
+        // The turn reads the runs a moment after my message, once they all ended.
+        yield* client.SendToSession({ id, text: "/conversation runs-later" })
+        const request = { ...(yield* requestFor({ kind: "probe", name: "quick" })), session: id }
+        const launched: Array<Run> = []
+        for (let i = 0; i < RUNS_AT_MOST + 2; i++) {
+          const [run] = yield* (yield* Launcher).launchAll(
+            [request],
+            { _tag: "Session", session: id, toolUse: null, by: "me" },
+            { tell: "next", outside: false, grant: ME_GRANT },
+          )
+          if (run !== undefined) launched.push(run)
+        }
+        assert.lengthOf(launched, RUNS_AT_MOST + 2)
+        for (const run of launched) yield* endedRun(run.id)
+        const results = (yield* entriesUntil(id, turnsEnded(1))).flatMap(({ event }) =>
+          event._tag === "ToolResult" ? [event.text] : [],
+        )
+        const read = JSON.parse(results.at(-1) ?? "{}")
+        const given: ReadonlyArray<string> = read.runs.map((one: { run: string }) => one.run)
+        assert.lengthOf(given, RUNS_AT_MOST)
+        assert.isTrue(read.runs.every((one: { status: string }) => one.status === "succeeded"))
+        const rest = launched.map((run) => run.id).filter((run) => !given.includes(run))
+        assert.lengthOf(rest, 2)
+        // Only the ends Claude read are told; those past its last are still owed.
+        const all = yield* first(client.WatchRuns({ limit: 100 }))
+        for (const run of all.filter((one) => launched.some((it) => it.id === one.id))) {
+          assert.strictEqual(run.tell, given.includes(run.id) ? "told" : "next", run.id)
+        }
+        // They go with my next message, and only they.
+        yield* Effect.sleep("3 seconds")
+        const sent = yield* sendAndWait(id, "and now?", 2)
+        assert.strictEqual(lettersOf(sent.at(-1) ?? "")?.rest, "and now?")
+        assert.sameMembers(
+          runReportOf(sent.at(-1) ?? "")?.report.runs.map((run) => run.id) ?? [],
+          rest,
+        )
+        for (const run of rest) {
+          yield* first(client.WatchRun({ id: run }), (one: Run) => one.tell === "told")
+        }
       }),
     ),
   )
