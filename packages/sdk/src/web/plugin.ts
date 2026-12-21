@@ -207,6 +207,14 @@ export interface SideOpen {
   readonly diffWith?: string
   /** The call of a tool that edited it, by its id. */
   readonly toolUse?: string
+  /**
+   * What an edit wrote, to find where it is now: `text` is the edit's `new_string` (cut to 2 000
+   * characters on a line end; the first part of a multi-edit), `offset` how many of its first lines
+   * are the same as the lines of the `old_string`, so that the line to show is where `text` starts
+   * plus `offset`. Given by the core for the card of an `Edit` or a `MultiEdit`; without it, only
+   * `path` is known.
+   */
+  readonly find?: { readonly text: string; readonly offset: number }
 }
 
 /** What a side receives where it is drawn. */

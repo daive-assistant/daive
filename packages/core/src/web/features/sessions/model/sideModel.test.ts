@@ -3,8 +3,10 @@ import { assert, describe, expect, it } from "@effect/vitest"
 import {
   availableSidesOf,
   baseNameOf,
+  FIND_MAX,
   fileOfCall,
   fileSidesOf,
+  findOf,
   OVERVIEW_SIDE,
   openSideOf,
   parseOpenSides,
@@ -82,6 +84,76 @@ describe("fileOfCall", () => {
   })
 })
 
+describe("findOf", () => {
+  it("is the new_string of an Edit, and how many of its first lines the old_string has too", () => {
+    assert.deepStrictEqual(
+      findOf("Edit", { file_path: "/r/a.ts", old_string: "a\nb\nc", new_string: "a\nb\nX\nc" }),
+      { text: "a\nb\nX\nc", offset: 2 },
+    )
+    assert.deepStrictEqual(findOf("Edit", { old_string: "a", new_string: "b" }), {
+      text: "b",
+      offset: 0,
+    })
+    assert.deepStrictEqual(findOf("Edit", { old_string: "", new_string: "a\nb" }), {
+      text: "a\nb",
+      offset: 0,
+    })
+    assert.deepStrictEqual(findOf("Edit", { new_string: "a\nb" }), { text: "a\nb", offset: 0 })
+  })
+
+  it("reads lines the same under CRLF, and stays inside the text when nothing changed", () => {
+    assert.deepStrictEqual(findOf("Edit", { old_string: "a\r\nb", new_string: "a\nb\nc" }), {
+      text: "a\nb\nc",
+      offset: 2,
+    })
+    assert.deepStrictEqual(findOf("Edit", { old_string: "a\nb", new_string: "a\nb" }), {
+      text: "a\nb",
+      offset: 1,
+    })
+  })
+
+  it("takes the first part of a MultiEdit", () => {
+    assert.deepStrictEqual(
+      findOf("MultiEdit", {
+        file_path: "/r/a.ts",
+        edits: [
+          { old_string: "x\ny", new_string: "x\nz" },
+          { old_string: "p", new_string: "q" },
+        ],
+      }),
+      { text: "x\nz", offset: 1 },
+    )
+    assert.isNull(findOf("MultiEdit", { edits: [] }))
+    assert.isNull(findOf("MultiEdit", { edits: [null] }))
+    assert.isNull(findOf("MultiEdit", { edits: "no" }))
+  })
+
+  it("cuts a long new_string on a line end, at 2 000 characters", () => {
+    const line = `${"x".repeat(99)}\n`
+    const long = line.repeat(30)
+    const found = findOf("Edit", { old_string: "", new_string: long })
+    assert.isNotNull(found)
+    assert.isAtMost(found?.text.length ?? 0, FIND_MAX)
+    assert.strictEqual(found?.text, line.repeat(19) + "x".repeat(99))
+    const oneLine = findOf("Edit", { old_string: "", new_string: "y".repeat(5_000) })
+    assert.strictEqual(oneLine?.text.length, FIND_MAX)
+    const exact = "z".repeat(FIND_MAX)
+    assert.strictEqual(findOf("Edit", { new_string: exact })?.text, exact)
+  })
+
+  it("is null for any other tool, an input it cannot read, or an edit that wrote nothing", () => {
+    assert.isNull(findOf("Write", { file_path: "/r/a", content: "a" }))
+    assert.isNull(findOf("Read", { file_path: "/r/a" }))
+    assert.isNull(findOf("Bash", { new_string: "a" }))
+    assert.isNull(findOf("Edit", { old_string: "a" }))
+    assert.isNull(findOf("Edit", { new_string: 3 }))
+    assert.isNull(findOf("Edit", { old_string: "a", new_string: "" }))
+    assert.isNull(findOf("Edit", null))
+    assert.isNull(findOf("Edit", "x"))
+    assert.isNull(findOf("Edit", [1]))
+  })
+})
+
 describe("baseNameOf", () => {
   it("keeps the last segment", () => {
     assert.strictEqual(baseNameOf("/r/api/src/a.ts"), "a.ts")
@@ -124,6 +196,13 @@ describe("what a card asks a side to open", () => {
       toolUse: "toolu_1",
     })
     expect(sideOpenOfCall("Bash", { command: "ls" }, "toolu_2")).toBeNull()
+    expect(
+      sideOpenOfCall("Edit", { file_path: "/w/a.ts", old_string: "a", new_string: "b" }, "toolu_3"),
+    ).toEqual({ path: "/w/a.ts", toolUse: "toolu_3", find: { text: "b", offset: 0 } })
+    expect(sideOpenOfCall("Read", { file_path: "/w/a.ts" }, "toolu_4")).toEqual({
+      path: "/w/a.ts",
+      toolUse: "toolu_4",
+    })
   })
 
   it("splits the page unless the side handled it, or when it fails", () => {
