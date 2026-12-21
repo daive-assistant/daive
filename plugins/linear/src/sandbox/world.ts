@@ -393,6 +393,55 @@ export const down = (world: FakeLinear): FakeLinear => ({ ...world, down: true }
 export const up = (world: FakeLinear): FakeLinear => ({ ...world, down: false })
 export const readOnly = (world: FakeLinear): FakeLinear => ({ ...world, readOnly: true })
 
+/** `issue` changed by Ana in Linear, `now`: what the copy's next live pass reads. */
+const changedByAna = (
+  world: FakeLinear,
+  id: string,
+  now: number,
+  change: (issue: FakeIssue) => Partial<FakeIssue>,
+): FakeLinear => ({
+  ...world,
+  issues: world.issues.map((issue) =>
+    issue.id === id
+      ? { ...issue, ...change(issue), updatedAt: new Date(now).toISOString() }
+      : issue,
+  ),
+})
+
+/** The issue `ENG-31`, `Export as CSV`, which a session may work on. */
+export const ENG_31 = "issue-eng-31"
+
+/** `issue-canceled`: Ana moves `ENG-31` to Canceled. */
+export const issueCanceled = (world: FakeLinear, now: number): FakeLinear =>
+  changedByAna(world, ENG_31, now, (issue) => ({
+    state: stateId(issue.team, "canceled"),
+    canceledAt: new Date(now).toISOString(),
+  }))
+
+/** `issue-description-edited`: Ana rewrites the description of `ENG-31`. */
+export const issueDescriptionEdited = (world: FakeLinear, now: number): FakeLinear =>
+  changedByAna(world, ENG_31, now, () => ({
+    description: "We dropped CSV for this cycle: export as JSON instead, with the filters applied.",
+  }))
+
+/** `issue-state-changed`: Ana moves `ENG-33` to In Progress. */
+export const issueStateChanged = (world: FakeLinear, now: number): FakeLinear =>
+  changedByAna(world, "issue-eng-33", now, (issue) => ({
+    state: stateId(issue.team, "progress"),
+  }))
+
+/** `issue-moved-team`: Ana moves `ENG-35` to WEB; its id stays, its key changes. */
+export const issueMovedTeam = (world: FakeLinear, now: number): FakeLinear => {
+  const web = world.teams.find((team) => team.key === "WEB")
+  if (web === undefined) return world
+  const number =
+    Math.max(0, ...world.issues.filter((one) => one.team === web.id).map((one) => one.number)) + 1
+  return changedByAna(world, "issue-eng-35", now, (issue) => {
+    const slug = issue.state.slice(issue.state.lastIndexOf("-state-") + "-state-".length)
+    return { team: web.id, number, state: `${web.id}-state-${slug}` }
+  })
+}
+
 /** A comment of the fake: on an issue, by someone, at a time. */
 export interface FakeComment {
   readonly id: string

@@ -4,16 +4,20 @@ import type { StageLook } from "@daive/sdk/web"
 import {
   Ban,
   Circle,
+  CircleAlert,
   CircleCheck,
   CircleDashed,
   CircleDot,
   CircleX,
+  GitPullRequest,
+  Hourglass,
   Inbox,
+  LoaderCircle,
   type LucideIcon,
   PencilLine,
 } from "lucide-react"
 import { LinearMessages } from "../../messages.ts"
-import type { Issue, StageId, StateType } from "../../shared/model.ts"
+import type { Issue, StageId, StateType, StepId } from "../../shared/model.ts"
 
 /**
  * How Linear's states and priorities look here: a shape per state type, a word and a tone, never
@@ -40,6 +44,23 @@ export const STAGE_LOOKS: Readonly<Record<StageId, StageLook>> = {
   ready: { icon: Circle, tone: "ok" },
   started: { icon: CircleDot, tone: "info" },
   blocked: { icon: Ban, tone: "danger" },
+}
+
+/** How each step of the list looks: a shape and a tone, beside its name. */
+export const STEP_LOOKS: Readonly<
+  Record<StepId, { readonly icon: LucideIcon; readonly tone: Tone }>
+> = {
+  needsMe: { icon: CircleAlert, tone: "waiting" },
+  working: { icon: LoaderCircle, tone: "working" },
+  upNext: { icon: Hourglass, tone: "neutral" },
+  review: { icon: GitPullRequest, tone: "info" },
+  started: { icon: CircleDot, tone: "working" },
+  ready: { icon: Circle, tone: "success" },
+  refine: { icon: PencilLine, tone: "warning" },
+  blocked: { icon: Ban, tone: "danger" },
+  triage: { icon: Inbox, tone: "waiting" },
+  backlog: { icon: CircleDashed, tone: "neutral" },
+  done: { icon: CircleCheck, tone: "success" },
 }
 
 /** A state: its type's shape and tone, and its name in its team. */

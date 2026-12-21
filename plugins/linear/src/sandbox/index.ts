@@ -1,9 +1,12 @@
+import { toolOf } from "@daive/sdk/plugin"
 import {
+  conversation,
   defineCue,
   defineSandboxPlugin,
   FakeStore,
   FakeWrites,
   SandboxControl,
+  step,
 } from "@daive/sdk/sandbox"
 import { Clock, Effect, Layer, SubscriptionRef } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
@@ -18,6 +21,10 @@ import {
   FAKE_KEY,
   FakeLinear,
   initialWorld,
+  issueCanceled,
+  issueDescriptionEdited,
+  issueMovedTeam,
+  issueStateChanged,
   many,
   rateLimited,
   readOnly,
@@ -84,6 +91,14 @@ const routes = Layer.unwrap(
 /** The pages the cues concern. */
 const ROUTES = ["/*"]
 
+/** Ana moves `ENG-31` to Canceled while Claude works on it: what `works-on-issue` waits for. */
+const canceled = defineCue({
+  name: "issue-canceled",
+  routes: ROUTES,
+  description: M.text("cue.issueCanceled"),
+  run: () => change(issueCanceled),
+})
+
 /**
  * Linear in the sandbox: a fake workspace on 127.0.0.1, two teams and sixty issues. `ready` points
  * the plugin at it with a made-up key, writing on, and adds the folder `app` (remote `acme/app`),
@@ -145,6 +160,54 @@ export default defineSandboxPlugin(LinearPlugin, {
       routes: ROUTES,
       description: M.text("cue.up"),
       run: () => change(up),
+    }),
+    canceled,
+    defineCue({
+      name: "issue-description-edited",
+      routes: ROUTES,
+      description: M.text("cue.issueDescriptionEdited"),
+      run: () => change(issueDescriptionEdited),
+    }),
+    defineCue({
+      name: "issue-state-changed",
+      routes: ROUTES,
+      description: M.text("cue.issueStateChanged"),
+      run: () => change(issueStateChanged),
+    }),
+    defineCue({
+      name: "issue-moved-team",
+      routes: ROUTES,
+      description: M.text("cue.issueMovedTeam"),
+      run: () => change(issueMovedTeam),
+    }),
+  ],
+  // `Start` on an issue: Claude reads it, asks me a question, then works until Linear moves.
+  conversations: [
+    conversation("works-on-issue", {
+      plays: { action: "session:isolated" },
+      turns: [
+        [
+          step.say("I will read the issue first."),
+          step.callDaive(toolOf("linear", "read_issue"), {}),
+          step.askQuestion(
+            [
+              {
+                question: "Should the export keep the filters of the list?",
+                header: "Filters",
+                options: [
+                  { label: "Keep them", description: "Export what the list shows." },
+                  { label: "Drop them", description: "Export every row." },
+                ],
+              },
+            ],
+            [
+              step.say("Working on it."),
+              step.waitCue(canceled),
+              step.say("Linear moved: I stop here."),
+            ],
+          ),
+        ],
+      ],
     }),
   ],
 })

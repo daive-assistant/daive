@@ -1,13 +1,16 @@
-import { useT } from "@daive/sdk/i18n/react"
+import { TextView } from "@daive/sdk/i18n/react"
 import { Row } from "@daive/sdk/ui"
-import { LinearMessages } from "../../messages.ts"
+import { ActivityBadge, NextStepButton, TargetLinks } from "@daive/sdk/web"
 import type { IssueItem } from "../../shared/model.ts"
+import { ISSUE_KIND } from "../../shared/model.ts"
+import { DriftChip } from "./DriftNote.tsx"
 import { Labels, Priority, StateLabel } from "./looks.tsx"
 
 /**
- * One issue of the list: its priority, key and title, its labels, its state in Linear, and what
- * holds it (`by ENG-40`, `No description`). Its link opens its page beside the list; `current`
- * while that page shows.
+ * One issue of the list: its priority, key and title, its labels, its state in Linear, the work
+ * linked to it (a merge request, never another issue), what happens to it here (`Asks a question`,
+ * `!57 is ready to merge`, `by ENG-40`, `No description`) and its next action when it is ready.
+ * Its link opens its page beside the list; `current` while that page shows.
  */
 export const IssueRow = ({
   item,
@@ -18,27 +21,33 @@ export const IssueRow = ({
   readonly href: string
   readonly current: boolean
 }) => {
-  const t = useT(LinearMessages)
   const { issue } = item
-  const why =
-    item.stage === "blocked"
-      ? t("row.blockedBy", { keys: item.blockedBy.join(", ") })
-      : item.stage === "refine"
-        ? t("row.noDescription")
-        : null
+  const target = { kind: ISSUE_KIND, id: issue.id }
   return (
     <Row
       href={href}
       current={current}
       leading={<Priority priority={issue.priority} />}
       title={issue.title}
-      badges={<Labels labels={issue.labels} />}
+      badges={
+        <span className="inline-flex flex-wrap items-center gap-1" data-issue={issue.id}>
+          <Labels labels={issue.labels} />
+          <TargetLinks target={target} exceptKinds={[ISSUE_KIND]} />
+        </span>
+      }
       meta={[
         issue.key,
         ...(issue.assignee === null ? [] : [issue.assignee.name]),
-        ...(why === null ? [] : [why]),
+        <TextView key="why" text={item.why} />,
       ]}
-      trailing={<StateLabel state={issue.state} />}
+      trailing={
+        <span className="inline-flex items-center gap-2">
+          {item.drift === null ? null : <DriftChip />}
+          <ActivityBadge target={target} />
+          <StateLabel state={issue.state} />
+        </span>
+      }
+      actions={item.step === "ready" ? <NextStepButton target={target} /> : undefined}
     />
   )
 }
