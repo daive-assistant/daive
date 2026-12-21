@@ -7,8 +7,10 @@ import {
   type Issue,
   isLiteral,
   issueOf,
+  listenIdOf,
   type OperationInfo,
   parseFilter,
+  type SessionListen,
   type SessionToolInfo,
   type TargetKindInfo,
 } from "@daive/sdk/contracts"
@@ -246,6 +248,22 @@ export const usableSubscriptions = (
       return fine
     })
 }
+
+/** The kind of action of an agent, as the catalog names it. */
+const AGENT_KIND = "agent"
+
+/**
+ * What the sessions of an agent listen to for `subscription`, as they copy it when they open: the
+ * same on the server (`listensOf`) and in the editor, whose « Claude runs it alone » is my yes to
+ * exactly this.
+ */
+export const listenOf = (subscription: Subscription): SessionListen => ({
+  id: listenIdOf(subscription.on, subscription.offer ?? null),
+  on: subscription.on,
+  where: subscription.where ?? "",
+  say: subscription.say,
+  offer: subscription.offer === undefined ? null : { kind: AGENT_KIND, name: subscription.offer },
+})
 
 /** What `environmentIssues` checks an agent against: the catalog of the project's plugins. */
 export interface AgentEnvironment {
