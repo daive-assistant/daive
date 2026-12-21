@@ -70,3 +70,16 @@ export const collisionAtom = Atom.family((id: string) =>
     return state.collisions.find((collision) => collision.id === id) ?? null
   }),
 )
+
+const SEPARATOR = "\u0000"
+
+/** The key of the blocks of the collision `id` as `seen` shows it: a new `seen`, a new read. */
+export const blocksKeyOf = (id: string, seen: string) => `${id}${SEPARATOR}${seen}`
+
+/** The blocks' texts of a collision (`ListCollisionBlocks`), by `blocksKeyOf`: no git runs. */
+export const blocksAtom = Atom.family((key: string) =>
+  DaiveClient.query("ListCollisionBlocks", { id: key.slice(0, key.indexOf(SEPARATOR)) }),
+)
+
+/** Tell both (`TellCollision`). */
+export const tellCollisionAtom = DaiveClient.mutation("TellCollision")

@@ -104,8 +104,14 @@ export const ClashChip = ({ session, compact = false, openFile }: ClashChipProps
       }
     >
       <div className="flex flex-col divide-y divide-default">
-        {chip.clashes.map((clash) => (
-          <ClashCard key={clash.id} id={clash.id} session={session} openFile={openFile} />
+        {chip.clashes.map((clash, index) => (
+          <ClashCard
+            key={clash.id}
+            id={clash.id}
+            session={session}
+            openFile={openFile}
+            takeFocus={index === 0}
+          />
         ))}
       </div>
     </Popover>

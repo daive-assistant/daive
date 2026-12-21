@@ -69,5 +69,22 @@ export const RadarWebMessages = defineMessages("web.radar", {
       `Told both at ${f.time(p.at)} · ${p.title} keeps these lines.`,
     gone: "No longer clashes.",
     close: "Close",
+    blocksFailed: "The blocks could not be read",
+    blocksLoading: "Reading the blocks",
+    baseMarker: (p: { commit: string }) => `base · ${p.commit}`,
+    noPartLines: "(no lines)",
+    partCut: "Cut here: this part is longer.",
+    showAdded: "Show the lines",
+    hideAdded: "Hide the lines",
+    keepsLabel: "Keeps these lines",
+    tellBoth: "Tell both",
+    tellAgain: "Tell both again",
+    tellExplain: (p: { giver: string; keeper: string }) =>
+      `${p.giver} gets these blocks and puts its lines back to the base. ${p.keeper} is told it keeps them. A session at rest starts a new turn.`,
+    readOutside: (p: { reader: string; other: string }) =>
+      `${p.reader} read content from outside: ${p.other} gets the file and the lines, not its code.`,
+    toldBoth: (p: { a: string; b: string }) => `Told ${p.a} and ${p.b}.`,
+    toldOne: (p: { title: string }) => `Told ${p.title}.`,
+    notTold: (p: { title: string }) => `${p.title} was not told:`,
   },
 })
