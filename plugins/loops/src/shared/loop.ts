@@ -234,29 +234,29 @@ export const metOf = (plan: LoopPlan, measure: Measure): boolean => {
   return measure.value !== null && meets(plan.until, measure.value)
 }
 
-const roundsOf = (loop: LoopRun): ReadonlyArray<Round> =>
+const roundsOf = (loop: LoopView): ReadonlyArray<Round> =>
   loop.beats.filter((beat): beat is Round => beat._tag === "Round")
 
 /** The rounds of Claude (round 0 is Daive's own measure). */
-const claudeRoundsOf = (loop: LoopRun): ReadonlyArray<Round> =>
+const claudeRoundsOf = (loop: LoopView): ReadonlyArray<Round> =>
   roundsOf(loop).filter((round) => round.n > 0)
 
 /** The last round's number, folded ones included; 0 before any. */
-export const lastRoundOf = (loop: LoopRun): number => {
+export const lastRoundOf = (loop: LoopView): number => {
   const last = loop.beats.at(-1)
   return last === undefined ? 0 : last._tag === "Round" ? last.n : last.to
 }
 
 /** The rounds that count toward the bound: the rounds of Claude that found something. */
-export const countedRounds = (loop: LoopRun): number =>
+export const countedRounds = (loop: LoopView): number =>
   claudeRoundsOf(loop).filter((round) => round.mark !== "nothing").length
 
 /** What the loop has spent, an estimate by Claude Code. */
-export const spentUsd = (loop: LoopRun): number =>
+export const spentUsd = (loop: LoopView): number =>
   loop.beats.reduce((sum, beat) => sum + beat.usd, 0)
 
 /** Σ (endedAt − startedAt) of rounds, a round under way counted until `now`, plus `restedMs`. */
-export const activeMs = (loop: LoopRun, now: number): number =>
+export const activeMs = (loop: LoopView, now: number): number =>
   loop.beats.reduce(
     (sum, beat) => sum + Math.max(0, (beat.endedAt ?? now) - beat.startedAt),
     loop.restedMs,
