@@ -50,6 +50,10 @@ export interface Follow {
   readonly ended: RoundEnded | null
   /** When I last wrote to it. */
   readonly mineAt: number | null
+  /** The round Claude's next wake-up opens, once a round of it ended asleep; `null`: none. */
+  readonly wake: number | null
+  /** When Claude's last wake-up came. */
+  readonly wokeAt: number | null
   /** Its conversation is gone (the session was closed or removed). */
   readonly lost: boolean
 }
@@ -63,8 +67,21 @@ export const followFrom = (since: number, cost: number): Follow => ({
   declared: null,
   ended: null,
   mineAt: null,
+  wake: null,
+  wokeAt: null,
   lost: false,
 })
+
+/** The follower once the turn of round `n` is known to be under way (a restart came during it). */
+export const followTurn = (state: Follow, n: number): Follow => ({
+  ...state,
+  busy: true,
+  ours: n,
+  declared: null,
+})
+
+/** The follower once a round ended asleep: Claude's wake-up opens round `n`. */
+export const followWake = (state: Follow, n: number): Follow => ({ ...state, wake: n })
 
 /** A message of mine, as the loop keeps it. */
 export interface Mine {
@@ -76,7 +93,8 @@ export interface Mine {
  * One entry of the conversation: the next state, and my message when the entry is one. The loop's
  * own messages are labelled (`parsePluginMessage`); a wake-up is Daive's (`parseWakeMessage`); any
  * other message is mine, the text after a cancelled wake-up's block included. A message of mine
- * that comes while a round's turn is under way leaves that turn the round's.
+ * that comes while a round's turn is under way leaves that turn the round's. A wake-up's turn is
+ * the round `wake` names, when a round fell asleep; my message instead cancels that round.
  */
 export const advanceFollow = (
   state: Follow,
@@ -93,7 +111,10 @@ export const advanceFollow = (
       }
       const wake = parseWakeMessage(event.text)
       if (wake !== null && !wake.cancelled) {
-        return [{ ...state, busy: true, ours: null, declared: null }, null]
+        return [
+          { ...state, busy: true, ours: state.wake, declared: null, wake: null, wokeAt: entry.at },
+          null,
+        ]
       }
       const text = (wake === null ? event.text : wake.rest).trim()
       const ours = state.busy ? state.ours : null
@@ -103,6 +124,7 @@ export const advanceFollow = (
         ours,
         declared: ours === null ? null : state.declared,
         mineAt: entry.at,
+        wake: null,
       }
       return [next, text === "" ? null : { text, at: entry.at }]
     }

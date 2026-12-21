@@ -103,4 +103,34 @@ describe("a loop in the sandbox", () => {
       }),
     ),
   )
+
+  it.live(
+    "a watch rests 15 minutes after a look that found nothing, and the clock moves it on",
+    () =>
+      onReady(
+        Effect.gen(function* () {
+          const core = yield* coreClient
+          const sandbox = yield* sandboxClient
+          yield* sandbox.PlayConversation({ conversation: "loop-watch", action: "loop:new" })
+          const id = yield* launch({ goal: "Watch the deploy, fix what breaks." })
+          const resting = yield* loopUntil(id, (loop) => loop.resting !== null)
+          assert.strictEqual(resting.resting?.why, "watch")
+          // No check: no round 0, nothing measured.
+          assert.deepStrictEqual(valuesOf(resting), [null])
+          assert.strictEqual(
+            (resting.resting?.until ?? 0) - (roundsOf(resting)[0]?.endedAt ?? 0),
+            15 * 60_000,
+          )
+          yield* sandbox.Happen({ cue: "core/clock", args: { by: "16 minutes" } })
+          // Two looks that found nothing fold into one line.
+          const folded = yield* loopUntil(
+            id,
+            (loop) => loop.resting !== null && loop.beats.at(-1)?._tag === "Nothing",
+          )
+          const last = folded.beats.at(-1)
+          assert.deepStrictEqual(last?._tag === "Nothing" ? [last.from, last.to] : null, [1, 2])
+          yield* core.StopRun({ id })
+        }),
+      ),
+  )
 })

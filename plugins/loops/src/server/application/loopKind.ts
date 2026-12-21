@@ -4,6 +4,7 @@ import {
   contextTokensOf,
   fenceUntrusted,
   type InputSpec,
+  isSleeping,
   issueText,
   literal,
   modeAtMost,
@@ -38,6 +39,7 @@ import {
 import { LoopsMessages } from "../../messages.ts"
 import { LOOP_LIMITS } from "../../shared/limits.ts"
 import {
+  activeMs,
   isPlan,
   LOOP_INPUTS,
   type LoopPlan,
@@ -56,7 +58,14 @@ import {
 } from "../../shared/loop.ts"
 import { LoopsPlugin } from "../../shared/plugin.ts"
 import { measuredValue, untilText } from "../../shared/until.ts"
-import { advanceFollow, type Follow, followFrom, roundLabel } from "../domain/follow.ts"
+import {
+  advanceFollow,
+  type Follow,
+  followFrom,
+  followTurn,
+  followWake,
+  roundLabel,
+} from "../domain/follow.ts"
 import {
   firstMessage,
   type Goal,
@@ -256,6 +265,12 @@ const askTitle = (plan: LoopPlan, loop: LoopRun, next: Extract<Next, { _tag: "As
 
 const failed = (message: Text) => new RunFailed({ message })
 
+/** How late a round must start to say so (`Round.lateMs`): the machine slept, or Daive was off. */
+const LATE_MS = 60_000
+
+/** How the body was entered: a launch, a restart that found it waiting, or my Resume. */
+type Entry = "start" | "reattach" | "resume"
+
 /** The `loop` kind: `definitions` is its one action; `start`, `reattach` and `resume` all `drive`. */
 export const makeLoopKind = Effect.gen(function* () {
   const loops = yield* LoopRuns
@@ -266,7 +281,7 @@ export const makeLoopKind = Effect.gen(function* () {
    * The loop of `scope`'s run, from where its file stands: round 0 measures without Claude (already
    * good, the run ends); then, as `nextOf` says, a round, a rest, a wait for me, or the end.
    */
-  const drive = (scope: RunScope) =>
+  const drive = (scope: RunScope, entry: Entry) =>
     Effect.gen(function* () {
       if (scope.run.grant.shadow) return yield* failed(t("run.dry"))
       const parsed = planOf(scope.inputs)
@@ -458,7 +473,7 @@ export const makeLoopKind = Effect.gen(function* () {
       })
 
       /** One round of Claude: kept or new session, the loop's message, its turn followed, measured. */
-      const doRound = (next: Extract<Next, { _tag: "Round" }>, n: number) =>
+      const doRound = (next: Extract<Next, { _tag: "Round" }>, n: number, lateMs = 0) =>
         Effect.gen(function* () {
           let loop = yield* loops.open(run, yield* now)
           let fresh = next.session === "new" || held.current === null
@@ -476,6 +491,7 @@ export const makeLoopKind = Effect.gen(function* () {
             ...blankRound(n, startedAt),
             session: own.id,
             newTack: fresh && next.newTack,
+            lateMs: lateMs >= LATE_MS ? lateMs : 0,
           }
           loop = yield* loops.update(run, (one) => ({
             ...withRound(one, round),
@@ -492,12 +508,7 @@ export const makeLoopKind = Effect.gen(function* () {
           const text = fresh
             ? firstMessage({ plan, goal, loop, n, newTack: round.newTack, measure, tail })
             : nextMessage({ plan, loop, n, measure, tail })
-          const value = measure?.value ?? null
-          yield* scope.now(
-            value === null
-              ? t("now.round", { n })
-              : t("now.roundAt", { n, value: namedValue(plan, value) }),
-          )
+          yield* tellRound(n, measure)
           const sent = yield* own.send(text, { label: roundLabel(n) }).pipe(Effect.option)
           if (Option.isNone(sent)) {
             yield* closeRound(
@@ -507,8 +518,27 @@ export const makeLoopKind = Effect.gen(function* () {
             yield* release
             return
           }
+          yield* followRound(round, own)
+        })
 
-          // Its turn, 90 minutes at most: then it is stopped, and what it did is measured.
+      /** The run's live line at the start of round `n`: its number, and the last value measured. */
+      const tellRound = (n: number, measure: Measure | null) => {
+        const value = measure?.value ?? null
+        return scope.now(
+          value === null
+            ? t("now.round", { n })
+            : t("now.roundAt", { n, value: namedValue(plan, value) }),
+        )
+      }
+
+      /**
+       * The turn of `round`, under way in `own`, followed to its end (90 minutes at most: then it is
+       * stopped, and what it did is measured); its usage added; asleep, it ends there, unmeasured;
+       * else, once the session rests and two minutes after my last message, it is measured.
+       */
+      const followRound = (round: Round, own: OwnSession) =>
+        Effect.gen(function* () {
+          const n = round.n
           let error: Text | null = null
           const ended = yield* until((one) => one.ended?.n === n || one.lost).pipe(
             Effect.timeoutOption(LOOP_LIMITS.roundMs),
@@ -537,43 +567,210 @@ export const makeLoopKind = Effect.gen(function* () {
             }
           }
           const asleep = end?.finished.asleep === true
-          if (!asleep && end !== null) yield* settle(n, startedAt)
+          const words = roundWordsOf(end?.declared?.data ?? null)
+          // What the turn said and cost is kept at once: a restart while it settles still has it.
+          const said: Round = {
+            ...round,
+            outcome: words.outcome,
+            did: words.did,
+            learned: words.learned,
+            usd: end?.usd ?? 0,
+            error,
+          }
+          if (end !== null) yield* loops.update(run, (loop) => withRound(loop, said))
+          if (asleep && held.current !== null) {
+            // Claude's wake-up opens the next round.
+            yield* SubscriptionRef.update(held.current.follow, (one) => followWake(one, n + 1))
+          }
+          if (!asleep && end !== null) yield* settle(n, round.startedAt)
+          yield* measureAndClose(said, own, {
+            measure: !(asleep || (error !== null && end?.finished.stopped === true)),
+            asleep,
+          })
+          if (end === null) yield* release
+        })
+
+      /**
+       * Ends `round`: whether its session read text from outside (the run marked so), Claude's
+       * sleep, and the measure, unless it fell asleep or I stopped it (the loop then waits for me).
+       */
+      const measureAndClose = (
+        round: Round,
+        own: OwnSession,
+        how: { readonly measure: boolean; readonly asleep: boolean },
+      ) =>
+        Effect.gen(function* () {
           const summary = yield* Effect.option(own.summary)
           const outside = Option.isSome(summary) && summary.value.readOutside
           if (outside && !marked) {
             yield* scope.markOutside
             marked = true
           }
+          const slept = Option.isSome(summary) ? (summary.value.sleep ?? null) : null
           const sleep =
-            asleep && Option.isSome(summary) && summary.value.sleep != null
-              ? { deadline: summary.value.sleep.deadline, reason: "" }
+            how.asleep && slept !== null
+              ? { deadline: slept.deadline, reason: slept.about ?? "" }
               : null
-          const words = roundWordsOf(end?.declared?.data ?? null)
-          // A round I stopped is not measured: the loop waits for me.
-          const measured =
-            asleep || (error !== null && end?.finished.stopped === true) ? null : yield* measureNow
+          const measured = how.measure ? yield* measureNow : null
           yield* closeRound(
             {
               ...round,
               endedAt: yield* now,
-              outcome: words.outcome,
-              did: words.did,
-              learned: words.learned,
               outside,
               sleep,
               measure: measured?.measure ?? null,
-              usd: end?.usd ?? 0,
-              error,
             },
             measured,
           )
-          if (end === null) yield* release
         })
 
-      /** A rest, until its time, my `Round now`, or a message of mine. */
+      /**
+       * Claude sleeps (`Rest claude`): the run waits until its deadline, raced with its wake-up,
+       * which opens round `n` (`by: "wake"`), a message of mine (which cancels it: a conversation),
+       * my `Round now` and the end of its hours, both of which stop the sleep (`interrupt`).
+       */
+      const restClaude = (next: Extract<Next, { _tag: "Rest" }>, n: number) =>
+        Effect.gen(function* () {
+          const at = yield* now
+          const before = yield* loops.open(run, at)
+          const since =
+            before.resting?.why === "claude" && before.resting.until === next.until
+              ? before.resting.since
+              : at
+          const session = held.current
+          if (session === null) return yield* lapsed(n)
+          const own = session.own
+          const known = yield* SubscriptionRef.get(session.follow)
+          if (known.ended?.n === n || (known.busy && known.ours === n)) {
+            // Its wake-up came before the loop rested: that turn is round `n`.
+            return yield* wakeRound(n, own, known.wokeAt ?? at)
+          }
+          const summary = Option.getOrNull(yield* Effect.option(own.summary))
+          const sleep = summary?.sleep ?? null
+          if (summary !== null && sleep === null && isTurning(summary)) {
+            // It woke while Daive was off: the turn under way is the round it opened.
+            yield* SubscriptionRef.update(session.follow, (one) => ({
+              ...followTurn(one, n),
+              wokeAt: at,
+            }))
+            return yield* wakeRound(n, own, at)
+          }
+          if (summary === null || sleep === null) return yield* lapsed(n)
+
+          yield* loops.update(run, (loop) => ({
+            ...loop,
+            resting: { since, until: next.until, why: "claude" },
+          }))
+          yield* SubscriptionRef.update(session.follow, (one) => followWake(one, n))
+          const follow = yield* SubscriptionRef.get(session.follow)
+          yield* Queue.clear(orders)
+          yield* Ref.set(waiting, "rest")
+          // Its hours end during the sleep: the sleep stops there.
+          const budget = (plan.hours + before.more.hours) * 3_600_000
+          const hoursEnd = since + budget - activeMs(before, since)
+          const id = `rest-${n}`
+          const reason = t("rest.claude")
+          const timer = Effect.gen(function* () {
+            if (hoursEnd < next.until) {
+              yield* scope.sleepUntil({ id, at: hoursEnd, reason })
+              return "bound" as const
+            }
+            yield* scope.sleepUntil({ id, at: next.until, reason })
+            // Its deadline is past: the session wakes itself. It waits on while it still sleeps
+            // (overslept, it waits for me), and goes on without it once its sleep is gone.
+            yield* scope.wait({ id, reason, forMe: false })
+            for (;;) {
+              yield* Effect.sleep("1 second")
+              const one = yield* Effect.option(own.summary)
+              if (Option.isNone(one)) return "lapsed" as const
+              if ((one.value.sleep ?? null) === null && !isTurning(one.value)) {
+                yield* Effect.sleep("1 second")
+                return "lapsed" as const
+              }
+            }
+          })
+          const woke = yield* Effect.raceAll([
+            until((one) => one.wokeAt !== follow.wokeAt).pipe(Effect.as("wake" as const)),
+            until((one) => one.mineAt !== follow.mineAt).pipe(Effect.as("mine" as const)),
+            until((one) => one.lost).pipe(Effect.as("lapsed" as const)),
+            takeOrder("now").pipe(Effect.as("now" as const)),
+            timer,
+          ])
+          yield* Ref.set(waiting, null)
+          yield* scope.unwait(id)
+          const end = yield* now
+          yield* loops.update(run, (loop) => ({
+            ...loop,
+            resting: null,
+            restedMs: loop.restedMs + Math.max(0, Math.min(end, next.until) - since),
+          }))
+          if (woke !== "wake" && held.current !== null) {
+            yield* SubscriptionRef.update(held.current.follow, (one) => ({ ...one, wake: null }))
+          }
+          switch (woke) {
+            case "wake":
+              return yield* wakeRound(n, own, (yield* followNow)?.wokeAt ?? end)
+            case "mine":
+              // A conversation: the loop rests two minutes after my message (`nextOf`).
+              return
+            case "bound":
+              yield* stopSleep(own)
+              return
+            case "now":
+              yield* stopSleep(own)
+              return yield* doRound({ _tag: "Round", newTack: false, session: "same" }, n)
+            case "lapsed":
+              return yield* lapsed(n)
+          }
+        })
+
+      /** Ends Claude's sleep (`interrupt` cancels it), and waits until it is gone. */
+      const stopSleep = (own: OwnSession) =>
+        Effect.gen(function* () {
+          yield* own.interrupt.pipe(Effect.ignore)
+          yield* Effect.gen(function* () {
+            for (;;) {
+              const one = yield* Effect.option(own.summary)
+              if (Option.isNone(one) || !isSleeping(one.value.sleep)) return
+              yield* Effect.sleep("100 millis")
+            }
+          }).pipe(Effect.timeoutOption("10 seconds"))
+        })
+
+      /** Claude's sleep is gone without its wake-up (or its session is): the loop's own round. */
+      const lapsed = (n: number) => doRound({ _tag: "Round", newTack: false, session: "same" }, n)
+
+      /** Round `n`, opened by Claude's wake-up at `at` in `own`, whose turn is under way. */
+      const wakeRound = (n: number, own: OwnSession, at: number) =>
+        Effect.gen(function* () {
+          const round: Round = {
+            ...blankRound(n, at),
+            session: own.id,
+            by: "wake",
+          }
+          const loop = yield* loops.update(run, (one) => ({
+            ...withRound(one, round),
+            session: own.id,
+            sessionRounds: one.sessionRounds + 1,
+            resting: null,
+          }))
+          yield* tellRound(n, lastMeasured(loop)?.measure ?? null)
+          yield* followRound(round, own)
+        })
+
+      /**
+       * A rest, until its time, my `Round now`, or a message of mine. Its time is kept across a
+       * restart (`sleepUntil` of the same id); it gives the time to decide the next round at, and
+       * how late that time came (the machine slept, Daive was off): one round, never a catch-up.
+       */
       const rest = (next: Extract<Next, { _tag: "Rest" }>, n: number) =>
         Effect.gen(function* () {
-          const since = yield* now
+          const at = yield* now
+          const before = yield* loops.open(run, at)
+          const since =
+            before.resting?.why === next.why && before.resting.until === next.until
+              ? before.resting.since
+              : at
           yield* loops.update(run, (loop) => ({
             ...loop,
             resting: { since, until: next.until, why: next.why },
@@ -585,23 +782,27 @@ export const makeLoopKind = Effect.gen(function* () {
           const woke = yield* Effect.raceAll([
             scope
               .sleepUntil({ id, at: next.until, reason: t(`rest.${next.why}`) })
-              .pipe(Effect.as("time" as const)),
-            takeOrder("now").pipe(Effect.as("now" as const)),
-            until((one) => one.mineAt !== mineBefore).pipe(Effect.as("mine" as const)),
+              .pipe(Effect.map(({ lateMs }) => ({ _tag: "time" as const, lateMs }))),
+            takeOrder("now").pipe(Effect.as({ _tag: "now" as const, lateMs: 0 })),
+            until((one) => one.mineAt !== mineBefore).pipe(
+              Effect.as({ _tag: "mine" as const, lateMs: 0 }),
+            ),
           ])
           yield* Ref.set(waiting, null)
           yield* scope.unwait(id)
-          const end = Math.max(yield* now, woke === "time" ? next.until : 0)
+          const end = Math.max(yield* now, woke._tag === "time" ? next.until : 0)
           const planned = next.why === "every" || next.why === "watch" || next.why === "retry"
           yield* loops.update(run, (loop) => ({
             ...loop,
             resting: null,
             restedMs:
-              loop.restedMs +
-              (planned ? Math.min(Math.max(0, end - since), next.until - since) : 0),
+              loop.restedMs + (planned ? Math.max(0, Math.min(end, next.until) - since) : 0),
           }))
           // Its time came, or I said `Round now`: the next decision is taken as at its end.
-          return woke === "mine" ? 0 : next.until
+          return {
+            floor: woke._tag === "mine" ? 0 : next.until,
+            lateMs: woke._tag === "time" ? woke.lateMs : 0,
+          }
         })
 
       /** The next order of mine of the kind `order`; an earlier one of another kind is dropped. */
@@ -662,7 +863,9 @@ export const makeLoopKind = Effect.gen(function* () {
         yield* release
       })
 
-      // Where the file stands: a round a restart cut is measured, then done again under its number.
+      // Where the file stands. A round a restart found under way (a request of its session waits
+      // for me) is followed from the end of its replay; one it cut is measured, then done again
+      // under its number. A session that is gone gives a new one, with the notebook.
       let loop = yield* loops.open(run, yield* now)
       if (loop.session !== null) yield* attach(loop.session)
       let redo: number | null = null
@@ -670,6 +873,22 @@ export const makeLoopKind = Effect.gen(function* () {
       if (cut?._tag === "Round" && cut.endedAt === null) {
         if (cut.n === 0) {
           yield* roundZero
+        } else if (
+          entry === "reattach" &&
+          held.current !== null &&
+          cut.session === held.current.own.id
+        ) {
+          const session = held.current
+          const summary = Option.getOrNull(yield* Effect.option(session.own.summary))
+          if (summary !== null && isTurning(summary)) {
+            yield* SubscriptionRef.update(session.follow, (one) => followTurn(one, cut.n))
+            yield* followRound(cut, session.own)
+          } else {
+            // Its turn had ended: what it said is in the file; it settles, then is measured.
+            yield* settle(cut.n, cut.startedAt)
+            yield* scope.unwait(`hands-${cut.n}`)
+            yield* measureAndClose(cut, session.own, { measure: true, asleep: false })
+          }
         } else {
           const measured = yield* measureNow
           yield* closeRound(
@@ -683,6 +902,7 @@ export const makeLoopKind = Effect.gen(function* () {
       }
 
       let floor = 0
+      let late = 0
       for (;;) {
         loop = yield* loops.open(run, yield* now)
         const at = Math.max(yield* now, floor)
@@ -695,22 +915,24 @@ export const makeLoopKind = Effect.gen(function* () {
           case "Done":
             return yield* finish
           case "Ask":
+            late = 0
             yield* ask(next)
             break
-          case "Rest":
-            // Claude's sleep is past and nothing woke it here: the next round goes on with it.
-            if (next.why === "claude" && next.until <= at) {
-              yield* doRound(
-                { _tag: "Round", newTack: false, session: "same" },
-                lastRoundOf(loop) + 1,
-              )
+          case "Rest": {
+            if (next.why === "claude") {
+              late = 0
+              yield* restClaude(next, lastRoundOf(loop) + 1)
               break
             }
-            floor = Math.max(floor, yield* rest(next, lastRoundOf(loop) + 1))
+            const rested = yield* rest(next, lastRoundOf(loop) + 1)
+            floor = Math.max(floor, rested.floor)
+            late = rested.lateMs
             break
+          }
           case "Round":
-            yield* doRound(next, redo ?? lastRoundOf(loop) + 1)
+            yield* doRound(next, redo ?? lastRoundOf(loop) + 1, late)
             redo = null
+            late = 0
             break
         }
       }
@@ -721,9 +943,9 @@ export const makeLoopKind = Effect.gen(function* () {
     label: t("kind"),
     plural: t("kindPlural"),
     definitions: Stream.succeed([LOOP_DEF]).pipe(Stream.concat(Stream.never)),
-    start: drive,
-    reattach: drive,
-    resume: drive,
+    start: (scope) => drive(scope, "start"),
+    reattach: (scope) => drive(scope, "reattach"),
+    resume: (scope) => drive(scope, "resume"),
     forget: (runId) => loops.forget(runId),
   }
   return kind

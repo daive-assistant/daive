@@ -208,6 +208,9 @@ describe("nextOf, line by line", () => {
       _tag: "Ask",
       why: "bound",
     })
+    // My message cancelled its sleep: a conversation, then the loop's own pace.
+    const spoken = withWords(loop, "Look at the pipeline now.", after(loop, MIN).at)
+    expect(nextOf(p, spoken, after(loop, MIN))).toMatchObject({ _tag: "Rest", why: "hands" })
   })
 
   it("3. asks me when Claude is blocked, after three failed rounds, or when I stopped it", () => {
