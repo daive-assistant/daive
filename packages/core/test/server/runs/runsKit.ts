@@ -6,6 +6,7 @@ import {
   type Checkout,
   CORE_EVENT_KINDS,
   CORE_EVENTS_OWNER,
+  DEFAULT_WORKTREE_RECIPE,
   type EntityRef,
   type Firing,
   type FiringEvent,
@@ -75,6 +76,7 @@ export const workspaceAt = (id: string, path: string, available = true): Workspa
   defaultBranch: "main",
   available,
   worktrees: { root: ".claude/worktrees", branch: "{name}" },
+  recipe: DEFAULT_WORKTREE_RECIPE,
   addedAt: 0,
 })
 

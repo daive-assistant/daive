@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { Text } from "../values/Text.ts"
-import { Prepared } from "./Recipe.ts"
+import { Prepared, WorktreeRecipe } from "./Recipe.ts"
 
 /** Immutable slug, e.g. `api`: chosen at add time from the folder name, never changed. */
 export const WorkspaceId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}$/))
@@ -38,6 +38,8 @@ export const Workspace = Schema.Struct({
   /** The folder is there (and still a repository for `git`). */
   available: Schema.Boolean,
   worktrees: WorktreePolicy,
+  /** What a new worktree gets: where I disagree with the defaults, its ports, its setup. */
+  recipe: WorktreeRecipe,
   addedAt: Schema.Number,
 })
 export type Workspace = typeof Workspace.Type
@@ -187,7 +189,10 @@ export const worktreeFolderOf = (name: string): string => {
 const joinPath = (a: string, b: string) => `${a.replace(/\/+$/, "")}/${b.replace(/^\/+/, "")}`
 
 /** Where the worktree `name` of `workspace` goes: `<root>/<worktreeFolderOf(name)>`, root resolved against the workspace path. */
-export const worktreePathFor = (workspace: Workspace, name: string): string => {
+export const worktreePathFor = (
+  workspace: Pick<Workspace, "path" | "worktrees">,
+  name: string,
+): string => {
   const root = workspace.worktrees.root.replace(/^\.\/+/, "")
   const base = root.startsWith("/") ? root : joinPath(workspace.path, root)
   return joinPath(base, worktreeFolderOf(name))

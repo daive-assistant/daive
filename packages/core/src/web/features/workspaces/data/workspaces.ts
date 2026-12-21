@@ -20,6 +20,13 @@ export const noWorkspaceGitAtom: Atom.Atom<AsyncResult.AsyncResult<WorkspaceGit,
 export const listFoldersAtom = DaiveClient.mutation("ListFolders")
 export const addWorkspaceAtom = DaiveClient.mutation("AddWorkspace")
 export const updateWorkspaceAtom = DaiveClient.mutation("UpdateWorkspace")
+/**
+ * What a new worktree of the workspace `id` could get, read from its main checkout when the page
+ * opens (and again on "Try again").
+ */
+export const recipePreviewAtom = Atom.family((id: string) =>
+  DaiveClient.query("PreviewWorktreeRecipe", { id }),
+)
 export const removeWorkspaceAtom = DaiveClient.mutation("RemoveWorkspace")
 export const removeWorktreeAtom = DaiveClient.mutation("RemoveWorktree")
 export const pruneWorktreesAtom = DaiveClient.mutation("PruneWorktrees")

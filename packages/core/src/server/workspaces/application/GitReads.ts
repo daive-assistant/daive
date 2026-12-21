@@ -117,6 +117,15 @@ export class GitReads extends Context.Service<
      * Numbers, never a patch; `null` when git cannot tell.
      */
     readonly changedSince: (path: string, base: string) => Effect.Effect<RunChanges | null>
+    /**
+     * Whether the file `file` of the checkout at `path` differs from its version on the local branch
+     * `branch` (`git diff --quiet`); `null` when git could not tell.
+     */
+    readonly differsFrom: (
+      path: string,
+      branch: string,
+      file: string,
+    ) => Effect.Effect<boolean | null>
   }
 >()("@daive/core/server/workspaces/GitReads") {
   static readonly layer = Layer.effect(
@@ -372,6 +381,26 @@ export class GitReads extends Context.Service<
             const added = untracked.stdout.split("\0").filter((one) => one !== "").length
             return { files: counts.size + added, untracked: added, additions, deletions }
           }).pipe(Effect.orElseSucceed(() => null)),
+        ),
+        differsFrom: Effect.fn("workspaces.GitReads.differsFrom")((path, branch, file) =>
+          git
+            .run(
+              path,
+              [
+                "diff",
+                "--quiet",
+                "--no-ext-diff",
+                "--no-textconv",
+                `refs/heads/${branch}`,
+                "--",
+                file,
+              ],
+              { okExitCodes: [0, 1] },
+            )
+            .pipe(
+              Effect.map((output) => output.exitCode === 1),
+              Effect.orElseSucceed(() => null),
+            ),
         ),
       })
     }),

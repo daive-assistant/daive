@@ -1,5 +1,6 @@
 import {
   DEFAULT_WORKTREE_POLICY,
+  DEFAULT_WORKTREE_RECIPE,
   literal,
   type OperationInfo,
   OUTPUT_LIMITS,
@@ -248,6 +249,7 @@ const withKind = <A, E>(
                   defaultBranch: "main",
                   available: true,
                   worktrees: DEFAULT_WORKTREE_POLICY,
+                  recipe: DEFAULT_WORKTREE_RECIPE,
                   addedAt: 0,
                 })
               : Effect.fail(new Refused({ message: literal("No such workspace.") })),

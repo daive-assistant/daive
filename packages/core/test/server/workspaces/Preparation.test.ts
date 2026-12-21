@@ -1,10 +1,12 @@
 import {
+  DEFAULT_WORKTREE_RECIPE,
   isTextKey,
   literal,
   type Prepared,
   type Refused,
   type Text,
   WorkspacesMessages,
+  type WorktreeRecipe,
 } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
@@ -18,6 +20,7 @@ import {
   type PlaceContext,
   Workspaces,
   WorkspacesLive,
+  WorktreePreparation,
   Worktrees,
 } from "../../../src/server/workspaces/index.ts"
 import { WorkspacePortsAt } from "./ports.ts"
@@ -60,7 +63,13 @@ const fakeCloner = (clones: boolean) =>
     }),
   )
 
-type Needs = Workspaces | Worktrees | GitRunner | FileSystem.FileSystem | Path.Path
+type Needs =
+  | Workspaces
+  | Worktrees
+  | WorktreePreparation
+  | GitRunner
+  | FileSystem.FileSystem
+  | Path.Path
 
 /** The workspaces context on the home of `root`, with `cloner` (the real one by default). */
 const contextAt = (root: string, cloner?: Layer.Layer<Cloner, never, FileSystem.FileSystem>) =>
@@ -350,6 +359,192 @@ describe("preparing a worktree Daive makes", () => {
           assert.isFalse(yield* has(`${placed.path}/node_modules`))
           assert.strictEqual(prepared?.skipped[0]?.path, "node_modules")
         }
+      }),
+    ),
+  )
+})
+
+const choosing = (...choices: ReadonlyArray<readonly [string, boolean]>): WorktreeRecipe => ({
+  ...DEFAULT_WORKTREE_RECIPE,
+  choices: choices.map(([name, take]) => ({ name, take })),
+})
+
+describe("the recipe I read and switch", () => {
+  it.live("leaves node_modules out of the next worktree once I switch it off", () =>
+    withApi(true, () =>
+      Effect.gen(function* () {
+        const workspaces = yield* Workspaces
+        const before = yield* workspaces.place("api", isolated("with"), BY_ME)
+        assert.isTrue(yield* has(`${before.path}/node_modules/left-pad/index.js`))
+
+        yield* workspaces.update("api", { recipe: choosing(["node_modules", false]) })
+        const after = yield* workspaces.place("api", isolated("without"), BY_ME)
+        assert.isFalse(yield* has(`${after.path}/node_modules`))
+        assert.isTrue(yield* has(`${after.path}/.env.local`))
+        // What I left alone is not "left out": nothing is said of it.
+        const prepared = yield* preparedAt(after.path)
+        assert.deepStrictEqual(prepared?.cloned, [])
+        assert.deepStrictEqual(prepared?.skipped, [])
+        // The worktree made before is as it was.
+        assert.isTrue(yield* has(`${before.path}/node_modules/left-pad/index.js`))
+      }),
+    ),
+  )
+
+  it.live("leaves a secret out when I switch it off, and brings a folder I switch on", () =>
+    withApi(true, (repo) =>
+      Effect.gen(function* () {
+        yield* commit(repo, { ".gitignore": "node_modules/\n.env.local\ndist/\n" }, "Ignore dist")
+        yield* git(repo, ["push", "--quiet", "origin", "main"])
+        yield* write(repo, { "dist/app.js": "export {}\n" })
+        const workspaces = yield* Workspaces
+        yield* workspaces.update("api", {
+          recipe: choosing([".env.local", false], ["dist", true]),
+        })
+        const placed = yield* workspaces.place("api", isolated("custom"), BY_ME)
+        assert.isFalse(yield* has(`${placed.path}/.env.local`))
+        assert.isTrue(yield* has(`${placed.path}/dist/app.js`))
+        assert.isTrue(yield* has(`${placed.path}/node_modules/left-pad/index.js`))
+        assert.deepStrictEqual((yield* preparedAt(placed.path))?.cloned.toSorted(), [
+          "dist",
+          "node_modules",
+        ])
+      }),
+    ),
+  )
+
+  it.live("keeps the recipe on the workspace, and an absent one reads as the default", () =>
+    withApi(true, () =>
+      Effect.gen(function* () {
+        const workspaces = yield* Workspaces
+        assert.deepStrictEqual((yield* workspaces.get("api")).recipe, DEFAULT_WORKTREE_RECIPE)
+        const recipe = choosing(["dist", true])
+        const updated = yield* workspaces.update("api", { recipe })
+        assert.deepStrictEqual(updated.recipe, recipe)
+        assert.deepStrictEqual((yield* workspaces.get("api")).recipe, recipe)
+      }),
+    ),
+  )
+
+  it.live("refuses a recipe that does not fit, naming each field", () =>
+    withApi(true, () =>
+      Effect.gen(function* () {
+        const workspaces = yield* Workspaces
+        const refused: Refused = yield* Effect.flip(
+          workspaces.update("api", {
+            recipe: {
+              ...DEFAULT_WORKTREE_RECIPE,
+              ports: 2,
+              env: [
+                { name: "PATH", value: "/tmp" },
+                { name: "PORT", value: "{port+2}" },
+              ],
+            },
+          }),
+        )
+        assert.strictEqual(keyOf(refused.message), "recipeRefused")
+        assert.deepStrictEqual(
+          refused.issues?.map((issue) => issue.at),
+          ["recipe.env.0.name", "recipe.env.1.value"],
+        )
+        assert.deepStrictEqual((yield* workspaces.get("api")).recipe, DEFAULT_WORKTREE_RECIPE)
+      }),
+    ),
+  )
+})
+
+describe("previewing what a new worktree gets", () => {
+  const preview = Effect.flatMap(WorktreePreparation, (preparation) => preparation.preview("api"))
+
+  it.live("groups what git ignores in the main checkout by name, the taken ones first", () =>
+    withApi(true, (repo) =>
+      Effect.gen(function* () {
+        yield* write(repo, {
+          ".env.test": "A=1\n",
+          "packages/a/node_modules/x/index.js": "x\n",
+          "dist/app.js": "x\n",
+        })
+        yield* commit(repo, { ".gitignore": "node_modules/\n.env.*\ndist/\n" }, "Ignore more")
+        const read = yield* preview
+        assert.deepStrictEqual(
+          read.groups.map((group) => [group.name, group.files, group.folders]),
+          [
+            ["node_modules", 0, 2],
+            [".env.local", 1, 0],
+            [".env.test", 1, 0],
+            ["dist", 0, 1],
+          ],
+        )
+        assert.deepStrictEqual(read.groups[0]?.examples, [
+          "node_modules",
+          "packages/a/node_modules",
+        ])
+        assert.strictEqual(read.more, 0)
+        assert.isFalse(read.truncated)
+        assert.isNull(read.noClone)
+        assert.isNull(read.last)
+      }),
+    ),
+  )
+
+  it.live("follows the saved recipe in the order, and offers nothing that holds a worktree", () =>
+    withApi(true, () =>
+      Effect.gen(function* () {
+        const workspaces = yield* Workspaces
+        yield* workspaces.place("api", isolated("held"), BY_ME)
+        yield* workspaces.update("api", { recipe: choosing(["node_modules", false]) })
+        const read = yield* preview
+        // `.claude/worktrees` is ignored by git here (Daive's own exclude), and holds a worktree.
+        assert.deepStrictEqual(
+          read.groups.map((group) => group.name),
+          [".env.local", "node_modules"],
+        )
+        assert.strictEqual(
+          read.groups.every((group) => !group.examples.some((it) => it.includes(".claude"))),
+          true,
+        )
+        // The last worktree made here, ready.
+        assert.isNotNull(read.last)
+      }),
+    ),
+  )
+
+  it.live("says why a disk does not clone", () =>
+    withApi(false, () =>
+      Effect.gen(function* () {
+        const read = yield* preview
+        assert.strictEqual(keyOf(read.noClone ?? undefined), "noClone.disk")
+      }),
+    ),
+  )
+
+  it.live("compares the lockfile of the main checkout with the default branch", () =>
+    withApi(true, (repo) =>
+      Effect.gen(function* () {
+        assert.isNull((yield* preview).lockfile)
+        yield* commit(repo, { "pnpm-lock.yaml": "lockfileVersion: 9\n" }, "Lock")
+        assert.deepStrictEqual((yield* preview).lockfile, { file: "pnpm-lock.yaml", same: true })
+        yield* write(repo, { "pnpm-lock.yaml": "lockfileVersion: 10\n" })
+        assert.deepStrictEqual((yield* preview).lockfile, { file: "pnpm-lock.yaml", same: false })
+      }),
+    ),
+  )
+
+  it.live("refuses a plain folder and an unknown workspace", () =>
+    withApi(true, (_repo, root) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        yield* fs.makeDirectory(`${root}/notes`)
+        const workspaces = yield* Workspaces
+        yield* workspaces.add({ path: `${root}/notes` })
+        const folder: Refused = yield* Effect.flip(
+          Effect.flatMap(WorktreePreparation, (it) => it.preview("notes")),
+        )
+        assert.strictEqual(keyOf(folder.message), "notGit")
+        const unknown: Refused = yield* Effect.flip(
+          Effect.flatMap(WorktreePreparation, (it) => it.preview("nope")),
+        )
+        assert.strictEqual(keyOf(unknown.message), "unknown")
       }),
     ),
   )

@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
+import { DEFAULT_WORKTREE_RECIPE } from "./Recipe.ts"
 import {
   branchFor,
   branchSlugOf,
@@ -18,6 +19,7 @@ const workspace = (root: string): Workspace => ({
   defaultBranch: "main",
   available: true,
   worktrees: { root, branch: "{name}" },
+  recipe: DEFAULT_WORKTREE_RECIPE,
   addedAt: 0,
 })
 

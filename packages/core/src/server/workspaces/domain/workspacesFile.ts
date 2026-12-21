@@ -1,4 +1,4 @@
-import { Prepared, WorkspaceId, WorktreePolicy } from "@daive/sdk/contracts"
+import { Prepared, WorkspaceId, WorktreePolicy, WorktreeRecipe } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 
 /** A worktree Daive created, so that it is the only kind ever offered for removal. */
@@ -27,6 +27,8 @@ export const WorkspaceRecord = Schema.Struct({
   kind: Schema.Literals(["git", "folder"]),
   addedAt: Schema.Number,
   worktrees: WorktreePolicy,
+  /** What a new worktree gets (absent: the defaults). */
+  recipe: Schema.optionalKey(WorktreeRecipe),
   owned: Schema.Array(OwnedWorktree),
 })
 export type WorkspaceRecord = typeof WorkspaceRecord.Type

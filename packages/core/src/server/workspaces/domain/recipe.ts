@@ -49,17 +49,27 @@ const related = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.
 /**
  * The entries ever offered: never one that is, holds or lies in a path of `blocked` (the worktrees
  * root, `.git`, `.daive`, Daive's home), so that a clone never copies a worktree into itself nor the
- * vault anywhere.
+ * vault anywhere. Nor a folder git lists beside what it holds (`packages/` and `packages/a/` for
+ * `packages/a/node_modules/`, when nothing of them is tracked): only the deepest is one.
  */
 export const offered = (
   entries: ReadonlyArray<IgnoredEntry>,
   blocked: ReadonlyArray<string>,
-): ReadonlyArray<IgnoredEntry> =>
-  entries.filter(
+): ReadonlyArray<IgnoredEntry> => {
+  const kept = entries.filter(
     (entry) =>
       !blocked.some((path) => related(entry.path, path)) &&
       !entry.path.split("/").some((part) => part === ".git" || part === ".daive"),
   )
+  const holders = new Set<string>()
+  for (const entry of kept) {
+    const parts = entry.path.split("/")
+    for (let length = 1; length < parts.length; length++) {
+      holders.add(parts.slice(0, length).join("/"))
+    }
+  }
+  return kept.filter((entry) => !(entry.folder && holders.has(entry.path)))
+}
 
 /** What a new worktree gets: the files copied, the folders cloned, and what was left out, why. */
 export interface RecipePlan {
@@ -105,6 +115,39 @@ export const planRecipe = (input: {
     else more++
   }
   return { copy, clone, skipped, more, heldBack }
+}
+
+/**
+ * The ignored `entries` grouped by name (`node_modules`: 12 folders): the taken ones first, then
+ * the most numerous, then by name. Each with up to three paths as examples.
+ */
+export const groupsOf = (
+  entries: ReadonlyArray<IgnoredEntry>,
+  isTaken: (name: string) => boolean,
+): ReadonlyArray<{
+  readonly name: string
+  readonly files: number
+  readonly folders: number
+  readonly examples: ReadonlyArray<string>
+}> => {
+  const byName = new Map<string, { files: number; folders: number; examples: Array<string> }>()
+  for (const entry of entries) {
+    const name = nameOf(entry.path)
+    if (!/^[^/\n\0]{1,255}$/.test(name)) continue
+    const group = byName.get(name) ?? { files: 0, folders: 0, examples: [] }
+    if (entry.folder) group.folders++
+    else group.files++
+    if (group.examples.length < 3) group.examples.push(entry.path)
+    byName.set(name, group)
+  }
+  return [...byName.entries()]
+    .map(([name, group]) => ({ name, ...group }))
+    .toSorted(
+      (a, b) =>
+        Number(isTaken(b.name)) - Number(isTaken(a.name)) ||
+        b.files + b.folders - (a.files + a.folders) ||
+        a.name.localeCompare(b.name),
+    )
 }
 
 /** Whether what Daive puts in the worktree is mine: my launch, or a branch Daive made from the default one. */

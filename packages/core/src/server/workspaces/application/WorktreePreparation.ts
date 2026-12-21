@@ -2,15 +2,20 @@ import {
   type Behind,
   DEFAULT_WORKTREE_RECIPE,
   isSecretName,
+  PREVIEW_GROUPS_AT_MOST,
   type Prepared,
+  type RecipePreview,
+  type Refused,
   type Text,
   takes,
   WorkspacesMessages,
+  worktreePathFor,
 } from "@daive/sdk/contracts"
 import { Cause, Clock, Context, Effect, FileSystem, Layer, Path, Semaphore } from "effect"
 import { Home, isWithin } from "../../platform/index.ts"
 import {
   bounded,
+  groupsOf,
   INSTALL_MARKS,
   isMine,
   LOCKFILES,
@@ -27,6 +32,7 @@ import type { OwnedWorktree } from "../domain/workspacesFile.ts"
 import { BusyCheckouts } from "../ports/BusyCheckouts.ts"
 import { Cloner } from "../ports/Cloner.ts"
 import { GitReads } from "./GitReads.ts"
+import { refused } from "./refusals.ts"
 import { WorkspaceRecords } from "./WorkspaceRecords.ts"
 
 /** Who places a checkout, and where its preparation tells what it does. */
@@ -68,6 +74,11 @@ export class WorktreePreparation extends Context.Service<
       path: string,
       context: PlaceContext,
     ) => Effect.Effect<void>
+    /**
+     * What a new worktree of `workspace` could get, read from its main checkout: what git ignores
+     * there, by name, and whether the disk clones. Writes a probe file there and deletes it.
+     */
+    readonly preview: (workspace: string) => Effect.Effect<RecipePreview, Refused>
   }
 >()("@daive/core/server/workspaces/WorktreePreparation") {
   static readonly layer = Layer.effect(
@@ -230,6 +241,21 @@ export class WorktreePreparation extends Context.Service<
           }),
         )
 
+      /**
+       * What git ignores in the main checkout `own` and a worktree may be offered, never what holds
+       * the worktrees `root`, `.git`, `.daive` or Daive's home.
+       */
+      const offeredIn = (own: string, root: string) =>
+        Effect.gen(function* () {
+          const listed = yield* reads.ignored(own)
+          const blocked = [inside(own, root), inside(own, yield* resolved(home.directory))].filter(
+            (it): it is string => it !== null && it !== "",
+          )
+          // A home inside the checkout is blocked above; a checkout inside a home (the sandbox's
+          // repositories) only holds its own files.
+          return { entries: offered(listed.entries, blocked), truncated: listed.truncated }
+        })
+
       /** The lockfile of the root that differs between the main checkout and the worktree. */
       const staleLockfileOf = (own: string, folder: string) =>
         Effect.gen(function* () {
@@ -255,35 +281,28 @@ export class WorktreePreparation extends Context.Service<
           const record = yield* records.get(id)
           const own = yield* resolved(record.path)
           const mine = isMine(context.behind, owned.fromDefault)
+          const recipe = record.recipe ?? DEFAULT_WORKTREE_RECIPE
           const previous = owned.prepared
           const skipped: Array<Skip> = []
 
           // 1. What git ignores in the main checkout, never what holds a worktree, `.git`, `.daive`
           // or Daive's home.
-          const listed = yield* reads
-            .ignored(own)
-            .pipe(Effect.catch(() => Effect.succeed({ entries: [], truncated: false })))
           const root = yield* resolved(path.dirname(folder))
-          const blocked = [inside(own, root), inside(own, yield* resolved(home.directory))].filter(
-            (it): it is string => it !== null && it !== "",
+          const { entries } = yield* offeredIn(own, root).pipe(
+            Effect.catch(() => Effect.succeed({ entries: [], truncated: false })),
           )
-          // A home inside the checkout is blocked above; a checkout inside a home (the sandbox's
-          // repositories) only holds its own files.
-          const entries = offered(listed.entries, blocked)
 
           // 2. The plan, a folder only where the disk clones.
           const gitDir = yield* reads.gitDir(folder)
           const wantsFolders =
             what === "all" &&
-            entries.some(
-              (entry) => entry.folder && takes(DEFAULT_WORKTREE_RECIPE, nameOf(entry.path)),
-            )
+            entries.some((entry) => entry.folder && takes(recipe, nameOf(entry.path)))
           const noClone = !wantsFolders
             ? null
             : gitDir === null
               ? WorkspacesMessages.text("noClone.disk")
               : yield* cloner.whyNot(gitDir, root)
-          const plan = planRecipe({ entries, recipe: DEFAULT_WORKTREE_RECIPE, mine, noClone })
+          const plan = planRecipe({ entries, recipe, mine, noClone })
           const copy =
             what === "secrets" ? plan.copy.filter((file) => isSecretName(nameOf(file))) : plan.copy
           const clone = what === "secrets" ? [] : plan.clone
@@ -467,7 +486,70 @@ export class WorktreePreparation extends Context.Service<
           }).pipe(lockOf(folder).withPermits(1)),
       )
 
-      return WorktreePreparation.of({ prepare })
+      /** The first folder of `target` or above it that exists: where the worktrees would go. */
+      const existingFrom = (target: string): Effect.Effect<string> =>
+        Effect.gen(function* () {
+          let at = target
+          while (!(yield* isThere(at)) && path.dirname(at) !== at) at = path.dirname(at)
+          return at
+        })
+
+      const preview = Effect.fn("workspaces.WorktreePreparation.preview")((id: string) =>
+        Effect.gen(function* () {
+          const record = yield* records.get(id)
+          if (record.kind !== "git") {
+            return yield* refused(WorkspacesMessages.text("notGit", { name: record.name }))
+          }
+          const own = yield* resolved(record.path)
+          const wanted = path.dirname(
+            worktreePathFor({ path: own, worktrees: record.worktrees }, "x"),
+          )
+          const root = yield* resolved(wanted)
+          const { entries, truncated } = yield* offeredIn(own, root)
+          const recipe = record.recipe ?? DEFAULT_WORKTREE_RECIPE
+
+          const groups = groupsOf(entries, (name) => takes(recipe, name))
+          const noClone = yield* cloner.whyNot(own, yield* existingFrom(root))
+
+          const defaultBranch = (yield* reads.facts(own)).defaultBranch
+          const lockfile = yield* Effect.gen(function* () {
+            if (defaultBranch === null) return null
+            for (const file of LOCKFILES) {
+              if (!(yield* isThere(path.join(own, file)))) continue
+              const differs = yield* reads.differsFrom(own, defaultBranch, file)
+              return differs === null ? null : { file, same: !differs }
+            }
+            return null
+          })
+
+          const lastReady = record.owned
+            .flatMap((owned) =>
+              owned.prepared?.state === "ready" && owned.prepared.endedAt !== null
+                ? [
+                    {
+                      readyInMs: owned.prepared.endedAt - owned.prepared.startedAt,
+                      at: owned.prepared.endedAt,
+                    },
+                  ]
+                : [],
+            )
+            .toSorted((a, b) => b.at - a.at)[0]
+
+          return {
+            workspace: id,
+            groups: groups.slice(0, PREVIEW_GROUPS_AT_MOST),
+            more: Math.max(0, groups.length - PREVIEW_GROUPS_AT_MOST),
+            truncated,
+            noClone,
+            lockfile,
+            suggestedSetup: null,
+            last: lastReady ?? null,
+            readAt: yield* Clock.currentTimeMillis,
+          } satisfies RecipePreview
+        }),
+      )
+
+      return WorktreePreparation.of({ prepare, preview })
     }),
   )
 }

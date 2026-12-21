@@ -4,6 +4,7 @@ import {
   changedCopiesOf,
   FILES_AT_MOST,
   FOLDERS_AT_MOST,
+  groupsOf,
   type IgnoredEntry,
   isMine,
   listOf,
@@ -59,6 +60,70 @@ describe("what git ignores in the main checkout", () => {
     assert.deepStrictEqual(
       offered(entries, [".claude/worktrees", "state/home"]).map((entry) => entry.path),
       ["node_modules", ".env"],
+    )
+  })
+
+  it("keeps only the deepest of the folders git lists beside what they hold", () => {
+    const entries = [
+      folder("packages"),
+      folder("packages/a"),
+      folder("packages/a/node_modules"),
+      folder("apps/web"),
+      file("packages/.env"),
+    ]
+    assert.deepStrictEqual(
+      offered(entries, []).map((entry) => entry.path),
+      ["packages/a/node_modules", "apps/web", "packages/.env"],
+    )
+  })
+})
+
+describe("grouping what git ignores by name", () => {
+  const entries = [
+    folder("dist"),
+    folder("node_modules"),
+    folder("packages/a/node_modules"),
+    folder("packages/b/node_modules"),
+    file(".env.local"),
+    file("apps/web/.env.local"),
+    folder("coverage"),
+    folder("a/b/c/node_modules"),
+  ]
+  const group = (taken: ReadonlyArray<string>) =>
+    groupsOf(entries, (name) => taken.includes(name)).map(
+      (it) => [it.name, it.files, it.folders] as const,
+    )
+
+  it("counts files and folders by the last part of the path", () => {
+    assert.deepStrictEqual(group(["node_modules", ".env.local"]), [
+      ["node_modules", 0, 4],
+      [".env.local", 2, 0],
+      ["coverage", 0, 1],
+      ["dist", 0, 1],
+    ])
+  })
+
+  it("puts the taken ones first, then the most numerous, then by name", () => {
+    assert.deepStrictEqual(
+      group(["dist"]).map(([name]) => name),
+      ["dist", "node_modules", ".env.local", "coverage"],
+    )
+  })
+
+  it("keeps up to three paths as examples, in the order git gave them", () => {
+    const found = groupsOf(entries, () => false).find((it) => it.name === "node_modules")
+    assert.deepStrictEqual(found?.examples, [
+      "node_modules",
+      "packages/a/node_modules",
+      "packages/b/node_modules",
+    ])
+  })
+
+  it("leaves out a name the contract cannot hold", () => {
+    const long = "x".repeat(256)
+    assert.deepStrictEqual(
+      groupsOf([file(long), file("ok")], () => false).map((it) => it.name),
+      ["ok"],
     )
   })
 })

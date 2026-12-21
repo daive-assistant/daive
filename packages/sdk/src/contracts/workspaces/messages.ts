@@ -24,6 +24,24 @@ export const WorkspacesMessages = defineMessages("core.workspaces", {
     templateWithoutName: "The branch template must hold {name}, {name|lower} or {name|slug}.",
     branchInvalid: (p: { branch: string }) => `“${p.branch}” is not a valid branch name.`,
     policyRefused: "These worktree settings do not fit.",
+    recipeRefused: "This recipe does not fit.",
+    "recipe.name": "A name holds no slash and at most 255 characters.",
+    "recipe.choiceTwice": (p: { name: string }) => `${p.name} is chosen twice.`,
+    "recipe.choicesTooMany": (p: { max: number }) => `At most ${p.max} choices.`,
+    "recipe.envTooMany": (p: { max: number }) => `At most ${p.max} variables.`,
+    "recipe.envTwice": (p: { name: string }) => `${p.name} is set twice.`,
+    "recipe.envReserved": (p: { name: string }) =>
+      `${p.name} is Daive's own, or one its programs need as they are: it cannot be set here.`,
+    "recipe.envValue": (p: { max: number }) =>
+      `A value is one line of at most ${p.max} characters.`,
+    "recipe.envTemplate": (p: { template: string; ports: number }, f: Formatters) =>
+      `${p.template} asks for a port this worktree does not have: it has ${f.plural(p.ports, {
+        zero: "none",
+        one: "1",
+        other: `${p.ports}`,
+      })}.`,
+    "recipe.setupLine": (p: { max: number }) =>
+      `The setup command is one line of at most ${p.max} characters.`,
     worktreeMissing: (p: { branch: string }) =>
       `No worktree of this workspace is on the branch ${p.branch}.`,
     worktreeGone: (p: { branch: string }) => `The folder of the worktree ${p.branch} is gone.`,

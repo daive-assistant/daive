@@ -1,4 +1,5 @@
 import type { FolderListing, Session, Workspace, Worktree } from "@daive/sdk/contracts"
+import { DEFAULT_WORKTREE_RECIPE } from "@daive/sdk/contracts"
 import { describe, expect, it } from "vitest"
 import {
   branchOfRoute,
@@ -41,6 +42,7 @@ const workspace: Workspace = {
   defaultBranch: "main",
   available: true,
   worktrees: { root: ".claude/worktrees", branch: "{name}" },
+  recipe: DEFAULT_WORKTREE_RECIPE,
   addedAt: 0,
 }
 
