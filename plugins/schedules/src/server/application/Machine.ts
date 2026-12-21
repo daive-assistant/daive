@@ -5,16 +5,16 @@ import {
   Effect,
   FileSystem,
   Layer,
-  Path,
+  Option,
   Schema,
   Semaphore,
-  Stream,
+  type Stream,
   SubscriptionRef,
 } from "effect"
 import { type Here, MACHINE_FILE, MACHINE_FILE_NAME, MachineFile } from "../../shared/machine.ts"
 
-/** How often its folder is looked for while it is not there, and a watcher that stopped started again. */
-const FOLDER_POLL = "1 second"
+/** How often its file is looked at for a write by another hand. */
+const LOOK_EVERY = "1 second"
 
 const decodeMachine = Schema.decodeUnknownEffect(Schema.fromJsonString(MachineFile))
 
@@ -45,7 +45,6 @@ export class Machine extends Context.Service<
     Effect.gen(function* () {
       const files = yield* PluginFiles
       const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
       const file = yield* files.file(MACHINE_FILE_NAME, MACHINE_FILE)
       const state = yield* SubscriptionRef.make<Known>((yield* file.read).schedules)
       const lock = yield* Semaphore.make(1)
@@ -73,21 +72,22 @@ export class Machine extends Context.Service<
           yield* SubscriptionRef.set(state, read.schedules)
         }).pipe(Effect.ignore),
       )
-      // Its folder may not be there before the first write: looked for again, then watched.
-      const folder = path.dirname(file.path)
-      const watchOnce = Effect.gen(function* () {
-        if (yield* fs.exists(folder).pipe(Effect.orElseSucceed(() => false))) {
-          yield* readAgain
-          yield* fs.watch(folder).pipe(
-            Stream.filter((event) => path.basename(event.path) === MACHINE_FILE_NAME),
-            Stream.debounce("150 millis"),
-            Stream.runForEach(() => readAgain),
-            Effect.catchCause(() => Effect.void),
-          )
-        }
-        yield* Effect.sleep(FOLDER_POLL)
-      })
-      yield* Effect.forever(watchOnce).pipe(Effect.forkScoped)
+      // Looked at every second: read again when its time or its size moved. A watcher would miss
+      // a file written between the first look and its start, and a write it saw half done.
+      const seen = yield* SubscriptionRef.make<string | null>(null)
+      const lookAgain = Effect.gen(function* () {
+        const info = yield* fs.stat(file.path)
+        const mark = `${info.mtime.pipe(
+          Option.map((at) => at.getTime()),
+          Option.getOrElse(() => 0),
+        )}:${info.size}`
+        if (mark === (yield* SubscriptionRef.get(seen))) return
+        yield* SubscriptionRef.set(seen, mark)
+        yield* readAgain
+      }).pipe(Effect.ignore)
+      yield* Effect.forever(Effect.andThen(lookAgain, Effect.sleep(LOOK_EVERY))).pipe(
+        Effect.forkScoped,
+      )
 
       const set = Effect.fn("schedules.Machine.set")(function* (name: string, here: Here) {
         yield* change((known) => ({ ...known, [name]: here }))
