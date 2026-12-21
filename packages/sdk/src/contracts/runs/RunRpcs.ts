@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
+import { TryOutput } from "../checks/Check.ts"
 import { CheckFreshness, RunChecksEvent } from "../checks/RunChecks.ts"
 import { LaunchRefused, LaunchRequest } from "../launch/Launch.ts"
 import { RunStart } from "../queue/QueueRpcs.ts"
@@ -95,6 +96,20 @@ export class RunRpcs extends RpcGroup.make(
     payload: { run: Schema.String },
     success: CheckFreshness,
     error: Refused,
+  }),
+  /**
+   * "Try it": `command` run once in `path`, a folder of the workspace `workspace` (its own, below
+   * it, or one of its worktrees; relative to the workspace's folder when not absolute), as a
+   * check of a run is run (`ShellCommands`: my own shell, my rights, no secret of the vault in its
+   * environment), at most as long as a check may. Sends what it printed so far as it prints
+   * (`end` `null`), then once more when it ended. Closing the stream stops the command and its
+   * process group. Nothing is kept, nothing is approved: it is my own gesture, with no run.
+   */
+  Rpc.make("TryCommand", {
+    payload: { workspace: Schema.String, path: Schema.String, command: Schema.String },
+    success: TryOutput,
+    error: Refused,
+    stream: true,
   }),
   /**
    * Final: the run ends `cancelled`. For a run whose kind has a path of its own for that, and that
