@@ -237,3 +237,58 @@ describe("EventKinds", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
+
+describe("Events.since", () => {
+  it.live("reads every kept day's file for the names asked, and says where the days start", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "daive-events-" })
+      // A day three days ago, written before this Daive starts: one of the name, one of another,
+      // and a broken line.
+      const old = Date.now() - 3 * 86_400_000
+      const day = new Date(old).toISOString().slice(0, 10).replaceAll("-", "")
+      const line = (name: string, at: number) =>
+        JSON.stringify({
+          id: `ev-${at.toString(36)}-abcdefgh`,
+          name,
+          at,
+          source: { owner: "forge" },
+          data: { sha: "old" },
+          trust: "own",
+        })
+      yield* fs.makeDirectory(join(directory, EVENTS_FOLDER), { recursive: true })
+      yield* fs.writeFileString(
+        join(directory, EVENTS_FOLDER, `${day}.jsonl`),
+        `${line("forge.merge_request.pipelineFailed", old)}\n${line("forge.view.read", old + 1)}\n{"name":"forge.merge_request.pipelineFailed",\n`,
+      )
+      yield* withEvents(
+        directory,
+        Effect.gen(function* () {
+          const events = yield* Events
+          yield* events.dispatch(failed())
+          yield* events.dispatch(failed({ name: "forge.view.read", data: {}, entity: undefined }))
+          const week = yield* events.since(Date.now() - 7 * 86_400_000, [
+            "forge.merge_request.pipelineFailed",
+          ])
+          assert.deepStrictEqual(
+            week.events.map((one) => one.data.sha),
+            ["old", "abc123"],
+          )
+          assert.strictEqual(
+            week.keptFrom,
+            Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8))),
+          )
+          const hour = yield* events.since(Date.now() - 3_600_000, [
+            "forge.merge_request.pipelineFailed",
+            "forge.view.read",
+          ])
+          assert.deepStrictEqual(
+            hour.events.map((one) => one.name),
+            ["forge.merge_request.pipelineFailed", "forge.view.read"],
+          )
+          assert.deepStrictEqual((yield* events.since(0, [])).events, [])
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})

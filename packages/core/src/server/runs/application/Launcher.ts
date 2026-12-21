@@ -1628,7 +1628,10 @@ export class Launcher extends Context.Service<
       const draft = (made: Made, held: ReadonlyMap<string, Run>, now: number) =>
         Effect.gen(function* () {
           const { request, by, launchable } = made
-          const id = by._tag === "Rule" ? ruleRunIdOf(by.rule, by.event) : `run-${randomUUID()}`
+          // A dry run I launch on an event a rule fired on, or may fire on ("Dry run on this"), is
+          // never the run of its firing: a firing of that event finds its own, never mine.
+          const ofFiring = by._tag === "Rule" && !(by.released === true && request.shadow === true)
+          const id = ofFiring ? ruleRunIdOf(by.rule, by.event) : `run-${randomUUID()}`
           const again = held.get(id)
           if (again !== undefined) return { _tag: "Again", run: again } as const
           // A dry run I asked for, or a step of one: only of a kind that says it can.

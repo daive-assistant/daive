@@ -1551,3 +1551,69 @@ describe("a rule that starts as a dry run", () => {
     ),
   )
 })
+
+describe("Last 7 days, and Dry run on this", () => {
+  it.live("replays a rule I write on the events kept, and runs it dry on one of them as mine", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        yield* registerDry(() => Effect.void)
+        yield* setGuardrails({ perRuleDay: 2 })
+        const client = yield* RpcTest.makeClient(TriggerRpcs)
+        // Before the rule exists: nothing fires, but the replay sees them.
+        const first = yield* ping(issue(1))
+        yield* ping(issue(1))
+        yield* ping(issue(2))
+        yield* ping(issue(3), {}, { byDaive: true })
+        yield* ping(issue(4), {}, { shadow: true })
+        const replayed = yield* client.ListBacktest({ spec: rule() })
+        assert.deepStrictEqual([replayed.started, replayed.capped], [2, 1])
+        assert.isNotNull(replayed.firstCap)
+        assert.deepStrictEqual(
+          replayed.moments.map((one) => [one.target?.id, one.capped]),
+          [
+            ["2", true],
+            ["1", false],
+            ["1", false],
+          ],
+        )
+        assert.deepStrictEqual(
+          replayed.targets.map((one) => [one.target.id, one.count]),
+          [["1", 2]],
+        )
+        // Nothing was launched, nothing kept.
+        assert.deepStrictEqual(yield* (yield* Rules).firings, [])
+        const other = yield* client.ListBacktest({ spec: rule({ on: ["custom.other"] }) })
+        assert.deepStrictEqual([other.started, other.moments.length], [0, 0])
+
+        // Saved, it asks first: its firing of a new event waits, its run of the rule and event.
+        yield* client.SaveRule({ rule: rule() })
+        const event = yield* ping(issue(5))
+        const waits = yield* firingOf(event, "r-1", "core")
+        assert.strictEqual(waits.run, ruleRunIdOf("core/r-1", event))
+
+        // Dry run on this: mine, a dry run, never the run of a firing, and no firing kept.
+        const before = (yield* (yield* Rules).firings).length
+        const dry = yield* client.DryRunOn({ owner: "core", rule: "r-1", event })
+        assert.notStrictEqual(dry.run, waits.run)
+        const ran = yield* succeeded(dry.run)
+        assert.deepStrictEqual([ran.grant.shadow, ran.grant.behind], [true, "me"])
+        assert.strictEqual((yield* (yield* Rules).firings).length, before)
+        // An event before the rule existed, too; neither counts among its own dry runs.
+        const past = yield* client.DryRunOn({ owner: "core", rule: "r-1", event: first })
+        yield* succeeded(past.run)
+        const listed = yield* client.ListDryRuns({ owner: "core", rule: "r-1" })
+        assert.strictEqual(listed.total, 0)
+
+        // What is gone is refused, with why.
+        const gone = yield* client
+          .DryRunOn({ owner: "core", rule: "r-1", event: "ev-nope-1" })
+          .pipe(Effect.flip)
+        assert.strictEqual(keyOf(gone.message), "core.triggers.note.eventGone")
+        const noRule = yield* client
+          .DryRunOn({ owner: "core", rule: "nope", event })
+          .pipe(Effect.flip)
+        assert.strictEqual(keyOf(noRule.message), "core.triggers.release.ruleGone")
+      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+    ),
+  )
+})

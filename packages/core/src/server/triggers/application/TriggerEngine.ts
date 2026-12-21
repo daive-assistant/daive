@@ -2,6 +2,8 @@ import {
   type AloneSight,
   aloneHeldUntil,
   aloneSightOf,
+  BACKTEST_DAYS,
+  type Backtest,
   CLOCK_DUE_EVENT,
   ClockMessages,
   cursorOf,
@@ -12,9 +14,10 @@ import {
   type Firing,
   firingIdOf,
   isRunUnderWay,
-  type LaunchRefused,
+  LaunchRefused,
   Refused,
   type Rule,
+  type RuleSpec,
   type RuleStanding,
   type Run,
   type RunSummary,
@@ -53,6 +56,7 @@ import {
   triggerKeyOf,
 } from "../../runs/index.ts"
 import { Preferences } from "../../settings/index.ts"
+import { backtestOf } from "../domain/backtest.ts"
 import {
   dryRunsDue,
   dryRunsOfRule,
@@ -75,6 +79,8 @@ import {
 } from "../domain/rules.ts"
 import { ActionsNow } from "../ports/ActionsNow.ts"
 import { Rules } from "./Rules.ts"
+
+const DAY = 86_400_000
 
 /** The calendar day of a moment, in the machine's time zone: the cap of a day counts by it. */
 const dayOf = (at: number): string => calendarDayOf(at)
@@ -138,6 +144,20 @@ export class TriggerEngine extends Context.Service<
      * become dry runs, which my go-ahead launches so. Refused when it is gone.
      */
     readonly dryRunAgain: (owner: string, rule: string) => Effect.Effect<void, Refused>
+    /**
+     * What `spec`, as I write it, would have done on the events kept of the last `BACKTEST_DAYS`
+     * days: nothing launched, nothing kept.
+     */
+    readonly backtest: (spec: RuleSpec) => Effect.Effect<Backtest>
+    /**
+     * A dry run of the rule `rule` of `owner` on the kept event `event`, mine ("Dry run on this"):
+     * no firing kept, its run never one of the rule's own. Refused with why.
+     */
+    readonly dryRunOn: (
+      owner: string,
+      rule: string,
+      event: string,
+    ) => Effect.Effect<Run, LaunchRefused>
   }
 >()("@daive/core/server/triggers/TriggerEngine") {
   static readonly layer = Layer.effect(
@@ -726,5 +746,50 @@ const make = Effect.gen(function* () {
     yield* Effect.forEach(waiting, (run) => launcher.dryRunQueued(run.id), { discard: true })
   })
 
-  return TriggerEngine.of({ launchFor, resumeFor, forget, withdraw, dryRuns, dryRunAgain })
+  const backtest = Effect.fn("triggers.TriggerEngine.backtest")(function* (spec: RuleSpec) {
+    const now = yield* Clock.currentTimeMillis
+    const asked = now - BACKTEST_DAYS * DAY
+    const kept = yield* events.since(asked, spec.schedule === undefined ? spec.on : [])
+    const guard = (yield* preferences.get).automations
+    return backtestOf(spec, kept.events, {
+      from: Math.max(asked, kept.keptFrom),
+      cut: kept.keptFrom > asked,
+      guard,
+      dayOf,
+    })
+  })
+
+  const dryRunOn = Effect.fn("triggers.TriggerEngine.dryRunOn")(function* (
+    owner: string,
+    id: string,
+    eventId: string,
+  ) {
+    const refused = (message: Text) => new LaunchRefused({ needs: [], message })
+    const rule = ruleIn(yield* rules.list, owner, id)
+    if (rule === undefined) return yield* refused(TriggersMessages.text("release.ruleGone"))
+    const event = yield* events.get(eventId)
+    if (event === undefined) return yield* refused(TriggersMessages.text("note.eventGone"))
+    const target = event.entity ?? null
+    // Mine, a dry run, and no firing: the rule's own firing of this event, if it comes, is apart.
+    return yield* launcher.launchByRule(rule, {
+      event: event.id,
+      depth: (event.scope?.depth ?? 0) + 1,
+      target,
+      workspace: yield* workspaceOf(rule, event, target),
+      outside: event.trust === "outside",
+      released: true,
+      shadow: true,
+    })
+  })
+
+  return TriggerEngine.of({
+    launchFor,
+    resumeFor,
+    forget,
+    withdraw,
+    dryRuns,
+    dryRunAgain,
+    backtest,
+    dryRunOn,
+  })
 })

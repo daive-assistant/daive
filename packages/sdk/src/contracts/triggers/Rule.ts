@@ -260,26 +260,42 @@ type EventOfRule = Pick<DaiveEvent, "name" | "at" | "data" | "scope">
 const holds = (conditions: Readonly<Record<string, RuleScalar>>, event: EventOfRule): boolean =>
   Object.entries(conditions).every(([field, value]) => event.data[field] === value)
 
+/** Whether an event is one no rule fires on, whatever it says: what Daive or a dry run made happen. */
+const madeByDaive = (event: EventOfRule): boolean =>
+  // What a dry run made happen fires nothing: a dry run that started a real one is no dry run.
+  event.scope?.byDaive === true || event.scope?.shadow === true
+
 /**
- * Whether `rule` fires on `event`: enabled, one of its events, from its `since`, its `where` and
- * the conditions it holds that event's name to (`whereOn`) held. Never on what Daive itself made
- * happen (`scope.byDaive`: its own write read back from the service), so that no rule fires on
- * what a run of Daive just did outside; nor on what a dry run made happen (`scope.shadow`). A rule that starts at a time fires only on its own due
- * times (`core.clock.due` whose `data.rule` is its key); a rule on events never on one.
+ * Whether a rule on events written as `spec` would fire on `event`, whether it is enabled or not
+ * and whenever it was saved: one of its events, its `where` and the conditions it holds that
+ * event's name to (`whereOn`) held. Never on what Daive itself made happen (`scope.byDaive`: its
+ * own write read back from the service), so that no rule fires on what a run of Daive just did
+ * outside; nor on what a dry run made happen (`scope.shadow`). A rule that starts at a time never
+ * fires on an event (its due times are its own): what the engine reads and the editor's replay
+ * ("Last 7 days") share.
+ */
+export const wouldMatch = (
+  spec: Pick<RuleSpec, "on" | "where" | "whereOn" | "schedule">,
+  event: EventOfRule,
+): boolean =>
+  !madeByDaive(event) &&
+  spec.schedule === undefined &&
+  event.name !== CLOCK_DUE_EVENT &&
+  spec.on.includes(event.name) &&
+  holds(spec.where, event) &&
+  holds(spec.whereOn?.[event.name] ?? {}, event)
+
+/**
+ * Whether `rule` fires on `event`: enabled, from its `since`, and as `wouldMatch` says. A rule
+ * that starts at a time fires only on its own due times (`core.clock.due` whose `data.rule` is its
+ * key), never on what Daive or a dry run made happen either.
  */
 export const ruleMatches = (rule: Rule, event: EventOfRule): boolean => {
-  if (!rule.enabled || event.scope?.byDaive === true || event.at < rule.since) return false
-  // What a dry run made happen fires nothing: a dry run that started a real one is no dry run.
-  if (event.scope?.shadow === true) return false
+  if (!rule.enabled || event.at < rule.since) return false
   if (event.name === CLOCK_DUE_EVENT) {
-    return rule.schedule !== undefined && event.data.rule === ruleKeyOf(rule)
+    return !madeByDaive(event) && rule.schedule !== undefined && event.data.rule === ruleKeyOf(rule)
   }
-  return (
-    rule.schedule === undefined &&
-    rule.on.includes(event.name) &&
-    holds(rule.where, event) &&
-    holds(rule.whereOn?.[event.name] ?? {}, event)
-  )
+  return wouldMatch(rule, event)
 }
 
 /** What the Automations page shows: every rule, and the latest firings, the newest first. */
