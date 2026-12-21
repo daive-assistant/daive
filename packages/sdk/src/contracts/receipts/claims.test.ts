@@ -1,6 +1,16 @@
 import { assert, describe, it } from "@effect/vitest"
+import {
+  SessionEntry,
+  type SessionEvent,
+  ToolResult,
+  ToolUse,
+  TurnFinished,
+  UserMessage,
+} from "../sessions/Session.ts"
+import { receiptsOf } from "./book.ts"
+import { VOCABULARY_ONLY } from "./checks.ts"
 import { claimOf, claimsTestsPass } from "./claims.ts"
-import type { ReceiptSignal } from "./Receipt.ts"
+import type { Receipt, ReceiptSignal } from "./Receipt.ts"
 
 /** Endings of answers that say tests pass, as Claude writes them. */
 const CLAIMS: ReadonlyArray<string> = [
@@ -113,24 +123,76 @@ describe("claimsTestsPass", () => {
   })
 })
 
+type Step = readonly [tool: string, input: unknown, text: string, isError: boolean]
+
+/** The receipt of one turn: `steps`, then Claude's end, as the book reads it. */
+const turn = (...steps: ReadonlyArray<Step>) => {
+  const entries: Array<SessionEntry> = []
+  const push = (event: SessionEvent) =>
+    entries.push(new SessionEntry({ seq: entries.length, at: 1_000 + entries.length, event }))
+  push(new UserMessage({ text: "go" }))
+  for (const [tool, input, text, isError] of steps) {
+    const id = `t${entries.length}`
+    push(new ToolUse({ id, tool, input }))
+    push(new ToolResult({ id, isError, text }))
+  }
+  push(new TurnFinished({ error: null, costUsd: null, durationMs: 1000 }))
+  const [receipt] = receiptsOf(entries, [0], { folder: "/work", known: VOCABULARY_ONLY })
+  if (receipt === undefined) throw new Error("no receipt")
+  return receipt
+}
+
+const bash = (command: string, text = "ok", isError = false): Step => [
+  "Bash",
+  { command },
+  text,
+  isError,
+]
+const edit: Step = ["Edit", { file_path: "src/a.ts" }, "ok", false]
+const testsPassed = bash("pnpm test")
+const testsFailed = bash("pnpm test", "Exit code 1\n2 failed", true)
+const subagent: Step = ["Agent", { description: "polish" }, "done", false]
+
 describe("claimOf", () => {
   const said = "Fixed. All tests pass."
 
-  it("puts the claim beside a conversation without a passing check after its last edit", () => {
-    for (const signal of ["stale", "failed", "unchecked", "unclear"] as const) {
-      assert.strictEqual(claimOf(said, signal), "testsPass", signal)
+  it("puts the claim beside a conversation without a passing test after its last edit", () => {
+    const cases: ReadonlyArray<readonly [ReceiptSignal, Receipt]> = [
+      ["stale", turn(testsPassed, edit)],
+      ["unchecked", turn(edit, bash("git status"))],
+      ["failed", turn(edit, testsFailed)],
+      ["failed", turn(edit, bash("pnpm lint"), testsFailed)],
+      ["unclear", turn(edit, bash("pnpm test | tail -5"))],
+    ]
+    for (const [signal, receipt] of cases) {
+      assert.strictEqual(receipt.signal, signal)
+      assert.strictEqual(claimOf(said, receipt), "testsPass", signal)
     }
   })
 
-  it("says nothing when the fact agrees, or when there is nothing to check", () => {
-    for (const signal of ["fresh", "quiet"] as const satisfies ReadonlyArray<ReceiptSignal>) {
-      assert.isNull(claimOf(said, signal), signal)
+  it("says nothing when a test passed after the last edit, whatever came after it", () => {
+    const cases: ReadonlyArray<readonly [ReceiptSignal, Receipt]> = [
+      ["fresh", turn(edit, testsPassed)],
+      ["failed", turn(edit, testsPassed, bash("pnpm lint", "Exit code 1\n2 problems", true))],
+      ["unclear", turn(edit, testsPassed, bash("pnpm lint | tail -5"))],
+      ["unclear", turn(edit, testsPassed, subagent)],
+    ]
+    for (const [signal, receipt] of cases) {
+      assert.strictEqual(receipt.signal, signal)
+      assert.isNull(claimOf(said, receipt), signal)
     }
+  })
+
+  it("says nothing when there is nothing to check", () => {
+    const quiet = turn(bash("git status"))
+    assert.strictEqual(quiet.signal, "quiet")
+    assert.isNull(claimOf(said, quiet))
   })
 
   it("says nothing without a text, or of a text that claims nothing", () => {
-    assert.isNull(claimOf(null, "stale"))
-    assert.isNull(claimOf("Fixed the rounding.", "stale"))
-    assert.isNull(claimOf("The tests should pass now.", "stale"))
+    const stale = turn(testsPassed, edit)
+    assert.isNull(claimOf(null, stale))
+    assert.isNull(claimOf("Fixed the rounding.", stale))
+    assert.isNull(claimOf("The tests should pass now.", stale))
   })
 })

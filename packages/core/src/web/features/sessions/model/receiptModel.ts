@@ -161,7 +161,7 @@ export const lastTextOf = (turn: Turn): string | null => {
  * after the last edit`. The fact beside the sentence; I conclude.
  */
 export const claimPartsOf = (receipt: Receipt, lastText: string | null): ReadonlyArray<Text> =>
-  claimOf(lastText, receipt.signal) === "testsPass" ? [t("claimTestsPass"), t("claimUnbacked")] : []
+  claimOf(lastText, receipt) === "testsPass" ? [t("claimTestsPass"), t("claimUnbacked")] : []
 
 /** Why an outcome is unclear, in a sentence. */
 export const unclearReasonOf = (command: ReceiptCommand): Text | null => {
