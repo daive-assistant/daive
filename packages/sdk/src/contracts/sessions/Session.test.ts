@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { ME_GRANT } from "../launch/Grant.ts"
 import { literal } from "../values/Text.ts"
 import {
+  PermissionRequest,
   requestKindOf,
   resultJsonSchemaOf,
   SESSION_DEFAULTS,
@@ -132,6 +133,32 @@ describe("sessionSummaryOf", () => {
 
   it("has no pause when the session has none", () => {
     assert.isFalse("pause" in sessionSummaryOf(sessionWith()))
+  })
+
+  it("tells a write that waits for my yes from a permission, and nothing of it", () => {
+    const request = (preview: PermissionRequest["preview"]) =>
+      new PermissionRequest({
+        id: "t1",
+        tool: "mcp__daive__post",
+        input: { body: "LGTM" },
+        title: null,
+        reason: null,
+        preview,
+      })
+    const waiting = (one: PermissionRequest) =>
+      sessionSummaryOf(new Session({ ...sessionWith(), status: "waiting", pending: [one] }))
+    const preview = {
+      operation: "test.post_note",
+      label: literal("Post a note"),
+      target: null,
+      text: "LGTM",
+      facts: [],
+    }
+    const write = waiting(request(preview))
+    assert.isTrue(write.confirm)
+    assert.deepStrictEqual(write.waitingFor, { _tag: "permission", tool: "mcp__daive__post" })
+    assert.isFalse("pending" in write)
+    assert.isFalse("confirm" in waiting(request(null)))
   })
 })
 

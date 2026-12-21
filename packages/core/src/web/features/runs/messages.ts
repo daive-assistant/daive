@@ -324,6 +324,17 @@ export const RunsWebMessages = defineMessages("web.runs", {
       f.plural(p.n, { one: "1 turn", other: `${f.number(p.n)} turns` }),
     activityRunning: "Running",
     activityWaiting: "Waiting for me",
+    activityWorking: (p: { n: number }, f: Formatters) =>
+      f.plural(p.n, {
+        one: "1 session working",
+        other: `${f.number(p.n)} sessions working`,
+      }),
+    activityPermission: "Waiting for my approval",
+    activityQuestion: "Waiting for my answer",
+    activityPlan: "Waiting for my review of a plan",
+    activityConfirm: "Waiting for my yes",
+    activityGoAhead: "Waiting for my go-ahead",
+    activityHeld: "Held in the queue",
     ranHere: "What ran here",
     ranHereEmpty: "Nothing ran here yet.",
     guess: "guessed",

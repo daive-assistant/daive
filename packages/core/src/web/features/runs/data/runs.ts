@@ -1,13 +1,19 @@
 import {
+  type ActivitySession,
   activityOf,
+  admit,
+  type HoldReason,
   type LogChunk,
   RunSummary,
+  sessionSummaryOf,
   type TargetActivity,
   type TargetRef,
   targetKey,
 } from "@daive/sdk/contracts"
+import { serverNow } from "@daive/sdk/ui"
 import {
   DaiveClient,
+  heldSessionsAtom,
   keepById,
   type NavBadge,
   reconnecting,
@@ -19,6 +25,7 @@ import {
 import { Effect, Stream } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
 import { badgeOf, progressOf, type RunProgress } from "../model/runsModel.ts"
+import { queueAtom } from "./queue.ts"
 
 /** How many runs the lists follow. */
 export const RUNS_FOLLOWED = 500
@@ -81,20 +88,64 @@ export const sessionRunsAtom = Atom.family((session: string) =>
   ),
 )
 
-/** What Daive does on each target now, by `targetKey`: the two subscriptions above, merged. */
-export const activityAtom = Atom.make((get): ReadonlyMap<string, TargetActivity> => {
-  const busy = get(busyRunsAtom)
-  const waiting = get(waitingRunsAtom)
-  const runs = [
-    ...(AsyncResult.isSuccess(busy) ? busy.value : []),
-    ...(AsyncResult.isSuccess(waiting) ? waiting.value : []),
-  ]
-  return activityOf([...new Map(runs.map((run) => [run.id, run])).values()])
+const sameSessions = (a: ReadonlyArray<ActivitySession>, b: ReadonlyArray<ActivitySession>) =>
+  a.length === b.length &&
+  a.every((one, index) => {
+    const other = b[index]
+    return (
+      other !== undefined &&
+      one.id === other.id &&
+      one.run === other.run &&
+      one.status === other.status &&
+      one.waitingFor?._tag === other.waitingFor?._tag &&
+      one.confirm === other.confirm &&
+      one.createdAt === other.createdAt
+    )
+  })
+
+/**
+ * The sessions a run opened that work or wait, as their rows show them (`SessionSummary`): changed
+ * only when one of them starts, stops or waits on something else, not at each word Claude writes.
+ */
+const runSessionsAtom = Atom.make((get): ReadonlyArray<ActivitySession> => {
+  const sessions = get(heldSessionsAtom)
+  if (!AsyncResult.isSuccess(sessions)) return []
+  return sessions.value
+    .filter((one) => one.run !== null && (one.status === "running" || one.status === "waiting"))
+    .map(sessionSummaryOf)
+}).pipe(Atom.withEquality(sameSessions))
+
+/** Why each queued run waits, as the queue's page reads it (`admit`), played when the queue moves. */
+const heldReasonsAtom = Atom.make((get): ReadonlyMap<string, ReadonlyArray<HoldReason>> => {
+  const queue = get(queueAtom)
+  return AsyncResult.isSuccess(queue) ? admit(queue.value.state, serverNow()).held : new Map()
 })
+
+/**
+ * What Daive does on each target now, by `targetKey`: the runs under way and those that wait for me,
+ * the latest runs (the run of a session ended once its first message left: its live session keeps
+ * its target busy), the sessions those runs opened, and why the queue holds a run.
+ */
+export const activityAtom = Atom.make((get): ReadonlyMap<string, TargetActivity> => {
+  const runs = [get(runsAtom), get(busyRunsAtom), get(waitingRunsAtom)].flatMap((result) =>
+    AsyncResult.isSuccess(result) ? result.value : [],
+  )
+  const latest = new Map<string, RunSummary>()
+  for (const run of runs) {
+    const known = latest.get(run.id)
+    if (known === undefined || known.updatedAt < run.updatedAt) latest.set(run.id, run)
+  }
+  return activityOf([...latest.values()], get(runSessionsAtom), get(heldReasonsAtom))
+})
+
+const sameActivity = (a: TargetActivity | undefined, b: TargetActivity | undefined) =>
+  a === b || (a !== undefined && b !== undefined && JSON.stringify(a) === JSON.stringify(b))
 
 /** What Daive does on one target now; `undefined` when nothing runs on it. */
 export const targetActivityAtom = Atom.family((key: string) =>
-  Atom.make((get): TargetActivity | undefined => get(activityAtom).get(key)),
+  Atom.make((get): TargetActivity | undefined => get(activityAtom).get(key)).pipe(
+    Atom.withEquality(sameActivity),
+  ),
 )
 
 /** The key of `targetActivityAtom` for a target. */

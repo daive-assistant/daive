@@ -567,6 +567,11 @@ export const SessionSummary = Schema.Struct({
   status: SessionStatus,
   /** What the first request that waits asks of me (`requestWaitOf`); `null` when none waits. */
   waitingFor: Schema.NullOr(RequestWaitSchema),
+  /**
+   * The request it waits on is a write whose card shows exactly what a yes does (`requestKindOf`
+   * gives `confirm`); absent otherwise.
+   */
+  confirm: Schema.optionalKey(Schema.Boolean),
   workspace: Schema.NullOr(WorkspaceId),
   worktree: Schema.NullOr(WorktreeLink),
   cwd: Schema.String,
@@ -595,6 +600,7 @@ export const sessionSummaryOf = (session: Session): SessionSummary => {
     title: session.title,
     status: session.status,
     waitingFor: waiting === undefined ? null : requestWaitOf(waiting),
+    ...(waiting !== undefined && requestKindOf(waiting) === "confirm" ? { confirm: true } : {}),
     workspace: session.workspace,
     worktree: session.worktree,
     cwd: session.cwd,
