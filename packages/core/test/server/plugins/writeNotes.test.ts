@@ -42,12 +42,20 @@ const sourceOf = (directory: string): PluginSource => ({
 
 const helloOf = () => defineServerPlugin(definePlugin(ID, {}), { layer: Layer.empty })
 
-/** Writes a file of the plugin's server side, then ends. */
-const WRITES = conversation("writes", {
-  turns: [
-    [step.writeFile("plugins/hello/src/server/x.ts", "export const x = 2\n"), step.say("Done.")],
-  ],
-})
+/** Writes `file` of the plugin, then ends. */
+const writesOf = (name: string, file: string) =>
+  conversation(name, {
+    turns: [[step.writeFile(`plugins/hello/${file}`, "export const x = 2\n"), step.say("Done.")]],
+  })
+
+const WRITES = writesOf("writes", "src/server/x.ts")
+
+/** Files of the plugin that no server runs: the command reloads nothing for them. */
+const OUTSIDE = [
+  writesOf("writes-web", "src/web/x.ts"),
+  writesOf("writes-test", "test/helper.ts"),
+  writesOf("writes-installed", "node_modules/dep/index.ts"),
+]
 
 /**
  * Runs `body` with the folder of a project whose plugin `hello` lies on disk, on an app that
@@ -75,7 +83,7 @@ const withProject = <A, E, R>(
       Effect.provide(
         TestApp({
           plugins: [source],
-          conversations: [WRITES],
+          conversations: [WRITES, ...OUTSIDE],
           loader: MemoryPluginLoader.layer(modules),
           ...(watched ? { dev: DevChannel.layerTest(asked, told) } : {}),
         }),
@@ -83,8 +91,16 @@ const withProject = <A, E, R>(
     )
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
-/** Plays `writes` in a session of `root`: the result of its write, and how long the turn took. */
-const playWrites = (root: string, whileWriting: Effect.Effect<void, never, Plugins>) =>
+/**
+ * Plays the conversation `name` (`writes` by default) in a session of `root`: the result of its
+ * write, and how long the turn took.
+ */
+const playWrites = (
+  root: string,
+  whileWriting: Effect.Effect<void, never, Plugins>,
+  name = "writes",
+  file = "src/server/x.ts",
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const client = yield* coreClient
@@ -92,14 +108,14 @@ const playWrites = (root: string, whileWriting: Effect.Effect<void, never, Plugi
     // As the `daive` command would: once the file is on disk, the plugin is swapped.
     yield* Effect.gen(function* () {
       yield* eventually(
-        fs.exists(`${root}/plugins/hello/src/server/x.ts`).pipe(Effect.orElseSucceed(() => false)),
+        fs.exists(`${root}/plugins/hello/${file}`).pipe(Effect.orElseSucceed(() => false)),
         (exists) => exists,
       )
       yield* Effect.sleep("100 millis")
       yield* whileWriting
     }).pipe(Effect.forkChild)
     const started = Date.now()
-    yield* client.SendToSession({ id, text: "/conversation writes" })
+    yield* client.SendToSession({ id, text: `/conversation ${name}` })
     const entries = yield* client.WatchSession({ id }).pipe(
       Stream.takeUntil(({ event }) => event._tag === "TurnFinished"),
       Stream.runCollect,
@@ -162,4 +178,28 @@ describe("a write of a plugin's file", () => {
       }),
     ),
   )
+
+  for (const [name, file] of [
+    ["writes-web", "src/web/x.ts"],
+    ["writes-test", "test/helper.ts"],
+    ["writes-installed", "node_modules/dep/index.ts"],
+  ] as const) {
+    it.live(`adds nothing, and waits for nothing, for ${file}, which no server runs`, () =>
+      withProject(true, (root) =>
+        Effect.gen(function* () {
+          // A swap of the plugin's server side while it writes is not this write's.
+          const { result, ms } = yield* playWrites(
+            root,
+            Effect.asVoid((yield* Plugins).reload([{ id: ID, files: ["src/server/x.ts"] }])),
+            name,
+            file,
+          )
+          assert.isFalse(result?.isError)
+          assert.isUndefined(result?.reload)
+          assert.notInclude(result?.text ?? "", "Daive")
+          assert.isBelow(ms, 2_000)
+        }),
+      ),
+    )
+  }
 })
