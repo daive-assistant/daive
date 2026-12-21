@@ -22,6 +22,7 @@ import {
   type FindActionsParameters,
   LAUNCH_TOOL_NAME,
   type LaunchParameters,
+  type Run,
   SLEEP_TOOL_NAME,
   type SleepUntilParameters,
   type TargetRef,
@@ -113,6 +114,12 @@ export class SandboxControl extends Context.Service<
      */
     readonly launch: (request: SandboxLaunch) => Effect.Effect<string>
     /**
+     * Waits for the run `run` to end (`isEnded`: succeeded, cancelled or failed), then gives it as
+     * it ended: what a cue that launched it waits on before it gives its hand back. One that is
+     * `interrupted` is not ended: it waits for Resume. Dies for a run the sandbox does not have.
+     */
+    readonly ended: (run: string) => Effect.Effect<Run>
+    /**
      * Releases the oldest scripted session that waits for the cue `cue` (`step.waitCue`), the
      * others waiting on; `Happen` releases them all. `false` when none waits.
      */
@@ -143,6 +150,11 @@ export interface SandboxLaunch {
   readonly inputs?: Readonly<Record<string, Value>>
   /** The workspace I would pick, when the plan asks. */
   readonly workspace?: string
+  /**
+   * Held in « Up next » until then (`RunStart.NotBefore`, a time of the sandbox's clock), its
+   * reason `Later`: written so, the queue never starts it before.
+   */
+  readonly notBefore?: number
 }
 
 /** A finished run of the past (`SandboxControl.addPastRuns`). */

@@ -303,13 +303,14 @@ const CUES = [
   defineCue({
     name: "review-done",
     description:
-      "« Review for correctness » launched on team/api!42: it ends with four findings, for Then",
+      "« Review for correctness » launched on team/api!42, and ended with four findings when it gives the hand back, for Then",
     routes: ["/*"],
     run: () =>
       Effect.gen(function* () {
         const control = yield* SandboxControl
         yield* control.playConversation(REVIEW_FINDINGS.id, { action: REVIEW_ACTION })
-        yield* control.launch({ action: REVIEW_ACTION, targets: [MERGE_REQUEST_42] })
+        const run = yield* control.launch({ action: REVIEW_ACTION, targets: [MERGE_REQUEST_42] })
+        yield* control.ended(run)
       }),
   }),
   defineCue({
@@ -366,8 +367,8 @@ export const SEEDED_WORKFLOWS: ReadonlyArray<{
  * green » in my workflows (the sandbox's authored folder, never a project), and the two agents they
  * call, « Review for correctness » and « Fix the findings », in my agents beside them (the agents
  * plugin's folder of the same home: a seed is told its own folder alone). `empty` writes nothing.
- * The cue `review-done` launches the review of `team/api!42`, which ends with four findings, so
- * that `Then` is tried at once; `workflow-question` writes « Review, then ask me » and launches it,
+ * The cue `review-done` launches the review of `team/api!42` and gives its hand back once it ended
+ * with four findings, so that `Then` is tried at once; `workflow-question` writes « Review, then ask me » and launches it,
  * and its question waits for me once the review ends; `workflow-cut` launches « Three reviewers »
  * with its three reviews held at work (`reviews-finish` lets them end): a restart of the sandbox
  * on its home cuts them, and the workflow, which waited on them, is reattached and asks once

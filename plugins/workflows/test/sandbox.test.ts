@@ -3,7 +3,6 @@ import { join } from "node:path"
 import { coreClient, sandboxClient, until } from "@daive/sandbox/testing"
 import {
   type CatalogSnapshot,
-  isEnded,
   launchableIn,
   type RunSummary,
   subjectKey,
@@ -200,8 +199,9 @@ describe("the workflows' sandbox entry", () => {
         onReady(
           Effect.gen(function* () {
             yield* cue("review-done")
+            // The cue gives its hand back once the review ended: read once, it has.
             const id = yield* firstRunOf(REVIEW_ACTION)
-            const run = yield* runWhen(id, (it) => isEnded(it.status))
+            const run = yield* runWhen(id, () => true)
             assert.strictEqual(run.status, "succeeded")
             assert.deepStrictEqual(
               Object.values(run.targets)
