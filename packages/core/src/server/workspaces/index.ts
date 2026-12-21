@@ -45,7 +45,7 @@ export { WorkspaceHandlers } from "./rpc/handlers.ts"
 
 /**
  * Every service of the context. Needs the `GitRunner`, `Cloner`, `PortProbe` and `BusyCheckouts` ports, `Home`, `AppInfo`,
- * `ChildEnv` (the person's home folder), `Confinement` and the platform's file system.
+ * `ShellCommands` (a worktree's setup), `ChildEnv` (the person's home folder), `Confinement` and the platform's file system.
  */
 export const WorkspacesLive = Layer.mergeAll(Workspaces.layer, FolderBrowser.layer).pipe(
   Layer.provideMerge(Layer.merge(Worktrees.layer, WorktreePreparation.layer)),

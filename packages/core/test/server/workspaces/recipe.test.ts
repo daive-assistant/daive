@@ -15,6 +15,10 @@ import {
   preparingFrom,
   probeChildOf,
   secondsOf,
+  setupEndOf,
+  setupLineOf,
+  setupNotMine,
+  suggestedSetupOf,
 } from "../../../src/server/workspaces/domain/recipe.ts"
 
 const keyOf = (text: Text) => (isTextKey(text) ? text.key.replace("core.workspaces.", "") : "?")
@@ -258,5 +262,47 @@ describe("the lines of a run's log", () => {
       probeChildOf("packages/a/node_modules"),
       "packages/a/node_modules/.daive-probe",
     )
+  })
+})
+
+describe("the setup", () => {
+  it("is suggested by the lockfile at the root, and by none other", () => {
+    assert.strictEqual(suggestedSetupOf("pnpm-lock.yaml"), "pnpm install --offline --frozen-lockfile")
+    assert.strictEqual(suggestedSetupOf("package-lock.json"), "npm ci --offline")
+    assert.strictEqual(suggestedSetupOf("yarn.lock"), "yarn install --frozen-lockfile --offline")
+    assert.strictEqual(suggestedSetupOf("bun.lock"), "bun install --frozen-lockfile")
+    assert.isNull(suggestedSetupOf("Gemfile.lock"))
+  })
+
+  it("is done on exit 0, failed with its code otherwise, or with why it has none", () => {
+    const done = setupEndOf("make", { _tag: "Exited", code: 0 }, 6200, 10)
+    assert.deepStrictEqual(done, {
+      command: "make",
+      state: "done",
+      exitCode: 0,
+      durationMs: 6200,
+      why: null,
+    })
+    assert.strictEqual(setupLineOf(done), "setup done in 6.2 s")
+
+    const failed = setupEndOf("make", { _tag: "Exited", code: 3 }, 1000, 10)
+    assert.deepInclude(failed, { state: "failed", exitCode: 3, why: null })
+    assert.strictEqual(setupLineOf(failed), "setup failed: exit 3 after 1.0 s")
+
+    const slow = setupEndOf("make", { _tag: "TimedOut", minutes: 10 }, 600_000, 10)
+    assert.deepInclude(slow, { state: "failed", exitCode: null })
+    assert.strictEqual(slow.why === null ? null : keyOf(slow.why), "setup.timedOut")
+    assert.strictEqual(setupLineOf(slow), "setup stopped after 10 min")
+
+    const never = setupEndOf("make", { _tag: "NotStarted" }, 5, 10)
+    assert.strictEqual(never.why === null ? null : keyOf(never.why), "setup.notStarted")
+    assert.strictEqual(setupLineOf(never), "setup could not start")
+  })
+
+  it("is held back on a branch that is not mine, with why", () => {
+    const held = setupNotMine("make")
+    assert.deepInclude(held, { state: "notRun", exitCode: null, durationMs: null })
+    assert.strictEqual(held.why === null ? null : keyOf(held.why), "setup.notMine")
+    assert.strictEqual(setupLineOf(held), "setup not run: this branch is not mine")
   })
 })

@@ -1,6 +1,8 @@
 import {
   type Behind,
+  type CommandEnd,
   isSecretName,
+  isTextKey,
   type Prepared,
   type Text,
   takes,
@@ -231,3 +233,92 @@ export const preparingFrom = (at: number): Prepared => ({
   setup: null,
   run: null,
 })
+
+/**
+ * The setup a lockfile at the root suggests: an install that reads the lockfile as it is and, where
+ * the manager can, its cache only. Shown on the page, never run unless I save it.
+ */
+export const suggestedSetupOf = (lockfile: string): string | null => {
+  switch (lockfile) {
+    case "pnpm-lock.yaml":
+      return "pnpm install --offline --frozen-lockfile"
+    case "package-lock.json":
+      return "npm ci --offline"
+    case "yarn.lock":
+      return "yarn install --frozen-lockfile --offline"
+    case "bun.lock":
+      return "bun install --frozen-lockfile"
+    default:
+      return null
+  }
+}
+
+/** What a worktree keeps of its setup. */
+export type PreparedSetup = NonNullable<Prepared["setup"]>
+
+/** The setup `command`, not run because the branch is not mine: my own launch plays it. */
+export const setupNotMine = (command: string): PreparedSetup => ({
+  command,
+  state: "notRun",
+  exitCode: null,
+  durationMs: null,
+  why: WorkspacesMessages.text("setup.notMine"),
+})
+
+/**
+ * How the setup `command` ended (`ShellCommands`): done on exit 0, failed otherwise, with its code,
+ * or why it has none (stopped at its limit, or never started). A run stopped while it ran is not
+ * here: the whole preparation is interrupted.
+ */
+export const setupEndOf = (
+  command: string,
+  end: CommandEnd,
+  durationMs: number,
+  timeoutMinutes: number,
+): PreparedSetup => {
+  switch (end._tag) {
+    case "Exited":
+      return {
+        command,
+        state: end.code === 0 ? "done" : "failed",
+        exitCode: end.code,
+        durationMs,
+        why: null,
+      }
+    case "TimedOut":
+    case "Stopped":
+      return {
+        command,
+        state: "failed",
+        exitCode: null,
+        durationMs,
+        why: WorkspacesMessages.text("setup.timedOut", { minutes: timeoutMinutes }),
+      }
+    case "NotStarted":
+      return {
+        command,
+        state: "failed",
+        exitCode: null,
+        durationMs,
+        why: WorkspacesMessages.text("setup.notStarted"),
+      }
+  }
+}
+
+/** The line of the run's log that tells how the setup ended: plain text, never what it printed. */
+export const setupLineOf = (setup: PreparedSetup): string => {
+  switch (setup.state) {
+    case "done":
+      return `setup done in ${secondsOf(setup.durationMs ?? 0)}`
+    case "notRun":
+      return "setup not run: this branch is not mine"
+    case "running":
+      return "setup running"
+    case "failed":
+      return setup.exitCode !== null
+        ? `setup failed: exit ${setup.exitCode} after ${secondsOf(setup.durationMs ?? 0)}`
+        : setup.why !== null && isTextKey(setup.why) && setup.why.key.endsWith("setup.notStarted")
+          ? "setup could not start"
+          : `setup stopped after ${Math.max(1, Math.round((setup.durationMs ?? 0) / 60_000))} min`
+  }
+}

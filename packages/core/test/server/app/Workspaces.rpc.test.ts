@@ -399,4 +399,44 @@ describe("workspaces over WebSocket", () => {
         }),
       ),
   )
+  it.live("opens the session of a worktree whose setup failed, and tells Claude so", () =>
+    withApp(() =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        yield* client.AddWorkspace({ path: "~/api" })
+        const command = "echo hello && exit 3"
+        const saved = yield* client.UpdateWorkspace({
+          id: "api",
+          recipe: { ...DEFAULT_WORKTREE_RECIPE, setup: { command, timeoutMinutes: 10 } },
+        })
+        assert.deepStrictEqual(saved.recipe.setup, { command, timeoutMinutes: 10 })
+        const printed: Array<string> = []
+        const placed = yield* (yield* Workspaces).place(
+          "api",
+          { _tag: "Isolated", name: "abc-3", branch: "abc-3", base: null },
+          { ...BY_ME, print: (chunk) => Effect.sync(() => void printed.push(chunk)) },
+        )
+        assert.strictEqual(printed.join(""), "hello\n")
+        const row = (yield* (yield* Workspaces).git("api")).worktrees.find(
+          (one) => one.path === placed.path,
+        )
+        assert.deepInclude(row?.prepared?.setup, { state: "failed", exitCode: 3 })
+
+        const { id } = yield* (yield* HeldSessions).create({
+          grant: ME_GRANT,
+          cwd: placed.path,
+          workspace: "api",
+          worktree: { path: placed.path, branch: "abc-3", owned: true },
+        })
+        yield* client.SendToSession({ id, text: "hi" })
+        yield* conversation(client.WatchSession({ id }))
+        const opened = (yield* ClaudeCodeCalls).opened.findLast((one) => one.sessionId === id)
+        assert.strictEqual(opened?.env?.DAIVE_PORT, String(row?.prepared?.ports?.first))
+        assert.include(
+          opened?.instructions ?? "",
+          `The setup command \`${command}\` failed with exit code 3.`,
+        )
+      }),
+    ),
+  )
 })

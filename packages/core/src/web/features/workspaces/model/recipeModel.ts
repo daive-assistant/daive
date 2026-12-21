@@ -111,3 +111,28 @@ export const withEnv = (
   else env[index] = variable
   return { ...recipe, env }
 }
+
+/** How long a setup may run when I first type one, in minutes. */
+export const SETUP_MINUTES_AT_FIRST = 10
+
+/** `recipe` with the setup command typed in its field: none when the field is empty. */
+export const withSetup = (recipe: WorktreeRecipe, command: string): WorktreeRecipe => ({
+  ...recipe,
+  setup:
+    command === ""
+      ? null
+      : { command, timeoutMinutes: recipe.setup?.timeoutMinutes ?? SETUP_MINUTES_AT_FIRST },
+})
+
+/** `recipe` with the minutes typed for its setup, kept between 1 and 60; nothing without a setup. */
+export const withSetupMinutes = (recipe: WorktreeRecipe, typed: string): WorktreeRecipe => {
+  if (recipe.setup === null) return recipe
+  const minutes = Number.parseInt(typed, 10)
+  return {
+    ...recipe,
+    setup: {
+      ...recipe.setup,
+      timeoutMinutes: Number.isNaN(minutes) ? 1 : Math.min(60, Math.max(1, minutes)),
+    },
+  }
+}

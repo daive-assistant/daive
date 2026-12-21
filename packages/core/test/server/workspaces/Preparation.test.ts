@@ -617,3 +617,134 @@ describe("the ports of a worktree", () => {
     ),
   )
 })
+
+describe("a worktree's setup", () => {
+  /** A recipe whose setup is `command`, and a placement of `behind` that keeps its log's lines. */
+  const withSetup = (command: string, timeoutMinutes = 10): WorktreeRecipe => ({
+    ...DEFAULT_WORKTREE_RECIPE,
+    setup: { command, timeoutMinutes },
+  })
+  const logged = (behind: PlaceContext["behind"]) => {
+    const notes: Array<string> = []
+    const printed: Array<string> = []
+    const context: PlaceContext = {
+      behind,
+      run: "run-1",
+      note: (line) => Effect.sync(() => notes.push(line)).pipe(Effect.as(true)),
+      print: (chunk) => Effect.sync(() => void printed.push(chunk)),
+    }
+    return { context, notes, printed }
+  }
+
+  it.live("prints into the run's log, and a failure leaves the worktree ready, told", () =>
+    withApi(true, () =>
+      Effect.gen(function* () {
+        const workspaces = yield* Workspaces
+        yield* workspaces.update("api", {
+          recipe: withSetup('echo "hello $DAIVE_WORKTREE" && exit 3'),
+        })
+        const log = logged("me")
+        const placed = yield* workspaces.place("api", isolated("abc-1"), log.context)
+        assert.strictEqual(log.printed.join(""), "hello abc-1\n")
+        assert.include(log.notes, 'setup: echo "hello $DAIVE_WORKTREE" && exit 3')
+        assert.isTrue(log.notes.some((line) => line.startsWith("setup failed: exit 3 after ")))
+        const prepared = yield* preparedAt(placed.path)
+        assert.strictEqual(prepared?.state, "ready")
+        assert.deepInclude(prepared?.setup, { state: "failed", exitCode: 3, why: null })
+        assert.strictEqual(prepared?.run, "run-1")
+        // Still there for the work: what was copied was.
+        assert.isTrue(yield* has(`${placed.path}/.env.local`))
+        const given = yield* (yield* WorktreePreparation).given(placed.path)
+        assert.deepStrictEqual(given.told?.setupFailed, {
+          command: 'echo "hello $DAIVE_WORKTREE" && exit 3',
+          exitCode: 3,
+        })
+      }),
+    ),
+  )
+
+  it.live("runs once: a second launch there does not play it again", () =>
+    withApi(true, () =>
+      Effect.gen(function* () {
+        const workspaces = yield* Workspaces
+        yield* workspaces.update("api", { recipe: withSetup("echo once >> setup.log") })
+        const placed = yield* workspaces.place("api", isolated("abc-1"), BY_ME)
+        assert.deepInclude((yield* preparedAt(placed.path))?.setup, {
+          state: "done",
+          exitCode: 0,
+        })
+        yield* workspaces.place("api", isolated("abc-1"), BY_ME)
+        const fs = yield* FileSystem.FileSystem
+        assert.strictEqual(yield* fs.readFileString(`${placed.path}/setup.log`), "once\n")
+      }),
+    ),
+  )
+
+  it.live("is not played on a rule's Branch, which notes it; my launch there plays it", () =>
+    withApi(true, (repo) =>
+      Effect.gen(function* () {
+        yield* pushFeature(repo)
+        const workspaces = yield* Workspaces
+        yield* workspaces.update("api", { recipe: withSetup("echo ran > setup.log") })
+        const rule = logged("rule")
+        const placed = yield* workspaces.place(
+          "api",
+          { _tag: "Branch", branch: "feat/x" },
+          rule.context,
+        )
+        assert.isFalse(yield* has(`${placed.path}/setup.log`))
+        assert.deepStrictEqual(rule.printed, [])
+        assert.include(rule.notes, "setup not run: this branch is not mine")
+        const held = yield* preparedAt(placed.path)
+        assert.isTrue(held?.heldBack)
+        assert.strictEqual(held?.setup?.state, "notRun")
+        assert.strictEqual(keyOf(held?.setup?.why ?? undefined), "setup.notMine")
+
+        // A plugin's Resume plays nothing either.
+        yield* workspaces.place(
+          "api",
+          { _tag: "Branch", branch: "feat/x" },
+          { ...BY_ME, behind: "nobody" },
+        )
+        assert.isFalse(yield* has(`${placed.path}/setup.log`))
+
+        // I open it myself: the setup runs, with the secret it was held back with.
+        yield* workspaces.place("api", { _tag: "Branch", branch: "feat/x" }, BY_ME)
+        assert.isTrue(yield* has(`${placed.path}/setup.log`))
+        const mine = yield* preparedAt(placed.path)
+        assert.isFalse(mine?.heldBack)
+        assert.deepInclude(mine?.setup, { state: "done", exitCode: 0, why: null })
+      }),
+    ),
+  )
+
+  it.live("holds back a rule's setup alone, with no secret to hold, until I launch there", () =>
+    withApi(true, (repo) =>
+      Effect.gen(function* () {
+        yield* pushFeature(repo)
+        const workspaces = yield* Workspaces
+        yield* workspaces.update("api", {
+          recipe: { ...withSetup("echo ran > setup.log"), choices: [{ name: ".env.local", take: false }] },
+        })
+        const placed = yield* workspaces.place("api", { _tag: "Branch", branch: "feat/x" }, BY_RULE)
+        assert.isTrue((yield* preparedAt(placed.path))?.heldBack)
+        yield* workspaces.place("api", { _tag: "Branch", branch: "feat/x" }, BY_ME)
+        assert.isTrue(yield* has(`${placed.path}/setup.log`))
+      }),
+    ),
+  )
+
+  it.live("suggests the setup the lockfile of the main checkout asks for", () =>
+    withApi(true, (repo) =>
+      Effect.gen(function* () {
+        const preview = Effect.flatMap(WorktreePreparation, (it) => it.preview("api"))
+        assert.isNull((yield* preview).suggestedSetup)
+        yield* commit(repo, { "pnpm-lock.yaml": "lockfileVersion: 9\n" }, "Lock")
+        assert.strictEqual(
+          (yield* preview).suggestedSetup,
+          "pnpm install --offline --frozen-lockfile",
+        )
+      }),
+    ),
+  )
+})
