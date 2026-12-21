@@ -19,6 +19,7 @@ export { AppInfo } from "./AppInfo.ts"
 export {
   ChildEnvFromProcess,
   ChildEnvIsolated,
+  type IsolatedCli,
   isolatedUserHome,
   useIsolatedUserHome,
 } from "./ChildEnv.ts"

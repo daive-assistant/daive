@@ -579,6 +579,32 @@ export interface SandboxEntry<H = AnyPluginHandle> {
   // biome-ignore lint/suspicious/noExplicitAny: cues of any arguments
   readonly cues?: ReadonlyArray<Cue<any>>
   readonly conversations?: ReadonlyArray<ScriptedConversation>
+  /**
+   * Its fake programs: each put in the sandbox's `<home>/bin` under its `name` and run by the
+   * running node, so that a process the plugin starts through `ChildEnv` finds it by name on its
+   * isolated `PATH`, in a temporary home only. Its `program` is a file of the plugin, named by
+   * `sourceFile`: Node alone, in its `src/runtime/`.
+   */
+  readonly clis?: ReadonlyArray<SandboxCli>
+}
+
+/** A fake program of a sandbox entry (`SandboxEntry.clis`). */
+export interface SandboxCli {
+  /** The name a child finds it by on its `PATH`: a plain file name, never `node`, `git` or `claude`. */
+  readonly name: string
+  /** The file node runs: an absolute path or a `file:` URL (`sourceFile`). */
+  readonly program: string
+}
+
+/**
+ * The `file:` URL of the file `name` of the plugin (a path from `module`, without its extension),
+ * from the `import.meta.url` of the module that names it, under that module's own extension: `.ts`
+ * in a checkout, where Node strips the types; `.js` in a published package, where the build
+ * mirrors `src` into `dist`. `sourceFile(import.meta.url, "../runtime/fakes/code")`.
+ */
+export const sourceFile = (module: string, name: string): string => {
+  const extension = /\.[cm]?[jt]s$/.exec(new URL(module).pathname)?.[0] ?? ".js"
+  return new URL(`${name}${extension}`, module).href
 }
 
 /** A plugin's sandbox entry, its default export (`defineSandboxPlugin`). */

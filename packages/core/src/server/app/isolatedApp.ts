@@ -7,6 +7,7 @@ import {
   ChildEnvIsolated,
   Home,
   type HomeFileTooNew,
+  type IsolatedCli,
   makeAccessToken,
 } from "../platform/index.ts"
 import type { PluginLoader } from "../plugins/index.ts"
@@ -51,6 +52,11 @@ export interface IsolatedAppOptions {
    * chosen by `process.send`, which a test's process may have.
    */
   readonly reloading?: Layer.Layer<PluginLoader | DevChannel>
+  /**
+   * Fake programs its children find by name on their isolated `PATH` (`<home>/bin`): those of the
+   * sandbox entries of its plugins, or of a test. None without.
+   */
+  readonly clis?: ReadonlyArray<IsolatedCli>
   /** Routes only this composition root serves, as `makeApp` takes them. */
   readonly extraRoutes?: Layer.Layer<
     never,
@@ -61,7 +67,7 @@ export interface IsolatedAppOptions {
 
 /**
  * The real app (`makeApp`) on adapters that know nothing of the person: a home of its own,
- * children with an isolated environment (`ChildEnvIsolated`), a scripted Claude Code, git, its own
+ * children with an isolated environment (`ChildEnvIsolated`, with its fake programs), a scripted Claude Code, git, its own
  * vault, plugins imported from their files, and the HTTP client of the platform (`fetch`): a
  * plugin's remote service is whatever its settings point at, a fake of the sandbox here. What the
  * sandbox and the tests serve; never the real Claude Code, which only `RealAdapters` composes, for
@@ -84,7 +90,7 @@ export const isolatedApp = (
       }),
     ).pipe(
       Layer.provideMerge(Layer.mergeAll(NodeGit.layer, NodeCloner.layer, NodePortProbe.layer)),
-      Layer.provideMerge(ChildEnvIsolated(options.home)),
+      Layer.provideMerge(ChildEnvIsolated(options.home, options.clis ?? [])),
     ),
     plugins: options.project.plugins,
     access: options.access ?? makeAccessToken(),
