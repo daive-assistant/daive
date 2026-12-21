@@ -16,11 +16,12 @@ import {
   reviewMessageOf,
   type Session,
   type SessionReview,
+  type Snapshot,
   type Text,
 } from "@daive/sdk/contracts"
 import { Clock, Context, Effect, FileSystem, Layer, Semaphore, Stream } from "effect"
 import { HeldSessions } from "../../sessions/index.ts"
-import { GitReads } from "../../workspaces/index.ts"
+import { GitReads, GitSnapshots } from "../../workspaces/index.ts"
 import { type FileRead, fromOf, isPlainRelative, placeOf, refusalOfNote } from "../domain/notes.ts"
 import {
   nextRoundNumber,
@@ -75,6 +76,8 @@ export class Reviews extends Context.Service<
     readonly discard: (session: string) => Effect.Effect<void, Refused>
     readonly send: (session: string, tree: string | null) => Effect.Effect<ReviewRound, Refused>
     readonly restore: (session: string, round: string) => Effect.Effect<void, Refused>
+    /** Marks `tree`, what the page showed, as my last look at `session`'s changes. */
+    readonly markSeen: (session: string, tree: string) => Effect.Effect<void, Refused>
   }
 >()("@daive/core/server/reviews/Reviews") {
   static readonly layer = Layer.effect(
@@ -82,6 +85,7 @@ export class Reviews extends Context.Service<
     Effect.gen(function* () {
       const sessions = yield* HeldSessions
       const git = yield* GitReads
+      const snapshots = yield* GitSnapshots
       const store = yield* ReviewStore
       const fs = yield* FileSystem.FileSystem
 
@@ -101,6 +105,50 @@ export class Reviews extends Context.Service<
         locks.set(session, made)
         return made
       }
+
+      /** The snapshots each session's page was shown lately, by tree: what `seen` keeps of one. */
+      const shown = new Map<string, Map<string, Snapshot>>()
+      const SHOWN_KEPT = 8
+      const remember = (session: string, snapshot: Snapshot) => {
+        const known = shown.get(session) ?? new Map<string, Snapshot>()
+        known.delete(snapshot.tree)
+        known.set(snapshot.tree, snapshot)
+        while (known.size > SHOWN_KEPT) known.delete(known.keys().next().value ?? "")
+        shown.set(session, known)
+      }
+
+      /** The checkout of `root` now, in the session's store; `null` when it could not be taken. */
+      const takeNow = (id: string, root: string) =>
+        snapshots.take(root, id).pipe(
+          Effect.map((snapshot): Snapshot | null => snapshot),
+          Effect.catchCause((cause) =>
+            Effect.as(Effect.logWarning("A snapshot of a checkout was not taken", cause), null),
+          ),
+        )
+
+      /**
+       * The snapshot of `tree`, a page showed: the one taken, or one rebuilt from the tree when the
+       * store still holds it (Daive restarted since); `null` when it holds it no longer.
+       */
+      const snapshotOf = (id: string, root: string, tree: string) =>
+        Effect.gen(function* () {
+          const known = shown.get(id)?.get(tree)
+          if (known !== undefined && known.root === root) return known
+          if (!(yield* snapshots.has(root, id, tree))) return null
+          const at = yield* Clock.currentTimeMillis
+          return { tree, head: null, root, at, skipped: 0 } satisfies Snapshot
+        })
+
+      /** Whether HEAD moved off the commit `from`: rebased, or another branch. */
+      const rewrittenSince = (id: string, root: string, from: string | null, to: string | null) =>
+        from === null || to === null || from === to
+          ? Effect.succeed(false)
+          : snapshots
+              .run(root, id, ["merge-base", "--is-ancestor", from, to], { okExitCodes: [0, 1] })
+              .pipe(
+                Effect.map((out) => out.exitCode !== 0),
+                Effect.orElseSucceed(() => true),
+              )
 
       /** The checkout the session works in: its top, where git's paths start from. */
       const rootOf = (session: Session) =>
@@ -197,18 +245,59 @@ export class Reviews extends Context.Service<
           }),
         )
 
-      const read = Effect.fn("reviews.Reviews.read")(function* (id: string, _base: ReviewBase) {
+      /**
+       * The changes of `root` against `base`: since the start of the session ("all") or my last
+       * look ("seen", the start when I never looked), from a snapshot of now. Against HEAD when
+       * there is no start, or when a snapshot cannot be read.
+       */
+      const changesOf = (id: string, root: string, content: ReviewFile, base: ReviewBase) =>
+        Effect.gen(function* () {
+          const now = yield* takeNow(id, root)
+          if (now !== null) remember(id, now)
+          const seen = content.seen?.root === root ? content.seen : null
+          const start = content.baseline?.root === root ? content.baseline : null
+          const from = base === "seen" && seen !== null ? seen : start
+          const used = from === null ? null : from === seen ? ("seen" as const) : ("start" as const)
+          if (now !== null && from !== null && used !== null) {
+            const diff = yield* Effect.option(snapshots.diff(root, id, from.tree, now.tree))
+            if (diff._tag === "Some") {
+              return {
+                base: {
+                  used,
+                  at: from.at,
+                  rewritten: yield* rewrittenSince(id, root, from.head, now.head),
+                },
+                now,
+                diff: diff.value,
+              }
+            }
+          }
+          const diff: CheckoutDiff = yield* git.diff(root, {})
+          return { base: { used: "head" as const, at: null, rewritten: false }, now, diff }
+        })
+
+      const read = Effect.fn("reviews.Reviews.read")(function* (id: string, base: ReviewBase) {
         const session = yield* held(id)
         const root = yield* rootOf(session)
-        const diff: CheckoutDiff = yield* git.diff(root, {})
         const content = yield* (yield* store.fileOf(id)).read
+        const changes = yield* changesOf(id, root, content, base)
         const reader = yield* readerOf(root)
         const draft = yield* placed(content.draft.notes, reader)
         const rounds = yield* Effect.forEach(content.rounds.toReversed(), (round) =>
           Effect.gen(function* () {
             const delivery = deliveryOf(round, session)
-            const now: Record<string, { place: ReturnType<typeof placeOf>; fileChanged: null }> = {}
+            const now: Record<
+              string,
+              { place: ReturnType<typeof placeOf>; fileChanged: boolean | null }
+            > = {}
             if (delivery === "delivered") {
+              // What changed since Claude got it, when both ends were taken.
+              const changed =
+                round.tree === null || changes.now === null
+                  ? null
+                  : yield* snapshots
+                      .changedFiles(root, id, round.tree, changes.now.tree)
+                      .pipe(Effect.orElseSucceed(() => null))
               for (const one of round.notes) {
                 if (one.settled !== null) continue
                 const anchor = one.from
@@ -219,17 +308,21 @@ export class Reviews extends Context.Service<
                         anchor,
                         anchor._tag === "Block" ? { _tag: "Missing" } : yield* reader(anchor.path),
                       )
-                now[String(one.n)] = { place, fileChanged: null }
+                const path = one.note.anchor._tag === "Block" ? null : one.note.anchor.path
+                now[String(one.n)] = {
+                  place,
+                  fileChanged: changed === null || path === null ? null : changed.has(path),
+                }
               }
             }
             return { round, delivery, now }
           }),
         )
         return {
-          base: { used: "head" as const, at: null, rewritten: false },
-          tree: null,
-          skipped: 0,
-          diff,
+          base: changes.base,
+          tree: changes.now?.tree ?? null,
+          skipped: changes.now?.skipped ?? 0,
+          diff: changes.diff,
           draft: {
             notes: draft.map(({ note, place }) => ({ note, place })),
             summary: content.draft.summary,
@@ -270,7 +363,7 @@ export class Reviews extends Context.Service<
           yield* lockOf(id).withPermits(1)(file.update(change))
         })
 
-      const send = Effect.fn("reviews.Reviews.send")(function* (id: string, _tree: string | null) {
+      const send = Effect.fn("reviews.Reviews.send")(function* (id: string, tree: string | null) {
         return yield* lockOf(id).withPermits(1)(
           Effect.gen(function* () {
             const session = yield* held(id)
@@ -298,6 +391,11 @@ export class Reviews extends Context.Service<
             if (text.length > REVIEW_LENGTH_LIMIT) {
               return yield* refused(ReviewsMessages.text("tooLong", { length: text.length }))
             }
+            // What the page showed becomes my last look; what Claude gets is the checkout now,
+            // when it reads it at once (else when it enters the conversation).
+            const seen = tree === null ? null : yield* snapshotOf(id, root, tree)
+            const atOnceNow = startsAtOnce(session)
+            const got = atOnceNow ? yield* takeNow(id, root) : null
             const sentAt = yield* Clock.currentTimeMillis
             const round = new ReviewRound({
               id: roundId,
@@ -317,16 +415,17 @@ export class Reviews extends Context.Service<
               deliveredAt: null,
               answeredAt: null,
               restoredAt: null,
-              tree: null,
+              tree: got?.tree ?? null,
               plan: null,
             })
-            if (startsAtOnce(session)) atOnce.add(roundId)
+            if (atOnceNow) atOnce.add(roundId)
             sending.add(roundId)
             // One write: the round, the draft emptied. Should the session refuse it, the round
             // stays, lost, and a click puts its notes back in the draft.
             yield* file.update((before) => ({
               ...withRound(before, round),
               draft: { notes: [], summary: "" },
+              seen: seen ?? before.seen,
             }))
             yield* sessions
               .send(id, text, { by: "me" })
@@ -383,6 +482,7 @@ export class Reviews extends Context.Service<
           if (round === undefined) return
           // Placed again on what Claude finds now, when it waited behind a turn.
           let notes = round.notes
+          let tree = round.tree
           if (!atOnce.has(round.id)) {
             const session = yield* Effect.option(held(id))
             const root =
@@ -397,6 +497,7 @@ export class Reviews extends Context.Service<
                   return { ...one, from: fromOf(anchor, placeOf(anchor, read), read) }
                 }),
               )
+              tree = (yield* takeNow(id, root.value))?.tree ?? null
             }
           }
           atOnce.delete(round.id)
@@ -405,7 +506,7 @@ export class Reviews extends Context.Service<
               withRoundChanged(
                 before,
                 round.id,
-                (one) => new ReviewRound({ ...one, notes, deliveredAt: at }),
+                (one) => new ReviewRound({ ...one, notes, tree, deliveredAt: at }),
               ),
             ),
           )
@@ -459,8 +560,41 @@ export class Reviews extends Context.Service<
         }).pipe(Effect.ignore),
       )
 
+      const markSeen = Effect.fn("reviews.Reviews.markSeen")(function* (id: string, tree: string) {
+        const session = yield* held(id)
+        const root = yield* rootOf(session)
+        const snapshot = yield* snapshotOf(id, root, tree)
+        if (snapshot === null) return yield* refused(ReviewsMessages.text("treeUnknown"))
+        const file = yield* store.fileOf(id)
+        yield* lockOf(id).withPermits(1)(file.update((content) => ({ ...content, seen: snapshot })))
+      })
+
+      // The store of a session's snapshots goes once the session is no longer held.
+      yield* Effect.forkScoped(
+        Effect.gen(function* () {
+          const all = new Set((yield* sessions.list).map((one) => one.id))
+          for (const key of yield* snapshots.keys) {
+            if (!all.has(key)) yield* snapshots.forget(key)
+          }
+          let before = all
+          yield* Stream.runForEach(sessions.changes, (list) =>
+            Effect.gen(function* () {
+              const now = new Set(list.map((one) => one.id))
+              for (const id of before) {
+                if (!now.has(id)) {
+                  shown.delete(id)
+                  yield* snapshots.forget(id)
+                }
+              }
+              before = now
+            }),
+          )
+        }).pipe(Effect.ignore),
+      )
+
       return Reviews.of({
         read,
+        markSeen,
         saveNote,
         removeNote: Effect.fn("reviews.Reviews.removeNote")(function* (id: string, note: string) {
           yield* changeDraft(id, (content) => withoutNote(content, note))

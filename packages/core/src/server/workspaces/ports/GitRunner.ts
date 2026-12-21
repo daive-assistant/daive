@@ -19,6 +19,21 @@ export interface GitOptions {
    * reads as magic).
    */
   readonly literalPathspecs?: boolean
+  /**
+   * Git's objects somewhere else than the repository's (`GitSnapshots`): `store` the folder it
+   * writes objects in, `alternate` the repository's own, read only, and `index` the index file it
+   * uses in place of the checkout's (none: the checkout's). Set as `GIT_OBJECT_DIRECTORY`,
+   * `GIT_ALTERNATE_OBJECT_DIRECTORIES` and `GIT_INDEX_FILE` on the command's environment, nothing
+   * else.
+   */
+  readonly objects?: GitObjects
+}
+
+/** Where a command keeps its objects and its index, apart from the repository's. */
+export interface GitObjects {
+  readonly index?: string
+  readonly store: string
+  readonly alternate: string
 }
 
 /** What one git command gave. */

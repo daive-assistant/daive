@@ -26,7 +26,13 @@ import {
   Redactor,
 } from "../platform/index.ts"
 import { type Plugins, PluginsLive } from "../plugins/index.ts"
-import { type ReviewStore, type Reviews, ReviewsLive } from "../reviews/index.ts"
+import {
+  type Baselines,
+  ReviewBaselinesLive,
+  type ReviewStore,
+  type Reviews,
+  ReviewsLive,
+} from "../reviews/index.ts"
 import {
   type Launcher,
   type RunLog,
@@ -88,6 +94,7 @@ import { ConditionsLive } from "./ConditionsLive.ts"
 import { CoreEventKinds } from "./CoreEventKinds.ts"
 import { CoreRpcServer } from "./CoreRpcServer.ts"
 import { DevReloads } from "./DevReloads.ts"
+import { FirstTurnLive } from "./FirstTurnLive.ts"
 import { LinkedSessionsLive } from "./LinkedSessionsLive.ts"
 import { PluginEnvLive } from "./PluginEnvLive.ts"
 import { PluginRpcRoute } from "./PluginRpcRoute.ts"
@@ -169,6 +176,7 @@ export type CoreServices =
   | Work
   | Reviews
   | ReviewStore
+  | Baselines
 
 export interface MakeAppOptions<E1, E2> {
   readonly home: Layer.Layer<Home, E1, PlatformServices>
@@ -288,8 +296,11 @@ export const makeApp = <E1, E2>(
             SessionNoticesLive,
             WriteNotesLive(writes, options.plugins),
             JournalCursorLive,
+            FirstTurnLive,
           ),
         ),
+        // A session's first turn takes the start of its changes, for the review.
+        Layer.provideMerge(ReviewBaselinesLive),
       ),
     ),
     Layer.provideMerge(WorkspacesLive.pipe(Layer.provideMerge(BusyCheckoutsLive(busy)))),

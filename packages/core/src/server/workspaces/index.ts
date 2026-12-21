@@ -4,6 +4,7 @@
 import { Layer } from "effect"
 import { FolderBrowser } from "./application/FolderBrowser.ts"
 import { GitReads } from "./application/GitReads.ts"
+import { GitSnapshots } from "./application/GitSnapshots.ts"
 import { WorkspaceRecords } from "./application/WorkspaceRecords.ts"
 import { Workspaces } from "./application/Workspaces.ts"
 import { WorktreePreparation } from "./application/WorktreePreparation.ts"
@@ -13,6 +14,7 @@ export { NodeCloner } from "./adapters/NodeCloner.ts"
 export { NodeGit } from "./adapters/NodeGit.ts"
 export { FolderBrowser } from "./application/FolderBrowser.ts"
 export { type DiffOptions, type FolderFacts, GitReads } from "./application/GitReads.ts"
+export { GitSnapshots, SNAPSHOTS_FOLDER } from "./application/GitSnapshots.ts"
 export { type PlacedCheckout, type WorkspacePatch, Workspaces } from "./application/Workspaces.ts"
 export {
   BY_ME,
@@ -28,7 +30,13 @@ export {
 export { WORKSPACES_FILE } from "./domain/workspacesFile.ts"
 export { BusyCheckouts } from "./ports/BusyCheckouts.ts"
 export { CloneFailed, Cloner } from "./ports/Cloner.ts"
-export { GitFailed, type GitOptions, type GitOutput, GitRunner } from "./ports/GitRunner.ts"
+export {
+  GitFailed,
+  type GitObjects,
+  type GitOptions,
+  type GitOutput,
+  GitRunner,
+} from "./ports/GitRunner.ts"
 export { WorkspaceHandlers } from "./rpc/handlers.ts"
 
 /**
@@ -37,6 +45,6 @@ export { WorkspaceHandlers } from "./rpc/handlers.ts"
  */
 export const WorkspacesLive = Layer.mergeAll(Workspaces.layer, FolderBrowser.layer).pipe(
   Layer.provideMerge(Layer.merge(Worktrees.layer, WorktreePreparation.layer)),
-  Layer.provideMerge(GitReads.layer),
+  Layer.provideMerge(Layer.merge(GitReads.layer, GitSnapshots.layer)),
   Layer.provideMerge(WorkspaceRecords.layer),
 )

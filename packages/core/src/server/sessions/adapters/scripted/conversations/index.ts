@@ -6,6 +6,7 @@ import { echo } from "./echo.ts"
 import { editAndTest } from "./editAndTest.ts"
 import { longTurn } from "./longTurn.ts"
 import { checkPiped, editAfterCheck, lintAfterEdit, subagentAfter } from "./receipts.ts"
+import { reviewLoop } from "./reviewLoop.ts"
 import { workUnderWay } from "./workUnderWay.ts"
 import { writing } from "./writing.ts"
 
@@ -16,6 +17,7 @@ export { echo, HANG_CUE } from "./echo.ts"
 export { editAndTest } from "./editAndTest.ts"
 export { longTurn } from "./longTurn.ts"
 export { checkPiped, editAfterCheck, lintAfterEdit, subagentAfter } from "./receipts.ts"
+export { reviewLoop } from "./reviewLoop.ts"
 export {
   WORK_AGENT_FAILS,
   WORK_CHECKS_END,
@@ -34,7 +36,8 @@ export { writing } from "./writing.ts"
  * whole session as the session page shows it; `asks-permission` asks one permission and waits;
  * `writing` writes a long answer, for the measures of the Devtools and the bench;
  * `edit-after-check`, `check-piped`, `lint-after-edit` and `subagent-after` show what a receipt says;
- * `work-under-way` runs tasks of every kind, in the background and in the foreground.
+ * `work-under-way` runs tasks of every kind, in the background and in the foreground;
+ * `review-loop` writes, then answers a review of three notes.
  */
 export const CORE_CONVERSATIONS: ReadonlyArray<AnyConversation> = [
   echo,
@@ -49,4 +52,5 @@ export const CORE_CONVERSATIONS: ReadonlyArray<AnyConversation> = [
   lintAfterEdit,
   subagentAfter,
   workUnderWay,
+  reviewLoop,
 ]

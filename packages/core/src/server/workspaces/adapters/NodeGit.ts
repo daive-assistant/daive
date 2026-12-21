@@ -3,7 +3,7 @@ import { ChildEnv } from "@daive/sdk/server"
 import { Effect, Fiber, Layer, Option, Semaphore, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { gitReasonOf } from "../domain/workspacesFile.ts"
-import { GitFailed, type GitOptions, GitRunner } from "../ports/GitRunner.ts"
+import { GitFailed, type GitObjects, type GitOptions, GitRunner } from "../ports/GitRunner.ts"
 
 /**
  * The real `GitRunner`: git never through a shell, never
@@ -135,6 +135,20 @@ export const gitEnvWith = (
   return env
 }
 
+/** `env` with the objects and the index of `objects`, when given: nothing else changes. */
+export const withObjects = (
+  env: Record<string, string>,
+  objects: GitObjects | undefined,
+): Record<string, string> =>
+  objects === undefined
+    ? env
+    : {
+        ...env,
+        GIT_OBJECT_DIRECTORY: objects.store,
+        GIT_ALTERNATE_OBJECT_DIRECTORIES: objects.alternate,
+        ...(objects.index === undefined ? {} : { GIT_INDEX_FILE: objects.index }),
+      }
+
 /** The first `limit` bytes of `stream`, and whether it had more (then it is not read further). */
 const readBounded = <E>(stream: Stream.Stream<Uint8Array, E>, limit: number) =>
   Effect.suspend(() => {
@@ -203,12 +217,13 @@ const make = (options: { readonly personFilters: boolean }) =>
         config: ReadonlyArray<readonly [string, string]>,
         maxBytes: number,
         literal = true,
+        objects?: GitObjects,
       ) =>
         Effect.gen(function* () {
           const handle = yield* spawner.spawn(
             ChildProcess.make("git", [...BASE_ARGS, ...(literal ? [LITERAL] : []), ...args], {
               cwd,
-              env: gitEnvWith(childEnv.forGit, [...SAFE_CONFIG, ...config]),
+              env: withObjects(gitEnvWith(childEnv.forGit, [...SAFE_CONFIG, ...config]), objects),
               extendEnv: false,
               stdin: "ignore",
             }),
@@ -262,6 +277,7 @@ const make = (options: { readonly personFilters: boolean }) =>
               config,
               options?.maxBytes ?? DEFAULT_MAX_BYTES,
               options?.literalPathspecs !== false,
+              options?.objects,
             )
             const ok = options?.okExitCodes ?? [0]
             if (!output.truncated && !ok.includes(output.exitCode)) {

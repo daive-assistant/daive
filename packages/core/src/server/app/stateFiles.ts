@@ -7,7 +7,7 @@ import { REVIEWS_FOLDER } from "../reviews/index.ts"
 import { SESSIONS_FILE_NAME } from "../sessions/index.ts"
 import { SECRETS_FILE_NAME, SETTINGS_FILE_NAME } from "../settings/index.ts"
 import { STORE_FOLDER } from "../store/index.ts"
-import { WORKSPACES_FILE } from "../workspaces/index.ts"
+import { SNAPSHOTS_FOLDER, WORKSPACES_FILE } from "../workspaces/index.ts"
 
 /**
  * The names of what a Daive keeps at the root of its home: one of them tells a home that holds
@@ -26,4 +26,5 @@ export const CORE_STATE_NAMES: ReadonlyArray<string> = [
   CLOCK_FILE_NAME,
   ATTENTION_FILE_NAME,
   REVIEWS_FOLDER,
+  SNAPSHOTS_FOLDER,
 ]

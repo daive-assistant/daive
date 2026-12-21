@@ -14,6 +14,7 @@ export const ReviewHandlers = ReviewRpcs.toLayer(
       DiscardReview: ({ session }) => reviews.discard(session),
       SendReview: ({ session, tree }) => reviews.send(session, tree),
       RestoreReviewRound: ({ session, round }) => reviews.restore(session, round),
+      MarkReviewSeen: ({ session, tree }) => reviews.markSeen(session, tree),
     })
   }),
 )
