@@ -1,6 +1,7 @@
 import type { AnyConversation } from "../engine.ts"
 import { asks } from "./asks.ts"
 import { asksPermission } from "./asksPermission.ts"
+import { clashA, clashB } from "./clash.ts"
 import { demo } from "./demo.ts"
 import { echo } from "./echo.ts"
 import { editAndTest } from "./editAndTest.ts"
@@ -13,6 +14,7 @@ import { writing } from "./writing.ts"
 
 export { asks } from "./asks.ts"
 export { asksPermission } from "./asksPermission.ts"
+export { CLASH_SETTLE, clashA, clashB } from "./clash.ts"
 export { demo } from "./demo.ts"
 export { echo, HANG_CUE } from "./echo.ts"
 export { editAndTest } from "./editAndTest.ts"
@@ -40,7 +42,8 @@ export { writing } from "./writing.ts"
  * `edit-after-check`, `check-piped`, `lint-after-edit` and `subagent-after` show what a receipt says;
  * `work-under-way` runs tasks of every kind, in the background and in the foreground;
  * `review-loop` writes, then answers a review of three notes; `plan-twice` proposes a plan, and
- * another once kept planning.
+ * another once kept planning; `clash-a` and `clash-b`, in two worktrees, change the same lines
+ * for the collision radar.
  */
 export const CORE_CONVERSATIONS: ReadonlyArray<AnyConversation> = [
   echo,
@@ -57,4 +60,6 @@ export const CORE_CONVERSATIONS: ReadonlyArray<AnyConversation> = [
   workUnderWay,
   reviewLoop,
   planTwice,
+  clashA,
+  clashB,
 ]
