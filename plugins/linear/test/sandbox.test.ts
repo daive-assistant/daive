@@ -37,10 +37,13 @@ describe("the sandbox of the Linear plugin", () => {
           .map((cue) => cue.name)
           .sort(),
         [
+          "issue-assigned",
           "issue-canceled",
+          "issue-commented",
           "issue-description-edited",
           "issue-moved-team",
           "issue-state-changed",
+          "issue-unblocked",
           "linear-down",
           "linear-key-read-only",
           "linear-rate-limited",

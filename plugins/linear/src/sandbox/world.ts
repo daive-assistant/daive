@@ -106,6 +106,17 @@ export const FakeLinear = Schema.Struct({
    * tests of a write Linear did not answer.
    */
   unanswered: Schema.optionalKey(Schema.Literals(["lost", "kept"])),
+  /** What Linear notifies me of: newest first in its answer, 50 at most. */
+  notifications: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        type: Schema.String,
+        issue: Schema.String,
+        createdAt: Schema.String,
+      }),
+    ),
+  ),
   /** The comments written through the API, beside those `commentsOf` makes up. */
   comments: Schema.optionalKey(
     Schema.Array(
@@ -440,6 +451,43 @@ export const issueMovedTeam = (world: FakeLinear, now: number): FakeLinear => {
     const slug = issue.state.slice(issue.state.lastIndexOf("-state-") + "-state-".length)
     return { team: web.id, number, state: `${web.id}-state-${slug}` }
   })
+}
+
+/** `issue-assigned`: Ana assigns `ENG-45`, `Export a summary`, to me. */
+export const issueAssigned = (world: FakeLinear, now: number): FakeLinear =>
+  changedByAna(world, "issue-eng-45", now, () => ({ assignee: world.me }))
+
+/**
+ * `issue-unblocked`: Ana completes `ENG-40`, the only open blocker of `ENG-41`. Linear does not
+ * touch `ENG-41`: the copy carries the blocker's state to it.
+ */
+export const issueUnblocked = (world: FakeLinear, now: number): FakeLinear =>
+  changedByAna(world, "issue-eng-40", now, (issue) => ({
+    state: stateId(issue.team, "done"),
+    completedAt: new Date(now).toISOString(),
+  }))
+
+/** `issue-commented`: Ana comments on `ENG-7`, and Linear notifies me. */
+export const issueCommented = (world: FakeLinear, now: number): FakeLinear => {
+  const at = new Date(now).toISOString()
+  const n = (world.comments ?? []).length + 1
+  return {
+    ...world,
+    comments: [
+      ...(world.comments ?? []),
+      {
+        id: `comment-eng-7-ana-${n}`,
+        issue: "issue-eng-7",
+        body: "Rounding per line is settled: go ahead.",
+        createdAt: at,
+        author: "Ana Pérez",
+      },
+    ],
+    notifications: [
+      { id: `notification-${n}`, type: "issueNewComment", issue: "issue-eng-7", createdAt: at },
+      ...(world.notifications ?? []),
+    ].slice(0, 50),
+  }
 }
 
 /** A comment of the fake: on an issue, by someone, at a time. */

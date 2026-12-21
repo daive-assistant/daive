@@ -440,14 +440,16 @@ export const LinearMessages = defineMessages("linear", {
     "behind.send": (p: { count: number }, f: Formatters) =>
       f.plural(p.count, { one: "Update 1 issue", other: `Update ${f.number(p.count)} issues` }),
     "behind.start": (p: { from: string; to: string }) => `${p.from} → ${p.to}`,
-    "behind.startAssign": (p: { from: string; to: string }) =>
-      `${p.from} → ${p.to}, assign to me`,
+    "behind.startAssign": (p: { from: string; to: string }) => `${p.from} → ${p.to}, assign to me`,
     "behind.attach": (p: { title: string }) => `Attach ${p.title}`,
     "behind.updated": "Updated",
     "behind.sending": "Sending to Linear",
     "behind.refused": "Linear refused:",
     "behind.ignored": (p: { count: number }, f: Formatters) =>
-      f.plural(p.count, { one: "Ignored while it stays the same", other: `${f.number(p.count)} gaps ignored while they stay the same` }),
+      f.plural(p.count, {
+        one: "Ignored while it stays the same",
+        other: `${f.number(p.count)} gaps ignored while they stay the same`,
+      }),
     "shortcut.updateAll": "Update Linear on every issue",
 
     "work.sessions": "Work here",
@@ -462,6 +464,43 @@ export const LinearMessages = defineMessages("linear", {
     "cue.issueDescriptionEdited": "Ana edits the description of ENG-31 in Linear.",
     "cue.issueStateChanged": "Ana moves ENG-33 to In Progress in Linear.",
     "cue.issueMovedTeam": "Ana moves ENG-35 to the team WEB in Linear.",
+    "cue.issueAssigned": "Ana assigns ENG-45 to me in Linear.",
+    "cue.issueUnblocked": "Ana completes ENG-40 in Linear: ENG-41 is no longer blocked.",
+    "cue.issueCommented": "Ana comments on ENG-7 in Linear.",
+
+    "event.assigned": "Assigned to me",
+    "event.unblocked": "Unblocked",
+    "event.mentioned": "Mentioned",
+    "event.commented": "Commented",
+    "event.changedUnderWork": "Changed while an agent works",
+    "event.stateChanged": "State changed",
+    "event.completed": "Completed",
+    "event.canceled": "Canceled",
+
+    "notice.assigned": "Issue assigned to me",
+    "notice.assigned.help": "An issue was assigned to me in Linear.",
+    "notice.assigned.title": (p: { key: string }) => `${p.key} is assigned to me`,
+    "notice.unblocked": "Issue unblocked",
+    "notice.unblocked.help": "The last open blocker of one of my issues closed.",
+    "notice.unblocked.title": (p: { key: string }) => `${p.key} is no longer blocked`,
+    "notice.mentioned": "Mentioned on an issue",
+    "notice.mentioned.help": "Someone mentioned me on an issue in Linear.",
+    "notice.mentioned.title": (p: { key: string }) => `I was mentioned on ${p.key}`,
+    "notice.commented": "New comment",
+    "notice.commented.help": "Someone commented on an issue I follow, or replied to me.",
+    "notice.commented.title": (p: { key: string }) => `New comment on ${p.key}`,
+    "notice.changedUnderWork": "Changed while Claude works",
+    "notice.changedUnderWork.help":
+      "Linear changed an issue while a session works on it: I may want to tell the session.",
+    "notice.changedUnderWork.title": (p: { key: string }) =>
+      `${p.key} changed in Linear while Claude works on it`,
+    "notice.more": "More issues changed",
+    "notice.more.help": "Many issues changed in one read: one line tells how many were not told.",
+    "notice.more.title": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "1 more issue changed",
+        other: `${f.number(p.count)} more issues changed`,
+      }),
   },
 })
 

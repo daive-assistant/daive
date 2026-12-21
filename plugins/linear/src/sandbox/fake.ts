@@ -372,7 +372,16 @@ const dataOf = (
       }
     }
     case "Notifications":
-      return { notifications: { nodes: [] } }
+      return {
+        notifications: {
+          nodes: (world.notifications ?? []).map((one) => ({
+            id: one.id,
+            type: one.type,
+            createdAt: one.createdAt,
+            issue: { id: one.issue },
+          })),
+        },
+      }
     case "ViewIssues": {
       const view = world.views.find((one) => one.id === variables.view)
       if (view === undefined) return null

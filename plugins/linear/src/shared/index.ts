@@ -2,6 +2,7 @@ import { Refused } from "@daive/sdk/contracts"
 import { definePlugin } from "@daive/sdk/plugin"
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
+import { EVENTS, NOTICES } from "./events.ts"
 import { IgnoredGap } from "./gaps.ts"
 import {
   ChangeResult,
@@ -20,6 +21,7 @@ import { LINEAR_STORE } from "./store.ts"
 
 export * from "./complexity.ts"
 export * from "./drift.ts"
+export * from "./events.ts"
 export * from "./filter.ts"
 export * from "./gaps.ts"
 export * from "./model.ts"
@@ -127,11 +129,14 @@ export class LinearRpcs extends RpcGroup.make(
 ) {}
 
 /**
- * The Linear plugin, declared once: its RPCs, its settings and its store, which every side and the
- * tests take by reference (`LinearPlugin.settings.apiKey`).
+ * The Linear plugin, declared once: its RPCs, its settings, its store, the events it records and
+ * the notices it tells, which every side and the tests take by reference
+ * (`LinearPlugin.settings.apiKey`, `LinearPlugin.events.issue.assigned`).
  */
 export const LinearPlugin = definePlugin("linear", {
   rpcs: LinearRpcs,
   settings: SETTINGS,
   store: LINEAR_STORE,
+  events: EVENTS,
+  notices: NOTICES,
 })

@@ -27,10 +27,10 @@ import {
   CURSOR_ID,
   CursorRow,
   type Drift,
-  type Gap,
   dayOf,
   type FilterGroup,
   filterOf,
+  type Gap,
   ISSUES_AT_MOST,
   type Issue,
   type IssueItem,
@@ -67,6 +67,7 @@ import {
   planOf,
 } from "../domain/copy.ts"
 import { issueOf, issueOfRow, issueRowOf, personOf, teamOf } from "../domain/issue.ts"
+import type { LinearNotification } from "../domain/news.ts"
 import {
   ChangesAnswer,
   copyIssuesQuery,
@@ -91,9 +92,10 @@ import {
   ViewerAnswer,
   viewerQuery,
 } from "../domain/queries.ts"
+import type { Gaps } from "./gaps.ts"
+import type { Notices } from "./notices.ts"
 import { readSettings } from "./settings.ts"
 import { type Following, issueViewOf, type Views } from "./views.ts"
-import type { Gaps } from "./gaps.ts"
 import type { Works } from "./work.ts"
 
 /**
@@ -241,9 +243,12 @@ export const makeSync = (input: {
   readonly works: Works
   /** Where Linear is behind what Daive sees. */
   readonly gaps: Gaps
+  /** What a live read tells: the events it records and the notices it sends. */
+  readonly notices: Notices
 }): Effect.Effect<Sync, never, Store | PluginSettings | Scope.Scope> =>
   Effect.gen(function* () {
-    const { graphql, connection, pace, views, following, readOnlyTeams, works, gaps } = input
+    const { graphql, connection, pace, views, following, readOnlyTeams, works, gaps, notices } =
+      input
     const store = yield* Store
     const settings = yield* PluginSettings
     const withSettings = Effect.provideService(PluginSettings, settings)
@@ -251,6 +256,11 @@ export const makeSync = (input: {
     const continues = yield* Ref.make(false)
     // The read just applied was a pass of the live phase: only its changes may be a drift.
     const live = yield* Ref.make(false)
+    // Linear's notifications that pass read, and where they start: told with what the pass changed.
+    const heard = yield* Ref.make<{
+      readonly notifications: ReadonlyArray<LinearNotification>
+      readonly since: number
+    }>({ notifications: [], since: 0 })
 
     const ask = <A, I>(c: LinearConnection, request: LinearRequest, schema: Schema.Codec<A, I>) =>
       graphql.query(c, request, schema).pipe(Effect.mapError(connection.sourceFailedOf))
@@ -418,6 +428,7 @@ export const makeSync = (input: {
       Effect.gen(function* () {
         yield* Ref.set(continues, false)
         yield* Ref.set(live, false)
+        yield* Ref.set(heard, { notifications: [], since: 0 })
         const now = yield* Clock.currentTimeMillis
         const paused = yield* SubscriptionRef.get(pace.pausedUntil)
         if (paused !== null && paused > now) {
@@ -575,8 +586,12 @@ export const makeSync = (input: {
         }
         const carried = carriedBlockers(held, changed).filter((issue) => !gone.has(issue.id))
         yield* Ref.set(live, true)
-        // Read at each pass; what they say is told from 12.p9 on.
-        yield* ask(c, notificationsQuery, NotificationsAnswer)
+        // Read at each pass: what is new since the last one is told with what the pass changed.
+        const spoken = yield* ask(c, notificationsQuery, NotificationsAnswer)
+        yield* Ref.set(heard, {
+          notifications: spoken.notifications.nodes,
+          since: Date.parse(plan.since),
+        })
         return {
           full: false,
           rows: {
@@ -593,7 +608,8 @@ export const makeSync = (input: {
       // The next batch of the copy, at once: through the queue, never a read asked from here.
       applied: (applied) =>
         Effect.gen(function* () {
-          // What a live pass changed that is not Daive's own, on an issue an agent works on.
+          // What a live pass changed that is not Daive's own, on an issue an agent works on, and
+          // what it says: nothing is told for a first read, nor for a pass that was not a live one.
           if (!applied.first && (yield* Ref.get(live))) {
             const changed = (applied.kinds.issue?.changed ?? []).flatMap(({ before, after }) => {
               if (applied.mine("issue", after.id)) return []
@@ -601,7 +617,12 @@ export const makeSync = (input: {
               const now = issueOfRow(after)
               return was === null || now === null ? [] : [{ before: was, after: now }]
             })
-            if (changed.length > 0) yield* works.changed(changed, yield* Clock.currentTimeMillis)
+            const drifted =
+              changed.length > 0
+                ? yield* works.changed(changed, yield* Clock.currentTimeMillis)
+                : []
+            const { notifications, since } = yield* Ref.get(heard)
+            yield* notices.tell({ applied, notifications, since, drifted })
           }
           if (yield* Ref.get(continues)) yield* Queue.offer(next, undefined)
         }),
