@@ -63,7 +63,9 @@ const HeldRow = ({
             size="sm"
             variant="secondary"
             onClick={async () => {
-              const exit = await start({ payload: { id: run, start: { _tag: "Now", over: false } } })
+              const exit = await start({
+                payload: { id: run, start: { _tag: "Now", over: false } },
+              })
               const failed = failureTextOf(exit)
               if (failed !== null) host.toast({ title: failed, tone: "danger" })
             }}

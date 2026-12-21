@@ -1,12 +1,15 @@
 import { fileURLToPath } from "node:url"
 import { coreClient, SandboxTestApp, sandboxClient, until } from "@daive/sandbox/testing"
 import {
+  Allow,
   keyedAfter,
   type Plugin,
   type Session,
+  SessionsMessages,
   sessionActivityOf,
   type WorkNode,
 } from "@daive/sdk/contracts"
+import { askOf } from "@daive/sdk/web"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, Stream } from "effect"
@@ -132,9 +135,58 @@ describe("the wall's sandbox", () => {
               : withSession(root, waits, NO_IDLE, Date.now())
           assert.strictEqual(told?.state, "waiting")
           assert.strictEqual(
-            told?.why !== null && told?.why !== undefined && "key" in told.why ? told.why.key : null,
+            told?.why !== null && told?.why !== undefined && "key" in told.why
+              ? told.why.key
+              : null,
             "core.sessions.tooManyProcesses",
           )
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live(
+    "answers `wall-asks` as its small tile does, says another tab's answer came too late, and never offers Allow on a long command or an edit",
+    () =>
+      onWall(
+        Effect.gen(function* () {
+          const core = yield* coreClient
+          const sandbox = yield* sandboxClient
+          yield* sandbox.Happen({ cue: "multiplex/wall-asks-long" })
+          yield* sandbox.Happen({ cue: "multiplex/wall-asks-edit" })
+          const asking = yield* until(
+            core.WatchSessions(),
+            (all: ReadonlyArray<Session>) =>
+              ["pairing-notes", "migrate-db", "token-expiry"].every(
+                (title) => (all.find((one) => one.title === title)?.pending.length ?? 0) > 0,
+              ),
+            "90 seconds",
+          )
+          const of = (title: string) => asking.find((one) => one.title === title)
+
+          // Its small tile offers Allow only for a request a compact card shows whole.
+          const pairing = of("pairing-notes")
+          const asked = pairing?.pending[0]
+          assert.strictEqual(asked === undefined ? null : askOf(asked), "simple")
+          for (const title of ["migrate-db", "token-expiry"]) {
+            const request = of(title)?.pending[0]
+            assert.strictEqual(request === undefined ? null : askOf(request), "read")
+          }
+          assert.strictEqual(of("token-expiry")?.pending[0]?.tool, "Edit")
+
+          // Allowed from the small tile: the answer goes to the request it shows, and it settles.
+          const answer = core.AnswerPermission({
+            id: pairing?.id ?? "",
+            requestId: asked?.id ?? "",
+            decision: new Allow(),
+          })
+          yield* answer
+          yield* until(core.WatchSessions(), (all: ReadonlyArray<Session>) =>
+            all.some((one) => one.id === pairing?.id && one.pending.length === 0),
+          )
+          // A second tab answers the same request: refused, which its card says as `Answered elsewhere`.
+          const again = yield* Effect.flip(answer)
+          const said: unknown = "message" in again ? again.message : null
+          assert.deepStrictEqual(said, SessionsMessages.text("notAsked"))
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
   )

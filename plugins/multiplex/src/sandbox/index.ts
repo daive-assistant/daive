@@ -22,6 +22,10 @@ export const WALL_STEADY = "wall-steady"
 export const WALL_QUIET = "wall-quiet"
 /** What a session that asks plays: a command waiting for my go-ahead. */
 export const WALL_ASKS = "wall-asks"
+/** What a session that asks a command of 30 lines plays: never allowed from a small tile. */
+export const WALL_ASKS_LONG = "wall-asks-long"
+/** What a session that asks to edit a file plays: never allowed from a small tile. */
+export const WALL_ASKS_EDIT = "wall-asks-edit"
 /** What a session that ends plays: a few steps, then its answer. */
 export const WALL_ENDS = "wall-ends"
 /** What a session that fails plays. */
@@ -59,6 +63,12 @@ const askToRun = (command: string, then: ReadonlyArray<Step>): Step =>
     allowed: [step.tool({ tool: "Bash", input: { command }, result: "ok" }), ...then],
     denied: [step.say("Understood, I will not run it.")],
   })
+
+/** A command of 30 lines: a compact card cannot show all a yes would allow. */
+const LONG_COMMAND = Array.from(
+  { length: 30 },
+  (_, n) => `pnpm --filter api exec tsx scripts/migrate.ts --step ${n + 1}`,
+).join(" && \\\n")
 
 /** 200 reads, 3 seconds apart: 10 minutes at work. */
 const steadyWork: ReadonlyArray<Step> = Array.from({ length: 200 }, (_, n) => [
@@ -134,6 +144,42 @@ const CONVERSATIONS = [
       [
         step.say("I need to run the tests of the api to go on."),
         askToRun("pnpm test --filter api", [step.say("They pass.")]),
+      ],
+    ],
+  }),
+  conversation(WALL_ASKS_LONG, {
+    turns: [
+      [
+        step.say("I need to run the migration script to go on."),
+        askToRun(LONG_COMMAND, [step.say("The migration ran.")]),
+      ],
+    ],
+  }),
+  conversation(WALL_ASKS_EDIT, {
+    turns: [
+      [
+        step.say("I need to change how the tokens expire."),
+        step.askPermission({
+          tool: "Edit",
+          input: {
+            file_path: "src/auth/tokens.ts",
+            old_string: "const EXPIRES_IN = 3_600",
+            new_string: "const EXPIRES_IN = 900",
+          },
+          allowed: [
+            step.tool({
+              tool: "Edit",
+              input: {
+                file_path: "src/auth/tokens.ts",
+                old_string: "const EXPIRES_IN = 3_600",
+                new_string: "const EXPIRES_IN = 900",
+              },
+              result: "The file src/auth/tokens.ts has been updated.",
+            }),
+            step.say("Tokens now expire after 15 minutes."),
+          ],
+          denied: [step.say("Understood, I leave the tokens as they are.")],
+        }),
       ],
     ],
   }),
@@ -241,6 +287,21 @@ const CUES = [
       Effect.gen(function* () {
         yield* (yield* SandboxControl).releaseOne(ASK_HOLD)
       }),
+  }),
+  defineCue({
+    name: "wall-asks-long",
+    description:
+      "A session asks to run a command of 30 lines: its tile says Read and answer, never Allow",
+    routes: ["/*"],
+    run: () =>
+      start({ name: "migrate-db", message: "Migrate the database.", plays: WALL_ASKS_LONG }),
+  }),
+  defineCue({
+    name: "wall-asks-edit",
+    description: "A session asks to edit a file: its tile says Read and answer, never Allow",
+    routes: ["/*"],
+    run: () =>
+      start({ name: "token-expiry", message: "Shorten the tokens' life.", plays: WALL_ASKS_EDIT }),
   }),
   defineCue({
     name: "wall-seventh",

@@ -1,4 +1,10 @@
-import { type HoldReason, ME_GRANT, Session, SessionOrigin, type WorkNode } from "@daive/sdk/contracts"
+import {
+  type HoldReason,
+  ME_GRANT,
+  Session,
+  SessionOrigin,
+  type WorkNode,
+} from "@daive/sdk/contracts"
 import { literal } from "@daive/sdk/i18n"
 import { assert, describe, it } from "@effect/vitest"
 import {
@@ -294,11 +300,22 @@ describe("what rests and what is held", () => {
       { id: "b", state: "waiting" as const },
       { id: "c", state: "working" as const },
     ]
-    const idle = idleOf(new Map([["a", 100], ["c", 50]]), tiles, new Set(["b"]), 9_000)
-    assert.deepStrictEqual([...idle], [
-      ["a", 100],
-      ["b", 9_000 - DOZE],
-    ])
+    const idle = idleOf(
+      new Map([
+        ["a", 100],
+        ["c", 50],
+      ]),
+      tiles,
+      new Set(["b"]),
+      9_000,
+    )
+    assert.deepStrictEqual(
+      [...idle],
+      [
+        ["a", 100],
+        ["b", 9_000 - DOZE],
+      ],
+    )
   })
 
   it("rests what waits on the world past its doze, not what I took off", () => {
@@ -330,7 +347,10 @@ describe("what rests and what is held", () => {
     // Woken: the same seat, though a newcomer came meanwhile.
     const woken = seat(
       asleep,
-      [...tilesOf(nodes("working"), NO_IDLE), ...tilesOf([node("run:new", { startedAt: 0 })], NO_IDLE)],
+      [
+        ...tilesOf(nodes("working"), NO_IDLE),
+        ...tilesOf([node("run:new", { startedAt: 0 })], NO_IDLE),
+      ],
       at(30),
     ).wall
     assert.strictEqual(woken.seats.indexOf("session:z"), 1)

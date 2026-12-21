@@ -2,28 +2,38 @@ import { NEW_SESSION, SessionKindMessages, type Text } from "@daive/sdk/contract
 import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import { Button, ComponentsMessages, ErrorState, Skeleton } from "@daive/sdk/ui"
 import {
+  askOf,
   CloseSessionDialog,
   connectionLostAtom,
   DaiveClient,
   heldSessionsAtom,
+  sessionAtom,
   useHost,
   useShortcut,
   useShowing,
 } from "@daive/sdk/web"
-import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
+import {
+  RegistryContext,
+  useAtom,
+  useAtomRefresh,
+  useAtomSet,
+  useAtomValue,
+} from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { Plus } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { MultiplexMessages } from "../../messages.ts"
 import { EmptyWall } from "../components/EmptyWall.tsx"
 import { Shelf } from "../components/Shelf.tsx"
 import type { TileActions } from "../components/TileFrame.tsx"
+import { ALLOW_SELECTOR, type TileFocus } from "../components/TileOpen.tsx"
 import { useHand } from "../components/useHand.tsx"
 import { useHold } from "../components/useHold.tsx"
 import { useQuiet } from "../components/useQuiet.tsx"
 import { WallGrid } from "../components/WallGrid.tsx"
 import { countsAtom, heldAtom, liveWorkAtom, tilesAtom, wallClockAtom } from "../data/tiles.ts"
 import { browserStorage, keepWall, openedAtom, settleWall, wallAtom } from "../data/wall.ts"
+import { type Asking, askingOf, keptFocusOf } from "../model/asks.ts"
 import { calmAt, isStill } from "../model/calm.ts"
 import { geometryOf, placeOf } from "../model/cells.ts"
 import { byHand, glancing, type Opened } from "../model/opened.ts"
@@ -129,7 +139,10 @@ export const MultiplexPage = () => {
   const [focused, setFocused] = useState<string | null>(null)
   const [closing, setClosing] = useState<string | null>(null)
   const [held, setHeld] = useState<string | null>(null)
-  const [writeIn, setWriteIn] = useState<string | null>(null)
+  const [focusIn, setFocusIn] = useState<{
+    readonly id: string
+    readonly focus: TileFocus
+  } | null>(null)
   const [lostAt, setLostAt] = useState<number | null>(null)
   const [said, setSaid] = useState("")
   const container = useRef<HTMLDivElement | null>(null)
@@ -243,7 +256,7 @@ export const MultiplexPage = () => {
 
   const toast = host.toast
   const actions = useMemo((): TileActions => {
-    const openTile = (id: string, write = false) => {
+    const openTile = (id: string, focus: TileFocus = null) => {
       const before = openedRef.current.hand
       const now = Date.now()
       change((current) => {
@@ -251,14 +264,14 @@ export const MultiplexPage = () => {
         return looked(seen, id, now)
       })
       setOpen(byHand(openedRef.current, id))
-      setWriteIn(write ? id : null)
+      setFocusIn(focus === null ? null : { id, focus })
       setFocused(id)
     }
     const closeTile = (id: string) => {
       if (openedRef.current.hand !== id) return
       change((current) => looked(current, id, Date.now()))
       setOpen(byHand(openedRef.current, null))
-      setWriteIn(null)
+      setFocusIn(null)
       focusTile(id)
     }
     const putBackTile = (id: string) => change((current) => putBack(current, id))
@@ -267,7 +280,7 @@ export const MultiplexPage = () => {
       close: closeTile,
       focus: (id) => setFocused(id),
       leaveField: (id) => {
-        setWriteIn(null)
+        setFocusIn(null)
         focusTile(id)
       },
       takeOff: (id) => {
@@ -298,18 +311,51 @@ export const MultiplexPage = () => {
     [host],
   )
 
-  /** What was there when the press under way started: given back after a hold. */
-  const pressed = useRef<{ readonly focus: Element | null; readonly hand: string | null }>({
-    focus: null,
-    hand: null,
-  })
+  const registry = useContext(RegistryContext)
+  /** What the tile `id` asks me now, read from the sessions as they are. */
+  const askingNow = (id: string): Asking | null => {
+    const tile = listRef.current?.find((one) => one.id === id)
+    if (tile === undefined) return null
+    const read = (session: string | null) =>
+      session === null ? null : (registry.get(sessionAtom(session)) ?? null)
+    return askingOf(read(tile.session), read(tile.face === null ? null : sessionOfNode(tile.face)))
+  }
+
+  /**
+   * What was there when the press under way started: given back after a hold. `allowed`: `Enter`
+   * pressed the real `Allow` during it.
+   */
+  const pressed = useRef<{
+    readonly focus: Element | null
+    readonly hand: string | null
+    readonly allowed: boolean
+  }>({ focus: null, hand: null, allowed: false })
   const hold = useHold({
     start: (id) => {
-      pressed.current = { focus: document.activeElement, hand: openedRef.current.hand }
+      pressed.current = {
+        focus: document.activeElement,
+        hand: openedRef.current.hand,
+        allowed: false,
+      }
       handRef.current = { ...handRef.current, held: 1, movedAt: Date.now() }
-      // Open at once, as a glance; my hand's tile stays as it is.
+      // Open at once, as a glance; my hand's tile stays as it is. A simple request has its real
+      // `Allow` take the focus: `Enter` during the press presses it.
+      const asking = askingNow(id)
+      if (asking !== null && askOf(asking.request) === "simple" && !lost)
+        setFocusIn({ id, focus: "request" })
       if (openedRef.current.hand !== id) setOpen(glancing(openedRef.current, id))
       setHeld(id)
+    },
+    enter: (id) => {
+      const focus = document.activeElement
+      const tile = focus?.closest("[data-tile]")?.getAttribute("data-tile") ?? null
+      if (focus?.matches(ALLOW_SELECTOR) && tile === id && !lost) {
+        pressed.current = { ...pressed.current, allowed: true }
+        return true
+      }
+      // Anything else asked: the tile stays open, the focus on its card.
+      if (askingNow(id) !== null) setFocusIn({ id, focus: "request" })
+      return false
     },
     end: (id, how, enter) => {
       handRef.current = { ...handRef.current, held: 0, movedAt: Date.now() }
@@ -319,10 +365,11 @@ export const MultiplexPage = () => {
       if (how === "back") {
         // The wall as it was, the focus included; what I looked at counts as seen.
         change((current) => looked(current, id, Date.now()))
+        setFocusIn((current) => (current?.id === id ? null : current))
         const focus = before.focus
         if (focus instanceof HTMLElement && focus.isConnected) focus.focus({ preventScroll: true })
       } else if (before.hand === id && !enter) actions.close(id)
-      else actions.open(id, true)
+      else actions.open(id, keptFocusOf(enter && !before.allowed, askingNow(id) !== null))
     },
   })
   const holdRef = useRef(hold)
@@ -449,7 +496,7 @@ export const MultiplexPage = () => {
         seats={wall.seats}
         opened={opened}
         held={held}
-        writeIn={writeIn}
+        focusIn={focusIn}
         focused={focused}
         frozen={!fresh}
         actions={actions}

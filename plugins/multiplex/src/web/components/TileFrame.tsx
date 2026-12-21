@@ -1,23 +1,34 @@
 import { WorkMessages, workKindKey } from "@daive/sdk/contracts"
 import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
-import { Button, ComponentsMessages, Elapsed, IconButton, Menu, type MenuEntry } from "@daive/sdk/ui"
-import { hrefOf, markWordOf, RunTile, StateMark, sessionAtom } from "@daive/sdk/web"
+import {
+  Button,
+  ComponentsMessages,
+  Elapsed,
+  IconButton,
+  Menu,
+  type MenuEntry,
+} from "@daive/sdk/ui"
+import { askOf, hrefOf, markWordOf, RunTile, StateMark, sessionAtom } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { Ellipsis, X } from "lucide-react"
-import { memo, useEffect, useRef, useState } from "react"
+import { type KeyboardEvent, memo, useEffect, useRef, useState } from "react"
 import { MultiplexMessages } from "../../messages.ts"
 import { tileAtom } from "../data/tiles.ts"
+import { askingOf, enterOf } from "../model/asks.ts"
 import { faceOf } from "../model/roots.ts"
 import { sessionOfNode, type WallTile } from "../model/sessionTiles.ts"
 import { ChildMarks } from "./ChildMarks.tsx"
 import { TileFace } from "./TileFace.tsx"
-import { TileOpen } from "./TileOpen.tsx"
+import { ALLOW_SELECTOR, type TileFocus, TileOpen } from "./TileOpen.tsx"
 import type { QuietControl } from "./useQuiet.tsx"
 
 /** What a tile asks of the wall: the same functions for every tile, for the wall's life. */
 export interface TileActions {
-  /** Opens it by my hand; another opened by my hand closes. `write`: its field takes the cursor. */
-  readonly open: (id: string, write?: boolean) => void
+  /**
+   * Opens it by my hand; another opened by my hand closes. `focus`: its field takes the cursor, or
+   * the card of what it asks me.
+   */
+  readonly open: (id: string, focus?: TileFocus) => void
   readonly close: (id: string) => void
   /** It has the focus of the grid. */
   readonly focus: (id: string) => void
@@ -48,8 +59,8 @@ export interface TileFrameProps {
   readonly glimpse: boolean
   /** A digit or Space is held on it: its footer says what the release and Enter do. */
   readonly held: boolean
-  /** Its field takes the cursor once it is open. */
-  readonly write: boolean
+  /** Where the focus goes once it is open: its field, the card of what it asks me, or nowhere. */
+  readonly focus: TileFocus
   /** It holds the grid's one tab stop. */
   readonly focused: boolean
   /** The connection is lost: what it shows stays as it was. */
@@ -90,7 +101,7 @@ export const TileFrame = memo(function TileFrame({
   marksRead,
   glimpse,
   held,
-  write,
+  focus,
   focused,
   frozen,
   seats,
@@ -119,15 +130,46 @@ export const TileFrame = memo(function TileFrame({
   const faceId = tile === null ? null : open ? faceOf(tile, kept.current) : tile.face
   kept.current = open ? faceId : null
   const number = seat + 1
+  const face = tile?.children.find((child) => child.id === faceId) ?? null
+  const faceSession =
+    useAtomValue(sessionAtom(face === null ? "" : (sessionOfNode(face.id) ?? ""))) ?? null
   if (tile === null) return null
-  const face = tile.children.find((child) => child.id === faceId) ?? null
+  // What it asks me: its session's request, else its face's; a run's own wait is read open.
+  const asking = live === null ? null : askingOf(session, faceSession)
+  const ask = asking === null ? null : askOf(asking.request)
+  const enter = enterOf(ask)
   const runId = id.startsWith("run:") ? id.slice("run:".length) : null
-  const conversation =
-    view._tag === "Session" ? view.id : view._tag === "Run" ? null : tile.session
+  const conversation = view._tag === "Session" ? view.id : view._tag === "Run" ? null : tile.session
   const gone = live === null
   const word = gone ? M.text("ended") : markWordOf({ state: tile.state, word: tile.word })
   const name = t("seatName", { seat: number, title: text(tile.title), state: text(word) })
   const needsMe = !gone && tile.state === "needsMe"
+  const readAndAnswer = () => {
+    // A run that waits for me with no session's request: its run, where its wait is answered.
+    if (asking === null && runId !== null) setView({ _tag: "Run" })
+    actions.open(id, asking === null ? null : "request")
+  }
+  /** `Mod+Enter` on the tile: its card's real `Allow`, at the card's pace, for a simple request. */
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget || ask !== "simple" || frozen) return
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return
+    const allow = event.currentTarget.querySelector<HTMLElement>(ALLOW_SELECTOR)
+    if (allow === null) return
+    event.preventDefault()
+    event.stopPropagation()
+    // The card reads the key itself: a key held down, or one right after an answer, answers nothing.
+    allow.dispatchEvent(
+      new globalThis.KeyboardEvent("keydown", {
+        key: "Enter",
+        code: event.code,
+        metaKey: event.metaKey,
+        ctrlKey: event.ctrlKey,
+        repeat: event.repeat,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+  }
 
   const swapItems: ReadonlyArray<MenuEntry> = Array.from({ length: seats }, (_, other) => ({
     key: `seat-${other}`,
@@ -170,7 +212,6 @@ export const TileFrame = memo(function TileFrame({
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: a cell of the wall's CSS grid, placed by its seat.
-    // biome-ignore lint/a11y/useKeyWithClickEvents: the grid takes Enter and the arrows for every tile.
     <div
       role="gridcell"
       aria-label={name}
@@ -180,6 +221,7 @@ export const TileFrame = memo(function TileFrame({
       tabIndex={focused ? 0 : -1}
       data-seat={number}
       data-tile={id}
+      onKeyDown={onKeyDown}
       onFocus={(event) => {
         if (event.target === event.currentTarget) actions.focus(id)
       }}
@@ -253,7 +295,7 @@ export const TileFrame = memo(function TileFrame({
           key={conversation}
           session={conversation}
           actions={null}
-          write={write}
+          focus={focus}
           marksRead={marksRead}
           onEscape={() => actions.leaveField(id)}
         />
@@ -273,11 +315,18 @@ export const TileFrame = memo(function TileFrame({
           }
           glimpse={glimpse}
           quiet={quiet}
+          asking={asking}
+          runAsks={needsMe && runId !== null}
+          frozen={frozen}
+          onRead={readAndAnswer}
         />
       )}
       {held ? (
         <p className="shrink-0 border-t border-subtle px-3 py-1.5 text-caption text-secondary">
-          {t("release")} · {t("enterWrites")}
+          {t("release")} ·{" "}
+          {t(
+            enter === "allow" ? "enterAllows" : enter === "answer" ? "enterAnswers" : "enterWrites",
+          )}
         </p>
       ) : null}
     </div>

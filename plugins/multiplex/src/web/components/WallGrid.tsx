@@ -4,6 +4,7 @@ import { type Opened, openedTracks } from "../model/opened.ts"
 import { bySizeNow, GLIMPSE_FROM, restOf, type Size } from "../model/shape.ts"
 import { LEAST, OPEN, tracksOf } from "../model/tracks.ts"
 import { type TileActions, TileFrame } from "./TileFrame.tsx"
+import type { TileFocus } from "./TileOpen.tsx"
 import type { QuietControl } from "./useQuiet.tsx"
 
 /** The box until it is measured: the wall of the spec's screens. */
@@ -69,7 +70,7 @@ export const WallGrid = ({
   seats,
   opened,
   held,
-  writeIn,
+  focusIn,
   focused,
   frozen,
   actions,
@@ -81,8 +82,8 @@ export const WallGrid = ({
   readonly opened: Opened
   /** The tile a digit or Space is held on. */
   readonly held: string | null
-  /** The open tile whose field takes the cursor. */
-  readonly writeIn: string | null
+  /** The open tile whose field, or card of what it asks me, takes the focus. */
+  readonly focusIn: { readonly id: string; readonly focus: TileFocus } | null
   readonly focused: string | null
   readonly frozen: boolean
   readonly actions: TileActions
@@ -161,7 +162,7 @@ export const WallGrid = ({
     }
     if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
       event.preventDefault()
-      actions.open(id, true)
+      actions.open(id, "composer")
       return
     }
     const plain = !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
@@ -194,7 +195,7 @@ export const WallGrid = ({
           marksRead={one.id === opened.hand}
           glimpse={(rows[one.row - 1] ?? 0) >= GLIMPSE_FROM}
           held={one.id === held}
-          write={one.id === writeIn}
+          focus={focusIn !== null && one.id === focusIn.id ? focusIn.focus : null}
           focused={one.id === tabStop}
           frozen={frozen}
           seats={Math.max(9, seats.length)}

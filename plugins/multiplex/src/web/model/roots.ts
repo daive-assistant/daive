@@ -105,7 +105,11 @@ export const tilesOf = (
       const state = stateOf(tree, root)
       const fresh = tag === "Session" && root.state === "held" && state === "done"
       const session =
-        tag === "Session" ? root.id.slice("session:".length) : own === null ? null : own.id.slice("session:".length)
+        tag === "Session"
+          ? root.id.slice("session:".length)
+          : own === null
+            ? null
+            : own.id.slice("session:".length)
       const base: WallTile = {
         id: root.id,
         state,
@@ -118,7 +122,9 @@ export const tilesOf = (
         children,
         face: null,
         session,
-        href: root.href ?? (tag === "Session" ? `/sessions/${session}` : `/runs/${root.id.slice("run:".length)}`),
+        href:
+          root.href ??
+          (tag === "Session" ? `/sessions/${session}` : `/runs/${root.id.slice("run:".length)}`),
       }
       const tile: WallTile = fresh
         ? {
