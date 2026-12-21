@@ -114,17 +114,74 @@ export const fileOfCall = (tool: string, input: unknown): string | null => {
   return typeof value === "string" && value.trim() !== "" ? value : null
 }
 
+/** The most characters of an edit's text a side is given to find it by. */
+export const FIND_MAX = 2_000
+
+const asRecord = (value: unknown): Readonly<Record<string, unknown>> | null =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Readonly<Record<string, unknown>>)
+    : null
+
+const lines = (text: string): ReadonlyArray<string> => text.split(/\r?\n/)
+
+/** `text` cut to `max` characters on a line end: what is left of a cut line is dropped. */
+const cutOnLine = (text: string, max: number): string => {
+  if (text.length <= max) return text
+  const end = text.lastIndexOf("\n", max)
+  return text.slice(0, end > 0 ? end : max).replace(/\r$/, "")
+}
+
 /**
- * What a card of the call `toolUse` asks a side to open: the file it names, by that call; `null`
- * for a call that names none. Each call a new request.
+ * What an edit wrote, to find where it is now (`SideOpen.find`): the `new_string` of an `Edit`, the
+ * first part of a `MultiEdit`, cut to 2 000 characters on a line end, and how many of its first
+ * lines are those of the `old_string` (the line that changed is that far below where the text
+ * starts). `null` for any other tool, an input that cannot be read, or an edit that wrote nothing.
+ */
+export const findOf = (
+  tool: string,
+  input: unknown,
+): { readonly text: string; readonly offset: number } | null => {
+  const record = asRecord(input)
+  if (record === null) return null
+  const part =
+    tool === "Edit"
+      ? record
+      : tool === "MultiEdit" && Array.isArray(record.edits)
+        ? asRecord(record.edits[0])
+        : null
+  if (part === null || typeof part.new_string !== "string") return null
+  const text = cutOnLine(part.new_string, FIND_MAX)
+  if (text === "") return null
+  const written = lines(text)
+  const before =
+    typeof part.old_string === "string" && part.old_string !== "" ? lines(part.old_string) : []
+  let offset = 0
+  while (
+    offset < written.length - 1 &&
+    offset < before.length &&
+    written[offset] === before[offset]
+  )
+    offset++
+  return { text, offset }
+}
+
+/**
+ * What a card of the call `toolUse` asks a side to open: the file it names, by that call, and for
+ * an edit what it wrote (`find`); `null` for a call that names no file. Each call a new request.
  */
 export const sideOpenOfCall = (
   tool: string,
   input: unknown,
   toolUse: string,
-): { readonly path: string; readonly toolUse: string } | null => {
+): {
+  readonly path: string
+  readonly toolUse: string
+  readonly find?: { readonly text: string; readonly offset: number }
+} | null => {
   const path = fileOfCall(tool, input)
-  return path === null ? null : { path, toolUse }
+  if (path === null) return null
+  const find = findOf(tool, input)
+  return find === null ? { path, toolUse } : { path, toolUse, find }
 }
 
 /**
