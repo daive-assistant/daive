@@ -22,6 +22,13 @@ export const READ_MERGE_REQUEST = "gitlab.read_merge_request"
  * shows the person each comment and waits for a yes.
  */
 export const POST_REVIEW = "gitlab.post_review"
+/**
+ * The kind of target of a Linear issue, named as text like `MERGE_REQUEST`: a template that names
+ * it is hidden when the project has no such kind.
+ */
+export const ISSUE = "linear.issue"
+/** The operation of the Linear plugin that reads an issue: its properties, description, blockers, comments. */
+export const READ_ISSUE = "linear.read_issue"
 /** The event of the GitLab plugin that tells a merge request now conflicts with its target branch. */
 const HAS_CONFLICTS = "gitlab.merge_request.conflicts"
 /** The agent a template offers when its session hears a conflict: the template `rebase`, by its name. */
@@ -58,6 +65,18 @@ const onMergeRequest = (
   kind: MERGE_REQUEST,
   role: "mr",
   inputs: { mr: { from: "target" }, ...inputs },
+  recommendAt,
+})
+
+const issue = input("issue", { target: ISSUE }, "template.input.issue")
+
+const onIssue = (
+  inputs: NonNullable<Binding["inputs"]>,
+  recommendAt: ReadonlyArray<string>,
+): Binding => ({
+  kind: ISSUE,
+  role: "issue",
+  inputs: { issue: { from: "target" }, ...inputs },
   recommendAt,
 })
 
@@ -226,6 +245,78 @@ export const TEMPLATES: ReadonlyArray<AgentTemplate> = [
       ],
       placement: { _tag: "Here" },
       effects: "external",
+    },
+  },
+  {
+    id: "work-on-issue",
+    label: AgentMessages.text("template.workOnIssue.label"),
+    description: AgentMessages.text("template.workOnIssue.description"),
+    kinds: [ISSUE],
+    document: {
+      instructions: [
+        "Work on the issue {{ issue }}. Read it first with the tool that reads an issue: its properties, blockers, sub-issues and latest comments.",
+        "",
+        "Its description:",
+        "{{ description }}",
+        "",
+        "Plan the change first, keep it small, follow the conventions of the code around it and add tests. Run the tests, then commit on this branch. Do not push, and do not change the issue.",
+        "If the description is missing or too vague to build from, change nothing and tell me what is unclear.",
+      ].join("\n"),
+      autonomy: DEFAULT_AUTONOMY,
+      effort: "high",
+      limits: { turns: 100 },
+      inputs: [
+        issue,
+        input("name", "string", "template.input.copyName", {
+          help: AgentMessages.text("template.input.copyName.help"),
+        }),
+        input("base", "branch", "template.input.base", {
+          required: false,
+          help: AgentMessages.text("template.input.base.help"),
+        }),
+        input("description", "markdown", "template.input.description", { required: false }),
+      ],
+      bindings: [
+        onIssue(
+          {
+            name: { from: "target", field: "name" },
+            base: { from: "target", field: "base_branch" },
+            description: { from: "target", field: "description" },
+          },
+          [],
+        ),
+      ],
+      placement: { _tag: "Isolated", name: "name", base: "base", branch: "target" },
+      effects: "local",
+      tools: [READ_ISSUE],
+    },
+  },
+  {
+    id: "refine-issue",
+    label: AgentMessages.text("template.refineIssue.label"),
+    description: AgentMessages.text("template.refineIssue.description"),
+    kinds: [ISSUE],
+    document: {
+      instructions: [
+        "Refine the issue {{ issue }}, which is not ready to be worked on. Read it first with the tool that reads an issue: its properties, blockers, sub-issues and latest comments.",
+        "",
+        "Its description today:",
+        "{{ description }}",
+        "",
+        "Read the code it concerns. Do not change any file and do not change the issue.",
+        "Then write what the issue needs to be ready: a clear goal, the acceptance criteria, the parts of the code it touches, the open questions for me, and a split into smaller issues when it is too big. Give it in your answer.",
+      ].join("\n"),
+      autonomy: DEFAULT_AUTONOMY,
+      effort: "medium",
+      limits: { turns: 40 },
+      inputs: [
+        issue,
+        input("description", "markdown", "template.input.description", { required: false }),
+      ],
+      bindings: [onIssue({ description: { from: "target", field: "description" } }, ["refine"])],
+      placement: { _tag: "Here" },
+      effects: "local",
+      tools: [READ_ISSUE],
     },
   },
 ]

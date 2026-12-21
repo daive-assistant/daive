@@ -612,6 +612,19 @@ export const AgentMessages = defineMessages("agents", {
     "template.rebase.label": "Rebase a branch",
     "template.rebase.description":
       "Rebases the branch onto its target, resolves conflicts and pushes.",
+    "template.workOnIssue.label": "Work on an issue",
+    "template.workOnIssue.description":
+      "Implements the issue in an isolated copy of the workspace, with tests, and commits.",
+    "template.refineIssue.label": "Refine an issue",
+    "template.refineIssue.description":
+      "Reads the issue and the code, and tells me what it needs to be ready: criteria, questions, a split.",
+    "template.input.issue": "Issue",
+    "template.input.copyName": "Name of the copy",
+    "template.input.copyName.help":
+      "The isolated copy takes the issue's key; its branch is the one the issue names.",
+    "template.input.base": "Start from",
+    "template.input.base.help":
+      "The branch of the open issue that blocks it, else the default branch.",
     "template.input.mr": "Merge request",
     "template.input.description": "Description",
     "template.input.branch": "Branch",
