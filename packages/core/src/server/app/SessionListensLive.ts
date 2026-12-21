@@ -1,0 +1,375 @@
+import {
+  type DaiveEvent,
+  deliveryOf,
+  EVENT_LIMITS,
+  type EventCursor,
+  eventInputsOf,
+  eventLetterOf,
+  type HeardEvent,
+  isEnded,
+  isSleeping,
+  type LabelledRef,
+  listenMatches,
+  renderTemplate,
+  type Session,
+  type SessionListen,
+} from "@daive/sdk/contracts"
+import { Clock, Effect, Fiber, Layer, Option, Semaphore, Stream, SubscriptionRef } from "effect"
+import { LocalZone } from "../clock/index.ts"
+import { EventKinds, Events } from "../events/index.ts"
+import { RunStore } from "../runs/index.ts"
+import { HeldSessions, SessionInbox, SessionSubagents, SessionTasks } from "../sessions/index.ts"
+
+/** How long the events of a session are let gather before their letter is posted. */
+export const LETTER_AFTER_MS = 2_000
+
+/** The sender of the events' letters, and the key of one: `events:<session>#<n>`. */
+const SENDER = "events"
+const keyOf = (session: string, seq: number) => `${SENDER}:${session}#${seq}`
+
+/** Whether `event` comes after `cursor`: later, or at the same moment and another one. */
+const afterCursor = (event: DaiveEvent, cursor: EventCursor): boolean =>
+  event.at > cursor.at || (event.at === cursor.at && event.id !== cursor.id)
+
+/** The later of two cursors. */
+const laterOf = (a: EventCursor | null, b: EventCursor): EventCursor =>
+  a === null || b.at > a.at || (b.at === a.at && b.id > a.id) ? b : a
+
+/** An event heard by a session, as its letter will tell it. */
+interface Heard {
+  readonly event: HeardEvent
+  readonly cursor: EventCursor
+  /** A value of trust `outside` went into its text. */
+  readonly outside: boolean
+}
+
+/** What one session that listens holds. */
+interface Listening {
+  readonly listens: ReadonlyArray<SessionListen>
+  /** Its run's targets, read once. */
+  readonly targets: ReadonlyArray<LabelledRef>
+  /** What it heard and has not told, by `<listen>|<target>|<name>`: the latest of each. */
+  readonly heard: Map<string, Heard>
+  /** The letter posted now: its key, the events it tells, whether it leaves alone. */
+  posted: {
+    readonly key: string
+    readonly ids: ReadonlySet<string>
+    readonly text: string
+    readonly outside: boolean
+    readonly alone: boolean
+  } | null
+  /** Each letter posted, by key, until it left: the events it told. */
+  readonly letters: Map<string, ReadonlyArray<Heard>>
+  seq: number
+  /** The wait before its letter is posted, while events gather. */
+  gathering: Fiber.Fiber<void> | null
+}
+
+/**
+ * What a session hears of the events while it is active (`SessionSpec.listens`, the subscriptions
+ * of the agent its run launched): an event about one of its run's targets, not Daive's own and not
+ * from the session itself, that passes a listen (`listenMatches`), becomes a line of its `events`
+ * letter (`eventLetterOf`), the listen's `say` rendered on it (`eventInputsOf`). The events gather
+ * for 2 s; the letter keeps the latest of each listen, target and name, posted through
+ * `SessionInbox`, in place of the one before, `outside` when a value of trust `outside` went in.
+ * Whether it opens a turn of its own or waits for my next message is `deliveryOf`, looked at again
+ * whenever the session, its run or its tasks change: never while its run is under way or a
+ * subagent of Daive works in it. Once it left (`SessionInbox.sent`), the session's cursor moves past
+ * its events (`HeldSessions.listened`): after a restart, what came after the cursor is read again
+ * from the journal and posted again, so a letter may be told twice, never lost. A dry run's
+ * session hears nothing.
+ */
+export const SessionListensLive = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const sessions = yield* HeldSessions
+    const inbox = yield* SessionInbox
+    const events = yield* Events
+    const kinds = yield* EventKinds
+    const runs = yield* RunStore
+    const tasks = yield* SessionTasks
+    const subagents = yield* SessionSubagents
+    const zone = yield* LocalZone
+    const scope = yield* Effect.scope
+    const one = yield* Semaphore.make(1)
+    const held = new Map<string, Listening>()
+    /** The sessions looked at that listen to nothing: never looked at again. */
+    const deaf = new Set<string>()
+
+    /** Where `session` stopped: its cursor, else when it was opened. */
+    const cursorOf = (session: Session): EventCursor =>
+      session.listenedTo ?? { at: session.createdAt, id: "" }
+
+    /** The targets of the run of `session`, read once. */
+    const targetsOf = (session: Session) =>
+      Effect.gen(function* () {
+        if (session.run === null) return []
+        const run = (yield* SubscriptionRef.get(runs.runs)).get(session.run)
+        return run === undefined ? [] : Object.values(run.targets).flat()
+      })
+
+    /** Whether a subagent of Daive works in `session`: one of its keys has a task not ended. */
+    const subagentWorking = (session: Session) =>
+      Effect.gen(function* () {
+        const all = (yield* SubscriptionRef.get(tasks.all)).get(session.id)?.tasks ?? []
+        const working = all.filter(
+          (task) =>
+            task.kind === "agent" &&
+            task.detail !== null &&
+            (task.state === "working" || task.state === "paused"),
+        )
+        if (working.length === 0) return false
+        const opened = yield* sessions.opened(session.id).pipe(Effect.option)
+        if (Option.isNone(opened)) return false
+        const keys = new Set(
+          (yield* subagents.offered(opened.value.session, opened.value.spec)).map((it) => it.key),
+        )
+        return working.some((task) => task.detail !== null && keys.has(task.detail))
+      })
+
+    /** Whether the letter of `session` may open a turn of its own now. */
+    const aloneNow = (session: Session) =>
+      Effect.gen(function* () {
+        const run =
+          session.run === null
+            ? undefined
+            : (yield* SubscriptionRef.get(runs.runs)).get(session.run)
+        return (
+          deliveryOf({
+            behind: session.grant.behind,
+            session,
+            wakesInARow: session.wakesInARow ?? 0,
+            asleep: isSleeping(session.sleep ?? null),
+            runEnded: session.run === null ? null : run === undefined || isEnded(run.status),
+            subagentWorking: yield* subagentWorking(session),
+            now: yield* Clock.currentTimeMillis,
+          }) === "alone"
+        )
+      })
+
+    /** Posts the letter of what `id` heard, in place of the one before; `alone` as it stands now. */
+    const post = (id: string) =>
+      Effect.gen(function* () {
+        const listening = held.get(id)
+        if (listening === undefined) return
+        listening.gathering = null
+        const heard = [...listening.heard.values()].toSorted((a, b) => a.event.at - b.event.at)
+        if (heard.length === 0) return
+        const session = yield* sessions.get(id).pipe(Effect.option)
+        if (Option.isNone(session)) return
+        listening.seq += 1
+        const key = keyOf(id, listening.seq)
+        const text = eventLetterOf(
+          heard.map((it) => it.event),
+          [],
+          0,
+        )
+        const outside = heard.some((it) => it.outside)
+        const alone = yield* aloneNow(session.value)
+        listening.posted = {
+          key,
+          ids: new Set(heard.map((it) => it.event.id)),
+          text,
+          outside,
+          alone,
+        }
+        listening.letters.set(key, heard)
+        yield* inbox.post(id, { key, text, outside, alone })
+      })
+
+    /** Gathers what `id` hears for a moment, then posts its letter. */
+    const gather = (id: string, listening: Listening) =>
+      Effect.gen(function* () {
+        if (listening.gathering !== null) return
+        listening.gathering = yield* Effect.forkIn(
+          Effect.sleep(LETTER_AFTER_MS).pipe(
+            Effect.andThen(one.withPermits(1)(post(id))),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("A letter of the events was not posted.", cause),
+            ),
+          ),
+          scope,
+        )
+      })
+
+    /** What `event` tells the session `id`, listening with `listening`: once per listen it passes. */
+    const hear = (id: string, session: Session, listening: Listening, event: DaiveEvent) =>
+      Effect.gen(function* () {
+        if (!afterCursor(event, cursorOf(session))) return false
+        const kind = yield* kinds.find(event.name)
+        if (kind === null) return false
+        let heardOne = false
+        for (const listen of listening.listens) {
+          if (listen.on !== event.name) continue
+          const target = listenMatches(listen, listening.targets, kind, event, id)
+          if (target === null) continue
+          const inputs = eventInputsOf(kind, event, target.label, yield* zone.now)
+          listening.heard.set(`${listen.id}|${target.kind}:${target.id}|${event.name}`, {
+            event: {
+              id: event.id,
+              name: event.name,
+              listen: listen.id,
+              target: target.label,
+              at: event.at,
+              text: renderTemplate(listen.say, inputs).text,
+            },
+            cursor: { at: event.at, id: event.id },
+            outside: inputs.some((input) => input.trust === "outside"),
+          })
+          heardOne = true
+        }
+        return heardOne
+      })
+
+    /** Starts listening for the session `session`, once: what it missed since its cursor is heard. */
+    const follow = (session: Session) =>
+      Effect.gen(function* () {
+        if (held.has(session.id) || deaf.has(session.id)) return
+        const opened = yield* sessions.opened(session.id).pipe(Effect.option)
+        if (Option.isNone(opened)) return
+        const listens = session.grant.shadow === true ? [] : (opened.value.spec.listens ?? [])
+        if (listens.length === 0) {
+          deaf.add(session.id)
+          return
+        }
+        const listening: Listening = {
+          listens,
+          targets: yield* targetsOf(session),
+          heard: new Map(),
+          posted: null,
+          letters: new Map(),
+          seq: 0,
+          gathering: null,
+        }
+        held.set(session.id, listening)
+        // What happened since its cursor, while Daive was off or before it was looked at.
+        const names = [...new Set(listens.map((listen) => listen.on))]
+        const past = yield* events.view({ names, limit: EVENT_LIMITS.page })
+        let any = false
+        for (const event of past.events.toReversed()) {
+          if (yield* hear(session.id, session, listening, event)) any = true
+        }
+        if (any) yield* gather(session.id, listening)
+      })
+
+    /** Forgets the session `id`: it is no longer held. Its letter goes with it. */
+    const forget = (id: string) =>
+      Effect.gen(function* () {
+        const listening = held.get(id)
+        held.delete(id)
+        if (listening?.gathering != null) yield* Fiber.interrupt(listening.gathering)
+      })
+
+    /** What `event` tells each session that listens. */
+    const onEvent = (event: DaiveEvent) =>
+      Effect.gen(function* () {
+        if (event.scope?.byDaive === true || event.entity === undefined) return
+        for (const [id, listening] of held) {
+          if (!listening.listens.some((listen) => listen.on === event.name)) continue
+          const session = yield* sessions.get(id).pipe(Effect.option)
+          if (Option.isNone(session)) continue
+          if (yield* hear(id, session.value, listening, event)) yield* gather(id, listening)
+        }
+      })
+
+    /** The letter `key` of `id` left: the cursor moves past its events, and what came since waits. */
+    const left = (id: string, key: string) =>
+      Effect.gen(function* () {
+        const listening = held.get(id)
+        if (listening === undefined) return
+        const told = listening.letters.get(key)
+        if (told === undefined) return
+        listening.letters.delete(key)
+        if (listening.posted?.key === key) listening.posted = null
+        let cursor: EventCursor | null = null
+        for (const it of told) {
+          cursor = laterOf(cursor, it.cursor)
+          const at = [...listening.heard.entries()].find(
+            ([, heard]) => heard.event.id === it.event.id,
+          )
+          if (at !== undefined) listening.heard.delete(at[0])
+        }
+        if (cursor !== null) yield* sessions.listened(id, cursor)
+        if (listening.heard.size > 0) yield* gather(id, listening)
+      })
+
+    /** The sessions held now: those that listen are followed, those gone forgotten. */
+    const sync = (all: ReadonlyArray<Session>) =>
+      Effect.gen(function* () {
+        const now = new Set(all.map((session) => session.id))
+        for (const id of [...held.keys()]) if (!now.has(id)) yield* forget(id)
+        for (const id of [...deaf]) if (!now.has(id)) deaf.delete(id)
+        for (const session of all) yield* follow(session)
+      })
+
+    /** Posts again each letter whose way of leaving changed (alone or with my next message). */
+    const redeliver = Effect.gen(function* () {
+      for (const [id, listening] of held) {
+        const posted = listening.posted
+        if (posted === null) continue
+        const session = yield* sessions.get(id).pipe(Effect.option)
+        if (Option.isNone(session)) continue
+        const alone = yield* aloneNow(session.value)
+        if (alone === posted.alone) continue
+        listening.posted = { ...posted, alone }
+        yield* inbox.post(id, {
+          key: posted.key,
+          text: posted.text,
+          outside: posted.outside,
+          alone,
+        })
+      }
+    })
+
+    const guarded = <A, E>(what: string, effect: Effect.Effect<A, E>) =>
+      one
+        .withPermits(1)(effect)
+        .pipe(Effect.catchCause((cause) => Effect.logWarning(what, cause)))
+
+    // Subscribed before the sessions are looked at: what happens meanwhile is heard, once.
+    const now = yield* Clock.currentTimeMillis
+    yield* events.follow({ at: now, id: "" }).pipe(
+      Stream.runForEach((event) => guarded("An event reached no session.", onEvent(event))),
+      Effect.forkScoped,
+    )
+    yield* inbox.sent.pipe(
+      Stream.filter(({ key }) => key.startsWith(`${SENDER}:`)),
+      Stream.runForEach(({ session, key }) =>
+        guarded("A letter of the events was not marked as told.", left(session, key)),
+      ),
+      Effect.forkScoped,
+    )
+    yield* sessions.changes.pipe(
+      Stream.runForEach((all) =>
+        guarded("The sessions that listen were not read.", Effect.andThen(sync(all), redeliver)),
+      ),
+      Effect.forkScoped,
+    )
+    // What else changes the way a letter leaves: the end of a run, a subagent that ends.
+    const ofRuns = SubscriptionRef.changes(runs.runs).pipe(
+      Stream.map((all) =>
+        [...held.keys()]
+          .map((id) => {
+            const run = [...all.values()].find((one) => one.sessions.includes(id))
+            return `${id}:${run?.status ?? ""}`
+          })
+          .join(" "),
+      ),
+      Stream.changes,
+    )
+    const ofTasks = SubscriptionRef.changes(tasks.all).pipe(
+      Stream.map((all) =>
+        [...held.keys()]
+          .map(
+            (id) =>
+              `${id}:${(all.get(id)?.tasks ?? []).map((task) => `${task.id}=${task.state}`).join(",")}`,
+          )
+          .join(" "),
+      ),
+      Stream.changes,
+    )
+    yield* Stream.merge(ofRuns, ofTasks).pipe(
+      Stream.runForEach(() => guarded("A letter of the events was not posted again.", redeliver)),
+      Effect.forkScoped,
+    )
+  }),
+)

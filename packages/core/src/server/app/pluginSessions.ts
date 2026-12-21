@@ -108,7 +108,7 @@ export const pluginSessionsOf = (id: string, deps: PluginSessionsDeps): Sdk.Sess
     list: Effect.map(held.list, (all) => all.map(sessionSummaryOf)),
     changes: Stream.map(held.changes, (all) => all.map(sessionSummaryOf)),
     // A session a plugin opens is its own: `origin.plugin` is its id, whatever it says. The run,
-    // the action, the placement, the silence, the grant and the subagents are the core's to set,
+    // the action, the placement, the silence, the grant, the subagents and what it listens to are the core's to set,
     // never a plugin's. Opened from a run's body, it gets the run's bounds, as one the body opens through
     // `openSession`: a body cannot open one in a mode, or a trust, the run may not have. Outside of
     // any run, something I set up acts without my gesture (`behind: "rule"`): the wider of my mode
@@ -122,6 +122,7 @@ export const pluginSessionsOf = (id: string, deps: PluginSessionsDeps): Sdk.Sess
         worktree: _worktree,
         grant: _grant,
         subagents: _subagents,
+        listens: _listens,
         ...spec
       } = given as SessionSpec
       const body = yield* RunBody

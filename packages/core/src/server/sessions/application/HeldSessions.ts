@@ -1,5 +1,6 @@
 import type {
   DeclaredResult,
+  EventCursor,
   EventMatch,
   MoveTo,
   PastSession,
@@ -178,6 +179,11 @@ export class HeldSessions extends Context.Service<
     readonly wakeNow: (id: string) => Effect.Effect<void, Refused>
     /** The session `id` no longer waits ("×", "Discard"); Claude is not told. */
     readonly cancelSleep: (id: string) => Effect.Effect<void, Refused>
+    /**
+     * The letter of the events the session `id` listens to left, up to `cursor`
+     * (`Session.listenedTo`): what came after it is told next. An older cursor changes nothing.
+     */
+    readonly listened: (id: string, cursor: EventCursor) => Effect.Effect<void>
     /** Whether the event the sleep `sleepId` waits for is no longer declared: its deadline alone wakes it. */
     readonly loseSleep: (id: string, sleepId: string, lost: boolean) => Effect.Effect<void>
     /**
