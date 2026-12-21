@@ -273,6 +273,11 @@ export const ActionKindInfo = Schema.Struct({
   cancels: Schema.optionalKey(Schema.Boolean),
   /** Its runs can be launched as dry runs (`ActionKind.dryRuns`): "Dry run" is offered. */
   dryRuns: Schema.optionalKey(Schema.Boolean),
+  /**
+   * What a dry run of it does not hold, said where a person decides and where they read: `before`
+   * under "Dry run" in the launch dialog, `after` on the run's banner (`ActionKind.dryRunNotice`).
+   */
+  dryRunNotice: Schema.optionalKey(Schema.Struct({ before: Text, after: Text })),
   /** Its runs lead to a page of Daive (`Run.page`): the launch dialog goes there, not to the run. */
   opensPage: Schema.optionalKey(Schema.Boolean),
   /** Each of its runs opens a session of Claude Code: held while Claude's limit is reached. */

@@ -1,7 +1,7 @@
 import type { Run, WouldDo } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
 import { Banner, Button, Disclosure, Section, SkeletonText } from "@daive/sdk/ui"
-import { hrefOf, runAtom } from "@daive/sdk/web"
+import { catalogAtom, hrefOf, runAtom } from "@daive/sdk/web"
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { CircleAlert, FlaskConical, ShieldQuestionMark, SquarePen, Terminal } from "lucide-react"
@@ -21,6 +21,11 @@ export const DryRunBanner = ({ run }: { readonly run: Run }) => {
   const held = AsyncResult.isSuccess(result)
     ? result.value.items.length + result.value.dropped
     : null
+  // What its kind says its code does that Daive does not hold (a script's own commands).
+  const catalog = useAtomValue(catalogAtom)
+  const notice = AsyncResult.isSuccess(catalog)
+    ? catalog.value.actionKinds.find((one) => one.kind === run.subject.kind)?.dryRunNotice
+    : undefined
   return (
     <Banner tone="info" icon={FlaskConical}>
       <span className="flex flex-col gap-2">
@@ -28,6 +33,11 @@ export const DryRunBanner = ({ run }: { readonly run: Run }) => {
           <span className="font-medium">{t("dryRun")}.</span>{" "}
           {held === null ? null : t("dryRun.held", { n: held })}
         </span>
+        {notice === undefined ? null : (
+          <span className="font-medium">
+            <TextView text={notice.after} />
+          </span>
+        )}
         <Disclosure title={t("dryRun.notHeldTitle")}>
           <span className="flex flex-col gap-1.5 pt-1">
             <span>

@@ -41,6 +41,7 @@ A script is not sandboxed. It is my code, run with my rights on my files and my 
 - [My scripts and how they are written](scripts.md): the list, the files, `script.json`, a first script.
 - [The editor](editor.md): the code, the functions explorer, the checks.
 - [Try it before saving](test.md): **Test** runs what the editor shows, every write asking.
+- [Dry runs](dry-runs.md): **Dry run** holds the writes through Daive and shows them; the script's own commands still run.
 - [Create with Claude](with-claude.md): a draft Claude writes with me, beside the editor, and what it may touch.
 - [The functions](functions.md): everything `daive:core` offers, and the functions and stores of the plugins.
 - [Automations and what runs alone](automations.md): when a script starts without me, and the writes it makes without asking.

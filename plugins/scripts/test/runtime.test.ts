@@ -273,6 +273,7 @@ describe("daive:core", () => {
         "actions",
         "ask",
         "cwd",
+        "dryRun",
         "exec",
         "git",
         "input",

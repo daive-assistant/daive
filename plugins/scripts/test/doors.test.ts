@@ -87,7 +87,7 @@ describe("the doors of the scripts plugin", () => {
     assert.strictEqual(
       count(
         "server/application/scriptKind.ts",
-        /calls\.open\(scope, \{ script: script\.name, writes, state: "own" \}\)/g,
+        /calls\.open\(scope, \{\s*script: script\.name,\s*writes,\s*state: dry \? "copy" : "own",\s*\}\)/g,
       ),
       1,
     )
