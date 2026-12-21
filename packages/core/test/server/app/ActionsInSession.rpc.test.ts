@@ -19,6 +19,7 @@ import {
   subjectKey,
   type TargetLookup,
   type TargetRef,
+  UNTRUSTED_NOTICE,
   type Value,
   type Workspace,
 } from "@daive/sdk/contracts"
@@ -32,7 +33,13 @@ import { RUNS_AT_MOST } from "../../../src/server/runs/domain/sessionRuns.ts"
 import { LAUNCH_TEXTS, Launcher } from "../../../src/server/runs/index.ts"
 import { SessionInbox } from "../../../src/server/sessions/index.ts"
 import { Preferences } from "../../../src/server/settings/index.ts"
-import { ClaudeCodeCalls, coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
+import {
+  ClaudeCodeCalls,
+  coreClient,
+  HeldSessions,
+  Scripted,
+  TestApp,
+} from "../../../src/testing/index.ts"
 import { first } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
@@ -60,11 +67,13 @@ const RUNS_NOW = conversation("runs-now", {
 const RUNS_WAIT = conversation("runs-wait", {
   turns: [[step.callDaive(core<{ wait?: number }>("runs"), { wait: 20 }), step.say("Read.")]],
 })
-/** Reads the runs a moment after the message that asked for it, once they ended. */
+/** The cue `runs-later` waits for before it reads the runs: the test gives it once they ended. */
+const RUNS_ENDED = "runs-ended"
+/** Reads the runs once the test says they ended (`RUNS_ENDED`). */
 const RUNS_LATER = conversation("runs-later", {
   turns: [
     [
-      step.wait(3000),
+      step.waitCue({ name: RUNS_ENDED }),
       step.callDaive(core<{ wait?: number }>("runs"), { wait: 30 }),
       step.say("Read."),
     ],
@@ -305,6 +314,31 @@ describe("Claude sees my actions and my runs", () => {
             JSON.stringify(spec),
           )
         }
+      }),
+    ),
+  )
+
+  it.live("gives what came of a run that read text written by others fenced as data", () =>
+    withApp((folder) =>
+      Effect.gen(function* () {
+        const { id } = yield* opened(folder, { grant: ME_GRANT })
+        const [run] = yield* (yield* Launcher).launchAll(
+          [{ ...(yield* requestFor({ kind: "probe", name: "slow" })), session: id }],
+          { _tag: "Session", session: id, toolUse: null, by: "me" },
+          { tell: null, outside: true, grant: ME_GRANT },
+        )
+        if (run === undefined) return assert.fail("No run.")
+        assert.isTrue(run.readOutside)
+        const read = JSON.parse((yield* answerOf(id, "runs-now")).text)
+        const [given] = read.runs
+        assert.strictEqual(given.run, run.id)
+        assert.strictEqual(given.action, "probe:slow")
+        assert.strictEqual(given.page, `/runs/${run.id}`)
+        assert.isUndefined(given.target)
+        assert.include(given.data, UNTRUSTED_NOTICE)
+        assert.include(given.data, "thing#1")
+        // The session read it: it is marked as having read text written by others.
+        assert.isTrue((yield* (yield* HeldSessions).get(id)).readOutside)
       }),
     ),
   )
@@ -1292,8 +1326,10 @@ describe("The end comes back to Claude", () => {
         Effect.gen(function* () {
           const client = yield* coreClient
           const { id } = yield* opened(folder, { grant: ME_GRANT })
-          // The turn reads the runs a moment after my message, once they all ended.
+          // The turn reads the runs once they all ended: it waits for the cue until then.
+          const hub = yield* Scripted
           yield* client.SendToSession({ id, text: "/conversation runs-later" })
+          while (!hub.waitedFor.includes(RUNS_ENDED)) yield* Effect.sleep("5 millis")
           const request = { ...(yield* requestFor({ kind: "probe", name: "quick" })), session: id }
           const launched: Array<Run> = []
           for (let i = 0; i < RUNS_AT_MOST + 2; i++) {
@@ -1306,6 +1342,7 @@ describe("The end comes back to Claude", () => {
           }
           assert.lengthOf(launched, RUNS_AT_MOST + 2)
           for (const run of launched) yield* endedRun(run.id)
+          yield* hub.happen(RUNS_ENDED)
           const results = (yield* entriesUntil(id, turnsEnded(1))).flatMap(({ event }) =>
             event._tag === "ToolResult" ? [event.text] : [],
           )
@@ -1322,6 +1359,13 @@ describe("The end comes back to Claude", () => {
           }
           // They go with my next message, and only they.
           yield* Effect.sleep("3 seconds")
+          // The conversation plays its turn again: it reads the runs at once this time.
+          yield* Effect.forkChild(
+            Effect.gen(function* () {
+              while (!hub.waitedFor.includes(RUNS_ENDED)) yield* Effect.sleep("5 millis")
+              yield* hub.happen(RUNS_ENDED)
+            }),
+          )
           const sent = yield* sendAndWait(id, "and now?", 2)
           assert.strictEqual(lettersOf(sent.at(-1) ?? "")?.rest, "and now?")
           assert.sameMembers(
