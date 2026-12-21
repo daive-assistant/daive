@@ -60,11 +60,11 @@ const kindOf = (name: string): EventKind | undefined =>
   CORE_EVENT_KINDS.find((kind) => kind.name === name)
 
 describe("the core's kinds of events", () => {
-  it("are a sound declaration of the core, run, session and clock kinds only", () => {
+  it("are a sound declaration of the core, run, session, workspace and clock kinds only", () => {
     assert.isNull(declarationProblem(CORE_EVENTS_OWNER, CORE_EVENT_KINDS))
     for (const kind of CORE_EVENT_KINDS) {
       assert.strictEqual(kind.owner, CORE_EVENTS_OWNER, kind.name)
-      assert.match(kind.name, /^core\.(run|session|clock)\.[a-zA-Z]+$/)
+      assert.match(kind.name, /^core\.(run|session|workspace|clock)\.[a-zA-Z]+$/)
       assert.isAbove(kind.description.length, 0, kind.name)
     }
   })
