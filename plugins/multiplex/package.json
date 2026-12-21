@@ -1,0 +1,58 @@
+{
+  "name": "@daive/plugin-multiplex",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Every session and run at work, on one wall that never moves by itself.",
+  "license": "MIT",
+  "homepage": "https://daive-assistant.github.io/daive/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/daive-assistant/daive.git",
+    "directory": "plugins/multiplex"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    "./web": "./src/web/index.tsx",
+    "./messages": "./src/messages.ts",
+    "./sandbox": "./src/sandbox/index.ts"
+  },
+  "files": [
+    "dist",
+    "daive-plugin.json",
+    "docs"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "prepack": "node ../../scripts/build-packages.mjs ."
+  },
+  "peerDependencies": {
+    "@daive/sdk": "workspace:*",
+    "@effect/atom-react": "catalog:",
+    "effect": "catalog:",
+    "lucide-react": "catalog:",
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "@daive/sandbox": "workspace:*",
+    "@daive/sdk": "workspace:*",
+    "@effect/atom-react": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "effect": "catalog:",
+    "lucide-react": "catalog:",
+    "react": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      "./web": "./dist/web/index.js",
+      "./messages": "./dist/messages.js",
+      "./sandbox": "./dist/sandbox/index.js"
+    }
+  }
+}

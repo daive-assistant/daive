@@ -1,0 +1,12 @@
+# The wall at 10:40: seven sessions of the workspace `api`, each started with a first message and
+# playing its own scripted conversation: three that keep working (`api-auth-refactor`,
+# `docs-sweep`, `triage-bot on team/web!311`), one that works without a word (`fix flaky checkout
+# test`), one that asks me to run a command (`pairing-notes`), one that ends (`bump-node-24`) and
+# one that fails (`changelog`). Never more than six at work at once.
+# `daive happen multiplex/wall-arrive` opens one more; `multiplex/wall-ask` makes a working one
+# ask; `multiplex/wall-seventh` and `multiplex/wall-thirty` fill the wall.
+# Tried with `daive sandbox --seed wall` in `examples/team`.
+version: 1
+base: ready
+cues:
+  - cue: multiplex/wall-sessions

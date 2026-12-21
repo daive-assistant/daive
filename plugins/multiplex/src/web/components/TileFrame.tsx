@@ -1,0 +1,187 @@
+import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
+import { ComponentsMessages, Elapsed, IconButton, Menu, type MenuEntry } from "@daive/sdk/ui"
+import { hrefOf, markWordOf, StateMark, sessionAtom } from "@daive/sdk/web"
+import { useAtomValue } from "@effect/atom-react"
+import { Ellipsis, X } from "lucide-react"
+import { memo, useRef } from "react"
+import { MultiplexMessages } from "../../messages.ts"
+import { tileAtom } from "../data/tiles.ts"
+import { sessionOfNode, type WallTile } from "../model/sessionTiles.ts"
+import { TileFace } from "./TileFace.tsx"
+import { TileOpen } from "./TileOpen.tsx"
+
+/** What a tile asks of the wall: the same functions for every tile, for the wall's life. */
+export interface TileActions {
+  /** Opens it by my hand; another opened by my hand closes. */
+  readonly open: (id: string) => void
+  readonly close: (id: string) => void
+  /** It has the focus of the grid. */
+  readonly focus: (id: string) => void
+  readonly takeOff: (id: string) => void
+  /** Gives it seat `seat` (from 0); who sat there takes its own. */
+  readonly swap: (id: string, seat: number) => void
+  readonly stop: (id: string) => void
+  /** Asks whether to close its session (`Host.CloseSessionDialog`). */
+  readonly closeSession: (id: string) => void
+}
+
+export interface TileFrameProps {
+  readonly id: string
+  /** Its seat, from 0: it shows `seat + 1`. */
+  readonly seat: number
+  /** Where the grid places it, from 1. */
+  readonly column: number
+  readonly row: number
+  readonly open: boolean
+  /** It holds the grid's one tab stop. */
+  readonly focused: boolean
+  /** The connection is lost: what it shows stays as it was. */
+  readonly frozen: boolean
+  /** How many seats the swap menu offers. */
+  readonly seats: number
+  readonly actions: TileActions
+}
+
+const M = MultiplexMessages
+
+/**
+ * One tile of the wall at its seat: its number, its state (icon, word, time), what it does, and
+ * its menu; open, its session's conversation. It reads its own tile and session: one session that
+ * changes redraws one tile.
+ */
+export const TileFrame = memo(function TileFrame({
+  id,
+  seat,
+  column,
+  row,
+  open,
+  focused,
+  frozen,
+  seats,
+  actions,
+}: TileFrameProps) {
+  const t = useT(M)
+  const close = useT(ComponentsMessages)
+  const text = useText()
+  const f = useFormatters()
+  const live = useAtomValue(tileAtom(id))
+  const sessionId = sessionOfNode(id)
+  const session = useAtomValue(sessionAtom(sessionId ?? "")) ?? null
+  // Gone while I look at it: it keeps its place, greyed, until the calm.
+  const last = useRef<WallTile | null>(live)
+  if (live !== null) last.current = live
+  const tile = live ?? last.current
+  const number = seat + 1
+  if (tile === null) return null
+  const gone = live === null
+  const word = gone ? M.text("ended") : markWordOf({ state: tile.state, word: tile.word })
+  const name = t("seatName", { seat: number, title: text(tile.title), state: text(word) })
+  const needsMe = !gone && tile.state === "needsMe"
+
+  const swapItems: ReadonlyArray<MenuEntry> = Array.from({ length: seats }, (_, other) => ({
+    key: `seat-${other}`,
+    label: String(other + 1),
+    disabled: other === seat,
+    onSelect: () => actions.swap(id, other),
+  }))
+  const menu: ReadonlyArray<MenuEntry> = [
+    { key: "page", label: t("openPage"), href: hrefOf(tile.href) },
+    { key: "swap", label: t("swapSeat"), items: swapItems },
+    {
+      key: "off",
+      label: t("takeOff"),
+      description: t("takeOffHelp"),
+      ...(needsMe ? { disabledReason: t("takeOffRefused") } : {}),
+      onSelect: () => actions.takeOff(id),
+    },
+    ...(sessionId !== null && tile.state === "working" && !gone
+      ? [{ key: "stop", label: t("stop"), onSelect: () => actions.stop(id) }]
+      : []),
+    ...(sessionId !== null && !gone
+      ? [
+          { type: "separator" as const, key: "sep" },
+          {
+            key: "close",
+            label: t("closeSession"),
+            tone: "danger" as const,
+            onSelect: () => actions.closeSession(id),
+          },
+        ]
+      : []),
+  ]
+  const menuButton = (
+    <Menu
+      align="end"
+      items={menu}
+      trigger={<IconButton icon={Ellipsis} label={name} size="sm" variant="ghost" />}
+    />
+  )
+
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a cell of the wall's CSS grid, placed by its seat.
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the grid takes Enter and the arrows for every tile.
+    <div
+      role="gridcell"
+      aria-label={name}
+      aria-colindex={column}
+      aria-rowindex={row}
+      aria-selected={open}
+      tabIndex={focused ? 0 : -1}
+      data-seat={number}
+      data-tile={id}
+      onFocus={(event) => {
+        if (event.target === event.currentTarget) actions.focus(id)
+      }}
+      onClick={(event) => {
+        if (open || event.defaultPrevented) return
+        if ((event.target as HTMLElement).closest("button, a, [role=menu]") !== null) return
+        actions.open(id)
+      }}
+      style={{ gridColumn: column, gridRow: row, containerType: "size" }}
+      className={`relative flex min-h-0 min-w-0 cursor-default flex-col overflow-hidden rounded-lg border bg-raised outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+        gone ? "border-subtle opacity-60" : "border-default"
+      }`}
+    >
+      {needsMe ? (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 rounded-lg border-2 border-waiting motion-safe:animate-fade-in"
+        />
+      ) : null}
+      <div className="flex h-8 shrink-0 items-center gap-2 px-2">
+        <button
+          type="button"
+          onClick={() => (open ? actions.close(id) : actions.open(id))}
+          className="flex h-6 min-w-6 items-center justify-center rounded font-mono text-small font-semibold text-secondary tabular-nums hover:bg-hover"
+          aria-label={name}
+        >
+          {number}
+        </button>
+        <StateMark state={gone ? "stopped" : tile.state} word={word} still size="sm" />
+        <span className="min-w-0 flex-1" />
+        <span className="shrink-0 text-caption text-tertiary tabular-nums">
+          {tile.endedAt !== null ? (
+            t("endedAt", { at: f.clock(tile.endedAt) })
+          ) : tile.state === "working" ? (
+            <Elapsed from={tile.startedAt} frozen={frozen} />
+          ) : null}
+        </span>
+        {open ? (
+          <IconButton
+            icon={X}
+            label={close("close")}
+            size="sm"
+            variant="ghost"
+            onClick={() => actions.close(id)}
+          />
+        ) : null}
+        {menuButton}
+      </div>
+      {open && sessionId !== null ? (
+        <TileOpen session={sessionId} actions={null} />
+      ) : (
+        <TileFace tile={tile} session={session} />
+      )}
+    </div>
+  )
+})

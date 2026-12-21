@@ -1,0 +1,400 @@
+import { NEW_SESSION, SessionKindMessages, type Text } from "@daive/sdk/contracts"
+import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
+import { Button, ComponentsMessages, ErrorState, Skeleton } from "@daive/sdk/ui"
+import {
+  CloseSessionDialog,
+  connectionLostAtom,
+  DaiveClient,
+  heldSessionsAtom,
+  useHost,
+  useShortcut,
+} from "@daive/sdk/web"
+import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
+import { AsyncResult } from "effect/reactivity"
+import { Plus } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { MultiplexMessages } from "../../messages.ts"
+import { EmptyWall } from "../components/EmptyWall.tsx"
+import { Shelf } from "../components/Shelf.tsx"
+import type { TileActions } from "../components/TileFrame.tsx"
+import { useHand } from "../components/useHand.tsx"
+import { WallGrid } from "../components/WallGrid.tsx"
+import { countsAtom, tilesAtom, wallClockAtom } from "../data/tiles.ts"
+import { browserStorage, keepWall, openedAtom, settleWall, wallAtom } from "../data/wall.ts"
+import { calmAt, isStill } from "../model/calm.ts"
+import { geometryOf, placeOf } from "../model/cells.ts"
+import { looked, nextChangeAt, putBack, swapped, takenOff } from "../model/seats.ts"
+import { sessionOfNode, type WallTile } from "../model/sessionTiles.ts"
+import { encodeWall, WALL_KEY, type Wall } from "../model/wall.ts"
+
+const M = MultiplexMessages
+
+/** How long the wall waits before it shows grey seats while it reads. */
+const LOADING_AFTER_MS = 150
+
+/** The longest a browser timer waits. */
+const TIMER_MAX = 2 ** 31 - 1
+
+/** Ends the turn under way of a session; it stays, for the next message. */
+const interruptAtom = DaiveClient.mutation("InterruptSession")
+
+/** The seat of `id`, from 1, or `null` when it has none. */
+const seatOf = (wall: Wall, id: string): number | null => {
+  const at = wall.seats.indexOf(id)
+  return at === -1 ? null : at + 1
+}
+
+/** The seats kept, grey, with their numbers: never an empty wall that fills up. */
+const LoadingWall = ({ seats }: { readonly seats: ReadonlyArray<string | null> }) => {
+  const geometry = geometryOf(seats)
+  return (
+    <div
+      aria-busy
+      className="grid min-h-0 flex-1 gap-3"
+      style={{
+        gridTemplateColumns: `repeat(${Math.max(1, geometry.columns.length)}, minmax(0, 1fr))`,
+        gridTemplateRows: `repeat(${Math.max(1, geometry.rows.length)}, minmax(0, 1fr))`,
+      }}
+    >
+      {seats.map((id, seat) => {
+        const place = id === null ? null : placeOf(seat, geometry)
+        return place === null ? null : (
+          <div
+            key={id}
+            style={{ gridColumn: place.column + 1, gridRow: place.row + 1 }}
+            className="relative rounded-lg border border-subtle"
+          >
+            <span className="absolute top-2 left-3 font-mono text-small text-tertiary">
+              {seat + 1}
+            </span>
+            <Skeleton className="m-3 mt-9 h-4 w-2/3" />
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Whether something waited long enough to be shown as loading. */
+const useLate = (waiting: boolean): boolean => {
+  const [late, setLate] = useState(false)
+  useEffect(() => {
+    if (!waiting) {
+      setLate(false)
+      return
+    }
+    const timer = setTimeout(() => setLate(true), LOADING_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [waiting])
+  return late
+}
+
+/**
+ * Multiplex: every session at work on one wall that never moves by itself. Each tile keeps its
+ * seat; what arrives while I use the wall waits for two seconds of calm before it changes the
+ * grid; what ended leaves 10 minutes after I saw it, 4 hours if I never did, on one timer. Typed
+ * digits, Enter and a click open a tile; `x` takes it off the wall, `c` starts a new session.
+ */
+export const MultiplexPage = () => {
+  const t = useT(M)
+  const text = useText()
+  const f = useFormatters()
+  const host = useHost()
+  const tiles = useAtomValue(tilesAtom)
+  const counts = useAtomValue(countsAtom)
+  const lost = useAtomValue(connectionLostAtom)
+  const [wall, setWall] = useAtom(wallAtom)
+  const [opened, setOpened] = useAtom(openedAtom)
+  const setClock = useAtomSet(wallClockAtom)
+  const retry = useAtomRefresh(heldSessionsAtom)
+  const interrupt = useAtomSet(interruptAtom, { mode: "promiseExit" })
+  const [focused, setFocused] = useState<string | null>(null)
+  const [closing, setClosing] = useState<string | null>(null)
+  const [lostAt, setLostAt] = useState<number | null>(null)
+  const [said, setSaid] = useState("")
+  const container = useRef<HTMLDivElement | null>(null)
+
+  const list: ReadonlyArray<WallTile> | null = AsyncResult.isSuccess(tiles) ? tiles.value : null
+  // No seat changes while the connection is lost: what shows is as of then.
+  const fresh = list !== null && !lost
+
+  useEffect(() => setLostAt(lost ? Date.now() : null), [lost])
+
+  const wallRef = useRef(wall)
+  wallRef.current = wall
+  const listRef = useRef(list)
+  listRef.current = list
+  const freshRef = useRef(fresh)
+  freshRef.current = fresh
+  const openedRef = useRef(opened)
+  openedRef.current = opened
+  const focusedRef = useRef(focused)
+  focusedRef.current = focused
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  /** Seats what lives now, and sets the one timer on the next change. */
+  const seatNow = useCallback(() => {
+    clearTimeout(timer.current)
+    const now = Date.now()
+    const present = listRef.current
+    if (!freshRef.current || present === null) return
+    const hand = handRef.current
+    const still = isStill(hand, now)
+    const open = new Set(
+      [openedRef.current.hand, openedRef.current.glance].filter((id): id is string => id !== null),
+    )
+    const seating = settleWall(browserStorage(), wallRef.current, present, { now, still, open })
+    if (encodeWall(seating.wall) !== encodeWall(wallRef.current)) {
+      wallRef.current = seating.wall
+      setWall(seating.wall)
+    }
+    const due = [
+      still ? calmAt(hand) : null,
+      nextChangeAt(seating.wall, present, now),
+      ...present.map((tile) => tile.until ?? null),
+    ].filter((at): at is number => at !== null && at > now)
+    if (due.length === 0) return
+    timer.current = setTimeout(
+      () => {
+        setClock(Date.now())
+        seatNow()
+      },
+      Math.min(TIMER_MAX, Math.min(...due) - now + 20),
+    )
+  }, [setWall, setClock])
+  const handRef = useHand(container, seatNow)
+
+  useEffect(() => {
+    seatNow()
+  }, [list, opened, fresh, seatNow])
+  useEffect(() => () => clearTimeout(timer.current), [])
+  // Another window changed the wall: taken at the next calm.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === WALL_KEY) seatNow()
+    }
+    window.addEventListener("storage", onStorage)
+    return () => window.removeEventListener("storage", onStorage)
+  }, [seatNow])
+
+  // What needs me, said once per request to a screen reader.
+  const announced = useRef(new Set<string>())
+  useEffect(() => {
+    if (list === null) return
+    const needing = list.filter((tile) => tile.state === "needsMe")
+    for (const id of [...announced.current]) {
+      if (!needing.some((tile) => tile.id === id)) announced.current.delete(id)
+    }
+    for (const tile of needing) {
+      const seat = seatOf(wall, tile.id)
+      if (seat === null || announced.current.has(tile.id)) continue
+      announced.current.add(tile.id)
+      setSaid(t("seatNeedsMe", { title: text(tile.title), seat }))
+    }
+  }, [list, wall, t, text])
+
+  /** A change of mine: kept at once, then seated. */
+  const change = useCallback(
+    (next: (wall: Wall) => Wall) => {
+      const changed = next(wallRef.current)
+      wallRef.current = changed
+      keepWall(browserStorage(), changed)
+      setWall(changed)
+      seatNow()
+    },
+    [setWall, seatNow],
+  )
+
+  const focusTile = useCallback((id: string) => {
+    setFocused(id)
+    const element = container.current?.querySelector<HTMLElement>(`[data-tile="${CSS.escape(id)}"]`)
+    element?.focus()
+  }, [])
+
+  const toast = host.toast
+  const actions = useMemo((): TileActions => {
+    const openTile = (id: string) => {
+      const before = openedRef.current.hand
+      const now = Date.now()
+      change((current) => {
+        const seen = before === null || before === id ? current : looked(current, before, now)
+        return looked(seen, id, now)
+      })
+      setOpened({ ...openedRef.current, hand: id })
+      setFocused(id)
+    }
+    const closeTile = (id: string) => {
+      if (openedRef.current.hand !== id) return
+      change((current) => looked(current, id, Date.now()))
+      setOpened({ ...openedRef.current, hand: null })
+      focusTile(id)
+    }
+    const putBackTile = (id: string) => change((current) => putBack(current, id))
+    return {
+      open: openTile,
+      close: closeTile,
+      focus: (id) => setFocused(id),
+      takeOff: (id) => {
+        const tile = listRef.current?.find((one) => one.id === id)
+        if (tile?.state === "needsMe") {
+          toast({ title: M.text("takeOffRefused"), tone: "waiting" })
+          return
+        }
+        if (openedRef.current.hand === id) setOpened({ ...openedRef.current, hand: null })
+        change((current) => takenOff(current, id))
+        toast({
+          title: M.text("takeOffHelp"),
+          action: { label: M.text("putBack"), onClick: () => putBackTile(id) },
+        })
+      },
+      swap: (id, seat) => change((current) => swapped(current, id, seat)),
+      stop: (id) => {
+        const session = sessionOfNode(id)
+        if (session !== null) void interrupt({ payload: { id: session } })
+      },
+      closeSession: (id) => setClosing(sessionOfNode(id)),
+    }
+  }, [change, setOpened, focusTile, toast, interrupt])
+
+  const newSession = useCallback(
+    () => host.launch({ targets: [], subject: NEW_SESSION, after: "stay" }),
+    [host],
+  )
+
+  const digit = (n: number) => () => {
+    const id = wallRef.current.seats[n - 1] ?? null
+    if (id === null) {
+      toast({ title: M.text("noSeat", { seat: n }) })
+      return
+    }
+    if (openedRef.current.hand === id) actions.close(id)
+    else actions.open(id)
+  }
+  const group = M.text("title")
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+    // The nine digits are fixed: one hook each, in the same order on every render.
+    useShortcut(
+      {
+        id: `multiplex.seat.${n}`,
+        keys: [String(n)],
+        scope: "target",
+        group,
+        label: M.text("glanceHere", { seat: n }),
+        run: digit(n),
+      },
+      [actions],
+    )
+  }
+  useShortcut(
+    {
+      id: "multiplex.new",
+      keys: ["c"],
+      scope: "target",
+      group,
+      label: SessionKindMessages.text("new"),
+      run: newSession,
+    },
+    [newSession],
+  )
+  useShortcut(
+    {
+      id: "multiplex.off",
+      keys: ["x"],
+      scope: "target",
+      group,
+      label: M.text("takeOff"),
+      run: () => {
+        const id = openedRef.current.hand ?? focusedRef.current
+        if (id !== null) actions.takeOff(id)
+      },
+    },
+    [actions],
+  )
+  useShortcut(
+    {
+      id: "multiplex.close",
+      keys: ["escape"],
+      scope: "target",
+      group,
+      label: ComponentsMessages.text("close"),
+      run: () => {
+        const id = openedRef.current.hand
+        if (id !== null) actions.close(id)
+      },
+    },
+    [actions],
+  )
+
+  const present = useMemo(() => new Set((list ?? []).map((tile) => tile.id)), [list])
+  const off = wall.off.filter((id) => present.has(id))
+  const seatedCount = wall.seats.filter((id) => id !== null && present.has(id)).length
+  const late = useLate(list === null && !AsyncResult.isFailure(tiles))
+
+  const header: ReadonlyArray<Text> = [
+    ...(counts === null || counts.working === 0
+      ? []
+      : [M.text("working", { count: counts.working })]),
+    ...(counts === null || counts.needsMe === 0
+      ? []
+      : [M.text("needsMe", { count: counts.needsMe })]),
+  ]
+
+  const body = (() => {
+    if (list === null) {
+      if (AsyncResult.isFailure(tiles)) {
+        return <ErrorState title={t("loadFailed")} onRetry={retry} />
+      }
+      return late ? <LoadingWall seats={wall.seats} /> : <div className="flex-1" />
+    }
+    if (seatedCount === 0) return <EmptyWall onNewSession={newSession} off={off.length} />
+    return (
+      <WallGrid
+        seats={wall.seats}
+        opened={opened}
+        focused={focused}
+        frozen={!fresh}
+        actions={actions}
+        onFocusTile={focusTile}
+      />
+    )
+  })()
+
+  return (
+    <div ref={container} className="flex h-full min-h-0 flex-col gap-3 p-3">
+      <header className="flex shrink-0 items-center gap-3">
+        <h1 className="text-title font-semibold text-primary">{t("title")}</h1>
+        <p className="min-w-0 flex-1 truncate text-small text-secondary">
+          {header.map((one) => text(one)).join(" · ")}
+          {lostAt === null ? null : (
+            <span className="ml-3 text-tertiary">{t("asOf", { at: f.clock(lostAt) })}</span>
+          )}
+        </p>
+        <Button size="sm" variant="secondary" icon={Plus} shortcut="c" onClick={newSession}>
+          {t("fresh")}
+        </Button>
+      </header>
+      {body}
+      <Shelf off={off} onPutBack={(id) => change((current) => putBack(current, id))} />
+      <div aria-live="polite" className="sr-only">
+        {said}
+      </div>
+      {closing === null ? null : (
+        <CloseSessionDialog
+          session={closing}
+          open
+          onOpenChange={(open) => {
+            if (!open) setClosing(null)
+          }}
+          instead={{
+            label: M.text("takeOff"),
+            help: M.text("takeOffHelp"),
+            onChosen: () => {
+              actions.takeOff(`session:${closing}`)
+              setClosing(null)
+            },
+          }}
+        />
+      )}
+    </div>
+  )
+}
