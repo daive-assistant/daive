@@ -4,7 +4,8 @@
  * the first release.
  *
  * The published packages (`@daive/sdk`, `@daive/core`, `@daive/sandbox` and the repository's own
- * plugins, `@daive/plugin-agents`, `@daive/plugin-gitlab` and `@daive/plugin-scripts`) carry their
+ * plugins, `@daive/plugin-agents`, `@daive/plugin-gitlab`, `@daive/plugin-linear`,
+ * `@daive/plugin-scripts` and `@daive/plugin-vscode`) carry their
  * license, the Node they ask for and where their sources are (`repository`, with their folder),
  * publish as public, and have no `private` flag. Everything else (the root, the examples, every
  * plugin of an example) is private. In the repository every `exports` points at `src`, which Node
@@ -25,7 +26,9 @@ export const PUBLISHED: ReadonlyArray<string> = [
   "packages/sdk",
   "plugins/agents",
   "plugins/gitlab",
+  "plugins/linear",
   "plugins/scripts",
+  "plugins/vscode",
 ]
 
 /** The Node every published package asks for: the first that runs TypeScript sources as they are. */

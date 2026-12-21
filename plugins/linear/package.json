@@ -1,9 +1,14 @@
 {
   "name": "@daive/plugin-linear",
   "version": "0.1.0",
-  "private": true,
   "description": "My Linear issues in Daive, sorted by what happens to them here, read with a personal API key.",
   "license": "MIT",
+  "homepage": "https://daive-assistant.github.io/daive/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/daive-assistant/daive.git",
+    "directory": "plugins/linear"
+  },
   "type": "module",
   "engines": {
     "node": ">=22.18"
@@ -15,8 +20,14 @@
     "./messages": "./src/messages.ts",
     "./sandbox": "./src/sandbox/index.ts"
   },
+  "files": [
+    "dist",
+    "daive-plugin.json",
+    "docs"
+  ],
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepack": "node ../../scripts/build-packages.mjs ."
   },
   "peerDependencies": {
     "@daive/sdk": "workspace:*",
@@ -36,5 +47,15 @@
     "effect": "catalog:",
     "lucide-react": "catalog:",
     "react": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      "./shared": "./dist/shared/index.js",
+      "./server": "./dist/server/index.js",
+      "./web": "./dist/web/index.js",
+      "./messages": "./dist/messages.js",
+      "./sandbox": "./dist/sandbox/index.js"
+    }
   }
 }

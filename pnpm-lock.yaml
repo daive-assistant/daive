@@ -251,6 +251,12 @@ importers:
       '@daive/plugin-gitlab':
         specifier: workspace:*
         version: link:../../plugins/gitlab
+      '@daive/plugin-linear':
+        specifier: workspace:*
+        version: link:../../plugins/linear
+      '@daive/plugin-schedules':
+        specifier: workspace:*
+        version: link:../../plugins/schedules
       '@daive/plugin-scripts':
         specifier: workspace:*
         version: link:../../plugins/scripts

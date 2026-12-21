@@ -96,6 +96,16 @@ const REQUIRED_FILES = {
     "dist/runtime/index.js",
     "dist/runtime/words.js",
   ],
+  // The Daive extension the plugin writes for VS Code from its runtime's modules, read by their
+  // URL (no export names them), and the fake programs its sandbox finds as its `clis`.
+  "@daive/plugin-vscode": [
+    ...["main", "api", "wire", "client", "marks", "why", "follow", "problems"].map(
+      (name) => `dist/runtime/${name}.js`,
+    ),
+    "dist/runtime/fakes/code.js",
+    "dist/runtime/fakes/code-server.js",
+    "dist/runtime/fakes/extensionHost.js",
+  ],
 }
 
 /**
@@ -105,6 +115,7 @@ const REQUIRED_FILES = {
  */
 const TARGET_KINDS = {
   "@daive/plugin-gitlab": ["gitlab.merge_request"],
+  "@daive/plugin-linear": ["linear.issue"],
 }
 
 /**
