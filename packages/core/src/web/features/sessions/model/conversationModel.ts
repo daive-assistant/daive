@@ -1,6 +1,7 @@
 import {
   commandInputOf,
   commandOutputOf,
+  isCommandCaveat,
   lettersOf,
   type PermissionDecision,
   type PermissionRequest,
@@ -19,7 +20,6 @@ import {
   type ToolResult,
   type ToolUse,
 } from "@daive/sdk/contracts"
-import { isCommandCaveat } from "./shellModel.ts"
 
 /**
  * The review a message of mine carries, from the line its header opens (a wake-up or the letters

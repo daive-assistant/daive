@@ -66,6 +66,16 @@ export const categoryOf = (manifest: {
 export const ActionKindName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,39}$/))
 
 /**
+ * What a plugin may read beyond what every plugin reads, each declared in its manifest and shown in
+ * its settings: `sessionEdits`, the code Claude writes in the sessions and the few words that led
+ * to it (`SessionEdits`), the one narrow exception to « never what was said » a manifest declares.
+ */
+export const PLUGIN_READS = ["sessionEdits"] as const
+
+export const PluginRead = Schema.Literals(PLUGIN_READS)
+export type PluginRead = typeof PluginRead.Type
+
+/**
  * What a plugin says of itself, in `daive-plugin.json` at its root: enough to list it and to load
  * it in order, without running any of its code.
  */
@@ -95,6 +105,11 @@ export class PluginManifest extends Schema.Class<PluginManifest>("PluginManifest
    * `actionLooks`, which the architecture rules check against this list.
    */
   actionKinds: Schema.optionalKey(Schema.Array(ActionKindName)),
+  /**
+   * What it reads beyond what every plugin reads (`PLUGIN_READS`): refused unless listed here, and
+   * its settings say so.
+   */
+  reads: Schema.optionalKey(Schema.Array(PluginRead)),
   /** Whether it is experimental: Daive says so wherever the person meets it. */
   experimental: Schema.optionalKey(Schema.Boolean),
 }) {}

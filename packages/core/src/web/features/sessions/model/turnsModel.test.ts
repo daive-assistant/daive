@@ -1,9 +1,15 @@
 import {
   AssistantText,
   commandMessageOf,
+  PermissionAnswered,
+  PermissionAsked,
+  PermissionRequest,
+  SessionNotice,
+  SleepCancelled,
   ToolResult,
   ToolUse,
   TurnFinished,
+  turnsOfEntries,
   UserMessage,
 } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
@@ -81,6 +87,48 @@ describe("turnsOf", () => {
       "paused",
     )
     assert.deepStrictEqual(turnsOf([], { underWay: false, cut: false }), [])
+  })
+
+  it("numbers each item's turn as the SDK counts a conversation's entries", () => {
+    const asked = (id: string) =>
+      new PermissionAsked({
+        request: new PermissionRequest({
+          id,
+          tool: "Bash",
+          input: {},
+          title: null,
+          reason: null,
+          preview: null,
+        }),
+      })
+    const conversation = entries(
+      new ToolResult({ id: "x", isError: false, text: "nothing to answer" }),
+      new AssistantText({ text: "Hello" }),
+      new UserMessage({ text: "Fix the rounding" }),
+      edit("e1", "/work/api/a.ts"),
+      asked("e1"),
+      new PermissionAnswered({ requestId: "e1", allowed: true }),
+      new ToolResult({ id: "e1", isError: false, text: "ok" }),
+      edit("e1", "/work/api/a.ts"),
+      end(0.25),
+      new UserMessage({ text: "<local-command-caveat>For Claude.</local-command-caveat>" }),
+      new UserMessage({ text: "<bash-input>ls</bash-input>" }),
+      new UserMessage({ text: "<bash-stdout>a.ts</bash-stdout><bash-stderr></bash-stderr>" }),
+      asked("lone"),
+      new SessionNotice({ level: "info", text: { literal: "Closed." } }),
+      new SleepCancelled({ id: "s", why: "wrote" }),
+      new UserMessage({ text: "Run the tests" }),
+      new ToolUse({ id: "b", tool: "Bash", input: { command: "pnpm vitest run" } }),
+      end(0.1),
+    )
+    const counted = turnsOfEntries(conversation)
+    const shown = turnsOf(itemsOf(conversation), { underWay: false, cut: false }).flatMap((turn) =>
+      [...(turn.message === null ? [] : [turn.message]), ...turn.answer].map(
+        (item) => [item.seq, turn.number] as const,
+      ),
+    )
+    assert.strictEqual(shown.length, 10)
+    for (const [seq, number] of shown) assert.strictEqual(counted[seq - 1], number, `seq ${seq}`)
   })
 })
 

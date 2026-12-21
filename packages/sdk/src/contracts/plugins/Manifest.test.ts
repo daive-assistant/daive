@@ -51,4 +51,13 @@ describe("a plugin's manifest", () => {
       assert.isTrue(Exit.isFailure(Effect.runSyncExit(decodeManifest(manifest({ id })))), id)
     }
   })
+
+  it("may say what it reads beyond the rest, from the core's list", () => {
+    const decoded = Effect.runSync(decodeManifest(manifest({ reads: ["sessionEdits"] })))
+    assert.deepStrictEqual(decoded.reads, ["sessionEdits"])
+    assert.isUndefined(Effect.runSync(decodeManifest(manifest({}))).reads)
+    for (const reads of [["conversation"], "sessionEdits", [true]]) {
+      assert.isTrue(Exit.isFailure(Effect.runSyncExit(decodeManifest(manifest({ reads })))))
+    }
+  })
 })

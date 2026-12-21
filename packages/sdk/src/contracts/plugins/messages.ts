@@ -12,6 +12,8 @@ export const PluginsMessages = defineMessages("core.plugins", {
     needsItself: (p: { through: string }) => `It needs itself, through ${p.through}.`,
     sideDeclaredFor: (p: { side: string; declared: string; manifest: string }) =>
       `Its ${p.side} side is declared for ${p.declared}; its manifest says ${p.manifest}.`,
+    sessionEditsUndeclared: (p: { id: string }) =>
+      `The plugin ${p.id} does not declare that it reads the code Claude writes: its manifest lists "sessionEdits" under "reads".`,
     authoredReserved: (p: { id: string }) =>
       `Its id ${p.id} is the name of a folder a project keeps for itself: what I write with it would land there. Its author must give it another id.`,
     /** The state of a plugin whose swap waits for what of it runs. */

@@ -69,12 +69,3 @@ export const endLookOf = (end: CommandEnd | null): EndLook | null => {
       return { tone: "danger", key: "shellNotStarted" }
   }
 }
-
-/**
- * The note Claude Code writes before a `!` command it does not answer: for Claude, not for me
- * (`<local-command-caveat>`).
- */
-export const isCommandCaveat = (text: string): boolean => {
-  const trimmed = text.trim()
-  return trimmed.startsWith("<local-command-caveat>") && trimmed.endsWith("</local-command-caveat>")
-}
