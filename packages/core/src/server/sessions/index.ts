@@ -73,7 +73,9 @@ export { createInWorkspace, PauseTiming, PROCESSES_AT_MOST } from "./application
 export { type SentTasks, SessionTasks } from "./application/SessionTasks.ts"
 export {
   type ClaudePluginFolder,
+  type Redirect,
   type RegisteredTool,
+  redirectsOf,
   ToolRegistry,
 } from "./application/ToolRegistry.ts"
 export { SESSION_MODEL_TEXTS, SLEEP_TEXTS, SUBAGENT_TEXTS } from "./domain/ModelTexts.ts"

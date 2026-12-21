@@ -1824,7 +1824,7 @@ export const SessionsService = Layer.effectContext(
      * project's and the local ones (no `settingSources` is passed). In a worktree, the project's
      * and the local ones are its workspace's own folder's, never the branch's; a worktree whose
      * workspace is gone is refused. Daive adds its tools, the Claude Code plugin folders of the
-     * active plugins and the plugins' rules.
+     * active plugins, the plugins' rules and the redirects of Claude Code's own tools.
      */
     const requestOf = (
       one: Held,
@@ -1851,6 +1851,8 @@ export const SessionsService = Layer.effectContext(
           spec.daiveTools,
           isMine(spec),
         )).filter((tool) => sleeps || tool.name !== SLEEP_TOOL_NAME)
+        // Claude Code's own tools Daive does better, read with the tools of Daive it has.
+        const redirects = yield* registry.redirects(new Set(given.map((tool) => tool.name)))
         // A worktree Daive prepared: its variables, and what Claude is told of it (its ports).
         const prepared = session.worktree === null ? null : yield* preparation.given(session.cwd)
         const told = prepared?.told ?? null
@@ -1891,6 +1893,7 @@ export const SessionsService = Layer.effectContext(
           tools: given.map(bound(one)),
           ...(spec.builtinTools === undefined ? {} : { builtinTools: spec.builtinTools }),
           ...(disallowed.length === 0 ? {} : { disallowedTools: disallowed }),
+          ...(redirects.length === 0 ? {} : { redirects }),
           // The Claude Code plugin folders the active plugins ship, unless isolated.
           plugins: isolated ? [] : yield* registry.claudePlugins,
           ...(isolated ? { isolated: true } : {}),

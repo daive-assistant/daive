@@ -475,6 +475,7 @@ export const PluginEnvLive = Layer.effect(
           }),
           Context.add(Sdk.SessionRules, {
             register: (rules) => registry.registerRules(id, rules),
+            redirect: (rule) => registry.registerRedirect(id, rule),
           }),
           Context.add(Sdk.PluginSettings, settingsOf(id)),
           Context.add(Sdk.Store, yield* dataSources.facetOf(id)),

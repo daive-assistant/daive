@@ -22,6 +22,7 @@ import {
   openedConversationOf,
   type Played,
   playTurn,
+  redirectReasonOf,
   stepsOf,
   withAnswers,
 } from "../../../../src/server/sessions/adapters/scripted/engine.ts"
@@ -353,6 +354,33 @@ describe("the scripted engine", () => {
       // Refused for want of quota: the host is told when the limit resets.
       assert.strictEqual(quota.refusedInMs, 90 * 60_000)
       assert.isUndefined(failed.refusedInMs)
+    }),
+  )
+
+  it.effect("refuses a redirected tool of Claude Code with its reason, and plays the others", () =>
+    Effect.gen(function* () {
+      const redirects = [{ tools: ["ScheduleWakeup", "CronCreate"], reason: "Sleep instead." }]
+      assert.strictEqual(redirectReasonOf(redirects, "CronCreate"), "Sleep instead.")
+      assert.isNull(redirectReasonOf(redirects, "CronList"))
+      assert.isNull(redirectReasonOf([], "CronCreate"))
+      const steps = [
+        step.tool({ tool: "CronCreate", input: { cron: "*/5 * * * *" }, result: "Scheduled." }),
+        step.tool({ tool: "CronList", input: {}, result: "No jobs." }),
+        step.say("Done."),
+      ]
+      const { host, played } = recording()
+      yield* playTurn({ ...host, redirected: (tool) => redirectReasonOf(redirects, tool) }, steps)
+      assert.deepStrictEqual(lines(played), [
+        'ToolUse t1 CronCreate {"cron":"*/5 * * * *"}',
+        "ToolResult t1 error: Sleep instead.",
+        "ToolUse t2 CronList {}",
+        "ToolResult t2: No jobs.",
+        "Say: Done.",
+      ])
+      // A rule that says nothing (`null`) lets the call play its result.
+      const free = recording()
+      yield* playTurn({ ...free.host, redirected: () => null }, steps)
+      assert.include(lines(free.played), "ToolResult t1: Scheduled.")
     }),
   )
 

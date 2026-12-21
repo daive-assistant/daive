@@ -754,6 +754,52 @@ describe("optionsOf", () => {
     ])
   })
 
+  it("refuses Claude Code's redirected tools with their reason, and hooks nothing without one", async () => {
+    assert.notProperty(optionsOf({ ...request(), redirects: [] }, {}, closing, serve), "hooks")
+    const reason =
+      "This would die with the process. Use core_sleep_until to wait once, even across a restart."
+    const options = optionsOf(
+      {
+        ...request(),
+        redirects: [
+          { tools: ["ScheduleWakeup", "CronCreate"], reason },
+          { tools: ["WebFetch"], reason: "Use the fetch of Daive." },
+        ],
+      },
+      {},
+      closing,
+      serve,
+    )
+    assert.notProperty(options.hooks ?? {}, "PostToolUse")
+    const matchers = options.hooks?.PreToolUse ?? []
+    assert.deepStrictEqual(
+      matchers.map((one) => one.matcher),
+      ["ScheduleWakeup|CronCreate", "WebFetch"],
+    )
+    const [hook] = matchers[0]?.hooks ?? []
+    assert.isDefined(hook)
+    if (hook === undefined) return
+    const signal = new AbortController().signal
+    const call = (tool: string) => ({
+      hook_event_name: "PreToolUse" as const,
+      session_id: "s1",
+      transcript_path: "/tmp/t.jsonl",
+      cwd: "/repo",
+      tool_name: tool,
+      tool_input: { cron: "*/5 * * * *", prompt: "check the deploy", durable: true },
+      tool_use_id: "tu1",
+    })
+    assert.deepStrictEqual(await hook(call("CronCreate"), "tu1", { signal }), {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: reason,
+      },
+    })
+    // Its own tools only: what the matcher would let through says nothing.
+    assert.deepStrictEqual(await hook(call("CronList"), "tu2", { signal }), {})
+  })
+
   describe("my actions as subagents", () => {
     const look = { label: "Rebase", description: "Rebases. Mark.", model: "opus", maxTurns: 40 }
     const gated = (gate: ConversationRequest["gate"]): ConversationRequest => ({

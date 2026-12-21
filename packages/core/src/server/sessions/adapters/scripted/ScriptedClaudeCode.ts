@@ -51,6 +51,7 @@ import {
   openedConversationOf,
   type Played,
   playTurn,
+  redirectReasonOf,
   stepsOf,
 } from "./engine.ts"
 import {
@@ -484,6 +485,7 @@ export const ScriptedClaudeCode = {
 
           /** The host of one turn, `turn` of `message`. */
           const hostOf = (turn: number, message: string): EngineHost => ({
+            redirected: (tool) => redirectReasonOf(request.redirects ?? [], tool),
             pause: Effect.suspend(() => sleepFor(paceNow())),
             // Drafts every `pace / 5`; at pace 0, all at once, as a fast model streams.
             draftPause: Effect.suspend(() => {
