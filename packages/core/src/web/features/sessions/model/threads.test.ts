@@ -2,6 +2,7 @@ import {
   type LaunchedBy,
   type RunStatus,
   type RunSummary,
+  runReportMessageOf,
   SessionTask,
   type SessionTaskKind,
   type SessionTaskState,
@@ -17,6 +18,7 @@ import {
   type LaneBook,
   nextThread,
   piecesOf,
+  runLinesOf,
   runOfThread,
   runThreadId,
   startsThread,
@@ -580,6 +582,53 @@ describe("the thread of a run launched from the session", () => {
       { id: "run:r2", toolUse: "call-r2", live: false },
       { id: "run:r7", toolUse: "call-r7", live: true },
     ])
+  })
+
+  it("finds the end line of each run in the first report that names it", () => {
+    const report = (seq: number, ...ids: ReadonlyArray<string>): Item => ({
+      kind: "user",
+      seq,
+      text: "",
+      letters: [
+        {
+          from: "runs",
+          text: runReportMessageOf(
+            ids.map((id) => ({
+              id,
+              action: "script:summarize",
+              label: `Run ${id}`,
+              status: "succeeded",
+              data: {},
+              outside: false,
+            })),
+          ),
+        },
+      ],
+    })
+    const items = [call(1, "call-r1"), said(2), report(3, "r1", "r2"), report(4, "r1")]
+    const lines = runLinesOf(items)
+    assert.deepStrictEqual(
+      [...lines],
+      [
+        ["r1", 3],
+        ["r2", 3],
+      ],
+    )
+    assert.deepStrictEqual(threadRunsOf([launched("r1", { status: "succeeded" })], "s1", lines), [
+      { id: "run:r1", toolUse: "call-r1", live: false, line: 3 },
+    ])
+    const { threads } = threadsOf(
+      items,
+      [],
+      4,
+      emptyLaneBook,
+      threadRunsOf([launched("r1", { status: "succeeded" })], "s1", lines),
+    )
+    assert.deepStrictEqual(
+      threads.map((thread) => [thread.from, thread.to, thread.back]),
+      [[1, 3, true]],
+      "an ended run whose report is there goes from its call back to Claude on it",
+    )
   })
 
   it("runs from its call, in the lane it was given, beside the threads of tasks", () => {

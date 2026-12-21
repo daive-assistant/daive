@@ -7,6 +7,7 @@ import {
   literal,
   ME_GRANT,
   type Run,
+  runReportMessageOf,
   Session,
   SessionEntry,
   type SessionEvent,
@@ -382,6 +383,35 @@ describe("the thread of a run Claude launched", () => {
     await fake.emit("WatchRuns", [launched({ status: "succeeded", endedAt: 2 })])
     const after = gutters(container)
     assert.deepInclude(after, { first: "3", code: "1|run%3Ar1" }, "it ends where it was seen")
+    assert.strictEqual(after.at(-1)?.code, "", "nothing runs below it")
+  })
+
+  it("goes back to Claude on the line of its report", async () => {
+    const { fake, container } = await start()
+    await fake.emit("WatchRuns", [launched({ status: "succeeded", endedAt: 2 })])
+    await fake.addEntries("s1", [
+      new SessionEntry({
+        seq: 4,
+        at: 4,
+        event: new UserMessage({
+          text: runReportMessageOf([
+            {
+              id: "r1",
+              action: "script:summarize",
+              label: "Summarize the merge request",
+              status: "succeeded",
+              data: {},
+              outside: false,
+            },
+          ]),
+        }),
+      }),
+      new SessionEntry({ seq: 5, at: 5, event: new AssistantText({ text: "It is summarized." }) }),
+    ])
+    const after = gutters(container)
+    assert.deepInclude(after, { first: "2", code: "1<run%3Ar1" }, "it leaves from its call")
+    assert.deepInclude(after, { first: "3", code: "1=run%3Ar1" }, "it runs beside the text")
+    assert.deepInclude(after, { first: "4", code: "1>run%3Ar1" }, "it comes back on its report")
     assert.strictEqual(after.at(-1)?.code, "", "nothing runs below it")
   })
 

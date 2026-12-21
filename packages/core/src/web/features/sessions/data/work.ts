@@ -24,6 +24,7 @@ import { emptyThread, type HeldThread, threadAfter } from "../model/taskThread.t
 import {
   emptyLaneBook,
   type LaneBook,
+  runLinesOf,
   type Thread,
   type ThreadRun,
   type Tick,
@@ -248,10 +249,12 @@ export const laneBookAtom = Atom.family((_id: string) =>
 
 const NO_THREADS: ReadonlyArray<Thread> = []
 const NO_THREAD_RUNS: ReadonlyArray<ThreadRun> = []
+const NO_RUN_LINES: ReadonlyMap<string, number> = new Map()
 
 /**
  * The runs Claude launched from the session `id` by a call of its own, as their threads need
- * them (`threadRunsOf` over `sessionRunsAtom`): the same array while none starts, ends or goes,
+ * them (`threadRunsOf` over `sessionRunsAtom`, each with its end line in the conversation,
+ * `runLinesOf`): the same array while none starts, ends or goes,
  * so that a run's progress draws no gutter again.
  */
 export const threadRunsAtom = Atom.family((id: string) =>
@@ -260,7 +263,11 @@ export const threadRunsAtom = Atom.family((id: string) =>
     const self = get.self<ReadonlyArray<ThreadRun>>()
     // A list that cannot be read for a while (a reconnection) leaves the threads where they were.
     if (!AsyncResult.isSuccess(result)) return Option.isSome(self) ? self.value : NO_THREAD_RUNS
-    const runs = threadRunsOf(result.value, id)
+    const conversation = get(conversationAtom(id))
+    const lines = AsyncResult.isSuccess(conversation)
+      ? runLinesOf(conversation.value.items)
+      : NO_RUN_LINES
+    const runs = threadRunsOf(result.value, id, lines)
     return runs.length === 0 ? NO_THREAD_RUNS : kept(self, runs)
   }),
 )
