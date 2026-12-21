@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto"
 import { literal } from "@daive/sdk/contracts"
-import { conversation, defineSandboxPlugin, type SeedContext, step } from "@daive/sdk/sandbox"
+import {
+  conversation,
+  coreTools,
+  defineSandboxPlugin,
+  type SeedContext,
+  step,
+} from "@daive/sdk/sandbox"
 import { Clock, Effect, FileSystem, Path, Schema } from "effect"
 import {
   APPROVALS_FILE,
@@ -361,7 +367,7 @@ const writeScripts = (seed: SeedContext<typeof ScriptsPlugin>) =>
 export const FIND_ACTIONS_CONVERSATION = conversation("find-actions", {
   turns: [
     [
-      step.callDaive("core_find_actions", { query: "review" }),
+      step.callDaive(coreTools.findActions, { query: "review" }),
       step.say("Here are the actions you have for a review."),
     ],
   ],
@@ -375,9 +381,9 @@ export const FIND_ACTIONS_CONVERSATION = conversation("find-actions", {
 export const DELEGATE_CONVERSATION = conversation("delegate", {
   turns: [
     [
-      step.callDaive("core_find_actions", { query: "review" }),
+      step.callDaive(coreTools.findActions, { query: "review" }),
       step.say("I'll have it reviewed."),
-      step.callDaive("core_launch", {
+      step.callDaive(coreTools.launch, {
         action: `script:${REVIEW_AND_TELL.name}`,
         targets: ["team/api!42"],
         why: "Have the fix reviewed before you merge it.",
@@ -393,7 +399,7 @@ export const DELEGATE_CONVERSATION = conversation("delegate", {
 export const DELEGATE_MANY_CONVERSATION = conversation("delegate-many", {
   turns: [
     [
-      step.callDaive("core_launch", {
+      step.callDaive(coreTools.launch, {
         action: `script:${SUMMARIZE.name}`,
         targets: ["team/api!42", "team/api!38", "team/api!40"],
         why: "Summaries of the three for your review.",

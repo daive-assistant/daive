@@ -22,7 +22,7 @@ import {
   type Value,
   type Workspace,
 } from "@daive/sdk/contracts"
-import { conversation, step } from "@daive/sdk/sandbox"
+import { conversation, coreTools, step } from "@daive/sdk/sandbox"
 import type { ActionKind, TargetKind } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
@@ -48,11 +48,11 @@ const core = <P>(name: string) =>
   }
 
 const FIND = conversation("find", {
-  turns: [[step.callDaive(core<{ query?: string }>("find_actions"), {}), step.say("Found.")]],
+  turns: [[step.callDaive(coreTools.findActions, {}), step.say("Found.")]],
 })
 const FIND_SLOW = conversation("find-slow", {
   turns: [
-    [step.callDaive(core<{ query?: string }>("find_actions"), { query: "SLOW" }), step.say(".")],
+    [step.callDaive(coreTools.findActions, { query: "SLOW" }), step.say(".")],
   ],
 })
 const RUNS_NOW = conversation("runs-now", {
