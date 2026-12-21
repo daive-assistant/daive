@@ -193,6 +193,8 @@ export const MergeRequest = Schema.Struct({
   mergeStatus: Schema.String,
   pipeline: PipelineStatus,
   pipelineUrl: Schema.NullOr(Schema.String),
+  /** The commit its head pipeline ran on (`head_pipeline.sha`), `null` with no pipeline or when GitLab does not say. */
+  pipelineSha: Schema.NullOr(Schema.String),
   /** Its approval rules are met. */
   approved: Schema.Boolean,
   approvedByMe: Schema.Boolean,

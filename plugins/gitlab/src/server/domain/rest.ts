@@ -708,6 +708,7 @@ export const mergeRequestOf = (input: {
     mergeStatus: raw.detailed_merge_status ?? "unchecked",
     pipeline: pipelineStatusOf(pipeline?.status),
     pipelineUrl: pipeline?.web_url ?? null,
+    pipelineSha: pipeline?.sha ?? null,
     approved: approvals?.approved ?? (approvals?.approvals_left ?? 1) === 0,
     approvedByMe: approvedBy.includes(me),
     approvedBy,

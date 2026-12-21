@@ -9,6 +9,9 @@ import { Effect, Layer, Stream } from "effect"
  * `asked` asks me before a write; `approved` says I approved its writes beforehand. Its output
  * `result` is what came back, as JSON: `outputs` and the `preview` I said yes to, or `failed`, or
  * `cancelled`.
+ *
+ * The action `refreshed` reads the merge request `target` again (`stores.refreshRow`) and says, as
+ * `result`, whether an instance held it and the values the catalog then resolves it to.
  */
 
 const definitionOf = (name: string): ActionDef => ({
@@ -25,6 +28,17 @@ const definitionOf = (name: string): ActionDef => ({
   effects: "read",
   issues: [],
 })
+
+const refreshedDefinition: ActionDef = {
+  name: "refreshed",
+  label: literal("refreshed"),
+  description: literal("refreshed"),
+  inputs: [{ name: "target", type: "string", label: literal("Target") }],
+  outputs: [{ name: "result", type: "text", label: literal("Result"), description: "JSON." }],
+  bindings: [{ kind: WORKSPACE_KIND }],
+  effects: "read",
+  issues: [],
+}
 
 const inputOf = (scope: RunScope, name: string): string => {
   const value = scope.inputs.find((input) => input.name === name)?.value
@@ -58,6 +72,17 @@ const body = (scope: RunScope) =>
     yield* scope.output("result", JSON.stringify(result))
   })
 
+const refreshBody = (catalog: Catalog["Service"]) => (scope: RunScope) =>
+  Effect.gen(function* () {
+    const id = inputOf(scope, "target")
+    const held = yield* scope.stores.refreshRow("gitlab.merge_request", id).pipe(Effect.orDie)
+    const resolved = yield* catalog.resolve({ kind: "gitlab.merge_request", id }).pipe(
+      Effect.map((snapshot) => snapshot.values),
+      Effect.catch(() => Effect.succeed(null)),
+    )
+    yield* scope.output("result", JSON.stringify({ held, resolved }))
+  })
+
 export default defineServerPlugin(definePlugin("caller", {}), {
   layer: Layer.effectDiscard(
     Effect.gen(function* () {
@@ -66,10 +91,11 @@ export default defineServerPlugin(definePlugin("caller", {}), {
         kind: "caller",
         label: literal("Caller"),
         definitions: Stream.concat(
-          Stream.make(["asked", "approved"].map(definitionOf)),
+          Stream.make([...["asked", "approved"].map(definitionOf), refreshedDefinition]),
           Stream.never,
         ),
-        start: body,
+        start: (scope) =>
+          scope.run.subject.name === "refreshed" ? refreshBody(catalog)(scope) : body(scope),
       })
     }),
   ),

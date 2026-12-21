@@ -15,7 +15,7 @@ import { GitLabMessages } from "../messages.ts"
  *   reference: closed once the sync holds it, or once its page has not been read for a day.
  */
 export const GITLAB_STORE = defineStore({
-  version: 1,
+  version: 2,
   kinds: {
     project: { id: "number", fields: { path: "string" }, indexes: ["path"] },
     /** Its id is the username. */
