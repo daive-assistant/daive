@@ -89,6 +89,11 @@ interface Listening {
   seq: number
   /** The wait before its letter is posted, while events gather. */
   gathering: Fiber.Fiber<void> | null
+  /**
+   * The names it listens to that nobody declared when it was followed (a plugin not loaded yet):
+   * the journal is read for them once they are.
+   */
+  readonly undeclared: Set<string>
 }
 
 /**
@@ -105,7 +110,8 @@ interface Listening {
  * (`OfferApprovals`) and it has not for that target since my last message (`Session.aloneUsed`),
  * else `ask`; written again when my yes, the session or what it used up changes. Once it left (`SessionInbox.sent`), the session's cursor moves past
  * its events (`HeldSessions.listened`): after a restart, what came after the cursor is read again
- * from the journal and posted again, so a letter may be told twice, never lost. A dry run's
+ * from the journal and posted again (once its kind is declared, if that comes later), so a letter
+ * may be told twice, never lost. A dry run's
  * session hears nothing.
  */
 export const SessionListensLive = Layer.effectDiscard(
@@ -318,6 +324,17 @@ export const SessionListensLive = Layer.effectDiscard(
         return heardOne
       })
 
+    /** What `session` missed of the events `names` since its cursor, read from the journal. */
+    const hearPast = (session: Session, listening: Listening, names: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        const past = yield* events.view({ names: [...names], limit: EVENT_LIMITS.page })
+        let any = false
+        for (const event of past.events.toReversed()) {
+          if (yield* hear(session.id, session, listening, event)) any = true
+        }
+        if (any) yield* gather(session.id, listening)
+      })
+
     /** Starts listening for the session `session`, once: what it missed since its cursor is heard. */
     const follow = (session: Session) =>
       Effect.gen(function* () {
@@ -329,6 +346,9 @@ export const SessionListensLive = Layer.effectDiscard(
           deaf.add(session.id)
           return
         }
+        const names = [...new Set(listens.map((listen) => listen.on))]
+        const undeclared = new Set<string>()
+        for (const name of names) if ((yield* kinds.find(name)) === null) undeclared.add(name)
         const listening: Listening = {
           listens,
           targets: yield* targetsOf(session),
@@ -337,16 +357,24 @@ export const SessionListensLive = Layer.effectDiscard(
           letters: new Map(),
           seq: 0,
           gathering: null,
+          undeclared,
         }
         held.set(session.id, listening)
         // What happened since its cursor, while Daive was off or before it was looked at.
-        const names = [...new Set(listens.map((listen) => listen.on))]
-        const past = yield* events.view({ names, limit: EVENT_LIMITS.page })
-        let any = false
-        for (const event of past.events.toReversed()) {
-          if (yield* hear(session.id, session, listening, event)) any = true
+        yield* hearPast(session, listening, names)
+      })
+
+    /** Kinds declared since: each session that listens to one of them reads what it missed of it. */
+    const declared = (all: ReadonlyArray<{ readonly name: string }>) =>
+      Effect.gen(function* () {
+        const names = new Set(all.map((kind) => kind.name))
+        for (const [id, listening] of held) {
+          const now = [...listening.undeclared].filter((name) => names.has(name))
+          if (now.length === 0) continue
+          for (const name of now) listening.undeclared.delete(name)
+          const session = yield* sessions.get(id).pipe(Effect.option)
+          if (Option.isSome(session)) yield* hearPast(session.value, listening, now)
         }
-        if (any) yield* gather(session.id, listening)
       })
 
     /** Forgets the session `id`: it is no longer held. Its letter goes with it. */
@@ -440,6 +468,13 @@ export const SessionListensLive = Layer.effectDiscard(
     yield* sessions.changes.pipe(
       Stream.runForEach((all) =>
         guarded("The sessions that listen were not read.", Effect.andThen(sync(all), redeliver)),
+      ),
+      Effect.forkScoped,
+    )
+    // A kind declared after a session was followed (a plugin loaded later): what it missed of it.
+    yield* kinds.changes.pipe(
+      Stream.runForEach((all) =>
+        guarded("The events of a kind declared late were not read.", declared(all)),
       ),
       Effect.forkScoped,
     )
