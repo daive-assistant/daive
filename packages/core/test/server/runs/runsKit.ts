@@ -64,8 +64,8 @@ import {
 import {
   ScriptedClaudeCode,
   ScriptedHub,
+  SessionNotices,
   SessionsLive,
-  SilentNotices,
   SilentWriteNotes,
 } from "../../../src/server/sessions/index.ts"
 import { MemoryVault, SecretsRedaction, SettingsLive } from "../../../src/server/settings/index.ts"
@@ -105,6 +105,8 @@ export interface Seen {
   readonly placedBehind: Array<Behind>
   /** Every notice the runs sent, the latest last. */
   readonly notices: Array<NewNotification>
+  /** Every notice the sessions sent: the session and its kind, the latest last. */
+  readonly sessionNotices: Array<{ readonly session: string; readonly kind: string }>
   /** The scripted Claude Code: every conversation it opened (`opened`), the latest last. */
   readonly claude: ScriptedHub
 }
@@ -113,6 +115,7 @@ export const seen = (): Seen => ({
   placed: [],
   placedBehind: [],
   notices: [],
+  sessionNotices: [],
   claude: new ScriptedHub(),
 })
 
@@ -212,6 +215,17 @@ const RecordedNotices = (kept: Seen) =>
     RunNotices.of({ notify: (notice) => Effect.sync(() => void kept.notices.push(notice)) }),
   )
 
+/** The `SessionNotices` that keeps what it is told in `kept`. */
+const RecordedSessionNotices = (kept: Seen) =>
+  Layer.succeed(
+    SessionNotices,
+    SessionNotices.of({
+      notify: Effect.fn("sessions.SessionNotices.notify")((session, kind) =>
+        Effect.sync(() => void kept.sessionNotices.push({ session: session.id, kind })),
+      ),
+    }),
+  )
+
 /** No store, and the kinds of event of the core alone: what the catalog reads of the app here. */
 const NoSources = Layer.succeed(
   CatalogSources,
@@ -282,7 +296,7 @@ export const runsApp = (
     Layer.provideMerge(SessionsLive),
     Layer.provideMerge(
       Layer.mergeAll(
-        SilentNotices.layer,
+        RecordedSessionNotices(kept),
         SilentWriteNotes.layer,
         typeof placing === "string"
           ? Layer.mergeAll(
