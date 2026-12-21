@@ -28,6 +28,7 @@ import {
 import {
   hrefOf,
   oneOfParam,
+  type PageProps,
   paramsOf,
   type QueryCodec,
   type QueryMemory,
@@ -47,6 +48,7 @@ import {
   ISSUE_FILTER,
   type Issue,
   type IssueView,
+  issueRoute,
   LIST_VIEWS,
   type LinearState,
   linearViewsOf,
@@ -76,6 +78,10 @@ import {
   orderedItems,
   SORT_BYS,
 } from "../model/groups.ts"
+import { IssuePanel } from "./IssuePage.tsx"
+
+/** The list's own route in the app. */
+const LIST_ROUTE = `/p/${PLUGIN_ID}`
 
 /** Where the plugin's settings are: the key, the teams, the pace. */
 const SETTINGS_HREF = hrefOf(`/settings/plugins/${PLUGIN_ID}`)
@@ -319,8 +325,13 @@ const filterToSave = (view: IssueView | null, written: string): FilterGroup => {
  * `Issues`: the issues of a view (mine, all, or one I made), filtered by what I write above the
  * list (`/`), grouped and sorted as the address says. `v` saves what is shown as a view, a file
  * of the project; a view may follow a view of Linear.
+ *
+ * The list and the page of an issue (`/issue/:key`) are one frame: an issue opens beside the
+ * list, alone when the window is narrow, and going from one issue to another changes the address
+ * without remounting the list, which keeps its focus, its selection and its filter.
  */
-export const IssuesPage = (): ReactNode => {
+export const IssuesPage = ({ params }: PageProps): ReactNode => {
+  const openKey = params.key ?? null
   const t = useT(LinearMessages)
   usePageContext({
     owner: PLUGIN_ID,
@@ -377,6 +388,8 @@ export const IssuesPage = (): ReactNode => {
     )
   }
   const select = (view: string) => update((now) => ({ ...now, view }), { replace: false })
+  // The list's address, kept when an issue opens beside it and when it closes.
+  const search = CODEC.encode(query)
   const known = ready?.organization !== null && ready?.organization !== undefined
   const gone =
     shownView !== null &&
@@ -436,7 +449,13 @@ export const IssuesPage = (): ReactNode => {
               </GroupLabel>
             )
           }}
-          renderRow={(item) => <IssueRow item={item} />}
+          renderRow={(item) => (
+            <IssueRow
+              item={item}
+              href={hrefOf(`${issueRoute(item.issue.key)}${search}`)}
+              current={item.issue.key === openKey}
+            />
+          )}
         />
       </>
     )
@@ -449,103 +468,121 @@ export const IssuesPage = (): ReactNode => {
       {gone && shownView !== null ? (
         <LinearViewGone view={shownView} onRemoved={() => select(DEFAULT_VIEW)} />
       ) : null}
-      <TargetListFrameView
-        layout="sidebar"
-        groups={groups.map((one) => ({
-          view: { id: one.id, label: labelOfView(one.id) },
-          all: one.id === query.view && page !== null ? page.total : null,
-          stages: [],
-          controls: one.custom ? (
-            <IconButton
-              size="xs"
-              icon={Pencil}
-              label={t("views.edit")}
-              onClick={() => {
-                const made = views.find((view) => view.id === one.id)
-                if (made !== undefined) setEditing(draftOfNamed(ISSUE_FILTER, made))
-              }}
-              className="text-tertiary hover:text-primary"
-            />
-          ) : undefined,
-        }))}
-        afterViews={
-          <div className="flex flex-col gap-1">
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={Plus}
-              onClick={() => openNew(filterToSave(shownView, query.filter))}
-              className="justify-start self-stretch px-2.5 text-secondary"
-            >
-              {t("views.new")}
-            </Button>
-            {ready === null || ready.linearViews.length === 0 ? null : (
-              <FilterMenu
-                label={t("views.follow")}
-                icon={Eye}
-                mode="single"
-                value={[]}
-                options={ready.linearViews.map((one) => ({ value: one.id, label: one.name }))}
-                onChange={([id]) => {
-                  const followed = ready.linearViews.find((one) => one.id === id)
-                  if (followed === undefined) return
-                  const parsed = filterOf(`linear_view:"${followed.id}"`)
-                  if (parsed._tag === "Ok") openNew(parsed.filter, followed.name)
-                }}
-              />
-            )}
-          </div>
-        }
-        view={query.view}
-        stage={null}
-        onSelect={(view) => select(view)}
-        empty={query.view === "mine" ? t("list.noneMine") : t("list.empty")}
-        filter={query.filter}
-        onFilterChange={(filter) => update((now) => ({ ...now, filter }))}
-        filterPlaceholder={t("filter.placeholder")}
-        loaded={page?.items.length ?? 0}
-        total={page?.total ?? null}
-        cap={page === null ? undefined : 500}
-        matching={filtered && page !== null ? page.total : null}
-        onClearFilters={() => update((now) => ({ ...now, filter: "" }))}
-        toolbar={
-          <FilterMenu
-            label={t("group.label")}
-            icon={Group}
-            mode="single"
-            value={[query.group]}
-            options={GROUP_BYS.map((by) => ({ value: by, label: t(`group.${by}`) }))}
-            onChange={([group]) =>
-              update((now) => ({
-                ...now,
-                group: GROUP_BYS.find((one) => one === group) ?? now.group,
-              }))
-            }
-          />
-        }
-        extras={
-          error === null ? undefined : (
-            <p role="alert" className="text-small text-danger">
-              <TextView text={error} />
-            </p>
-          )
-        }
-        sort={
-          <FilterMenu
-            label={t("sort.label")}
-            icon={ArrowUpDown}
-            mode="single"
-            align="end"
-            value={[query.sort]}
-            options={SORT_BYS.map((by) => ({ value: by, label: t(`sort.${by}`) }))}
-            onChange={([sort]) =>
-              update((now) => ({ ...now, sort: SORT_BYS.find((one) => one === sort) ?? now.sort }))
-            }
-          />
+      <div
+        className={
+          openKey === null
+            ? "min-w-0"
+            : "grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(22rem,30rem)]"
         }
       >
-        {body}
-      </TargetListFrameView>
+        <div className={openKey === null ? "min-w-0" : "hidden min-w-0 lg:block"}>
+          <TargetListFrameView
+            layout="sidebar"
+            groups={groups.map((one) => ({
+              view: { id: one.id, label: labelOfView(one.id) },
+              all: one.id === query.view && page !== null ? page.total : null,
+              stages: [],
+              controls: one.custom ? (
+                <IconButton
+                  size="xs"
+                  icon={Pencil}
+                  label={t("views.edit")}
+                  onClick={() => {
+                    const made = views.find((view) => view.id === one.id)
+                    if (made !== undefined) setEditing(draftOfNamed(ISSUE_FILTER, made))
+                  }}
+                  className="text-tertiary hover:text-primary"
+                />
+              ) : undefined,
+            }))}
+            afterViews={
+              <div className="flex flex-col gap-1">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={Plus}
+                  onClick={() => openNew(filterToSave(shownView, query.filter))}
+                  className="justify-start self-stretch px-2.5 text-secondary"
+                >
+                  {t("views.new")}
+                </Button>
+                {ready === null || ready.linearViews.length === 0 ? null : (
+                  <FilterMenu
+                    label={t("views.follow")}
+                    icon={Eye}
+                    mode="single"
+                    value={[]}
+                    options={ready.linearViews.map((one) => ({ value: one.id, label: one.name }))}
+                    onChange={([id]) => {
+                      const followed = ready.linearViews.find((one) => one.id === id)
+                      if (followed === undefined) return
+                      const parsed = filterOf(`linear_view:"${followed.id}"`)
+                      if (parsed._tag === "Ok") openNew(parsed.filter, followed.name)
+                    }}
+                  />
+                )}
+              </div>
+            }
+            view={query.view}
+            stage={null}
+            onSelect={(view) => select(view)}
+            empty={query.view === "mine" ? t("list.noneMine") : t("list.empty")}
+            filter={query.filter}
+            onFilterChange={(filter) => update((now) => ({ ...now, filter }))}
+            filterPlaceholder={t("filter.placeholder")}
+            loaded={page?.items.length ?? 0}
+            total={page?.total ?? null}
+            cap={page === null ? undefined : 500}
+            matching={filtered && page !== null ? page.total : null}
+            onClearFilters={() => update((now) => ({ ...now, filter: "" }))}
+            toolbar={
+              <FilterMenu
+                label={t("group.label")}
+                icon={Group}
+                mode="single"
+                value={[query.group]}
+                options={GROUP_BYS.map((by) => ({ value: by, label: t(`group.${by}`) }))}
+                onChange={([group]) =>
+                  update((now) => ({
+                    ...now,
+                    group: GROUP_BYS.find((one) => one === group) ?? now.group,
+                  }))
+                }
+              />
+            }
+            extras={
+              error === null ? undefined : (
+                <p role="alert" className="text-small text-danger">
+                  <TextView text={error} />
+                </p>
+              )
+            }
+            sort={
+              <FilterMenu
+                label={t("sort.label")}
+                icon={ArrowUpDown}
+                mode="single"
+                align="end"
+                value={[query.sort]}
+                options={SORT_BYS.map((by) => ({ value: by, label: t(`sort.${by}`) }))}
+                onChange={([sort]) =>
+                  update((now) => ({
+                    ...now,
+                    sort: SORT_BYS.find((one) => one === sort) ?? now.sort,
+                  }))
+                }
+              />
+            }
+          >
+            {body}
+          </TargetListFrameView>
+        </div>
+        {openKey === null ? null : (
+          <div className="min-w-0 lg:sticky lg:top-4 lg:self-start">
+            <IssuePanel issueKey={openKey} closeHref={hrefOf(`${LIST_ROUTE}${search}`)} />
+          </div>
+        )}
+      </div>
       {editing === null ? null : (
         <ViewEditor
           initial={editing}

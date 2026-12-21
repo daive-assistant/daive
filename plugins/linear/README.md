@@ -1,6 +1,6 @@
 # @daive/plugin-linear
 
-The issues of my Linear teams, copied into Daive and kept current, read with a personal API key kept in Daive's vault.
+The issues of my Linear teams, copied into Daive and kept current, read with a personal API key kept in Daive's vault: a list with my views (files of the project, shared in git), the page of an issue beside it (its description offline, its comments and sub-issues), and a key typed in the command palette opens its issue.
 
 This is an early version: what it offers may change from one release to the next. macOS and Linux, Node 22.18 or later.
 

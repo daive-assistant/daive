@@ -83,7 +83,9 @@ export type { FilterGroup, FilterNode }
 const KEYWORDS: ReadonlySet<string> = new Set(["and", "or", "not"])
 
 /** The `flag` fields: a word alone that names one is a condition. */
-const FLAGS: ReadonlySet<string> = new Set<string>(FILTER_FIELDS.filter((field) => FIELD_TYPES[field] === "flag"))
+const FLAGS: ReadonlySet<string> = new Set<string>(
+  FILTER_FIELDS.filter((field) => FIELD_TYPES[field] === "flag"),
+)
 
 /** Whether `text` is words to look for, not conditions: no `:`, `>`, `<`, parenthesis, keyword or flag. */
 const isSearch = (text: string): boolean =>
@@ -92,8 +94,7 @@ const isSearch = (text: string): boolean =>
     .split(/\s+/)
     .every(
       (word) =>
-        !KEYWORDS.has(word.toLowerCase()) &&
-        !FLAGS.has(word.replace(/^-/, "").toLowerCase()),
+        !KEYWORDS.has(word.toLowerCase()) && !FLAGS.has(word.replace(/^-/, "").toLowerCase()),
     )
 
 /**

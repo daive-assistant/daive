@@ -137,8 +137,16 @@ const cursorOf = (rows: ReadonlyArray<Row>): CursorRow | null => {
   return row === undefined ? null : Option.getOrNull(decodeCursor(row.data))
 }
 
-const teamsOfRows = (rows: ReadonlyArray<Row>): ReadonlyArray<Team> =>
+export const teamsOfRows = (rows: ReadonlyArray<Row>): ReadonlyArray<Team> =>
   rows.flatMap((row) => Option.toArray(decodeTeam(row.data)))
+
+/** Each team's current cycle, by team id: whether an issue's cycle is the current one. */
+export const cyclesOf = (teams: ReadonlyArray<Team>): ReadonlyMap<string, string> =>
+  new Map(
+    teams.flatMap((team) =>
+      team.activeCycle === null ? [] : [[team.id, team.activeCycle.id] as const],
+    ),
+  )
 
 const iso = (at: number) => new Date(at).toISOString()
 
@@ -308,13 +316,6 @@ export const makeSync = (input: {
         }
         return read
       })
-
-    const cyclesOf = (teams: ReadonlyArray<Team>) =>
-      new Map(
-        teams.flatMap((team) =>
-          team.activeCycle === null ? [] : [[team.id, team.activeCycle.id] as const],
-        ),
-      )
 
     const cursorRowOf = (cursor: CursorRow): BatchRow => ({ id: CURSOR_ID, data: cursor })
 

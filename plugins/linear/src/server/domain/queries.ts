@@ -90,6 +90,31 @@ export const notificationsQuery: LinearRequest = {
 }
 
 /**
+ * One issue by its key (`ENG-7`): its team's key and its number, whole. An issue outside the copy
+ * is read so, when its page is opened; none when Linear has none this key can see.
+ */
+export const issueByKeyQuery = (team: string, number: number): LinearRequest => ({
+  operation: "IssueByKey",
+  query: `query IssueByKey($filter: IssueFilter) { issues(filter: $filter, first: 1) { nodes { ${ISSUE_FIELDS} } } }`,
+  variables: { filter: { team: { key: { eq: team } }, number: { eq: number } } },
+})
+
+/** The most comments the page reads of an issue: the last ones. */
+export const COMMENTS_PAGE = 50
+
+/**
+ * The comments of an issue, read when its page opens and every minute while it is open, the last
+ * 50, and its sub-issues by key (those of a team the copy does not hold included).
+ */
+export const commentsQuery = (id: string): LinearRequest => ({
+  operation: "Comments",
+  query: `query Comments($id: String!) { issue(id: $id) { id
+    comments(last: ${COMMENTS_PAGE}, orderBy: createdAt) { nodes { id body createdAt url user { name } botActor { name } externalUser { name } } }
+    children(first: 50) { nodes { id identifier title state { name type } } } } }`,
+  variables: { id },
+})
+
+/**
  * The issues a view of Linear holds, by id only: all of them (`filter` null), or among `ids`, those
  * that changed in the copy since the view was last read.
  */
@@ -116,6 +141,8 @@ export const ALL_QUERIES: ReadonlyArray<LinearRequest> = [
   issueIdsQuery({}, null),
   notificationsQuery,
   viewIssuesQuery("view", null, null),
+  issueByKeyQuery("ENG", 7),
+  commentsQuery("issue"),
 ]
 
 // The answers, as Linear gives them: only what the plugin reads.
@@ -267,3 +294,32 @@ export const NotificationsAnswer = Schema.Struct({
     }),
   ),
 })
+
+const Named = Schema.NullOr(Schema.Struct({ name: Schema.String }))
+
+export const CommentNode = Schema.Struct({
+  id: Schema.String,
+  body: Schema.String,
+  createdAt: Schema.String,
+  url: Schema.String,
+  user: Named,
+  botActor: Named,
+  externalUser: Named,
+})
+export type CommentNode = typeof CommentNode.Type
+
+export const CommentsAnswer = Schema.Struct({
+  issue: Schema.Struct({
+    id: Schema.String,
+    comments: Nodes(CommentNode),
+    children: Nodes(
+      Schema.Struct({
+        id: Schema.String,
+        identifier: Schema.String,
+        title: Schema.String,
+        state: Schema.Struct({ name: Schema.String, type: StateType }),
+      }),
+    ),
+  }),
+})
+export type CommentsAnswer = typeof CommentsAnswer.Type

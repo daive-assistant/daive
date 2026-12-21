@@ -46,13 +46,27 @@ A filter that does not read says why under the field, and the list keeps the las
 
 `Or follow a view from Linear` makes a view of one of Linear's: its filter is `linear_view:<id>`, which combines with any other condition (`linear_view:… AND NOT blocked`). Daive reads that view's issues (only their ids) once an hour, and in between asks Linear only about the issues that changed. When Linear no longer has it, the page says `This view no longer exists in Linear.` and offers to remove mine.
 
+## The page of an issue
+
+A row of the list opens its issue beside the list (`#/p/linear/issue/ENG-31`); in a narrow window, the issue shows alone. Going from one issue to another changes the address only: the list keeps its filter, its focus and what I checked. Close goes back to the list as it was. The same body shows beside a session that works on the issue.
+
+- Its state, priority, assignee, cycle, project and labels, what blocks it and its parent issue.
+- Its description, from the copy: the page opens at once, offline too. Linear's images are addresses that expire within minutes: each shows as a link, `Image, open in Linear`.
+- Its sub-issues, from the copy, with how many are done. A sub-issue of a team the copy does not read is shown by its key.
+- The folder a `Start` on it goes to: the only folder open in Daive, else the one I choose when it starts.
+- Its comments, the last 50, read from Linear when the page opens, then every minute while it stays open. Offline, the page says `Comments not read: Linear cannot be reached.` and keeps those it read before.
+
+An issue the copy does not hold (another team's, an old one) opens too: Daive reads it from Linear by its key, then keeps it read while I look at it and for a day after, 50 such issues at most. A key Linear does not have, or that my key cannot see, says so: `ENG-999 does not exist, or your key cannot see it.` Linear does not tell one from the other.
+
+In the command palette (`Mod+K`), typing a key (`ENG-7`) or words of a title finds the issues of the copy; a key it does not hold is offered as `Open ENG-7`. An issue's line there also offers `Open in Linear` and `Read Linear again`.
+
 ## Linear's limits
 
-Linear allows a key 2,500 requests and 3,000,000 points an hour. Every query of the plugin costs less than 8,000 points; a page of 50 whole issues, about 5,700. When less than a fifth of the hour is left, the plugin stops reading until Linear's hour starts again, and the list says when: "Linear asks to slow down. Reading again at 14:40."
+Linear allows a key 2,500 requests and 3,000,000 points an hour. Every query of the plugin costs less than 8,000 points; a page of 50 whole issues, about 5,700. When less than a fifth of the hour is left, the plugin stops reading until Linear's hour starts again, and the list says when: "Linear asks to slow down. Reading again at 14:40." The comments of an open page wait too, and say so.
 
 ## What leaves my machine
 
-Showing issues sends them nowhere: Daive reads them from Linear and keeps them on this machine, in its store. But what Claude reads leaves it. When I launch something on an issue, the content of the issue goes to Claude Code, and so to Anthropic: its key, title and description, its state, its labels, its project and cycle, its links, the names of its assignee and of the people who commented. A session also sends what it reads on its own: the code of the branch, a page it opens.
+Showing issues sends them nowhere: Daive reads them from Linear and keeps them on this machine, in its store. The comments of an issue are read when its page is open, and kept in memory only while it is. But what Claude reads leaves it. When I launch something on an issue, the content of the issue goes to Claude Code, and so to Anthropic: its key, title and description, its state, its labels, its project and cycle, its links, the names of its assignee and of the people who commented. A session also sends what it reads on its own: the code of the branch, a page it opens.
 
 **It goes as it is. Daive hides nothing of it**: not the names of people, nor a customer's data or a password someone pasted in a description or a comment. If a team's content must not reach Anthropic, I do not launch anything on its issues, nor copy them (setting `teams`).
 
@@ -90,4 +104,4 @@ Its stages say where it stands in Linear, first match wins: `Triage`, `Backlog`,
 
 ## Try it
 
-`examples/linear` runs the plugin against a fake Linear (two teams, `ENG` and `WEB`, sixty issues), with `daive sandbox` from that folder. Its cues: `many` (1,200 issues more), `linear-rate-limited`, `linear-key-read-only`, `linear-down`, `linear-up`. The seed `many` starts with the 1,200 issues, so that the first copy takes several reads.
+`examples/linear` runs the plugin against a fake Linear (two teams of mine, `ENG` and `WEB`, sixty issues, a few comments on `ENG-31` and `ENG-7`, and a third team, `OPS`, that is not mine), with `daive sandbox` from that folder. Its cues: `many` (1,200 issues more), `linear-rate-limited`, `linear-key-read-only`, `linear-down`, `linear-up`. The seed `many` starts with the 1,200 issues, so that the first copy takes several reads.
