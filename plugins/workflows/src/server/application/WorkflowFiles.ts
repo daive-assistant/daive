@@ -1,9 +1,9 @@
 import { Refused } from "@daive/sdk/contracts"
-import { Catalog, makeAuthoredFiles } from "@daive/sdk/server"
+import { Catalog, makeAuthoredFiles, writeAtomically } from "@daive/sdk/server"
 import { Context, Effect, FileSystem, Layer, Option, Path, Stream } from "effect"
 import { WorkflowsMessages } from "../../messages.ts"
-import { DOCUMENT_VERSION, WorkflowDocument } from "../../shared/document.ts"
-import { defsChanges, type WorkflowDef, type WorkflowFile } from "../domain/defs.ts"
+import { DOCUMENT_VERSION, printDocument, WorkflowDocument } from "../../shared/document.ts"
+import { defsChanges, NAME, type WorkflowDef, type WorkflowFile } from "../domain/defs.ts"
 
 /**
  * The workflows of the project, one JSON file each in the plugin's authored folder
@@ -16,10 +16,17 @@ export class WorkflowFiles extends Context.Service<
   {
     /** The folder of the workflows' files (it may not exist yet). */
     readonly folder: string
+    /** The files of the folder, read, at once and then whenever one changes. */
+    readonly files: Stream.Stream<ReadonlyArray<WorkflowFile>>
     /** Every workflow, by name, at once and then whenever it changes. */
     readonly defs: Stream.Stream<ReadonlyArray<WorkflowDef>>
     /** The workflow `name` as it is now; `undefined` when there is no such file. */
     readonly get: (name: string) => Effect.Effect<WorkflowDef | undefined>
+    /**
+     * Writes `<name>.json` (`printDocument`'s bytes): refused when the name cannot name a file of
+     * the folder, or when a file there cannot be read (it is never written over).
+     */
+    readonly save: (name: string, document: WorkflowDocument) => Effect.Effect<void, Refused>
     /** Removes `<name>.json`: refused when there is none, or when it cannot be read. */
     readonly remove: (name: string) => Effect.Effect<void, Refused>
   }
@@ -99,7 +106,31 @@ export class WorkflowFiles extends Context.Service<
         )
       })
 
-      return WorkflowFiles.of({ folder: authored.folder, defs, get, remove })
+      const save = Effect.fn("workflows.WorkflowFiles.save")(function* (
+        name: string,
+        document: WorkflowDocument,
+      ) {
+        const refused = (reason: string) =>
+          new Refused({ message: WorkflowsMessages.text("refused.save", { reason }) })
+        if (!NAME.test(name)) {
+          return yield* new Refused({ message: WorkflowsMessages.text("refused.name", { name }) })
+        }
+        const file = path.join(authored.folder, `${name}.json`)
+        // A file there that cannot be read is never written over.
+        const now = yield* authored.current
+        if (now.unreadable.some((one) => one.file === file)) {
+          return yield* refused(`${name}.json cannot be read`)
+        }
+        // `printDocument`'s bytes, always the same for the same document: the diff shows the sense.
+        yield* fs.makeDirectory(authored.folder, { recursive: true }).pipe(
+          Effect.andThen(writeAtomically(file, printDocument(document))),
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.mapError((error) => refused(error.message)),
+        )
+        yield* authored.current
+      })
+
+      return WorkflowFiles.of({ folder: authored.folder, files, defs, get, save, remove })
     }),
   )
 }

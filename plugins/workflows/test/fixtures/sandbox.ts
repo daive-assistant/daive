@@ -84,16 +84,28 @@ const mergeRequestRead = Effect.gen(function* () {
   )
 })
 
-/**
- * Launches the workflow `name` on `team/api!42`, as the launch dialog does (with `reuse`, as the
- * bench does): its run's id.
- */
-export const launch = (name: string, reuse?: Reuse) =>
+/** The catalog once it offers the bench `id`'s draft, as an action I alone launch, with no problem. */
+export const offeredDraft = (id: string) =>
   Effect.gen(function* () {
     const core = yield* coreClient
-    const snapshot = yield* offered(name)
-    const launchable = snapshot.launchables.find(
-      (one) => subjectKey(one.subject) === `workflow:${name}`,
+    return yield* until(core.WatchCatalog(), (it: CatalogSnapshot) =>
+      it.unlisted.some(
+        (one) => subjectKey(one.subject) === `workflow:draft-${id}` && one.issues.length === 0,
+      ),
+    )
+  })
+
+/**
+ * Launches the workflow `name` on `team/api!42`, as the launch dialog does (with `reuse`, as the
+ * bench does): its run's id. `draft`: `name` is a bench's draft, launched as its buttons do.
+ */
+export const launch = (name: string, reuse?: Reuse, draft = false) =>
+  Effect.gen(function* () {
+    const core = yield* coreClient
+    const key = draft ? `workflow:draft-${name}` : `workflow:${name}`
+    const snapshot = draft ? yield* offeredDraft(name) : yield* offered(name)
+    const launchable = (draft ? snapshot.unlisted : snapshot.launchables).find(
+      (one) => subjectKey(one.subject) === key,
     )
     if (launchable === undefined) return yield* Effect.die("the workflow is not launchable")
     const targets = yield* mergeRequestRead

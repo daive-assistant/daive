@@ -4,25 +4,31 @@ import { Effect, Layer, Stream } from "effect"
 import { WorkflowsMessages } from "../messages.ts"
 import { WorkflowsPlugin } from "../shared/plugin.ts"
 import { WorkflowRpcs } from "../shared/rpcs.ts"
+import { Bench } from "./application/Bench.ts"
 import { FrozenCopies } from "./application/FrozenCopies.ts"
 import { Traces } from "./application/Traces.ts"
+import { editedOf, WorkflowDrafts } from "./application/WorkflowDrafts.ts"
 import { WorkflowFiles } from "./application/WorkflowFiles.ts"
 import { registerWorkflowKind } from "./application/workflowKind.ts"
 import { WORKFLOW_KIND } from "./domain/defs.ts"
 
+export { Bench } from "./application/Bench.ts"
 export { runEngine } from "./application/engine.ts"
 export { FrozenCopies } from "./application/FrozenCopies.ts"
 export { NO_TRACE, Traces } from "./application/Traces.ts"
+export { WorkflowDrafts } from "./application/WorkflowDrafts.ts"
 export { WorkflowFiles } from "./application/WorkflowFiles.ts"
 export { makeWorkflowKind } from "./application/workflowKind.ts"
 export * from "./domain/defs.ts"
 export * from "./domain/fates.ts"
 
-/** The workflows' RPCs: a hand over to the files and the frozen copies. */
+/** The workflows' RPCs: a hand over to the files, the bench and the frozen copies. */
 const Handlers = WorkflowRpcs.toLayer(
   Effect.gen(function* () {
     const files = yield* WorkflowFiles
     const frozen = yield* FrozenCopies
+    const drafts = yield* WorkflowDrafts
+    const bench = yield* Bench
     const runs = yield* Runs
 
     /** What the last ended run of each workflow cost, by name. */
@@ -43,15 +49,22 @@ const Handlers = WorkflowRpcs.toLayer(
 
     return WorkflowRpcs.of({
       WatchWorkflows: () =>
-        Stream.zipLatest(files.defs, lastCosts).pipe(
-          Stream.map(([defs, costs]) =>
+        Stream.zipLatestAll(files.defs, lastCosts, drafts.changes).pipe(
+          Stream.map(([defs, costs, open]) =>
             defs.map((one) => ({
               ...one.entry,
               lastCostUsd: costs.get(one.entry.name)?.cost ?? null,
+              draft: open.find((draft) => editedOf(draft.origin) === one.entry.name)?.id ?? null,
             })),
           ),
         ),
       DeleteWorkflow: ({ name }) => files.remove(name),
+      WatchBenches: () => drafts.changes,
+      OpenBench: ({ id, from }) => bench.open(id, from),
+      WatchBench: ({ id }) => bench.watch(id),
+      WriteBench: ({ id, document, base }) => bench.write(id, document, base),
+      KeepBench: (input) => bench.keep(input),
+      DiscardBench: ({ id }) => bench.discard(id),
       ReadRunWorkflow: ({ run }) =>
         Effect.flatMap(frozen.read(run), (copy) =>
           copy === null
@@ -67,13 +80,16 @@ const Kind = Layer.effectDiscard(registerWorkflowKind)
 
 /**
  * The server side of the workflows: the files of the project's workflows
- * (`<project>/workflows/`), the `workflow` kind of action that runs them, the frozen copy of
- * each run's workflow and the trace of each bench's last try in its data.
+ * (`<project>/workflows/`), the bench's drafts (`<data>/drafts/<id>/workflow.json`), the
+ * `workflow` kind of action that runs them, the frozen copy of each run's workflow and the trace of
+ * each bench's last try in its data.
  */
 export default defineServerPlugin(WorkflowsPlugin, {
   layer: Layer.mergeAll(Handlers, Kind).pipe(
+    Layer.provideMerge(Bench.layer),
     Layer.provideMerge(FrozenCopies.layer),
     Layer.provideMerge(Traces.layer),
+    Layer.provideMerge(WorkflowDrafts.layer),
     Layer.provideMerge(WorkflowFiles.layer),
   ),
 })
