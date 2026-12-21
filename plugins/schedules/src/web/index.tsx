@@ -1,9 +1,10 @@
-import { defineWebPlugin, type PaletteItem } from "@daive/sdk/web"
+import { daiveToolName, defineWebPlugin, type PaletteItem } from "@daive/sdk/web"
 import { AsyncResult, Atom } from "effect/reactivity"
 import { CalendarClock, CirclePause, Plus } from "lucide-react"
 import { ScheduleMessages } from "../messages.ts"
 import { SchedulesPlugin } from "../shared/plugin.ts"
 import { foldName } from "../shared/sentence.ts"
+import { ProposalCard } from "./components/ProposalCard.tsx"
 import { labelOf } from "./components/ScheduleList.tsx"
 import { PLUGIN_ID, schedulesAtom, schedulesBadgeAtom } from "./data/atoms.ts"
 import { SchedulesPage } from "./pages/SchedulesPage.tsx"
@@ -64,6 +65,14 @@ const searchSchedules = Atom.family((query: string) =>
  * (`?name=`), which is also its rule's `editor`. The palette offers New schedule, Open and Pause.
  */
 export default defineWebPlugin(SchedulesPlugin, {
+  // Claude's proposal shows as a card at once: the person creates it, or opens it, from there.
+  toolCards: {
+    [daiveToolName(PLUGIN_ID, "propose_schedule")]: {
+      card: ProposalCard,
+      open: true,
+      label: ScheduleMessages.text("tool.proposeSchedule"),
+    },
+  },
   pages: [{ path: "/", component: SchedulesPage, title: ScheduleMessages.text("page.title") }],
   navigation: [
     {

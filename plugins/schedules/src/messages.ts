@@ -225,6 +225,24 @@ export const ScheduleMessages = defineMessages("schedules", {
     "sentence.done": "Done",
     "sentence.notCreated": "Not created.",
 
+    // Claude's proposal, as a card in the conversation
+    "tool.proposeSchedule": "Proposes a schedule",
+    "proposal.title": (p: { label: string }) => `Schedule: ${p.label}`,
+    "proposal.unreadable": "This proposal could not be read.",
+    "proposal.when": "When",
+    "proposal.runs": "Runs",
+    "proposal.in": "In",
+    "proposal.next": "Next",
+    "proposal.nothingYet": "Nothing to do yet",
+    "proposal.unknownAction": (p: { action: string }) =>
+      `No action here is called “${p.action}”. Open it to pick one.`,
+    "proposal.unknownWorkspace": (p: { workspace: string }) =>
+      `No workspace here is called “${p.workspace}”.`,
+    "proposal.open": "Open",
+    "proposal.openSaved": "Open the schedule",
+    "proposal.created": "Created",
+    "proposal.createdToast": (p: { label: string }) => `Created the schedule ${p.label}.`,
+
     // The page when nothing is scheduled: sentences to click
     "example.weekday": (p: { action: string; workspace: string }) =>
       `Every weekday at 9, ${p.action} in ${p.workspace}`,

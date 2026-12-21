@@ -9,7 +9,13 @@ import {
 } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Clock, Effect, FileSystem } from "effect"
+import { Clock, Effect, FileSystem, Stream } from "effect"
+import sandbox, {
+  FRIDAY_WRAP_UP,
+  PROPOSE_AGAIN_CONVERSATION,
+  PROPOSE_CONVERSATION,
+} from "../src/sandbox/index.ts"
+import { SHOWN, WHEN_EXAMPLES } from "../src/server/application/ProposeTool.ts"
 import { momentOf } from "../src/server/index.ts"
 import {
   DOCUMENT_VERSION,
@@ -90,7 +96,9 @@ const onApp = <A, E, R>(home: Home, body: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const live = yield* Clock.Clock
     return yield* body.pipe(
-      Effect.provide(TestApp({ home: home.home, project: FIXTURE })),
+      Effect.provide(
+        TestApp({ home: home.home, project: FIXTURE, conversations: sandbox.conversations ?? [] }),
+      ),
       Effect.provideService(Clock.Clock, shiftedClock(live, home.offset)),
     )
   })
@@ -584,4 +592,76 @@ describe("the schedules plugin", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     90_000,
   )
+
+  describe("Claude proposes a schedule", () => {
+    const TOOL = "mcp__daive__schedules_propose_schedule"
+
+    /** The calls of the tool and what each answered, in a session of `api` that plays `conversation`. */
+    const proposals = (conversation: string) =>
+      Effect.gen(function* () {
+        const { core } = yield* clients
+        yield* api
+        const session = yield* core.CreateSession({ workspace: "api" })
+        yield* core.SendToSession({ id: session.id, text: `/conversation ${conversation}` })
+        const entries = yield* core.WatchSession({ id: session.id }).pipe(
+          Stream.takeUntil(({ event }) => event._tag === "TurnFinished"),
+          Stream.runCollect,
+          Effect.timeout("20 seconds"),
+        )
+        const events = [...entries].map((entry) => entry.event)
+        return events.flatMap((event) => {
+          if (event._tag !== "ToolUse" || event.tool !== TOOL) return []
+          const result = events.find((one) => one._tag === "ToolResult" && one.id === event.id)
+          return [{ input: event.input, result: result?._tag === "ToolResult" ? result : null }]
+        })
+      })
+
+    it.live(
+      "answers that it was shown, and nothing exists before Create",
+      () =>
+        Effect.gen(function* () {
+          const home = yield* homeOf
+          yield* onApp(
+            home,
+            Effect.gen(function* () {
+              const { core, schedules } = yield* clients
+              const [call, ...more] = yield* proposals(PROPOSE_CONVERSATION.id)
+              assert.lengthOf(more, 0)
+              assert.deepStrictEqual(call?.input, FRIDAY_WRAP_UP)
+              assert.isFalse(call?.result?.isError)
+              assert.include(call?.result?.text ?? "", SHOWN)
+              // No file, no machine entry, no rule.
+              assert.deepStrictEqual(yield* until(schedules.WatchSchedules(), () => true), [])
+              const view = yield* until(core.WatchAutomations(), () => true)
+              assert.deepStrictEqual(
+                view.rules.filter((rule) => rule.owner === "schedules"),
+                [],
+              )
+              const fs = yield* FileSystem.FileSystem
+              assert.isFalse(yield* fs.exists(home.folder))
+              assert.isFalse(yield* fs.exists(home.machine))
+            }),
+          )
+        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      60_000,
+    )
+
+    it.live(
+      "gets the examples of a moment it did not say, then goes on",
+      () =>
+        Effect.gen(function* () {
+          const home = yield* homeOf
+          yield* onApp(
+            home,
+            Effect.gen(function* () {
+              const [unclear, again] = yield* proposals(PROPOSE_AGAIN_CONVERSATION.id)
+              assert.include(unclear?.result?.text ?? "", WHEN_EXAMPLES)
+              assert.notInclude(unclear?.result?.text ?? "", SHOWN)
+              assert.include(again?.result?.text ?? "", SHOWN)
+            }),
+          )
+        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      60_000,
+    )
+  })
 })

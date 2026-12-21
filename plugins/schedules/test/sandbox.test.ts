@@ -18,16 +18,25 @@ import {
 import { formatters } from "@daive/sdk/i18n"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
-import { Effect, FileSystem } from "effect"
+import { Effect, FileSystem, Schema, Stream } from "effect"
 import { ScheduleMessages } from "../src/messages.ts"
-import { BROKEN, MERGED_YESTERDAY, PUSHED } from "../src/sandbox/index.ts"
+import {
+  BROKEN,
+  FRIDAY_WRAP_UP,
+  MERGED_YESTERDAY,
+  PROPOSE_CONVERSATION,
+  PUSHED,
+} from "../src/sandbox/index.ts"
 import {
   momentOf,
   type ScheduleEntry,
   SchedulesPlugin,
   workspaceOfEntry,
 } from "../src/shared/index.ts"
+import { ProposeScheduleInput } from "../src/shared/plugin.ts"
 import { lastWeekOf } from "../src/web/model/lastWeek.ts"
+import { documentOf, proposalOf } from "../src/web/model/proposal.ts"
+import { startLineOf } from "../src/web/model/startLine.ts"
 import { type ScheduleState, stateOf } from "../src/web/model/state.ts"
 
 // The real app, its sandbox and its seeds: slower than the default under load.
@@ -316,5 +325,75 @@ describe("the schedules' sandbox", () => {
           assert.strictEqual(said, "Ran 5 of 5: 3 at 08:00, 2 when Daive opened")
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("shows Claude's proposal as a card, and Create is what makes the schedule", () =>
+    onSandbox(
+      Effect.gen(function* () {
+        const { core, schedules } = yield* clients
+        yield* seeded
+        const catalog = yield* until(core.WatchCatalog(), (it: CatalogSnapshot) =>
+          it.launchables.some((one) => one.subject.kind === "session"),
+        )
+        const workspaces = yield* until(core.WatchWorkspaces(), (it: ReadonlyArray<Workspace>) =>
+          it.some((one) => one.name === "api"),
+        )
+        const session = yield* core.CreateSession({
+          workspace: workspaces.find((one) => one.name === "api")?.id ?? "",
+        })
+        yield* core.SendToSession({
+          id: session.id,
+          text: `/conversation ${PROPOSE_CONVERSATION.id}`,
+        })
+        const entries = yield* core.WatchSession({ id: session.id }).pipe(
+          Stream.takeUntil(({ event }) => event._tag === "TurnFinished"),
+          Stream.runCollect,
+        )
+        const call = [...entries]
+          .map((entry) => entry.event)
+          .find(
+            (event) =>
+              event._tag === "ToolUse" && event.tool.endsWith("schedules_propose_schedule"),
+          )
+        // The card is given this call: what it shows is read from its input.
+        assert.strictEqual(call?._tag, "ToolUse")
+        const input = Schema.decodeUnknownSync(ProposeScheduleInput)(
+          call?._tag === "ToolUse" ? call.input : null,
+        )
+        assert.strictEqual(input.label, FRIDAY_WRAP_UP.label)
+
+        // Nothing exists before Create.
+        assert.isFalse(
+          (yield* until(schedules.WatchSchedules(), () => true)).some(
+            (one) => one.name === "friday-wrap-up",
+          ),
+        )
+        assert.notInclude(ruleIds(yield* automationsWhen(() => true)), "friday-wrap-up")
+
+        const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+        const proposal = proposalOf(input, {
+          launchables: catalog.launchables,
+          workspaces,
+          labelOf: (one) => ("literal" in one.label ? one.label.literal : one.label.key),
+          now: Date.now(),
+          zone,
+        })
+        const document = documentOf(proposal)
+        assert.isNotNull(document)
+        if (document === null) return
+        const kind = catalog.actionKinds.find((one) => one.kind === "session") ?? null
+        assert.isFalse(startLineOf(document.action, kind, document.when, zone).blocks)
+
+        // Create: the file, this machine, the rule.
+        const made = yield* schedules.CreateSchedule({ document })
+        assert.strictEqual(made.name, "friday-wrap-up")
+        const after = yield* schedulesWhen((all) =>
+          all.some((one) => one.name === "friday-wrap-up" && one.here?.on === true),
+        )
+        assert.strictEqual(after.find((one) => one.name === "friday-wrap-up")?.state, "kept")
+        const view = yield* automationsWhen((it) => ruleIds(it).includes("friday-wrap-up"))
+        assert.isTrue(rulesOf(view).find((rule) => rule.id === "friday-wrap-up")?.enabled)
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
   )
 })
