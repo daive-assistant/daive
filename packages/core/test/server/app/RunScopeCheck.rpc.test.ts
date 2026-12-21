@@ -234,13 +234,21 @@ describe("a body that checks (RunScope.check)", () => {
           [first.status, first.checked, card?._tag === "Confirm" && keyOf(card.preview.label)],
           ["waiting", null, "core.checks.card.outside"],
         )
-        yield* client.AnswerWait({ run: id, wait: card?.id ?? "", allow: true })
+        yield* client.AnswerWait({
+          run: id,
+          wait: card?.id ?? "",
+          answer: { _tag: "Confirm", allow: true },
+        })
         // That yes held for that call alone: the second asks again.
         const second = yield* runWhen(id, (run) => {
           const wait = confirmOf(run)
           return wait !== undefined && wait.id !== card?.id
         })
-        yield* client.AnswerWait({ run: id, wait: confirmOf(second)?.id ?? "", allow: false })
+        yield* client.AnswerWait({
+          run: id,
+          wait: confirmOf(second)?.id ?? "",
+          answer: { _tag: "Confirm", allow: false },
+        })
         const done = yield* runWhen(id, ended)
         assert.strictEqual(done.status, "succeeded")
         const rounds = seen.get("outside") ?? []
@@ -276,7 +284,11 @@ describe("a body that checks (RunScope.check)", () => {
           ["core.checks.card.unapproved", "```sh\ntrue\n```"],
         )
         assert.isFalse(existsSync(`${home}/check-approvals.json`))
-        yield* client.AnswerWait({ run: started.id, wait: card?.id ?? "", allow: true })
+        yield* client.AnswerWait({
+          run: started.id,
+          wait: card?.id ?? "",
+          answer: { _tag: "Confirm", allow: true },
+        })
         const done = yield* runWhen(started.id, ended)
         assert.deepStrictEqual([done.status, done.waits], ["succeeded", []])
         // My yes approved it for this workspace: the second call ran without a card.

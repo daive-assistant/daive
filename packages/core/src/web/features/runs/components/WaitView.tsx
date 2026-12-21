@@ -1,13 +1,16 @@
 import {
+  type AskWait,
   type ConfirmWait,
   isWaitForMe,
   type KindWait,
   type LimitWait,
   type RunSummary,
+  textOf,
   type Wait,
 } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT, useText } from "@daive/sdk/i18n/react"
-import { Button, SkeletonText, toast } from "@daive/sdk/ui"
+import { Button, SchemaFields, SkeletonText, StatusBadge, toast } from "@daive/sdk/ui"
+import { Markdown } from "@daive/sdk/ui/content"
 import {
   failureTextOf,
   hrefOf,
@@ -20,12 +23,13 @@ import {
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { ArrowUpRight, Check } from "lucide-react"
+import { ArrowUpRight, Check, Quote } from "lucide-react"
 import { type KeyboardEvent, useState } from "react"
 import { answerSettling, markAnswerSent, OperationPreviewView } from "../../sessions/index.ts"
 import { answerWaitAtom } from "../data/runs.ts"
 import { RunsWebMessages } from "../messages.ts"
 import { runRoute } from "../model/runsModel.ts"
+import { askDefaultsOf, askFieldsOf, askValuesOf, choiceOfKey } from "./askFields.ts"
 
 /** How deep the waits of a step's steps are shown in place, before only a link leads there. */
 const DEPTH_SHOWN = 3
@@ -56,7 +60,9 @@ export const ConfirmWaitView = ({
   const reply = async (allow: boolean) => {
     setPending(allow ? "allow" : "deny")
     markAnswerSent()
-    const exit = await answer({ payload: { run: run.id, wait: wait.id, allow } })
+    const exit = await answer({
+      payload: { run: run.id, wait: wait.id, answer: { _tag: "Confirm", allow } },
+    })
     setPending(null)
     const failed = failureTextOf(exit)
     if (failed === null) onAnswered?.(allow)
@@ -110,6 +116,129 @@ export const ConfirmWaitView = ({
           {wait.deny === null ? t("confirmCancel") : <TextView text={wait.deny} />}
         </Button>
       </div>
+    </section>
+  )
+}
+
+/** Whether the key event comes from a field, where a digit is typed, not a choice. */
+const fromField = (target: EventTarget): boolean =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+
+/**
+ * A question of the run (`Wait.Ask`): its title, what it shows (Markdown, said as written by
+ * others when it was), its fields and its choices, `1` … `9` picking one from inside the card.
+ * Answered through `AnswerWait`; a question I answered waits for its run to take it.
+ */
+export const AskWaitView = ({
+  run,
+  wait,
+  compact = false,
+  onAnswered,
+}: {
+  readonly run: Pick<RunSummary, "id">
+  readonly wait: AskWait
+  readonly compact?: boolean
+  /** Hears my answer once it went through. */
+  readonly onAnswered?: (() => void) | undefined
+}) => {
+  const t = useT(RunsWebMessages)
+  const text = useText()
+  const answer = useAtomSet(answerWaitAtom, { mode: "promiseExit" })
+  const [values, setValues] = useState<Readonly<Record<string, unknown>>>(() =>
+    askDefaultsOf(wait.form),
+  )
+  const [pending, setPending] = useState<string | null>(null)
+  const fields = askFieldsOf(wait.form.fields)
+  const reply = async (choice: string) => {
+    if (pending !== null || answerSettling()) return
+    setPending(choice)
+    markAnswerSent()
+    const exit = await answer({
+      payload: {
+        run: run.id,
+        wait: wait.id,
+        answer: { _tag: "Ask", choice, values: askValuesOf(wait.form, values) },
+      },
+    })
+    setPending(null)
+    const failed = failureTextOf(exit)
+    if (failed === null) onAnswered?.()
+    toast(
+      failed === null
+        ? { tone: "success", title: t("confirmSent") }
+        : { tone: "danger", title: <TextView text={failed} /> },
+    )
+  }
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || fromField(event.target)) return
+    const choice = choiceOfKey(wait.form, event.key)
+    if (choice === null) return
+    event.preventDefault()
+    if (event.repeat) return
+    void reply(choice)
+  }
+  const show = wait.form.show
+  return (
+    <section
+      data-testid="run-ask"
+      aria-label={text(wait.form.title)}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+      className={`flex w-full min-w-0 flex-col outline-hidden ${compact ? "gap-2" : "gap-3"}`}
+    >
+      <span className="font-medium text-primary">
+        <TextView text={wait.form.title} />
+      </span>
+      {wait.answer !== null ? (
+        <span role="status" className="text-small text-secondary">
+          {t("ask.answered")}
+        </span>
+      ) : (
+        <>
+          {show === null ? null : (
+            <div className="flex min-w-0 flex-col gap-1.5">
+              {show.trust === "own" ? null : (
+                <StatusBadge
+                  tone="neutral"
+                  icon={Quote}
+                  label={t(show.trust === "team" ? "ask.team" : "ask.outside")}
+                  hint={t("ask.trustHint")}
+                />
+              )}
+              <div className="min-w-0">
+                <Markdown
+                  source={textOf(show.value)}
+                  variant={compact ? "compact" : "conversation"}
+                />
+              </div>
+            </div>
+          )}
+          {fields.length === 0 ? null : (
+            <SchemaFields
+              fields={fields}
+              values={values}
+              onChange={(name, value) => setValues((before) => ({ ...before, [name]: value }))}
+            />
+          )}
+          <div className="flex flex-wrap gap-2">
+            {wait.form.choices.map((choice, index) => (
+              <Button
+                key={choice.name}
+                variant={index === 0 ? "primary" : "secondary"}
+                size="sm"
+                shortcut={index < 9 ? String(index + 1) : undefined}
+                showShortcut={index < 9}
+                pending={pending === choice.name}
+                disabled={pending !== null}
+                onClick={() => void reply(choice.name)}
+              >
+                <TextView text={choice.label} />
+              </Button>
+            ))}
+          </div>
+        </>
+      )}
     </section>
   )
 }
@@ -207,6 +336,8 @@ export const WaitView = ({
   switch (wait._tag) {
     case "Confirm":
       return <ConfirmWaitView run={run} wait={wait} onAnswered={onAnswered} />
+    case "Ask":
+      return <AskWaitView run={run} wait={wait} onAnswered={() => onAnswered?.(true)} />
     case "Kind":
       return <KindWaitView run={run} wait={wait} />
     case "Child":

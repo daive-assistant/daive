@@ -830,7 +830,11 @@ describe("the checks of a rule's run", () => {
               [asking.readOutside, card?._tag === "Confirm" && keyOf(card.preview.label)],
               [true, "core.checks.card.outside"],
             )
-            yield* client.AnswerWait({ run: asking.id, wait: card?.id ?? "", allow: false })
+            yield* client.AnswerWait({
+              run: asking.id,
+              wait: card?.id ?? "",
+              answer: { _tag: "Confirm", allow: false },
+            })
             const skipped = yield* runWhen(asking.id, ended)
             assert.deepStrictEqual(
               [skipped.status, skipped.checked?.state, keyOf(skipped.checked?.why ?? null)],
@@ -855,7 +859,11 @@ describe("the checks of a rule's run", () => {
               asked?._tag === "Confirm" && keyOf(asked.preview.label),
               "core.checks.card.unapproved",
             )
-            yield* client.AnswerWait({ run: byTrigger.id, wait: asked?.id ?? "", allow: true })
+            yield* client.AnswerWait({
+              run: byTrigger.id,
+              wait: asked?.id ?? "",
+              answer: { _tag: "Confirm", allow: true },
+            })
             const checked = yield* runWhen(byTrigger.id, ended)
             assert.deepStrictEqual(
               [checked.status, checked.checked?.state],

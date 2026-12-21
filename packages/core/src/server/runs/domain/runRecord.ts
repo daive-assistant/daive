@@ -187,6 +187,8 @@ const sameWait = (a: Wait, b: Wait | undefined): boolean => {
   if (b === undefined || a.id !== b.id || a._tag !== b._tag) return false
   // A pause Claude refused again moves its time.
   if (a._tag === "Limit" && b._tag === "Limit") return a.until === b.until
+  // A question I answered.
+  if (a._tag === "Ask" && b._tag === "Ask") return a.answer === b.answer
   if (a._tag !== "Kind" || b._tag !== "Kind") return true
   return (
     a.forMe === b.forMe &&
@@ -462,7 +464,10 @@ export const scrubbedValue = (value: Value, scrub: Scrub): Value => {
   return changed ? fields : value
 }
 
-/** `wait` with the text it shows through `scrub`; a confirmation as it is: it shows what leaves. */
+/**
+ * `wait` with the text it shows through `scrub` (a question's title and what it shows too); a
+ * confirmation as it is: it shows what leaves.
+ */
 const scrubbedWait = (wait: Wait, scrub: Scrub): Wait => {
   switch (wait._tag) {
     case "Kind":
@@ -470,6 +475,21 @@ const scrubbedWait = (wait: Wait, scrub: Scrub): Wait => {
     case "Child": {
       const reason = scrubbedText(wait.reason, scrub)
       return reason === wait.reason ? wait : { ...wait, reason }
+    }
+    case "Ask": {
+      // What it shows and asks may come from outside; my answer is mine.
+      const title = scrubbedText(wait.form.title, scrub)
+      const shown = wait.form.show === null ? null : scrubbedValue(wait.form.show.value, scrub)
+      return title === wait.form.title && shown === (wait.form.show?.value ?? null)
+        ? wait
+        : {
+            ...wait,
+            form: {
+              ...wait.form,
+              title,
+              show: wait.form.show === null ? null : { ...wait.form.show, value: shown },
+            },
+          }
     }
     case "Session":
     case "Confirm":

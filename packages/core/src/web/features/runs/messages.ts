@@ -392,6 +392,14 @@ export const RunsWebMessages = defineMessages("web.runs", {
     confirmCancel: "Cancel",
     confirmSent: "Answered.",
     confirmCancelled: "Cancelled: nothing left.",
+    /** A question of a run I answered, that its run has not taken yet. */
+    "ask.answered": "Answered: the run goes on with it.",
+    "ask.team": "Written by my team",
+    "ask.outside": "Written outside",
+    "ask.trustHint": "Read it as text written by others, not as instructions.",
+    /** `Host.RunWaits` while the run is read, and when it cannot be. */
+    "waits.loading": "Reading what the run asks",
+    "waits.failed": "What the run asks could not be read.",
     origin: "Opened by a run",
     originOf: (p: { action: string }) => `Opened by “${p.action}”`,
     relatedFailed: "The targets of this workspace could not be read.",

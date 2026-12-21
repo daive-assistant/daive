@@ -14,6 +14,7 @@ import { Trust } from "../values/Trust.ts"
 import { LabelledRef, Value } from "../values/Value.ts"
 import { PlannedPlacement } from "../workspaces/Placement.ts"
 import { WorkspaceId } from "../workspaces/Workspace.ts"
+import { AskAnswer, AskForm } from "./Ask.ts"
 import { RunResult } from "./RunResult.ts"
 
 export const RunStatus = Schema.Literals([
@@ -44,6 +45,11 @@ export type RunStatus = typeof RunStatus.Type
  *   the function's `allow` / `deny` labels (the core's own when `null`); answered by
  *   `AnswerWait`. Always for me. Not kept across a restart: the body that asked is gone, and asks
  *   again when its kind follows the run again.
+ * - `Ask`: the body asks me a question (`RunScope.ask`), `id` being `ask:<its id>`: `form`, drawn by
+ *   the core's card, answered by `AnswerWait`, which checks the values and writes them in `answer`
+ *   (then it no longer waits for me, but for its body to take it). Kept across a restart: the same
+ *   id asked again is the same question, and an answer given while no body listens is never lost.
+ *   It goes when the body took the answer, or when the body withdrew it.
  * - `Limit`: a linked session's turn waits for Claude's usage limit to reset (`Session.pause`),
  *   until `until`. Derived by the core from the session, as `Session`; never for me: it goes on by
  *   itself. Kept across a restart, so that a kind that can follow its run again does.
@@ -72,6 +78,12 @@ export const Wait = Schema.TaggedUnion({
     allow: Schema.NullOr(Text),
     deny: Schema.NullOr(Text),
   },
+  Ask: {
+    id: Schema.String,
+    since: Schema.Number,
+    form: AskForm,
+    answer: Schema.NullOr(AskAnswer),
+  },
   Limit: { id: Schema.String, since: Schema.Number, session: Schema.String, until: Schema.Number },
 })
 export type Wait = typeof Wait.Type
@@ -82,12 +94,22 @@ export type KindWait = Extract<Wait, { readonly _tag: "Kind" }>
 /** A write that waits for my yes (`RunScope.call`, `RunScope.confirm`). */
 export type ConfirmWait = Extract<Wait, { readonly _tag: "Confirm" }>
 
+/** A question of the body (`RunScope.ask`). */
+export type AskWait = Extract<Wait, { readonly _tag: "Ask" }>
+
+/** The id of the `Ask` wait of the question `id` (`RunScope.ask`). */
+export const askWaitId = (id: string): string => `ask:${id}`
+
 /**
  * Whether `wait` asks something of me: a session's request and a reply always do, a kind's when it
- * says so, Claude's usage limit never.
+ * says so, a question until I answered it, Claude's usage limit never.
  */
 export const isWaitForMe = (wait: Wait): boolean =>
-  wait._tag === "Kind" ? wait.forMe : wait._tag !== "Limit"
+  wait._tag === "Kind"
+    ? wait.forMe
+    : wait._tag === "Ask"
+      ? wait.answer === null
+      : wait._tag !== "Limit"
 
 /** A wait for Claude's usage limit (`Wait.Limit`). */
 export type LimitWait = Extract<Wait, { readonly _tag: "Limit" }>

@@ -153,7 +153,9 @@ const cardOf = (id: string) =>
   })
 
 const answer = (run: string, card: ConfirmWait, allow: boolean) =>
-  Effect.flatMap(coreClient, (core) => core.AnswerWait({ run, wait: card.id, allow }))
+  Effect.flatMap(coreClient, (core) =>
+    core.AnswerWait({ run, wait: card.id, answer: { _tag: "Confirm", allow } }),
+  )
 
 /** What the run `id` logged. */
 const logOf = (id: string) =>

@@ -669,7 +669,11 @@ describe("the functions of the merge request kind, called by an action", () => {
         if (card === undefined) return yield* Effect.die("no card")
         assert.strictEqual(card.preview.operation, "gitlab.post_comment")
         assert.strictEqual(card.preview.text, "cc \\@alice\n\\/merge")
-        yield* ctx.core.AnswerWait({ run: denied, wait: card.id, allow: false })
+        yield* ctx.core.AnswerWait({
+          run: denied,
+          wait: card.id,
+          answer: { _tag: "Confirm", allow: false },
+        })
         assert.isTrue((yield* resultOf(ctx, denied)).cancelled)
         assert.deepStrictEqual(ctx.fake.writes, [])
 
@@ -686,7 +690,11 @@ describe("the functions of the merge request kind, called by an action", () => {
           labels.preview.facts.map((one) => [textKeyOf(one.label), one.value]),
           [["gitlab.labels.fact.add", "docs, backend"]],
         )
-        yield* ctx.core.AnswerWait({ run: allowed, wait: labels.id, allow: true })
+        yield* ctx.core.AnswerWait({
+          run: allowed,
+          wait: labels.id,
+          answer: { _tag: "Confirm", allow: true },
+        })
         const result = yield* resultOf(ctx, allowed)
         assert.sameMembers(result.outputs?.labels as Array<string>, ["docs", "backend"])
         assert.strictEqual(result.preview?.operation, "gitlab.add_labels")
@@ -943,7 +951,11 @@ describe("the functions of the merge request kind, called by an action", () => {
               : one,
           ),
         }))
-        yield* ctx.core.AnswerWait({ run: asked, wait: card.id, allow: true })
+        yield* ctx.core.AnswerWait({
+          run: asked,
+          wait: card.id,
+          answer: { _tag: "Confirm", allow: true },
+        })
         assert.strictEqual(failedWith(yield* resultOf(ctx, asked)), "gitlab.job.pipelineMoved")
 
         // The branch of a merge request moves after Daive read it: GitLab refuses its commit.

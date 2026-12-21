@@ -669,10 +669,16 @@ describe("runs across a restart of Daive", () => {
               again.waits.map((wait) => wait._tag),
               ["Kind", "Confirm"],
             )
-            const old = yield* Effect.flip(client.AnswerWait({ run: id, wait: asked, allow: true }))
+            const old = yield* Effect.flip(
+              client.AnswerWait({ run: id, wait: asked, answer: { _tag: "Confirm", allow: true } }),
+            )
             assert.strictEqual(keyOf(old), "core.run.noSuchWait")
             const confirm = again.waits.find((wait) => wait._tag === "Confirm")
-            yield* client.AnswerWait({ run: id, wait: confirm?.id ?? "", allow: true })
+            yield* client.AnswerWait({
+              run: id,
+              wait: confirm?.id ?? "",
+              answer: { _tag: "Confirm", allow: true },
+            })
             const done = yield* runWhen(id, (it) => it.status === "succeeded")
             assert.deepStrictEqual([done.waits, followed], [[], [id]])
           }).pipe(Effect.provide(daive), Effect.scoped)
@@ -1378,7 +1384,11 @@ describe("a run's steps across a restart of Daive", () => {
           )
           assert.deepStrictEqual(yield* stepsOf(flow), [first])
           const confirm = question.waits.find((wait) => wait._tag === "Confirm")
-          yield* client.AnswerWait({ run: first, wait: confirm?.id ?? "", allow: true })
+          yield* client.AnswerWait({
+            run: first,
+            wait: confirm?.id ?? "",
+            answer: { _tag: "Confirm", allow: true },
+          })
           yield* runWhen(first, (it) => it.status === "succeeded")
           const done = yield* runWhen(flow, (it) => it.status === "succeeded")
           assert.deepStrictEqual([done.waits, yield* stepsOf(flow)], [[], [first]])

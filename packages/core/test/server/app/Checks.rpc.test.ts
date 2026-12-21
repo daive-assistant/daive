@@ -383,7 +383,11 @@ describe("the checks of a run", () => {
           ],
           ["waiting", "checking", "core.checks.card.outside"],
         )
-        yield* client.AnswerWait({ run: id, wait: card?.id ?? "", allow: false })
+        yield* client.AnswerWait({
+          run: id,
+          wait: card?.id ?? "",
+          answer: { _tag: "Confirm", allow: false },
+        })
         const outside = yield* runWhen(id, ended)
         assert.deepStrictEqual(
           [outside.status, outside.checked?.state, keyOf(outside.checked?.why ?? null)],
@@ -420,7 +424,11 @@ describe("the checks of a run", () => {
             ["core.checks.card.unapproved", "```sh\nfalse\n```"],
           )
           assert.isFalse(existsSync(`${home}/check-approvals.json`))
-          yield* client.AnswerWait({ run: first, wait: card?.id ?? "", allow: true })
+          yield* client.AnswerWait({
+            run: first,
+            wait: card?.id ?? "",
+            answer: { _tag: "Confirm", allow: true },
+          })
           const failed = yield* runWhen(first, ended)
           assert.deepStrictEqual([failed.status, failed.checked?.state], ["failed", "failed"])
           const approvals = JSON.parse(readFileSync(`${home}/check-approvals.json`, "utf8"))
@@ -685,7 +693,11 @@ describe("the checks of a run across a restart of Daive", () => {
           [again.status, again.checked?.state, again.waits.length],
           ["waiting", "checking", 1],
         )
-        yield* client.AnswerWait({ run: id, wait: confirmOf(again)?.id ?? "", allow: true })
+        yield* client.AnswerWait({
+          run: id,
+          wait: confirmOf(again)?.id ?? "",
+          answer: { _tag: "Confirm", allow: true },
+        })
         const passed = yield* runWhen(id, ended)
         assert.deepStrictEqual([passed.status, passed.checked?.state], ["succeeded", "passed"])
         assert.isUndefined(started.get("alone"))

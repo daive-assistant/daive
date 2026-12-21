@@ -15,6 +15,7 @@ export const AttentionMessages = defineMessages("core.attention", {
     "why.runReply": "The agent waits for my reply",
     "why.runKind": "It asks me something",
     "why.runConfirm": "It waits for my yes",
+    "why.runAsk": "It asks me a question",
     "why.runWaiting": "It waits for me",
     "why.held": "It waits for my go-ahead to start",
     "why.runFailed": "It failed",

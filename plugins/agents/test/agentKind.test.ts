@@ -95,6 +95,7 @@ const recordingScope = (
       Effect.sync(() => void calls.push({ _tag: "kindWait", id, until: until ?? null })),
     unwait: (id) => Effect.sync(() => void calls.push({ _tag: "unwait", id })),
     sleepUntil: () => Effect.die(new Error("unused sleepUntil")),
+    ask: () => Effect.die(new Error("unused ask")),
     addUsage: (usage) =>
       Effect.sync(
         () => void calls.push({ _tag: "usage", costUsd: usage.costUsd, turns: usage.turns }),

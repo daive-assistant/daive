@@ -273,7 +273,11 @@ describe("a launch over WebSocket", () => {
         const told = yield* noticeOf(run.id, (one) => one.kind === "run.waiting")
         assert.isNull(told.readAt)
         const wait = waiting.waits.find((one) => one._tag === "Confirm")
-        yield* client.AnswerWait({ run: run.id, wait: wait?.id ?? "", allow: true })
+        yield* client.AnswerWait({
+          run: run.id,
+          wait: wait?.id ?? "",
+          answer: { _tag: "Confirm", allow: true },
+        })
         assert.strictEqual((yield* runWhen(run.id, ended)).status, "succeeded")
 
         // Stopped while it waits: no notice says it was cancelled, the one that said it waits is read.

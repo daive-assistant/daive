@@ -8,6 +8,7 @@ import { WouldDos } from "../shadow/WouldDo.ts"
 import { TargetRef } from "../targets/Target.ts"
 import { KeyedChange } from "../values/KeyedChange.ts"
 import { Refused } from "../values/Refused.ts"
+import { WaitAnswer } from "./Ask.ts"
 import { LogChunk, RanHere, Run, RunFilter, RunSummary, SessionTarget } from "./Run.ts"
 import { RunStepRead, RunStepView } from "./RunStep.ts"
 
@@ -161,11 +162,15 @@ export class RunRpcs extends RpcGroup.make(
    */
   Rpc.make("ResumeRun", { payload: { id: Schema.String }, success: RunSummary, error: Refused }),
   /**
-   * My answer to a `Confirm` wait of a run: `allow` lets the write leave, else it is cancelled.
-   * Refused when the run has no such wait (answered already, or cut by a restart).
+   * My answer to a wait of a run, the one way to answer one. `Confirm` to a `Confirm` wait: `allow`
+   * lets the write leave, else it is cancelled. `Ask` to an `Ask` wait: its values checked
+   * against the question's fields (`checkAnswer`, the issues given), then written in the wait,
+   * kept across a restart, and the body woken when it listens. Refused when the run has no such
+   * wait (cut by a restart, withdrawn, taken), when the answer is not of its kind, and for a
+   * question answered already (`This was answered already.`).
    */
   Rpc.make("AnswerWait", {
-    payload: { run: Schema.String, wait: Schema.String, allow: Schema.Boolean },
+    payload: { run: Schema.String, wait: Schema.String, answer: WaitAnswer },
     error: Refused,
   }),
   /** Takes a failed or interrupted run out of "waiting for me" without resuming it. */

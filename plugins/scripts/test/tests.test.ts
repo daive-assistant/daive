@@ -191,7 +191,11 @@ const allowingAll = (ctx: Ctx, id: string) =>
       const card = confirmOf(run)
       if (card === undefined) return { run, cards }
       cards += 1
-      yield* ctx.client.AnswerWait({ run: id, wait: card.id, allow: true })
+      yield* ctx.client.AnswerWait({
+        run: id,
+        wait: card.id,
+        answer: { _tag: "Confirm", allow: true },
+      })
       yield* runWhen(ctx, id, (one) => !one.waits.some((wait) => wait.id === card.id))
     }
   })

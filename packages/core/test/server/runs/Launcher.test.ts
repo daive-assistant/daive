@@ -869,18 +869,20 @@ describe("a function a run's body calls", () => {
           (notice) => notice !== undefined,
         )
         assert.deepStrictEqual([told?.kind, told?.key], ["run.waiting", `run:${yes.id}`])
-        yield* launcher.answerWait(yes.id, first.wait.id, true)
+        yield* launcher.answerWait(yes.id, first.wait.id, { _tag: "Confirm", allow: true })
         const done = yield* runEnded(yes.id)
         assert.deepStrictEqual([done.status, done.waits], ["succeeded", []])
         assert.deepStrictEqual([written, said], [["7:started"], ["done:acme.move"]])
         // Answered: it no longer waits for an answer.
-        const again = yield* Effect.flip(launcher.answerWait(yes.id, first.wait.id, true))
+        const again = yield* Effect.flip(
+          launcher.answerWait(yes.id, first.wait.id, { _tag: "Confirm", allow: true }),
+        )
         assert.strictEqual(keyOf(again), "core.run.noSuchWait")
 
         // The next one asks again: nothing is allowed once and for all.
         const no = yield* launcher.launch(request, ME)
         const second = yield* asking(no.id)
-        yield* launcher.answerWait(no.id, second.wait.id, false)
+        yield* launcher.answerWait(no.id, second.wait.id, { _tag: "Confirm", allow: false })
         yield* runEnded(no.id)
         assert.deepStrictEqual(written, ["7:started"])
         assert.strictEqual(said.at(-1), "OperationCancelled:core.targets.operationCancelled")
@@ -906,7 +908,7 @@ describe("a function a run's body calls", () => {
         const asked = yield* asking(run.id)
         assert.isTrue(asked.run.waitingForMe)
         assert.deepStrictEqual(written, [])
-        yield* launcher.answerWait(run.id, asked.wait.id, true)
+        yield* launcher.answerWait(run.id, asked.wait.id, { _tag: "Confirm", allow: true })
         assert.strictEqual((yield* runEnded(run.id)).status, "succeeded")
         assert.deepStrictEqual([written, said], [["7:started"], ["done:acme.move"]])
       }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
@@ -976,9 +978,9 @@ describe("a function a run's body calls", () => {
         const second = yield* asking(run.id)
         // The read and the approved write went without me, and without a preview.
         assert.deepStrictEqual([written.length, previewed.length], [2, 1])
-        yield* launcher.answerWait(run.id, second.wait.id, true)
+        yield* launcher.answerWait(run.id, second.wait.id, { _tag: "Confirm", allow: true })
         const third = yield* eventually(asking(run.id), (it) => it.wait.id !== second.wait.id)
-        yield* launcher.answerWait(run.id, third.wait.id, false)
+        yield* launcher.answerWait(run.id, third.wait.id, { _tag: "Confirm", allow: false })
         yield* runEnded(run.id)
         assert.strictEqual(written.length, 3)
         assert.deepStrictEqual(said, [
@@ -1056,9 +1058,9 @@ describe("a function a run's body calls", () => {
           assert.deepStrictEqual(happened, ["approved:leaving:1", "sent:7"])
           // Asked: nothing is told while the card waits.
           assert.strictEqual(happened.length, 2)
-          yield* launcher.answerWait(run.id, yes.wait.id, true)
+          yield* launcher.answerWait(run.id, yes.wait.id, { _tag: "Confirm", allow: true })
           const no = yield* eventually(asking(run.id), (it) => it.wait.id !== yes.wait.id)
-          yield* launcher.answerWait(run.id, no.wait.id, false)
+          yield* launcher.answerWait(run.id, no.wait.id, { _tag: "Confirm", allow: false })
           yield* runEnded(run.id)
           // The no told nothing and sent nothing; the read is no write, it is never told.
           assert.deepStrictEqual(happened, [
