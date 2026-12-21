@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
   admit,
+  type Behind,
   CatalogRpcs,
   type Checkout,
   CORE_EVENT_KINDS,
@@ -69,8 +70,10 @@ import {
 import { MemoryVault, SecretsRedaction, SettingsLive } from "../../../src/server/settings/index.ts"
 import { WouldDos } from "../../../src/server/shadow/index.ts"
 import {
+  type Cloner,
   GitReads,
   Workspaces,
+  WorkspacesLive,
   WorktreePreparation,
   Worktrees,
 } from "../../../src/server/workspaces/index.ts"
@@ -95,16 +98,27 @@ export const workspaceAt = (id: string, path: string, available = true): Workspa
 export interface Seen {
   /** Every checkout `place` was asked for, the latest last. */
   readonly placed: Array<Checkout>
+  /** Who `place` was told is behind each of them (`PlaceContext.behind`), in the same order. */
+  readonly placedBehind: Array<Behind>
   /** Every notice the runs sent, the latest last. */
   readonly notices: Array<NewNotification>
   /** The scripted Claude Code: every conversation it opened (`opened`), the latest last. */
   readonly claude: ScriptedHub
 }
 
-export const seen = (): Seen => ({ placed: [], notices: [], claude: new ScriptedHub() })
+export const seen = (): Seen => ({
+  placed: [],
+  placedBehind: [],
+  notices: [],
+  claude: new ScriptedHub(),
+})
 
-/** How `place` behaves: at once (making the folder), or never (a run cut while preparing). */
-export type Placing = "at once" | "never"
+/**
+ * How `place` behaves: at once (making the folder), never (a run cut while preparing), or as the
+ * real workspaces context does (git and the preparation for real), its worktrees cloned by `real`
+ * (`null`: the real cloner).
+ */
+export type Placing = "at once" | "never" | { readonly real: Layer.Layer<Cloner> | null }
 
 const pathOf = (workspace: Workspace, checkout: Checkout): string => {
   switch (checkout._tag) {
@@ -170,7 +184,7 @@ export const FakeWorkspaces = (
         git: refusedNo,
         diff: refusedNo,
         watchGit: () => Stream.fail(new Refused({ message: literal("no") })),
-        place: (id, checkout) =>
+        place: (id, checkout, context) =>
           placing === "never"
             ? Effect.never
             : Effect.gen(function* () {
@@ -179,6 +193,7 @@ export const FakeWorkspaces = (
                   return yield* new Refused({ message: literal(`no ${id}`) })
                 }
                 kept.placed.push(checkout)
+                kept.placedBehind.push(context.behind)
                 const path = pathOf(workspace, checkout)
                 mkdirSync(path, { recursive: true })
                 return { workspace: id, checkout, path } satisfies PlannedPlacement
@@ -266,8 +281,9 @@ export const runsApp = (
       Layer.mergeAll(
         SilentNotices.layer,
         SilentWriteNotes.layer,
-        FakeWorkspaces(workspaces, placing, kept),
-        GitReads.layer,
+        typeof placing === "string"
+          ? Layer.merge(FakeWorkspaces(workspaces, placing, kept), GitReads.layer)
+          : WorkspacesLive,
       ),
     ),
     Layer.provideMerge(
@@ -292,7 +308,12 @@ export const runsApp = (
         }),
       ),
     ),
-    Layer.provideMerge(WorkspacePortsAt(home)),
+    Layer.provideMerge(
+      WorkspacePortsAt(
+        home,
+        typeof placing === "string" || placing.real === null ? {} : { cloner: placing.real },
+      ),
+    ),
     Layer.provideMerge(Home.layerAt(home)),
   )
   return Layer.mergeAll(RunHandlers, QueueHandlers, CatalogHandlers).pipe(

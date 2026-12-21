@@ -1495,6 +1495,7 @@ describe("what a restart cut", () => {
         }).pipe(Effect.provide(runsApp(home, workspaces, "never")), Effect.scoped)
         const byPlugin = yield* launchCut
         const byMe = yield* launchCut
+        const kept = seen()
 
         yield* Effect.gen(function* () {
           yield* registerAcme(kind)
@@ -1505,7 +1506,9 @@ describe("what a restart cut", () => {
           yield* runWhen(byMe.id, (it) => it.status === "succeeded")
           // My launch was before the restart: what the plugin starts again is not my gesture.
           assert.deepStrictEqual(behind, ["nobody", "me"])
-        }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+          // So is its worktree's preparation: no secret of mine, no setup of mine.
+          assert.deepStrictEqual(kept.placedBehind, ["nobody", "me"])
+        }).pipe(Effect.provide(runsApp(home, workspaces, "at once", kept)), Effect.scoped)
       })
     }),
   )
