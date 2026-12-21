@@ -284,6 +284,8 @@ interface Made {
   readonly tell?: Run["tell"]
   /** It waits in the queue for my go-ahead, saying why (`Hold.approval`, `Hold.note`). */
   readonly approval?: Text | null
+  /** It waits in the queue until then (`Hold.notBefore`); a root's only. */
+  readonly notBefore?: number
 }
 
 /** What a rule's firing gives its launch (`launchByRule`). */
@@ -327,8 +329,15 @@ export interface RuleFiring {
 export class Launcher extends Context.Service<
   Launcher,
   {
-    /** A launch the person confirmed in a dialog (`seen`). */
-    readonly launch: (request: LaunchRequest, by: LaunchedBy) => Effect.Effect<Run, LaunchRefused>
+    /**
+     * A launch the person confirmed in a dialog (`seen`). With `notBefore`, a root is written held
+     * in the queue until then (`RunStart.NotBefore`), so that the gate never starts it before.
+     */
+    readonly launch: (
+      request: LaunchRequest,
+      by: LaunchedBy,
+      options?: { readonly notBefore?: number },
+    ) => Effect.Effect<Run, LaunchRefused>
     /**
      * A batch I confirmed (`LaunchMany`): each request planned and checked as `launch` does, four
      * at a time, then the runs it allows written at once, labelled with one `group`, queued one
@@ -1867,7 +1876,7 @@ export class Launcher extends Context.Service<
           const hold: Hold = {
             since: now,
             rank,
-            notBefore: null,
+            notBefore: parent === undefined ? (made.notBefore ?? null) : null,
             approval: asks !== null,
             tries: 0,
             note: asks,
@@ -2111,6 +2120,7 @@ export class Launcher extends Context.Service<
       const launch = Effect.fn("runs.Launcher.launch")(function* (
         request: LaunchRequest,
         by: LaunchedBy,
+        options?: { readonly notBefore?: number },
       ) {
         // A plugin being swapped has no kinds now: the launch waits for them, 5 s at most.
         yield* gate.settled
@@ -2149,6 +2159,7 @@ export class Launcher extends Context.Service<
             })),
             parent,
             fromParent: null,
+            ...(options?.notBefore === undefined ? {} : { notBefore: options.notBefore }),
           }),
         )
         // A session I open starts at once: its task is a conversation, which no place holds.

@@ -20,6 +20,7 @@ import {
   type CueInfo,
   cueArgsOf,
   type FakeWrite,
+  isEnded,
   type LaunchRequest,
   launchableIn,
   ME_GRANT,
@@ -55,6 +56,7 @@ import {
   Schedule,
   Schema,
   Stream,
+  SubscriptionRef,
 } from "effect"
 import {
   askedPortOf,
@@ -359,8 +361,27 @@ export class SandboxWorld extends Context.Service<
                 ),
               ),
             )
-            const run = yield* launcher.launch(planned, { _tag: "Me" }).pipe(Effect.orDie)
+            const run = yield* launcher
+              .launch(
+                planned,
+                { _tag: "Me" },
+                asked.notBefore === undefined ? undefined : { notBefore: asked.notBefore },
+              )
+              .pipe(Effect.orDie)
             return run.id
+          }),
+          ended: Effect.fn("sandbox.SandboxControl.ended")(function* (id: string) {
+            yield* runStore.get(id).pipe(Effect.orDie)
+            const found = yield* SubscriptionRef.changes(runStore.runs).pipe(
+              Stream.map((runs) => runs.get(id)),
+              Stream.filter((run) => run === undefined || isEnded(run.status)),
+              Stream.runHead,
+            )
+            const run = Option.getOrUndefined(found)
+            if (run === undefined) {
+              return yield* Effect.die(new Error(`The run ${id} is gone before it ended.`))
+            }
+            return run
           }),
           releaseOne: Effect.fn("sandbox.SandboxControl.releaseOne")(function* (cue: string) {
             return yield* options.hub.releaseOne(cue)

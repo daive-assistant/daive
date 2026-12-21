@@ -104,6 +104,7 @@ export const serveFake = (entry: SandboxPlugin): Effect.Effect<ServedFake, never
           playConversation: () => unavailable("play a conversation in"),
           advanceClock: () => unavailable("move the clock of"),
           launch: () => unavailable("launch in"),
+          ended: () => unavailable("follow a run of"),
           releaseOne: () => unavailable("release a session of"),
           setQuota: () => unavailable("set the quota of"),
           addPastRuns: () => unavailable("write the past runs of"),
