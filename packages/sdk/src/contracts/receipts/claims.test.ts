@@ -162,6 +162,8 @@ describe("claimOf", () => {
       ["unchecked", turn(edit, bash("git status"))],
       ["failed", turn(edit, testsFailed)],
       ["failed", turn(edit, bash("pnpm lint"), testsFailed)],
+      ["failed", turn(edit, testsFailed, bash("pnpm lint", "Exit code 1\n2 problems", true))],
+      ["unclear", turn(edit, bash("pnpm test | tail -5"), bash("pnpm lint | tail -5"))],
       ["unclear", turn(edit, bash("pnpm test | tail -5"))],
     ]
     for (const [signal, receipt] of cases) {

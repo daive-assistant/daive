@@ -165,6 +165,26 @@ describe("receiptBook", () => {
     assert.strictEqual(summaryOf(s.entries).signal, "fresh")
   })
 
+  it("blames a failed or unclear test before a later lint", () => {
+    const failed = script()
+    failed.message("go")
+    failed.edit("src/a.ts")
+    failed.bash("pnpm test", "Exit code 1\n2 failed", true)
+    failed.bash("pnpm lint", "Exit code 1\n2 problems", true)
+    const failedReceipt = receiptsOf(failed.entries, [0], options)[0]
+    assert.strictEqual(failedReceipt?.signal, "failed")
+    assert.deepStrictEqual(failedReceipt?.check?.checks, ["test"])
+    assert.deepStrictEqual(summaryOf(failed.entries).check?.checks, ["test"])
+    const unclear = script()
+    unclear.message("go")
+    unclear.edit("src/a.ts")
+    unclear.bash("pnpm test | tail -5")
+    unclear.bash("pnpm lint | tail -5")
+    const unclearReceipt = receiptsOf(unclear.entries, [0], options)[0]
+    assert.strictEqual(unclearReceipt?.signal, "unclear")
+    assert.deepStrictEqual(unclearReceipt?.check?.checks, ["test"])
+  })
+
   it("does not blame the check when another command follows it", () => {
     const s = script()
     s.message("go")
@@ -365,6 +385,21 @@ describe("receiptBook", () => {
         ["src/a.ts", false, false],
       ],
     )
+  })
+
+  it("keeps no control or bidi character of a path", () => {
+    const s = script()
+    s.message("go")
+    s.edit("src/a.ts")
+    s.bash("pnpm test")
+    s.edit("src/inv\u202eoice\u0007.ts")
+    const receipt = receiptsOf(s.entries, [0], options)[0]
+    assert.deepStrictEqual(
+      receipt?.files.map((file) => file.path),
+      ["src/invoice.ts", "src/a.ts"],
+    )
+    assert.deepStrictEqual(receipt?.editedAfter, ["src/invoice.ts"])
+    assert.deepStrictEqual(summaryOf(s.entries).editedAfter, ["src/invoice.ts"])
   })
 
   it("counts edits that went well, the same file once", () => {

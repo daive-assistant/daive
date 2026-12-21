@@ -100,11 +100,13 @@ const isInert = (path: string) => {
   return dot > 0 && INERT_EXTENSIONS.has(name.slice(dot + 1).toLowerCase())
 }
 
+/** The path an edit names, its control and bidi characters removed: it is shown and kept as is. */
 const pathInput = (input: unknown): string | null => {
   if (typeof input !== "object" || input === null) return null
   const record = input as Readonly<Record<string, unknown>>
-  const path = record.file_path ?? record.notebook_path
-  return typeof path === "string" && path !== "" ? path : null
+  const raw = record.file_path ?? record.notebook_path
+  const path = typeof raw === "string" ? plainLine(raw) : ""
+  return path !== "" ? path : null
 }
 
 const field = (input: unknown, key: string): unknown =>
@@ -151,6 +153,13 @@ const isCheck = (command: Command) =>
   (command.outcome === "passed" || command.outcome === "failed" || command.outcome === "unclear")
 
 const rankOf = (command: Command) => Math.max(0, ...command.read.checks.map((kind) => RANK[kind]))
+
+/** The command of the highest rank among `commands`, the last at equal rank. */
+const strongestOf = (commands: ReadonlyArray<Command>): Command | undefined =>
+  commands.reduce<Command | undefined>(
+    (best, command) => (best === undefined || rankOf(command) >= rankOf(best) ? command : best),
+    undefined,
+  )
 
 const shown = (command: Command): ReceiptCommand => ({
   command: plainLine(command.command, COMMAND_SHOWN),
@@ -251,11 +260,12 @@ export const receiptBook = (options: ReceiptOptions): ReceiptBook => {
     const kept = since.filter((command) => lastOfKind.has(command))
     const earliest = Math.min(...kept.map((command) => command.seq))
     const subagentAfter = finishedAfter(earliest)
-    const failed = kept.findLast((command) => command.outcome === "failed")
+    // A failed or unclear test says more than a later lint.
+    const failed = strongestOf(kept.filter((command) => command.outcome === "failed"))
     if (failed !== undefined) {
       return { signal: "failed", check: failed, weakerSince: false, subagentAfter, editedAfter: [] }
     }
-    const unclear = kept.findLast((command) => command.outcome === "unclear")
+    const unclear = strongestOf(kept.filter((command) => command.outcome === "unclear"))
     const best = kept.findLast((command) => rankOf(command) === top) ?? kept.at(-1) ?? null
     if (unclear !== undefined || subagentAfter) {
       return {
