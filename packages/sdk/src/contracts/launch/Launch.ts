@@ -11,8 +11,47 @@ import { Issue } from "../values/Issue.ts"
 import { Text } from "../values/Text.ts"
 import { Trust } from "../values/Trust.ts"
 import { LabelledRef, Value } from "../values/Value.ts"
-import { type Checkout, PlannedPlacement } from "../workspaces/Placement.ts"
+import { type Checkout, type Placement, PlannedPlacement } from "../workspaces/Placement.ts"
 import { type Workspace, WorkspaceId } from "../workspaces/Workspace.ts"
+
+/**
+ * What a launch of mine starts again from (the workflows' bench): kept steps of finished runs serve
+ * again instead of running. Accepted from me alone (`LaunchedBy.Me`); every run it names must exist,
+ * be ended, be of the same workspace and still have its folder, else `LaunchRefused` says
+ * `reuseGone`. The run keeps it in its `request`, so that its body reads it, after a restart too.
+ */
+export const Reuse = Schema.Struct({
+  /** Whose kept steps may serve again (`RunScope.steps.of`). */
+  run: Schema.NullOr(Schema.String),
+  /** Step key -> a finished run that stands for it. The first one's folder is where it runs. */
+  adopt: Schema.Record(Schema.String, Schema.String),
+  /** The last step to run. */
+  until: Schema.NullOr(Schema.String),
+  /** Each `each` runs its first n items only. */
+  items: Schema.NullOr(Schema.Int),
+})
+export type Reuse = typeof Reuse.Type
+
+/** Every run `reuse` names, each once: its `run`, then those it adopts. */
+export const reusedRunsOf = (reuse: Reuse): ReadonlyArray<string> => [
+  ...new Set([...(reuse.run === null ? [] : [reuse.run]), ...Object.values(reuse.adopt)]),
+]
+
+/** The run whose folder a launch with `reuse` runs in: the first it adopts; `null` for none. */
+export const adoptedRunOf = (reuse: Reuse | null | undefined): string | null =>
+  reuse == null ? null : (Object.values(reuse.adopt)[0] ?? null)
+
+/**
+ * The place of an adopted run, for `PlanInput.adopted`: its folder as one that exists (`Existing`,
+ * no new worktree), or the main folder of its workspace. Pure.
+ */
+export const adoptedPlaceOf = (placement: PlannedPlacement): Placement => ({
+  workspace: placement.workspace,
+  checkout:
+    placement.checkout._tag === "Main"
+      ? placement.checkout
+      : { _tag: "Existing", branch: placement.checkout.branch, path: placement.path },
+})
 
 /**
  * What the person confirmed. The server rebuilds everything else (target values, reads,
@@ -38,6 +77,8 @@ export const LaunchRequest = Schema.Struct({
    * for an action whose kind does not say it can (`ActionKindInfo.dryRuns`).
    */
   shadow: Schema.optionalKey(Schema.Literal(true)),
+  /** Start again from kept steps (`Reuse`); absent or `null`: from nothing. Mine alone. */
+  reuse: Schema.optionalKey(Schema.NullOr(Reuse)),
 })
 export type LaunchRequest = typeof LaunchRequest.Type
 
@@ -213,6 +254,11 @@ export interface PlanInput {
    * `Main`, in its workspace (`hereOf`). Set from `LaunchRequest.session`; absent: from nowhere.
    */
   readonly here?: { readonly workspace: WorkspaceId; readonly checkout: Checkout }
+  /**
+   * The place of the run a launch with `reuse` adopts (`adoptedPlaceOf`): where it runs, whatever
+   * its action's placement says, when it is of the planned workspace. Absent: it adopts none.
+   */
+  readonly adopted?: Placement
 }
 
 /** What the planner reads of a run (a `RunSummary` is one). */

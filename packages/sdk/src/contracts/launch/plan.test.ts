@@ -1,7 +1,16 @@
 import { assert, describe, it } from "@effect/vitest"
 import type { Launchable } from "../actions/Action.ts"
 import { isTextKey, type Text } from "../values/Text.ts"
-import { type LaunchPlan, type Need, NO_CHOICES, type PlanRun, readKeyOf } from "./Launch.ts"
+import {
+  adoptedPlaceOf,
+  adoptedRunOf,
+  type LaunchPlan,
+  type Need,
+  NO_CHOICES,
+  type PlanRun,
+  readKeyOf,
+  reusedRunsOf,
+} from "./Launch.ts"
 import { isGitBranchName, plan } from "./plan.ts"
 import {
   api,
@@ -330,6 +339,58 @@ describe("plan", () => {
       }),
     )
     assert.deepStrictEqual(elsewhere.placement?.checkout, { _tag: "Main" })
+  })
+
+  it("places a launch that adopts a run in that run's folder, whatever its own placement", () => {
+    const switched = launchable("switched", {
+      inputs: [input("name", "string")],
+      placement: { _tag: "Isolated", name: "name" },
+    })
+    const kept = {
+      workspace: "api",
+      checkout: { _tag: "Isolated", name: "fix-ci", branch: "fix-ci", base: null },
+      path: "/code/api/.claude/worktrees/fix-ci",
+    } as const
+    const adopted = adoptedPlaceOf(kept)
+    assert.deepStrictEqual(adopted.checkout, {
+      _tag: "Existing",
+      branch: "fix-ci",
+      path: "/code/api/.claude/worktrees/fix-ci",
+    })
+    const trial = plan(
+      planInput(switched, [wsApi], {
+        adopted,
+        choices: { ...NO_CHOICES, inputs: { name: "AMP-12" } },
+      }),
+    )
+    assert.deepStrictEqual(trial.placement, { ...kept, checkout: adopted.checkout })
+    // The main folder of its workspace stays the main folder.
+    const main = adoptedPlaceOf({ workspace: "api", checkout: { _tag: "Main" }, path: "/code/api" })
+    assert.deepStrictEqual(
+      plan(
+        planInput(switched, [wsApi], {
+          adopted: main,
+          choices: { ...NO_CHOICES, inputs: { name: "x" } },
+        }),
+      ).placement?.checkout,
+      { _tag: "Main" },
+    )
+    // A run of another workspace places nothing: the launcher refuses it.
+    const elsewhere = plan(
+      planInput(switched, [wsApi], {
+        adopted: { ...adopted, workspace: "web" },
+        choices: { ...NO_CHOICES, inputs: { name: "AMP-12" } },
+      }),
+    )
+    assert.strictEqual(elsewhere.placement?.checkout._tag, "Isolated")
+  })
+
+  it("names every run a reuse reads, each once, and the one it adopts first", () => {
+    const reuse = { run: "r1", adopt: { a: "r2", b: "r1" }, until: null, items: null }
+    assert.deepStrictEqual(reusedRunsOf(reuse), ["r1", "r2"])
+    assert.strictEqual(adoptedRunOf(reuse), "r2")
+    assert.strictEqual(adoptedRunOf({ ...reuse, adopt: {} }), null)
+    assert.strictEqual(adoptedRunOf(null), null)
   })
 
   it("creates the branch an input names, apart from the worktree's name, when git takes it", () => {

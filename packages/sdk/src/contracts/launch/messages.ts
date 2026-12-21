@@ -27,6 +27,10 @@ export const LaunchMessages = defineMessages("core.launch", {
     dryRunRefused: "This action cannot be tried as a dry run: its kind does not say it can.",
     dryRunStepRefused: (p: { action: string }) =>
       `This dry run cannot launch ${p.action}: its kind does not say it can run as a dry run.`,
+    reuseGone:
+      "A run to start again from is gone: it no longer exists, has not ended, is of another workspace or its folder was removed.",
+    reuseNotMine:
+      "Only I start again from kept steps, by hand: no automation, plugin or other run does.",
     tooManyTargets: (p: { max: number }) => `At most ${p.max} targets in one launch.`,
     /** `Need.Busy`, and the refusal of a launch for it. */
     busy: (p: { target: string }) => `Already running on ${p.target}`,
