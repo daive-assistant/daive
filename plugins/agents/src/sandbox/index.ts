@@ -126,8 +126,12 @@ const BILLING_FILES: Readonly<Record<string, string>> = {
 export const FIX_THE_PIPELINE_COMMENT =
   "The `unit` job fails: the login test still expects the home page after signing in. Make it expect the `next` page this branch redirects to."
 
-/** The templates the `ready` profile copies as my own agents, beside « Fix the pipeline ». */
-const SEEDED_TEMPLATES = ["review"] as const
+/**
+ * The templates the `ready` profile copies as my own agents, beside « Fix the pipeline »: « Review
+ * a merge request », and « Rebase », which works on a merge request's branch and is offered as a
+ * subagent of the sessions on one.
+ */
+const SEEDED_TEMPLATES = ["review", "rebase"] as const
 
 /** The agents the `ready` profile writes, in English, as the person would have saved them. */
 export const seededAgents = (): ReadonlyArray<AgentDocument> => {
@@ -311,6 +315,46 @@ const FIX_SLEEPS_CONVERSATION = conversation(FIX_SLEEPS, {
 /** `agent:<name>`, the action of a seeded agent. */
 const actionOf = (name: string) => `agent:${name}`
 
+/** The task Claude gives « Rebase » in `fix-then-rebase`, as it writes it. */
+export const REBASE_TASK =
+  "Rebase fix-login-redirect onto main. Keep my change to ci/build.yml (the cache key of the unit job). Run pnpm test:unit."
+
+/**
+ * « Fix the pipeline » played by a Claude that fixes the job, then proposes « Rebase » as a
+ * subagent of the same conversation: a card shows the task it gives it, which I may change, and
+ * once I say yes it works in the session's folder, its thread starting with what Daive gave it.
+ */
+export const FIX_THEN_REBASE = "fix-then-rebase"
+
+const FIX_THEN_REBASE_CONVERSATION = conversation(FIX_THEN_REBASE, {
+  turns: [
+    [
+      step.say("I read the merge request and its failed jobs."),
+      readMergeRequest,
+      step.say(
+        "The unit job's cache key was stale; my fix is in ci/build.yml. !42 is behind main now: Rebase should bring it up to date.",
+      ),
+      step.task({
+        kind: "agent",
+        agent: "rebase",
+        label: "Rebase onto main, keep the CI fix",
+        prompt: REBASE_TASK,
+        steps: [
+          step.tool({
+            tool: "Bash",
+            input: { command: "git rebase origin/main" },
+            result: "Successfully rebased and updated refs/heads/fix-login-redirect.",
+          }),
+          step.say("Rebased onto main; one conflict in ci/build.yml, my side kept. Tests pass."),
+        ],
+        end: { state: "done", summary: "Rebased onto main; one conflict kept my side." },
+      }),
+      step.say("Rebased. The pipeline runs again."),
+      verdict("ok", "Fixed the unit job's cache key, and rebased onto main."),
+    ],
+  ],
+})
+
 /** A merge request of the GitLab sandbox's fake, by its id: named as text, as the templates do. */
 const mergeRequest = (id: string) => ({ kind: MERGE_REQUEST, id })
 
@@ -343,6 +387,19 @@ export const QUEUE_PAST_MINUTES: Readonly<Record<string, ReadonlyArray<number>>>
  * reached for an hour. And « Fix the pipeline » launched on `team/api!42` by a Claude that sleeps.
  */
 const QUEUE_CUES = [
+  defineCue({
+    name: FIX_THEN_REBASE,
+    description:
+      "« Fix the pipeline » launched on team/api!42: Claude fixes it, then proposes Rebase as a subagent",
+    routes: ["/*"],
+    run: () =>
+      Effect.gen(function* () {
+        const control = yield* SandboxControl
+        const action = actionOf(FIX_THE_PIPELINE.name)
+        yield* control.playConversation(FIX_THEN_REBASE, { action })
+        yield* control.launch({ action, targets: [mergeRequest("1042")] })
+      }),
+  }),
   defineCue({
     name: "fix-sleeps",
     description:
@@ -405,9 +462,9 @@ const QUEUE_CUES = [
 ]
 
 /**
- * The agents in the sandbox: `ready` writes « Fix the pipeline », « Fix the total » and « Review a
- * merge request » in my agents (the sandbox's authored folder, never a project), adds the
- * workspace `billing` whose total « Fix the total » fixes, wrongly at first (its checks fail, and
+ * The agents in the sandbox: `ready` writes « Fix the pipeline », « Fix the total », « Review a
+ * merge request » and « Rebase » in my agents (the sandbox's authored folder, never a project), adds
+ * the workspace `billing` whose total « Fix the total » fixes, wrongly at first (its checks fail, and
  * its one repair, given what `node --test` printed, makes them pass), and a scripted Claude Code plays
  * each one launched (`plays.action`): it reads its merge request from the fake GitLab, then posts a
  * review, which asks me first. The Author plays `agent-author` once its first message is
@@ -415,7 +472,8 @@ const QUEUE_CUES = [
  * `finish-one`, `quota-full`) fill it, let it move and hold it; `fix-sleeps` launches an agent
  * whose Claude sleeps until the pipeline fails. `teammate-edits-agent` and `teammate-reverts-agent`
  * change « Fix the pipeline » in my agents and put it back, as a teammate's commit pulled then
- * reverted.
+ * reverted. `fix-then-rebase` launches « Fix the pipeline », whose Claude proposes « Rebase » as a
+ * subagent of its session: its card asks me, and its thread starts with what Daive gave it.
  */
 export default defineSandboxPlugin(AgentsPlugin, {
   seed: (seed) =>
@@ -501,8 +559,22 @@ export default defineSandboxPlugin(AgentsPlugin, {
         ],
       ],
     }),
+    conversation("rebase", {
+      plays: { action: "agent:rebase" },
+      turns: [
+        [
+          step.tool({
+            tool: "Bash",
+            input: { command: "git fetch && git rebase origin/main" },
+            result: "Successfully rebased and updated refs/heads/fix-login-redirect.",
+          }),
+          verdict("ok", "Rebased onto main without a conflict."),
+        ],
+      ],
+    }),
     AUTHOR_CONVERSATION,
     QUEUE_HOLD_CONVERSATION,
     FIX_SLEEPS_CONVERSATION,
+    FIX_THEN_REBASE_CONVERSATION,
   ],
 })

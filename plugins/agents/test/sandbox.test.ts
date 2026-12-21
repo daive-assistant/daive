@@ -40,7 +40,9 @@ import sandbox, {
   FIX_THE_PIPELINE_COMMENT,
   FIX_THE_PIPELINE_EDITED,
   FIX_THE_TOTAL,
+  FIX_THEN_REBASE,
   QUEUE_SIX,
+  REBASE_TASK,
   seededAgents,
   TOTAL_FIXED,
 } from "../src/sandbox/index.ts"
@@ -232,7 +234,7 @@ describe("the agents plugin in the sandbox", () => {
     const agents = seededAgents()
     assert.deepStrictEqual(
       agents.map((one) => one.name),
-      ["fix-the-pipeline", "fix-the-total", "review"],
+      ["fix-the-pipeline", "fix-the-total", "review", "rebase"],
     )
     for (const agent of agents) {
       assert.deepStrictEqual(agentIssues(agent), [], agent.name)
@@ -254,15 +256,13 @@ describe("the agents plugin in the sandbox", () => {
           const agents = yield* pluginClient(AgentsPlugin)
           const core = yield* coreClient
           const { home } = yield* (yield* sandboxClient).ListSandboxInfo()
-          const listed = yield* until(agents.WatchAgents(), (all) => all.length === 3)
-          assert.deepStrictEqual(
-            listed.map((one) => [one.name, one.issues.length]),
-            [
-              ["fix-the-pipeline", 0],
-              ["fix-the-total", 0],
-              ["review", 0],
-            ],
-          )
+          const listed = yield* until(agents.WatchAgents(), (all) => all.length === 4)
+          assert.deepStrictEqual(listed.map((one) => [one.name, one.issues.length]).toSorted(), [
+            ["fix-the-pipeline", 0],
+            ["fix-the-total", 0],
+            ["rebase", 0],
+            ["review", 0],
+          ])
           // Under the sandbox's home, never in the project.
           assert.isTrue(existsSync(join(home, "authored", "agents", "fix-the-pipeline.json")))
           assert.isFalse(existsSync(join(PROJECT, "agents")))
@@ -291,10 +291,13 @@ describe("the agents plugin in the sandbox", () => {
           )
           const offered = yield* core.ListSessionSubagents({ id: started.sessions[0] ?? "" })
           assert.deepStrictEqual(
-            offered.map((one) => [one.key, one.subject.name, one.target.id]),
-            [["review", "review", MERGE_REQUEST.id]],
+            offered.map((one) => [one.key, one.subject.name, one.target.id]).toSorted(),
+            [
+              ["rebase", "rebase", MERGE_REQUEST.id],
+              ["review", "review", MERGE_REQUEST.id],
+            ],
           )
-          const [review] = offered
+          const review = offered.find((one) => one.key === "review")
           // As a run, the review gets the merge request's branch in a worktree of its own.
           assert.deepStrictEqual(
             [review?.where.wants, review?.where.apart, review?.shadowed],
@@ -340,6 +343,56 @@ describe("the agents plugin in the sandbox", () => {
           )
           assert.strictEqual(checks?.repair?.session, done.sessions[0])
           assert.strictEqual(readFileSync(join(folder, "total.mjs"), "utf8"), TOTAL_FIXED)
+        }),
+      ),
+    60_000,
+  )
+
+  it.live(
+    "« Fix the pipeline » proposes Rebase as a subagent: I change its task on its card, and its thread shows my task",
+    () =>
+      onReady(
+        Effect.gen(function* () {
+          const core = yield* coreClient
+          yield* fixOffered
+          yield* mergeRequestRead
+          yield* (yield* sandboxClient).Happen({ cue: `agents/${FIX_THEN_REBASE}` })
+          const sessions = yield* until(core.WatchSessions(), (all: ReadonlyArray<Session>) =>
+            all.some((one) => one.pending.some((request) => request.subagent !== undefined)),
+          )
+          const session = sessions.find((one) => one.pending.length > 0)
+          const card = session?.pending[0]
+          if (session === undefined || card?.subagent === undefined) {
+            return yield* Effect.die("no card")
+          }
+          // Claude's words and its task, on « Rebase » for team/api!42, on its branch.
+          assert.deepStrictEqual(
+            [card.subagent.key, card.subagent.asked, card.subagent.target.label],
+            ["rebase", REBASE_TASK, "team/api!42"],
+          )
+          assert.strictEqual(card.subagent.where.wants, "fix-login-redirect")
+          const mine = `${REBASE_TASK} Do not push: I push myself.`
+          yield* core.AnswerPermission({
+            id: session.id,
+            requestId: card.id,
+            decision: new Allow({ prompt: mine }),
+          })
+          const tasks = yield* until(core.WatchSessionTasks({ id: session.id }), (change) =>
+            change.put.some((task) => task.toolUse === card.id),
+          )
+          const task = tasks.put.find((one) => one.toolUse === card.id)
+          if (task === undefined) return yield* Effect.die("no task")
+          const thread = yield* until(
+            core.WatchSessionTask({ id: session.id, task: task.id }),
+            (it) => it.entries.length > 0,
+          )
+          const first = thread.entries[0]?.event
+          const asked = first?._tag === "UserMessage" ? first.text : ""
+          assert.isTrue(asked.startsWith('<daive-agent key="rebase">'), asked)
+          // Its instructions, what the merge request gives them read as data.
+          assert.include(asked, "Fetch first.")
+          assert.include(asked, "fix-login-redirect")
+          assert.include(asked, `What the session asks:\n${mine}`)
         }),
       ),
     60_000,
