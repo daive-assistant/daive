@@ -1,0 +1,6 @@
+{
+  "id": "schedules",
+  "name": "Schedules",
+  "description": "What runs at a time: every few minutes, every day, every week.",
+  "category": "automations"
+}
