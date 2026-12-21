@@ -14,6 +14,7 @@ import {
   type Launchable,
   LaunchMessages,
   type Link,
+  type LinkedEnd,
   type LinkedTarget,
   launchableIssues,
   launchableOfAction,
@@ -27,6 +28,7 @@ import {
   type RelatedSection,
   readKeyOf,
   type SessionToolInfo,
+  type StageTrait,
   type Subject,
   summaryOf,
   type TargetKindInfo,
@@ -41,10 +43,21 @@ import {
   type ViewInfo,
 } from "@daive/sdk/contracts"
 import type { ActionKind, OperationSpec, Row, TargetKind } from "@daive/sdk/server"
-import { Clock, Context, Effect, Layer, Option, type Scope, Stream, SubscriptionRef } from "effect"
+import {
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  type Scope,
+  Semaphore,
+  Stream,
+  SubscriptionRef,
+} from "effect"
 import { type RegisteredTool, ToolRegistry } from "../../sessions/index.ts"
 import { Workspaces } from "../../workspaces/index.ts"
-import type { DeclaredLink, PublishedTarget } from "../domain/linkIndex.ts"
+import type { DeclaredLink, EndOfLink, PublishedTarget } from "../domain/linkIndex.ts"
 import {
   actionKindProblem,
   operationProblem,
@@ -59,6 +72,24 @@ import { type AnyOperation, type OperationDeps, Operations } from "./Operations.
 
 /** How long a source may take to read a target or a lazy field. */
 export const READ_TIMEOUT = "15 seconds"
+
+/** How long the link index stays quiet before `linkedOf` gives the ends again. */
+export const LINKED_QUIET = "300 millis"
+
+/**
+ * A reference a declared link names that parsed to no target is tried again once a kind that
+ * parses registers after it, then no sooner than this after its last retry.
+ */
+export const UNPARSED_RETRY = "1 hour"
+
+/** The other end of a declared link named by reference, as it last parsed. */
+interface ParsedEnd {
+  readonly ref: TargetRef | null
+  /** The kinds that parse, counted when it was parsed: a later one may know it. */
+  readonly parsers: number
+  /** When it was last tried again, `null` before any retry. */
+  readonly retriedAt: number | null
+}
 
 // biome-ignore lint/suspicious/noExplicitAny: a registry of kinds of any entity
 type AnyTargetKind = TargetKind<any>
@@ -311,6 +342,39 @@ const snapshotOfRegistry = (
   }
 }
 
+/** The traits of `snapshot`'s stages now, each once, as its kind's stages say them. */
+const traitsOf = (
+  snapshot: TargetSnapshot,
+  stages: ReadonlyArray<{ readonly id: string; readonly trait?: StageTrait }>,
+): ReadonlyArray<StageTrait> => {
+  const traits: Array<StageTrait> = []
+  for (const id of snapshot.stages) {
+    const trait = stages.find((stage) => stage.id === id)?.trait
+    if (trait !== undefined && !traits.includes(trait)) traits.push(trait)
+  }
+  return traits
+}
+
+/** An end as `linkedOf` gives it: summarised from its publication, or by its ref alone. */
+const linkedEndOf = (end: EndOfLink, registry: Registry): LinkedEnd => {
+  const { link, other, held } = end
+  const common = { relation: link.relation, certainty: link.certainty }
+  if (held === undefined) {
+    return {
+      ...common,
+      target: { ref: other, label: other.id, title: other.id, url: null, href: null, stages: [] },
+      traits: [],
+    }
+  }
+  const stages = registry.targetKinds.get(other.kind)?.kind.stages ?? []
+  return { ...common, target: summaryOf(held), traits: traitsOf(held, stages) }
+}
+
+const sameEnds = (
+  a: ReadonlyMap<string, ReadonlyArray<LinkedEnd>>,
+  b: ReadonlyMap<string, ReadonlyArray<LinkedEnd>>,
+) => JSON.stringify([...a]) === JSON.stringify([...b])
+
 /** A kind of the store, its rows made entities: a row whose entity is not its own target is a bug. */
 const entitiesOfRows = (
   owner: string,
@@ -404,6 +468,13 @@ export class Catalog extends Context.Service<
     readonly parse: (text: string) => Effect.Effect<ReadonlyArray<TargetSummary>>
     /** The links of a target, both directions. */
     readonly links: (ref: TargetRef) => Effect.Effect<ReadonlyArray<Link>>
+    /**
+     * The other ends of the links of every target of `kind` (whole), by its id: from the index and
+     * the published targets alone, at once and again once the index is quiet for 300 ms.
+     */
+    readonly linkedOf: (
+      kind: string,
+    ) => Stream.Stream<ReadonlyMap<string, ReadonlyArray<LinkedEnd>>>
     /** The links of a target, both directions, each with its other end summarised. */
     readonly linked: (ref: TargetRef) => Effect.Effect<ReadonlyArray<LinkedTarget>>
     /** The targets of `kind` (whole) its plugin publishes now, in its order. */
@@ -583,12 +654,28 @@ export class Catalog extends Context.Service<
         }),
       )
 
-      /** The other end of a declared link named by reference: `parse`d once per text. */
-      const parsedEnds = new Map<string, TargetRef | null>()
+      /**
+       * The other end of a declared link named by reference: `parse`d once per text while it
+       * finds a target. One that found none is tried again when a kind that parses registered
+       * since, and then at most once an hour (`UNPARSED_RETRY`): the cost is one `parse` by every
+       * kind per address nobody recognizes and per hour at most, which may be one read of a
+       * source each (a forge's `parse` asks it for the id of what an address names).
+       */
+      const parsedEnds = new Map<string, ParsedEnd>()
+      // How many kinds that parse have registered so far.
+      let parsers = 0
+      const retryAfter = Duration.toMillis(UNPARSED_RETRY)
       const endOf = (reference: string) =>
         Effect.gen(function* () {
           const known = parsedEnds.get(reference)
-          if (known !== undefined) return known
+          const now = yield* Clock.currentTimeMillis
+          if (known !== undefined) {
+            if (known.ref !== null) return known.ref
+            const noNewParser = known.parsers === parsers
+            const retriedLately = known.retriedAt !== null && now - known.retriedAt < retryAfter
+            if (noNewParser || retriedLately) return null
+          }
+          const counted = parsers
           const found = yield* parse(reference)
           const [one] = found
           const ref = one !== undefined && found.length === 1 ? one.ref : null
@@ -597,31 +684,75 @@ export class Catalog extends Context.Service<
               Effect.annotateLogs({ matches: found.length }),
             )
           }
-          parsedEnds.set(reference, ref)
+          parsedEnds.set(reference, {
+            ref,
+            parsers: counted,
+            retriedAt: known === undefined ? null : now,
+          })
           return ref
         })
 
+      /** The publications with a link by reference that parsed to nothing, by kind (whole). */
+      const unparsedIn = new Set<string>()
+
       /** What the link index reads of a publication: snapshots and declared links. */
       const publishedTargetsOf = (registered: RegisteredTarget, held: ReadonlyArray<unknown>) =>
-        Effect.forEach(held, (entity) =>
-          Effect.gen(function* () {
-            const snapshot = yield* snapshotWith(registered, entity)
-            const declared: Array<DeclaredLink> = []
-            for (const link of registered.kind.links?.(entity) ?? []) {
-              if (!relationAllowed(registered.owner, link.relation)) {
-                yield* Effect.logWarning(
-                  "A declared link is of a relation outside its plugin's namespace; it is dropped",
-                ).pipe(Effect.annotateLogs({ plugin: registered.owner, relation: link.relation }))
-                continue
+        Effect.gen(function* () {
+          let unparsed = false
+          const published = yield* Effect.forEach(held, (entity) =>
+            Effect.gen(function* () {
+              const snapshot = yield* snapshotWith(registered, entity)
+              const declared: Array<DeclaredLink> = []
+              for (const link of registered.kind.links?.(entity) ?? []) {
+                if (!relationAllowed(registered.owner, link.relation)) {
+                  yield* Effect.logWarning(
+                    "A declared link is of a relation outside its plugin's namespace; it is dropped",
+                  ).pipe(Effect.annotateLogs({ plugin: registered.owner, relation: link.relation }))
+                  continue
+                }
+                const to = "ref" in link.to ? link.to.ref : yield* endOf(link.to.reference)
+                if (to !== null) {
+                  declared.push({ relation: link.relation, to, certainty: link.certainty })
+                } else {
+                  unparsed = true
+                }
               }
-              const to = "ref" in link.to ? link.to.ref : yield* endOf(link.to.reference)
-              if (to !== null) {
-                declared.push({ relation: link.relation, to, certainty: link.certainty })
-              }
-            }
-            return { snapshot, source: registered.owner, declared } satisfies PublishedTarget
-          }),
-        )
+              return { snapshot, source: registered.owner, declared } satisfies PublishedTarget
+            }),
+          )
+          if (unparsed) unparsedIn.add(registered.whole)
+          else unparsedIn.delete(registered.whole)
+          return published
+        })
+
+      /** One lock per publication: what it holds now is indexed by one fiber at a time. */
+      const publishing = new Map<string, Semaphore.Semaphore>()
+
+      /** Indexes what the publication of `whole` holds now: its snapshots and declared links. */
+      const index = (whole: string) =>
+        Effect.gen(function* () {
+          const lock = publishing.get(whole)
+          if (lock === undefined) return
+          yield* lock.withPermits(1)(
+            Effect.gen(function* () {
+              const current = yield* SubscriptionRef.get(registry)
+              const publication = current.publications.get(whole)
+              const registered = current.targetKinds.get(whole)
+              if (publication === undefined || registered === undefined) return
+              const published = yield* publishedTargetsOf(registered, publication.entities)
+              yield* links.putPublished(whole, published)
+              const events = yield* SubscriptionRef.get(eventKinds)
+              yield* SubscriptionRef.update(publishedKinds, (held) =>
+                withEntry(held, whole, {
+                  kind: whole,
+                  owner: publication.owner,
+                  info: kindInfoOf(registered, events),
+                  targets: published.map((one) => one.snapshot),
+                }),
+              )
+            }),
+          )
+        })
 
       const lookup = Effect.fn("catalog.Catalog.lookup")((refs: ReadonlyArray<TargetRef>) =>
         Effect.forEach(refs, lookupOne, { concurrency: "unbounded" }),
@@ -648,17 +779,25 @@ export class Catalog extends Context.Service<
                 publications: withoutEntry(current.publications, whole),
               }),
             )
+            publishing.set(whole, Semaphore.makeUnsafe(1))
             yield* Effect.addFinalizer(() =>
               Effect.andThen(
                 links.dropPublished(whole),
                 SubscriptionRef.update(publishedKinds, (held) => withoutEntry(held, whole)),
+              ).pipe(
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    publishing.delete(whole)
+                    unparsedIn.delete(whole)
+                  }),
+                ),
               ),
             )
             // Interrupted before the publication is removed: the scope's finalizers run in reverse.
             yield* Effect.forkScoped(
               Stream.runForEach(entities, (held) =>
-                Effect.gen(function* () {
-                  yield* SubscriptionRef.update(registry, (current) =>
+                Effect.andThen(
+                  SubscriptionRef.update(registry, (current) =>
                     current.publications.has(whole)
                       ? {
                           ...current,
@@ -668,25 +807,28 @@ export class Catalog extends Context.Service<
                           }),
                         }
                       : current,
-                  )
-                  const registered = yield* targetKindOf(whole)
-                  if (registered === undefined) return
-                  const published = yield* publishedTargetsOf(registered, held)
-                  yield* links.putPublished(whole, published)
-                  const events = yield* SubscriptionRef.get(eventKinds)
-                  yield* SubscriptionRef.update(publishedKinds, (current) =>
-                    withEntry(current, whole, {
-                      kind: whole,
-                      owner,
-                      info: kindInfoOf(registered, events),
-                      targets: published.map((one) => one.snapshot),
-                    }),
-                  )
-                }),
+                  ),
+                  index(whole),
+                ),
               ),
             )
           }),
       )
+
+      /** The ends of the links of every target of `kind` now (`linkedOf`). */
+      const linkedNow = (kind: string) =>
+        Effect.gen(function* () {
+          const ends = yield* links.endsOf(kind)
+          const current = yield* SubscriptionRef.get(registry)
+          const linked = new Map<string, ReadonlyArray<LinkedEnd>>()
+          for (const [id, held] of ends) {
+            linked.set(
+              id,
+              held.map((end) => linkedEndOf(end, current)),
+            )
+          }
+          return linked as ReadonlyMap<string, ReadonlyArray<LinkedEnd>>
+        })
 
       /** What a call of an operation or a function needs of the catalog. */
       const callDeps: OperationDeps = {
@@ -779,6 +921,17 @@ export class Catalog extends Context.Service<
                     }),
                   ),
                 )
+          if (kind.mentions !== undefined) {
+            yield* links.putMentioner({ kind: whole, source: owner, mentions: kind.mentions })
+            yield* Effect.addFinalizer(() => links.dropMentioner(whole))
+          }
+          if (kind.parse !== undefined) {
+            // The addresses nobody recognized may be its own: their publications are indexed again.
+            parsers += 1
+            yield* Effect.forkScoped(
+              Effect.forEach([...unparsedIn], index, { concurrency: 2, discard: true }),
+            )
+          }
           yield* follow(kind.addedViews, (registered, added) => ({ ...registered, added }))
           yield* follow(kind.addedFilters, (registered, filters) => ({
             ...registered,
@@ -940,6 +1093,15 @@ export class Catalog extends Context.Service<
         parse,
 
         links: Effect.fn("catalog.Catalog.links")((ref: TargetRef) => links.of(ref)),
+
+        linkedOf: (kind) =>
+          Stream.concat(
+            Stream.fromEffect(linkedNow(kind)),
+            links.changes.pipe(
+              Stream.debounce(LINKED_QUIET),
+              Stream.mapEffect(() => linkedNow(kind)),
+            ),
+          ).pipe(Stream.changesWith(sameEnds)),
 
         linked: Effect.fn("catalog.Catalog.linked")((ref: TargetRef) =>
           Effect.gen(function* () {

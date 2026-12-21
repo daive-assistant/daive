@@ -31,6 +31,7 @@ export const catalogFacetOf = (
   resolve: (ref) => catalog.resolve(ref),
   parse: (text) => catalog.parse(text),
   links: (ref) => catalog.links(ref),
+  linkedOf: (kind) => catalog.linkedOf(kind),
   changes: catalog.snapshot,
   readField: (ref, field) => catalog.readField(ref, field),
 })
