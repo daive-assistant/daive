@@ -79,6 +79,12 @@ describe("workOf", () => {
     expect(work.total).toBe(0)
   })
 
+  it("does not tell a turn paused for Claude's usage limit as working", () => {
+    const pause = { window: "session", model: null, since: 20, until: 90, refusals: 1 } as const
+    const work = workOf([session("paused", { pause, live: false }), session("works")], [], show)
+    expect(work.lines.map((line) => line.id)).toEqual(["session:works"])
+  })
+
   it("cuts the lines shown and counts them all", () => {
     const work = workOf(
       [],

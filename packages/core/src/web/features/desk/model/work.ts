@@ -1,4 +1,5 @@
 import {
+  isPaused,
   isRunUnderWay,
   plainLine,
   type RunSummary,
@@ -42,7 +43,7 @@ const isWorking = (run: Pick<RunSummary, "status" | "waitingForMe" | "parent">):
 /**
  * The things that work for me, one line each, the oldest first: the root runs under way that ask
  * nothing of me, and the sessions in a turn (or with tasks in the background) that no such run
- * already carries. `show` writes a `Text` in words. Pure.
+ * already carries, but not a turn paused for Claude's usage limit. `show` writes a `Text` in words. Pure.
  */
 export const workOf = (
   sessions: ReadonlyArray<Session>,
@@ -86,7 +87,8 @@ export const workOf = (
     },
   }))
   for (const session of sessions) {
-    if (sessionActivityOf(session) !== "working") continue
+    // A turn paused for Claude's usage limit does not work: it waits for the reset.
+    if (sessionActivityOf(session) !== "working" || isPaused(session)) continue
     if (session.run !== null && carried.has(rootOf(session.run))) continue
     const last = session.lastTool
     lines.push({
