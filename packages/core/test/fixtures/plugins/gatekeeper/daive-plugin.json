@@ -1,0 +1,6 @@
+{
+  "id": "gatekeeper",
+  "name": "Gatekeeper",
+  "description": "A test plugin that serves a page on a Unix socket of its own, behind a door on 127.0.0.1.",
+  "category": "work"
+}

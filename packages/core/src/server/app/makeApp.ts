@@ -23,6 +23,7 @@ import {
   type HomeFileTooNew,
   LocalOnly,
   PluginGate,
+  LoopbackGates,
   Redactor,
   ShellCommands,
 } from "../platform/index.ts"
@@ -339,6 +340,7 @@ export const makeApp = <E1, E2>(
     Layer.provideMerge(
       Layer.mergeAll(
         Redactor.layer,
+        LoopbackGates.layer,
         Confinement.layer,
         ShellCommands.layer,
         gateOf(options.plugins),

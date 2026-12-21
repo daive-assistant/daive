@@ -20,6 +20,7 @@ import type { ChildEnv } from "./ChildEnv.ts"
 import type { Events } from "./Events.ts"
 import type { PluginFiles } from "./Files.ts"
 import type { Journal } from "./Journal.ts"
+import type { LoopbackGate } from "./LoopbackGate.ts"
 import type { Notifications } from "./Notifications.ts"
 import type { PluginSettings } from "./PluginSettings.ts"
 import type { Plugins } from "./Plugins.ts"
@@ -40,6 +41,7 @@ export * from "./Drafts.ts"
 export * from "./Events.ts"
 export * from "./Files.ts"
 export * from "./Journal.ts"
+export * from "./LoopbackGate.ts"
 export * from "./NamedFilters.ts"
 export * from "./Notifications.ts"
 export * from "./OperationFailed.ts"
@@ -86,6 +88,7 @@ export class PluginContext extends Context.Service<
  * one way out to a remote service (see `Remote.ts`): its requests carry no trace header.
  * `ChildProcessSpawner` starts a process, always with an environment built by `ChildEnv` and
  * `extendEnv: false`: a child never sees the server's environment wholesale, nor a secret.
+ * `LoopbackGate` is the one way a local service of a plugin is reached on a port.
  */
 export type PluginEnv =
   | PluginContext
@@ -108,6 +111,7 @@ export type PluginEnv =
   | HttpClient.HttpClient
   | ChildEnv
   | ChildProcessSpawner.ChildProcessSpawner
+  | LoopbackGate
   | FileSystem.FileSystem
   | Path.Path
 
