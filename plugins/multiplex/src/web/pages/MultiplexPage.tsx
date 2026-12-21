@@ -13,16 +13,19 @@ import {
   useShortcut,
   useShowing,
 } from "@daive/sdk/web"
-import {
-  RegistryContext,
-  useAtom,
-  useAtomRefresh,
-  useAtomSet,
-  useAtomValue,
-} from "@effect/atom-react"
+import { RegistryContext, useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { Eye, Plus } from "lucide-react"
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
+import {
+  type RefObject,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import { MultiplexMessages } from "../../messages.ts"
 import { EmptyWall } from "../components/EmptyWall.tsx"
 import { Shelf } from "../components/Shelf.tsx"
@@ -32,8 +35,19 @@ import { useFollow } from "../components/useFollow.tsx"
 import { useHand } from "../components/useHand.tsx"
 import { useHold } from "../components/useHold.tsx"
 import { useQuiet } from "../components/useQuiet.tsx"
+import { useTabShown } from "../components/useTabShown.tsx"
 import { WallGrid } from "../components/WallGrid.tsx"
-import { countsAtom, heldAtom, liveWorkAtom, tilesAtom, wallClockAtom } from "../data/tiles.ts"
+import { WallList } from "../components/WallList.tsx"
+import {
+  countsAtom,
+  heldAtom,
+  liveWorkAtom,
+  simpleAsksAtom,
+  staleAtom,
+  tabShownAtom,
+  tilesAtom,
+  wallClockAtom,
+} from "../data/tiles.ts"
 import {
   browserStorage,
   followAtom,
@@ -50,6 +64,7 @@ import { byHand, glancing, type Opened } from "../model/opened.ts"
 import { restingOf } from "../model/roots.ts"
 import { looked, nextChangeAt, putBack, swapped, takenOff } from "../model/seats.ts"
 import { sessionOfNode, type WallTile } from "../model/sessionTiles.ts"
+import { type Size, shapeOf } from "../model/shape.ts"
 import { encodeWall, WALL_KEY, type Wall } from "../model/wall.ts"
 
 const M = MultiplexMessages
@@ -102,6 +117,30 @@ const LoadingWall = ({ seats }: { readonly seats: ReadonlyArray<string | null> }
   )
 }
 
+/** The size of `box`, followed while it changes; `null` until it is measured. */
+const useBoxSize = (box: RefObject<HTMLElement | null>): Size | null => {
+  const [size, setSize] = useState<Size | null>(null)
+  useLayoutEffect(() => {
+    const element = box.current
+    if (element === null || typeof ResizeObserver === "undefined") return
+    const measure = () => {
+      const { width, height } = element.getBoundingClientRect()
+      if (width > 0 && height > 0) {
+        setSize((before) =>
+          before !== null && before.width === width && before.height === height
+            ? before
+            : { width, height },
+        )
+      }
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [box])
+  return size
+}
+
 /** Whether something waited long enough to be shown as loading. */
 const useLate = (waiting: boolean): boolean => {
   const [late, setLate] = useState(false)
@@ -124,7 +163,9 @@ const useLate = (waiting: boolean): boolean => {
  * typed, Enter and a click open a tile to write in; `⇧` + digit gives the focused tile that seat;
  * `x` takes it off the wall, `c` starts a new session. A seated session is glanced at: while the
  * window shows and has the focus, it makes no toast and its notifications stay unread on the desk;
- * only a tile my hand opens reads them.
+ * only a tile my hand opens reads them. Too narrow (under 480 px) or too full (more than 49
+ * tiles), the wall is a list of rows in the order of the seats, with the same keys. Its tab hidden
+ * for 10 s, it stops reading and keeps what it showed until the first fresh list.
  */
 export const MultiplexPage = () => {
   const t = useT(M)
@@ -140,12 +181,15 @@ export const MultiplexPage = () => {
   const attention = useAtomValue(attentionAtom)
   const [clock, setClock] = useAtom(wallClockAtom)
   const queued = useAtomValue(heldAtom)
-  const retrySessions = useAtomRefresh(heldSessionsAtom)
-  const retryWork = useAtomRefresh(liveWorkAtom)
+  const stale = useAtomValue(staleAtom)
+  const reading = useAtomValue(tabShownAtom)
+  const simple = useAtomValue(simpleAsksAtom)
+  useTabShown()
+  const registry = useContext(RegistryContext)
   const retry = useCallback(() => {
-    retrySessions()
-    retryWork()
-  }, [retrySessions, retryWork])
+    registry.refresh(heldSessionsAtom)
+    registry.refresh(liveWorkAtom)
+  }, [registry])
   const interrupt = useAtomSet(interruptAtom, { mode: "promiseExit" })
   const stopWork = useAtomSet(stopWorkAtom, { mode: "promiseExit" })
   const [focused, setFocused] = useState<string | null>(null)
@@ -158,11 +202,14 @@ export const MultiplexPage = () => {
   const [lostAt, setLostAt] = useState<number | null>(null)
   const [said, setSaid] = useState("")
   const container = useRef<HTMLDivElement | null>(null)
+  const wallBox = useRef<HTMLDivElement | null>(null)
+  const boxSize = useBoxSize(wallBox)
   const quiet = useQuiet()
 
   const list: ReadonlyArray<WallTile> | null = AsyncResult.isSuccess(tiles) ? tiles.value : null
-  // No seat changes while the connection is lost: what shows is as of then.
-  const fresh = list !== null && !lost
+  // No seat changes while the connection is lost, nor on what a hidden tab kept: what shows is as
+  // of then, until the first fresh list.
+  const fresh = list !== null && !lost && !stale
 
   useEffect(() => setLostAt(lost ? Date.now() : null), [lost])
 
@@ -329,7 +376,6 @@ export const MultiplexPage = () => {
     [host],
   )
 
-  const registry = useContext(RegistryContext)
   /** What the tile `id` asks me now, read from the sessions as they are. */
   const askingNow = (id: string): Asking | null => {
     const tile = listRef.current?.find((one) => one.id === id)
@@ -583,7 +629,24 @@ export const MultiplexPage = () => {
       return late ? <LoadingWall seats={wall.seats} /> : <div className="flex-1" />
     }
     if (seatedCount === 0) return <EmptyWall onNewSession={newSession} off={off.length} />
-    return (
+    const taken = wall.seats.filter((id) => id !== null).length
+    const shape = boxSize === null ? "grid" : shapeOf(taken, geometryOf(wall.seats), boxSize)
+    const onSpace = (id: string) => hold.down(id, "space")
+    return shape === "list" ? (
+      <WallList
+        seats={wall.seats}
+        opened={opened}
+        held={held}
+        focusIn={focusIn}
+        focused={focused}
+        frozen={!fresh}
+        simple={simple}
+        actions={actions}
+        quiet={quiet}
+        onFocusTile={focusTile}
+        onSpace={onSpace}
+      />
+    ) : (
       <WallGrid
         seats={wall.seats}
         opened={opened}
@@ -591,10 +654,11 @@ export const MultiplexPage = () => {
         focusIn={focusIn}
         focused={focused}
         frozen={!fresh}
+        reading={reading}
         actions={actions}
         quiet={quiet}
         onFocusTile={focusTile}
-        onSpace={(id) => hold.down(id, "space")}
+        onSpace={onSpace}
       />
     )
   })()
@@ -624,7 +688,9 @@ export const MultiplexPage = () => {
           {t("fresh")}
         </Button>
       </header>
-      {body}
+      <div ref={wallBox} className="flex min-h-0 flex-1 flex-col">
+        {body}
+      </div>
       <Shelf
         held={queued}
         resting={resting}

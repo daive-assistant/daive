@@ -46,9 +46,15 @@ export interface TileFrameProps {
   readonly id: string
   /** Its seat, from 0: it shows `seat + 1`. */
   readonly seat: number
-  /** Where the grid places it, from 1. */
+  /** Where the grid places it, from 1; in the list, column 1 and its row. */
   readonly column: number
   readonly row: number
+  /**
+   * In the list: its fixed top and height, in pixels; it is drawn only while it is near the box
+   * (`content-visibility: auto`). Absent on the grid.
+   */
+  readonly top?: number
+  readonly height?: number
   /** Open by my hand or a glance. */
   readonly open: boolean
   /** A conversation by its size alone, judged at rest: it stays one while another opens. */
@@ -96,6 +102,8 @@ export const TileFrame = memo(function TileFrame({
   seat,
   column,
   row,
+  top,
+  height,
   open,
   bySize,
   marksRead,
@@ -230,7 +238,19 @@ export const TileFrame = memo(function TileFrame({
         if ((event.target as HTMLElement).closest("button, a, [role=menu]") !== null) return
         actions.open(id)
       }}
-      style={{ gridColumn: column, gridRow: row, containerType: "size" }}
+      style={
+        top === undefined || height === undefined
+          ? { gridColumn: column, gridRow: row, containerType: "size" }
+          : {
+              position: "absolute",
+              insetInline: 0,
+              top,
+              height,
+              containerType: "size",
+              contentVisibility: "auto",
+              containIntrinsicSize: `auto ${height}px`,
+            }
+      }
       className={`relative flex min-h-0 min-w-0 cursor-default flex-col overflow-hidden rounded-lg border bg-raised outline-none focus-visible:ring-2 focus-visible:ring-focus ${
         gone ? "border-subtle opacity-60" : "border-default"
       }`}
