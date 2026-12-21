@@ -319,6 +319,30 @@ export const AgentMessages = defineMessages("agents", {
     "subscription.unknownEvent": "An event no plugin tells now",
     "subscription.off": "This event is not listened to.",
 
+    "rehearsal.title": "In the last 30 days",
+    "rehearsal.count": (p: { count: number; runs: number; total: number }, f: Formatters) =>
+      `${f.plural(p.count, { one: "Once", other: `${p.count} times` })}, on ${p.runs} of its ${f.plural(
+        p.total,
+        { one: "1 run", other: `${p.total} runs` },
+      )}.`,
+    "rehearsal.wakes": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "It would have woken Claude for a turn.",
+        other: "Each one would have woken Claude for a turn.",
+      }),
+    "rehearsal.filtered": (p: { matched: number; passed: number }, f: Formatters) =>
+      `${f.plural(p.matched, { one: "1 happened", other: `${p.matched} happened` })}, ${p.passed} passed “Only if”.`,
+    "rehearsal.unreadFilter": "Counted by its name alone: its “Only if” does not read.",
+    "rehearsal.none": "Nothing like this happened while it ran.",
+    "rehearsal.elsewhere": (p: { kind: string }) => `The last one on any ${p.kind}:`,
+    "rehearsal.never": "It has not run yet.",
+    "rehearsal.empty": "Nothing like this happened in the last 30 days.",
+    "rehearsal.loading": "Reading the last 30 days…",
+    "rehearsal.failed": "Daive could not read the journal.",
+    "rehearsal.retry": "Try again",
+    "rehearsal.capped": (p: { count: number }) => `Counted on the last ${p.count} of them.`,
+    "rehearsal.read": "What Claude would have read",
+
     "recommend.hint":
       "On the row of a target at one of these stages, in one of these views or passing one of these filters, a button offers it before the menu. It opens the same launch: nothing starts without me.",
 

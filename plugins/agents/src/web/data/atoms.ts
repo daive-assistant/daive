@@ -8,6 +8,7 @@ import {
 import { AsyncResult, Atom } from "effect/reactivity"
 import type { RpcGroup } from "effect/rpc"
 import { AgentMessages } from "../../messages.ts"
+import type { Subscription } from "../../shared/document.ts"
 import { AgentsPlugin } from "../../shared/plugin.ts"
 import type { AgentRpcs } from "../../shared/rpcs.ts"
 import type { Draft } from "../model/editor.ts"
@@ -100,3 +101,17 @@ export const subscribableEventsAtom = Atom.family((key: string) =>
 /** The key of `subscribableEventsAtom` for the kinds of target `kinds`, in a stable order. */
 export const kindsKey = (kinds: ReadonlyArray<string>): string =>
   [...new Set(kinds)].toSorted().join(",")
+
+/**
+ * The rehearsal of one subscription of an agent as the editor holds it, saved or not: `key` is
+ * `rehearsalKey` of the agent, the subscription's place and the subscription itself. Not kept
+ * alive: the atom of an older keystroke is unmounted, and its read with it.
+ */
+export const rehearsalAtom = Atom.family((key: string) => {
+  const [agent, , subscription] = JSON.parse(key) as [string, number, Subscription]
+  return AgentClient.query("RehearseSubscription", { agent, subscription })
+})
+
+/** The key of `rehearsalAtom` for the subscription at `index` of the agent `agent`. */
+export const rehearsalKey = (agent: string, index: number, subscription: Subscription): string =>
+  JSON.stringify([agent, index, subscription])

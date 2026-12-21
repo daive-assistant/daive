@@ -432,6 +432,22 @@ describe("the agents plugin in the sandbox", () => {
             [[HAS_CONFLICTS, "team/api!42"]],
           )
           assert.isDefined(session.listenedTo)
+          // Its editor's rehearsal says the same: once, on its run, the very letter Claude read.
+          const rehearsal = yield* (yield* pluginClient(AgentsPlugin)).RehearseSubscription({
+            agent: FIX_THE_PIPELINE.name,
+            subscription: FIX_THE_PIPELINE.subscriptions?.[0] ?? { on: HAS_CONFLICTS, say: "" },
+          })
+          assert.deepStrictEqual(
+            [rehearsal.reached, rehearsal.hits[0]?.run, rehearsal.hits[0]?.target.label],
+            [1, run.id, "team/api!42"],
+          )
+          const rehearsed = parseEventLetter(rehearsal.hits[0]?.letter ?? "")
+          assert.deepStrictEqual(rehearsed?.events, letter?.events)
+          assert.deepStrictEqual(rehearsed?.offers, letter?.offers)
+          assert.include(
+            letters.event._tag === "UserMessage" ? letters.event.text : "",
+            rehearsal.hits[0]?.letter.split("\n")[2] ?? "-",
+          )
           const card = session?.pending[0]
           if (session === undefined || card?.subagent === undefined) {
             return yield* Effect.die("no card")
