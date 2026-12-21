@@ -344,6 +344,11 @@ export const QueuedMessage = Schema.Struct({
    * the others, and neither my messages nor Stop touch it.
    */
   when: Schema.optionalKey(SendWhen),
+  /**
+   * I typed it (`SendToSession`): the `@agent-<key>` it names start once without a card in the
+   * turn it opens. Absent: false.
+   */
+  mine: Schema.optionalKey(Schema.Boolean),
 })
 export type QueuedMessage = typeof QueuedMessage.Type
 

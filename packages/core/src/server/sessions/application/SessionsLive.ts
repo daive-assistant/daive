@@ -18,6 +18,7 @@ import {
   literal,
   ME_GRANT,
   type MoveTo,
+  mentionedKeysOf,
   modeAtMost,
   nextTurn,
   PermissionAnswered,
@@ -798,6 +799,23 @@ export const SessionsService = Layer.effectContext(
       for (const [key, pass] of one.passes) if (pass.armed) one.passes.delete(key)
     }
 
+    /**
+     * The passes of the message I typed, `message`, for the turn it starts: one per key of a
+     * subagent offered to `one` that it names (`@agent-<key>`, a whole word), on my text alone,
+     * before a letter is put before it. Armed at once: they end with this turn. Nothing for a
+     * message that is not mine (`QueuedMessage.mine`).
+     */
+    const armMine = (one: Held, message: QueuedMessage | undefined) =>
+      Effect.gen(function* () {
+        if (message?.mine !== true || subagentsPort === null || one.spec.subagents !== true) return
+        const offered = yield* subagentsPort.offered(one.session, one.spec)
+        const keys = mentionedKeysOf(
+          message.text,
+          offered.map((it) => it.key),
+        )
+        for (const key of keys) one.passes.set(key, { prompt: null, armed: true })
+      })
+
     /** Claude's sleep in `one` ends without its wake-up, and the conversation says why. */
     const endSleep = (one: Held, why: SleepCancelledWhy) =>
       Effect.gen(function* () {
@@ -1214,6 +1232,7 @@ export const SessionsService = Layer.effectContext(
         if (next === null) return false
         one.queue = next.rest
         arm(one)
+        yield* armMine(one, next.message)
         yield* append(one, new UserMessage({ text: next.message.text }))
         yield* process.conversation.send(next.message.text)
         yield* update(one, { status: "running", ...queueShown(one) })
@@ -2117,6 +2136,8 @@ export const SessionsService = Layer.effectContext(
       readonly text: string | null
       /** The letters it carries, told as sent once it left. */
       readonly letters?: ReadonlyArray<Letter>
+      /** The queued message it starts on, whose mentions give passes if it is mine (`armMine`). */
+      readonly message?: QueuedMessage
     }
 
     /**
@@ -2161,7 +2182,7 @@ export const SessionsService = Layer.effectContext(
             if (message === null) break
             const sent = yield* withLetters(one, message)
             yield* beginTurn(one, sent.text)
-            admitted.push({ one, text: sent.text, letters: sent.letters })
+            admitted.push({ one, text: sent.text, letters: sent.letters, message })
           } else if (wakesUp(one)) {
             const text = yield* beginWake(one, false)
             if (text === null) break
@@ -2214,8 +2235,10 @@ export const SessionsService = Layer.effectContext(
      * Goes on with what was let through: its process opens; a failure ends its turn, said there.
      * The letters it carries are told as sent once it left, posted again if it did not.
      */
-    const goOn = ({ one, text, letters }: Admitted) =>
-      text === null ? resumeTaken(one, true) : sendWith(one, text, letters ?? [])
+    const goOn = ({ one, text, letters, message }: Admitted) =>
+      text === null
+        ? resumeTaken(one, true)
+        : Effect.andThen(armMine(one, message), sendWith(one, text, letters ?? []))
 
     /** `openAndSend`, the letters `letters` told as sent once it left, kept again if it did not. */
     const sendWith = (one: Held, text: string, letters: ReadonlyArray<Letter>) =>
@@ -2263,7 +2286,7 @@ export const SessionsService = Layer.effectContext(
      * my next message. One sent `now` (my answer's "continue", a live run's body) starts the turn
      * itself, and what waits stays as it is.
      */
-    const sendTo = (one: Held, text: string, options?: SendOptions) =>
+    const sendTo = (one: Held, text: string, options?: SendOptions & { readonly mine?: true }) =>
       Effect.gen(function* () {
         yield* one.load
         // My message: what a restart cut is no longer said (published with what follows).
@@ -2283,6 +2306,8 @@ export const SessionsService = Layer.effectContext(
           text: sent,
           at,
           ...(options?.by === "plugin" ? { by: "plugin" as const } : {}),
+          // What I typed: its `@agent-` mentions give passes when its turn starts.
+          ...(options?.mine === true ? { mine: true } : {}),
         }
         const now = options?.now === true
         const admitted = yield* turns.withPermits(1)(
@@ -2403,12 +2428,13 @@ export const SessionsService = Layer.effectContext(
             if (first === null) return null
             const sent = yield* withLetters(one, first)
             yield* beginTurn(one, sent.text)
-            return sent
+            return { ...sent, first }
           }),
         )
         if (text === null) return
         // Those that still wait are told how many work now.
         yield* wake
+        yield* armMine(one, text.first)
         yield* sendWith(one, text.text, text.letters)
       })
 
@@ -2760,6 +2786,13 @@ export const SessionsService = Layer.effectContext(
         const one = yield* find(id)
         if (text.trim() === "") return yield* refused(SessionsMessages.text("emptyMessage"))
         yield* sendTo(one, text, options)
+      }),
+
+      sendMine: Effect.fn("sessions.HeldSessions.sendMine")(function* (id, text) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        const one = yield* find(id)
+        if (text.trim() === "") return yield* refused(SessionsMessages.text("emptyMessage"))
+        yield* sendTo(one, text, { mine: true })
       }),
 
       sendWhen: Effect.fn("sessions.HeldSessions.sendWhen")(function* (id, text, request) {

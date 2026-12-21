@@ -291,6 +291,7 @@ const snapshotOfRegistry = (
         ...(kind.dryRunNotice === undefined ? {} : { dryRunNotice: kind.dryRunNotice }),
         ...(kind.opensPage === true ? { opensPage: true } : {}),
         ...(kind.alwaysOpensSession === true ? { alwaysOpensSession: true } : {}),
+        ...(kind.subagent === undefined ? {} : { subagents: true }),
       }),
     ),
     operations: [...registry.operations.values()].map(({ owner, operation }) =>

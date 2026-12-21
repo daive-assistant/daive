@@ -115,9 +115,10 @@ export class SessionLaunches extends Context.Service<
         session: Session,
       ) {
         const snapshot = Option.getOrUndefined(yield* Stream.runHead(catalog.snapshot))
-        // Listed actions alone, never the core's `session` kind.
+        // Listed actions alone, never the core's `session` kind nor a kind of subagents.
+        const kinds = snapshot?.actionKinds ?? []
         const launchable = snapshot?.launchables.find(
-          (one) => subjectKey(one.subject) === args.action && launchableFromSession(one),
+          (one) => subjectKey(one.subject) === args.action && launchableFromSession(one, kinds),
         )
         if (launchable === undefined) {
           return yield* Effect.fail({ message: LAUNCH_TEXTS.unknownAction(args.action) })

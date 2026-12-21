@@ -288,12 +288,21 @@ export const ActionKindInfo = Schema.Struct({
   opensPage: Schema.optionalKey(Schema.Boolean),
   /** Each of its runs opens a session of Claude Code: held while Claude's limit is reached. */
   alwaysOpensSession: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Its definitions work as subagents of a session (`ActionKind.subagent`): from a session, they
+   * never run apart (`core_find_actions`, `core_launch`, `@run-`), only through `@agent-`.
+   */
+  subagents: Schema.optionalKey(Schema.Boolean),
 })
 export type ActionKindInfo = typeof ActionKindInfo.Type
 
 /** Whether every run of the kind `kind` opens a session of Claude Code, as `kinds` tell. */
 export const opensSessionOf = (kinds: ReadonlyArray<ActionKindInfo>, kind: string): boolean =>
   kinds.some((one) => one.kind === kind && one.alwaysOpensSession === true)
+
+/** Whether the definitions of the kind `kind` work as subagents of a session, as `kinds` tell. */
+export const worksAsSubagentOf = (kinds: ReadonlyArray<ActionKindInfo>, kind: string): boolean =>
+  kinds.some((one) => one.kind === kind && one.subagents === true)
 
 /** What is launched: an action, by its kind and its name within it (`agent`, `fix-ci`). */
 export const Subject = Schema.Struct({ kind: Schema.String, name: Schema.String })
