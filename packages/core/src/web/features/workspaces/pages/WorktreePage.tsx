@@ -24,6 +24,7 @@ import { Copy, Ellipsis, GitBranch, GitFork, Lock, Trash } from "lucide-react"
 import { useState } from "react"
 import { CheckoutChanges } from "../components/CheckoutChanges.tsx"
 import { Distance } from "../components/GitPanel.tsx"
+import { PreparedLine } from "../components/PreparedLine.tsx"
 import { RemoveWorktreeDialog } from "../components/RemoveWorktreeDialog.tsx"
 import { WorkspaceSessions } from "../components/WorkspaceSessions.tsx"
 import { workspaceGitAtom, workspacesAtom } from "../data/workspaces.ts"
@@ -93,6 +94,16 @@ const State = ({
                           {t("versus", { branch: workspace.defaultBranch })}
                         </span>
                       </span>
+                    ),
+                  },
+                ]),
+            ...(worktree.prepared === null
+              ? []
+              : [
+                  {
+                    key: t("preparedLabel"),
+                    value: (
+                      <PreparedLine worktree={worktree} name={worktree.branch ?? worktree.path} />
                     ),
                   },
                 ]),

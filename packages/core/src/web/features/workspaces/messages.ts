@@ -212,5 +212,24 @@ export const WorkspacesWebMessages = defineMessages("web.workspaces", {
       `No file changed in two copies at once: ${p.count} copies compared.`,
     radarShared: (p: { lots: string }) => `changed in ${p.lots}`,
     fixFolder: "I pick a folder that exists and is not a workspace yet.",
+    preparedLabel: "Prepared",
+    preparing: "Preparing",
+    openRun: "Open the run",
+    readyIn: (p: { ms: number }, f: Formatters) =>
+      `Ready in ${f.number(p.ms / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`,
+    readyLeftOut: (p: { ms: number; count: number }, f: Formatters) =>
+      `Ready in ${f.number(p.ms / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s, ${p.count} left out`,
+    preparedInterrupted:
+      "Interrupted: Daive stopped while preparing it. The next launch here finishes it.",
+    heldBack: "A rule made it on a branch that is not mine.",
+    preparedDetails: "Details",
+    preparedDetailsOf: (p: { name: string }) => `What Daive prepared in ${p.name}`,
+    copiedLabel: "Copied",
+    clonedLabel: "Cloned",
+    leftOutLabel: "Left out",
+    morePaths: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "And 1 more path.", other: `And ${p.count} more paths.` }),
+    staleLockfile: (p: { file: string }) =>
+      `${p.file} differs from the one its dependencies were cloned with: they are a head start only.`,
   },
 })
