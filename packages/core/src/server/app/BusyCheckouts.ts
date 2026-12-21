@@ -12,9 +12,15 @@ export const holdsIn = (session: Session, path: string): boolean =>
 export const worksIn = (session: Session, path: string): boolean =>
   holdsIn(session, path) && (isUnderWay(session.status) || session.live)
 
-/** Whether the run works in `path` now: placed there, and queued, preparing, running or waiting. */
-export const runWorksIn = (run: Pick<Run, "status" | "placement">, path: string): boolean =>
-  isRunUnderWay(run.status) && run.placement.path === path
+/**
+ * Whether the run works in `path` now: placed there, and queued, preparing, running or waiting;
+ * never the run `exceptRun`, the one being placed there.
+ */
+export const runWorksIn = (
+  run: Pick<Run, "id" | "status" | "placement">,
+  path: string,
+  exceptRun: string | null = null,
+): boolean => run.id !== exceptRun && isRunUnderWay(run.status) && run.placement.path === path
 
 /**
  * The adapter of `BusyCheckouts`, which reads the sessions and the runs. Workspaces sit below sessions in the
@@ -31,7 +37,10 @@ export const BusyCheckoutsLive = (holder: BusyCheckoutsHolder) =>
   Layer.succeed(
     BusyCheckouts,
     BusyCheckouts.of({
-      busy: Effect.fn("app.BusyCheckouts.busy")(function* (path: string) {
+      busy: Effect.fn("app.BusyCheckouts.busy")(function* (
+        path: string,
+        exceptRun: string | null = null,
+      ) {
         const found = yield* Ref.get(holder.sessions)
         if (Option.isNone(found)) return false
         const all = yield* found.value.list
@@ -40,7 +49,7 @@ export const BusyCheckoutsLive = (holder: BusyCheckoutsHolder) =>
         const store = yield* Ref.get(holder.runs)
         if (Option.isNone(store)) return false
         const runs = yield* SubscriptionRef.get(store.value.runs)
-        return [...runs.values()].some((run) => runWorksIn(run, path))
+        return [...runs.values()].some((run) => runWorksIn(run, path, exceptRun))
       }),
       held: Effect.fn("app.BusyCheckouts.held")(function* (path: string, except: string | null) {
         const found = yield* Ref.get(holder.sessions)

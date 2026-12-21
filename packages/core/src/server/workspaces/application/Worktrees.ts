@@ -76,8 +76,15 @@ export class Worktrees extends Context.Service<
     readonly changes: (workspace: string) => Stream.Stream<ReadonlyArray<Worktree>, Refused>
     /** A new worktree on `branch`, or the one that has it already. */
     readonly create: (workspace: string, input: IsolatedInput) => Effect.Effect<Worktree, Refused>
-    /** Fetch, refuse a diverged branch, reuse a worktree that has it. */
-    readonly checkoutBranch: (workspace: string, branch: string) => Effect.Effect<Worktree, Refused>
+    /**
+     * Fetch, refuse a diverged branch, reuse a worktree that has it. `run` is the run it is placed
+     * for, which does not keep its own worktree from being brought up to date.
+     */
+    readonly checkoutBranch: (
+      workspace: string,
+      branch: string,
+      run: string | null,
+    ) => Effect.Effect<Worktree, Refused>
     readonly remove: (
       workspace: string,
       target: RemovalTarget,
@@ -378,7 +385,7 @@ export class Worktrees extends Context.Service<
       )
 
       const checkoutBranch = Effect.fn("workspaces.Worktrees.checkoutBranch")(
-        (id: string, branch: string) =>
+        (id: string, branch: string, run: string | null) =>
           Effect.gen(function* () {
             const { record, defaultBranch } = yield* repository(id)
             if (!isBranchName(branch)) {
@@ -423,7 +430,11 @@ export class Worktrees extends Context.Service<
                 return yield* refused(WorkspacesMessages.text("branchInMain", { branch }))
               }
               // Brought up to date when only behind and nobody works in it; else left as it is.
-              if (distance !== null && distance.behind > 0 && !(yield* busy.busy(holder.path))) {
+              if (
+                distance !== null &&
+                distance.behind > 0 &&
+                !(yield* busy.busy(holder.path, run))
+              ) {
                 yield* git
                   .run(holder.path, ["merge", "--ff-only", "--quiet", remoteRef], { timeout: LONG })
                   .pipe(

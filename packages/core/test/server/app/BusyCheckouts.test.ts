@@ -13,6 +13,7 @@ const at = (
     | "interrupted",
   path = "/wt/api-1",
 ) => ({
+  id: "run-1",
   status,
   placement: { workspace: "api", checkout: { _tag: "Main" as const }, path },
 })
@@ -32,5 +33,10 @@ describe("a run that holds a folder", () => {
 
   it("holds only the folder it is placed in", () => {
     assert.isFalse(runWorksIn(at("running", "/wt/api-2"), "/wt/api-1"))
+  })
+
+  it("is not in the way of its own placement there, only of another run's", () => {
+    assert.isFalse(runWorksIn(at("preparing"), "/wt/api-1", "run-1"))
+    assert.isTrue(runWorksIn(at("preparing"), "/wt/api-1", "run-2"))
   })
 })

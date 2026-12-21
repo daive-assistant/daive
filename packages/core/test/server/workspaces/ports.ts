@@ -19,8 +19,8 @@ type Run = (typeof GitRunner)["Service"]["run"]
 
 /** What a test may change of the ports. */
 export interface PortsOptions {
-  /** Whether a session works in `path` now; none by default. */
-  readonly busy?: (path: string) => boolean
+  /** Whether a session or a run but `exceptRun` works in `path` now; none by default. */
+  readonly busy?: (path: string, exceptRun: string | null) => boolean
   /** Whether a session but `except` is held in `path`; none by default. */
   readonly held?: (path: string, except: string | null) => boolean
   /** What stands between the callers and git (to make a read fail, as a busy machine would). */
@@ -53,7 +53,7 @@ export const WorkspacePortsAt = (directory: string, options: PortsOptions = {}) 
     Layer.succeed(
       BusyCheckouts,
       BusyCheckouts.of({
-        busy: (path) => Effect.succeed(busy(path)),
+        busy: (path, exceptRun = null) => Effect.succeed(busy(path, exceptRun)),
         held: (path, except) => Effect.succeed(held(path, except)),
       }),
     ),

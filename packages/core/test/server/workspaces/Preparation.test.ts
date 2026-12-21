@@ -4,6 +4,7 @@ import {
   literal,
   type Prepared,
   type Refused,
+  type Run,
   type Text,
   WorkspacesMessages,
   type WorktreeRecipe,
@@ -11,6 +12,7 @@ import {
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem, Layer, type Path } from "effect"
+import { runWorksIn } from "../../../src/server/app/BusyCheckouts.ts"
 import { Home } from "../../../src/server/platform/index.ts"
 import {
   BY_ME,
@@ -23,8 +25,8 @@ import {
   WorktreePreparation,
   Worktrees,
 } from "../../../src/server/workspaces/index.ts"
-import { WorkspacePortsAt } from "./ports.ts"
-import { commit, git, makeRepo, write } from "./repos.ts"
+import { type PortsOptions, WorkspacePortsAt } from "./ports.ts"
+import { cloneOf, commit, git, makeRepo, write } from "./repos.ts"
 
 // Real git on real repositories: slower than the default 5 s when the machine is busy.
 vi.setConfig({ testTimeout: 60_000 })
@@ -79,11 +81,13 @@ const contextAt = (
   root: string,
   cloner?: Layer.Layer<Cloner, never, FileSystem.FileSystem>,
   answering: (port: number) => boolean = () => false,
+  busy?: PortsOptions["busy"],
 ) =>
   WorkspacesLive.pipe(
     Layer.provideMerge(
       WorkspacePortsAt(root, {
         answering,
+        ...(busy === undefined ? {} : { busy }),
         ...(cloner === undefined ? {} : { cloner: cloner.pipe(Layer.provide(NodeServices.layer)) }),
       }),
     ),
@@ -92,17 +96,23 @@ const contextAt = (
 
 /**
  * The repository `api` as a workspace: it ignores `node_modules/` and `.env.local`, and its main
- * checkout has both (`.env.local` in 0600).
+ * checkout has both (`.env.local` in 0600). Nothing works in a folder unless `busy` says so.
  */
 const withApi = <A, E>(
   clones: boolean | "real",
   test: (repo: string, root: string) => Effect.Effect<A, E, Needs>,
   answering?: (port: number) => boolean,
+  busy?: PortsOptions["busy"],
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "daive-prep-" }))
-    const context = contextAt(root, clones === "real" ? undefined : fakeCloner(clones), answering)
+    const context = contextAt(
+      root,
+      clones === "real" ? undefined : fakeCloner(clones),
+      answering,
+      busy,
+    )
     return yield* Effect.gen(function* () {
       const { repo } = yield* makeRepo(root, "api")
       yield* commit(repo, { ".gitignore": "node_modules/\n.env.local\n" }, "Ignore")
@@ -717,6 +727,58 @@ describe("a worktree's setup", () => {
       }),
     ),
   )
+
+  it.live("is played on my launch, whose run is already placed there as it is prepared", () => {
+    // The runs as the run store holds them: each under way in its folder keeps it busy, but the
+    // one being placed, which the launcher marks as preparing there before it places it.
+    const runs: Array<Pick<Run, "id" | "status" | "placement">> = []
+    const busy = (path: string, exceptRun: string | null) =>
+      runs.some((run) => runWorksIn(run, path, exceptRun))
+    const runOn = (id: string, path: string, status: Run["status"]) => {
+      const checkout = { _tag: "Branch", branch: "feat/x" } as const
+      runs.push({ id, status, placement: { workspace: "api", checkout, path } })
+    }
+    return withApi(
+      true,
+      (repo, root) =>
+        Effect.gen(function* () {
+          yield* pushFeature(repo)
+          const workspaces = yield* Workspaces
+          yield* workspaces.update("api", { recipe: withSetup("echo ran > setup.log") })
+          const branch = { _tag: "Branch", branch: "feat/x" } as const
+          const rule = { ...logged("rule").context, run: "rule-run" }
+          const placed = yield* workspaces.place("api", branch, rule)
+          assert.isTrue((yield* preparedAt(placed.path))?.heldBack)
+
+          // While the rule's run still works there, my launch leaves its folder as it is.
+          runOn("rule-run", placed.path, "running")
+          runOn("my-run", placed.path, "preparing")
+          yield* workspaces.place("api", branch, { ...BY_ME, run: "my-run" })
+          assert.isFalse(yield* has(`${placed.path}/.env.local`))
+          assert.isTrue((yield* preparedAt(placed.path))?.heldBack)
+
+          // Someone pushes on the branch, and the rule's run ends: my next launch, already
+          // preparing there, brings it up to date and gets what was held back.
+          const colleague = yield* cloneOf(root, `${root}/remotes/api.git`, "colleague")
+          yield* git(colleague, ["switch", "--quiet", "feat/x"])
+          yield* commit(colleague, { "src/y.js": "export const y = 2\n" }, "More of their work")
+          yield* git(colleague, ["push", "--quiet", "origin", "feat/x"])
+          runs.length = 0
+          runOn("rule-run", placed.path, "succeeded")
+          runOn("my-next-run", placed.path, "preparing")
+          yield* workspaces.place("api", branch, { ...BY_ME, run: "my-next-run" })
+          assert.isTrue(yield* has(`${placed.path}/.env.local`))
+          assert.isTrue(yield* has(`${placed.path}/setup.log`))
+          assert.isTrue(yield* has(`${placed.path}/src/y.js`))
+          const mine = yield* preparedAt(placed.path)
+          assert.isFalse(mine?.heldBack)
+          assert.deepInclude(mine?.setup, { state: "done", exitCode: 0, why: null })
+          assert.strictEqual(mine?.run, "my-next-run")
+        }),
+      undefined,
+      busy,
+    )
+  })
 
   it.live("holds back a rule's setup alone, with no secret to hold, until I launch there", () =>
     withApi(true, (repo) =>
