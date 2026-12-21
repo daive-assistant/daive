@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
+import { Schema } from "effect"
 import { fixCi, input, kinds, launchable, launchables, MR, review } from "../launch/testFixtures.ts"
 import { literal } from "../values/Text.ts"
-import type { Launchable } from "./Action.ts"
+import { ActionDef, type Launchable, launchableOfAction } from "./Action.ts"
 import { launchableIssues } from "./issues.ts"
 
 const issuesOf = (
@@ -145,5 +146,45 @@ describe("launchableIssues", () => {
       "core.binding.typeMismatch@bindings.0.inputs.picked",
       "core.placement.inputUnknown@bindings.0.placement.name",
     ])
+  })
+})
+
+describe("an input under More", () => {
+  it("decodes, passes the catalog's checks and keeps its mark", () => {
+    const def = Schema.decodeUnknownSync(ActionDef)({
+      name: "new",
+      label: { literal: "Loop" },
+      description: { literal: "Again until it is true." },
+      inputs: [
+        { name: "goal", type: "text", label: { literal: "Goal" } },
+        { name: "rounds", type: "number", label: { literal: "Rounds" }, default: 20, more: true },
+      ],
+      outputs: [],
+      bindings: [],
+      effects: "local",
+      issues: [],
+    })
+    const loop = launchableOfAction("loop", def)
+    assert.deepStrictEqual(issuesOf(loop), [])
+    assert.deepStrictEqual(
+      loop.inputs.map((one) => one.more),
+      [undefined, true],
+    )
+  })
+
+  it("is only ever true", () => {
+    const decode = Schema.decodeUnknownExit(ActionDef)
+    const def = (more: unknown) => ({
+      name: "new",
+      label: { literal: "Loop" },
+      description: { literal: "" },
+      inputs: [{ name: "rounds", type: "number", label: { literal: "Rounds" }, more }],
+      outputs: [],
+      bindings: [],
+      effects: "local",
+      issues: [],
+    })
+    assert.isTrue(decode(def(false))._tag === "Failure")
+    assert.isTrue(decode(def(true))._tag === "Success")
   })
 })

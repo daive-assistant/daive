@@ -12,6 +12,7 @@ import {
   NEW_SESSION,
   type Need,
   NO_CHOICES,
+  plan,
   type QueueView,
   type Workspace,
 } from "@daive/sdk/contracts"
@@ -26,11 +27,13 @@ import {
   besidesFooter,
   checkoutText,
   choicesOf,
+  chooseInto,
   definitionIssuesOf,
   fieldIssuesOf,
   firstWorkspaceOf,
   kindLabelOf,
   menuContextOf,
+  moreSummaryOf,
   needTexts,
   openingOf,
   opensPage,
@@ -46,6 +49,7 @@ import {
   routeAfterLaunch,
   sessionNamePlaceholder,
   shownNeeds,
+  splitMore,
   startOfLaunch,
   typedInputsOf,
   valuesOf,
@@ -619,5 +623,73 @@ describe("a batch", () => {
       first: NOW,
       last: null,
     })
+  })
+})
+
+describe("the inputs under More, and what a preview chooses", () => {
+  const loop: Launchable = {
+    ...launchable,
+    subject: { kind: "helper", name: "loop" },
+    bindings: [],
+    inputs: [
+      { name: "goal", type: "text", label: literal("Goal") },
+      { name: "until", type: "string", label: literal("Until"), required: false },
+      { name: "rounds", type: "number", label: literal("Rounds"), more: true, default: 20 },
+      {
+        name: "mode",
+        type: { choice: ["default", "acceptEdits"] },
+        label: literal("Permission mode"),
+        more: true,
+        choiceLabels: { acceptEdits: literal("Accept edits") },
+      },
+      { name: "isolated", type: "boolean", label: literal("Its own copy"), more: true },
+      { name: "note", type: "string", label: literal("Note"), more: true, required: false },
+    ],
+  }
+  const fields = loop.inputs.map((one) => ({ name: one.name }))
+
+  it("folds the inputs marked more, each part in its order", () => {
+    const { shown, more } = splitMore(loop, fields)
+    expect(shown.map((one) => one.name)).toEqual(["goal", "until"])
+    expect(more.map((one) => one.name)).toEqual(["rounds", "mode", "isolated", "note"])
+    // An action with none folds nothing.
+    expect(splitMore(launchable, [{ name: "note" }, { name: "log" }]).more).toEqual([])
+  })
+
+  it("says the values under More while folded, an empty one left out", () => {
+    const { more } = splitMore(loop, fields)
+    expect(
+      moreSummaryOf(loop, more, { rounds: 20, mode: "acceptEdits", isolated: false, note: "" }),
+    ).toEqual([20, literal("Accept edits"), text("more.off", { label: literal("Its own copy") })])
+    expect(moreSummaryOf(loop, more, { rounds: 20, isolated: null })).toEqual([
+      20,
+      text("more.off", { label: literal("Its own copy") }),
+    ])
+    expect(moreSummaryOf(loop, more, { mode: "default", isolated: true, note: "x" })).toEqual([
+      literal("default"),
+      text("more.on", { label: literal("Its own copy") }),
+      literal("x"),
+    ])
+  })
+
+  it("merges what a preview chooses into the draft, and the plan is computed again from it", () => {
+    const choices = { inputs: { goal: "Make the tests pass", until: "" }, workspace: "api" }
+    const chosen = chooseInto(choices, { until: "# failed = 0" })
+    expect(chosen).toEqual({
+      inputs: { goal: "Make the tests pass", until: "# failed = 0" },
+      workspace: "api",
+    })
+    // The card's draft keeps what else it holds.
+    expect(chooseInto({ inputs: {}, note: "why", targets: [] }, { rounds: 5 })).toEqual({
+      inputs: { rounds: 5 },
+      note: "why",
+      targets: [],
+    })
+    const planOf = (inputs: typeof choices) =>
+      plan({ launchable: loop, targets: [], kinds: [], workspaces: [], reads: {}, choices: inputs })
+    const until = (inputs: typeof choices) =>
+      planOf(inputs).inputs.find((one) => one.name === "until")
+    expect(until(choices)?.value).not.toBe("# failed = 0")
+    expect(until(chosen)).toMatchObject({ value: "# failed = 0", source: "typed" })
   })
 })
