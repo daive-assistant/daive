@@ -25,16 +25,46 @@ export const VsCodeMessages = defineMessages("vscode", {
     "beside.missingHelp": "It is VS Code served to a browser, free and open source.",
     "beside.openInMine": "Open in my VS Code",
     "open.failed": "VS Code didn't open",
+    "settings.rendezvous": "Rendezvous",
+    "companion.added": "Daive extension added",
+    "companion.missing": "The Daive extension is not added",
+    "companion.old": "The Daive extension is out of date",
+    "companion.add": "Add it",
+    "companion.update": "Update it",
+    "companion.ask":
+      "Add the Daive extension to VS Code? It opens the exact lines and says why Claude wrote them.",
+    "companion.outOfDate": "The Daive extension in VS Code is out of date.",
+    "companion.addFailed": "The Daive extension wasn't added",
+    "ask.added": (p: { session: string }) => `Added to “${p.session}”`,
+    "ask.noSession": "No Daive session works in this folder.",
+    "ask.notAdded": "Open the session to add these lines",
     "refused.notAFolder": (p: { path: string }) => `This is not a folder I can open: ${p.path}`,
     "refused.gone": (p: { path: string }) => `This folder is gone: ${p.path}`,
     "refused.outside": (p: { file: string }) => `This file is outside the folder: ${p.file}`,
     "refused.noEditor": "No VS Code found on this machine.",
     "refused.failed": (p: { program: string }) => `${p.program} didn't open the file.`,
     "refused.besideLater": "VS Code beside the conversation needs code-server",
-    "refused.companionLater": "The Daive extension can't be added to VS Code yet.",
+    "refused.companionFailed": (p: { program: string }) =>
+      `${p.program} didn't add the Daive extension.`,
+    "refused.unanswered": "VS Code didn't answer.",
+    "refused.notShown": "VS Code couldn't show the file.",
     "refused.settingsLater":
       "My VS Code settings are copied once VS Code runs beside the conversation.",
   },
 })
 
-export default [VsCodeMessages]
+/**
+ * What the extension says in VS Code, namespace `vscode.companion`: rendered in English into its
+ * package (`words.json`, `package.nls.json`), a parameter left as `{name}` for the runtime to fill.
+ * Text parameters only.
+ */
+export const CompanionMessages = defineMessages("vscode.companion", {
+  en: {
+    description: "Opens the lines Claude wrote, and adds them to my message in Daive.",
+    "command.mention": "Daive: Add these lines to my message",
+    openDaiveFirst: "Open Daive in a browser first",
+    noSession: "No Daive session works in this folder.",
+  },
+})
+
+export default [VsCodeMessages, CompanionMessages]

@@ -1,15 +1,19 @@
 import { Refused } from "@daive/sdk/contracts"
-import { PluginSettings } from "@daive/sdk/server"
+import { PluginContext, PluginSettings } from "@daive/sdk/server"
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect"
 import { VsCodeMessages } from "../../messages.ts"
 import {
   type Beside,
+  type EditorAsk,
   type EditorsState,
+  type EditorWindow,
   type OpenAt,
   PROGRAMS,
   VsCode,
 } from "../../shared/index.ts"
 import { type FoundProgram, PROGRAM_NAMES, Programs } from "../ports/Programs.ts"
+import { CompanionPackage } from "./CompanionPackage.ts"
+import { Companions } from "./Companions.ts"
 import { MyEditor } from "./MyEditor.ts"
 
 /** What the setting `where` asks for. */
@@ -28,6 +32,21 @@ export const whereOf = (where: Where, beside: Beside): "beside" | "window" =>
         ? "window"
         : "beside"
 
+/**
+ * Whether my editor has the Daive extension of this Daive: what its connected windows say, else
+ * what was added to it from here (`added`, the hash in `mine.json`); `missing` when neither. Pure.
+ */
+export const companionOf = (
+  hash: string,
+  windows: ReadonlyArray<EditorWindow>,
+  added: string | null,
+): "missing" | "old" | "current" => {
+  const mine = windows.filter((window) => !window.beside)
+  if (mine.length > 0) return mine.some((window) => window.current) ? "current" : "old"
+  if (added === null) return "missing"
+  return added === hash ? "current" : "old"
+}
+
 /** What the RPCs call: the editors of this machine, and opening a folder in one. */
 export class Editors extends Context.Service<
   Editors,
@@ -36,6 +55,12 @@ export class Editors extends Context.Service<
     readonly watch: Stream.Stream<EditorsState>
     /** Looks for the programs again. */
     readonly check: Effect.Effect<void>
+    /** Adds the Daive extension to my editor; only my click calls it. */
+    readonly addCompanion: Effect.Effect<void, Refused>
+    /** What the windows ask of the page `client`. */
+    readonly asks: (client: string) => Stream.Stream<EditorAsk>
+    /** The page `client` got the focus. */
+    readonly focused: (client: string) => Effect.Effect<void>
     /** Opens `folder` (on `at`) where it is asked. */
     readonly open: (
       folder: string,
@@ -56,6 +81,9 @@ export class Editors extends Context.Service<
       const programs = yield* Programs
       const mine = yield* MyEditor
       const settings = yield* PluginSettings
+      const context = yield* PluginContext
+      const companions = yield* Companions
+      const { hash } = yield* (yield* CompanionPackage).package
 
       /** The program found by the last look: `undefined` before the first ended. */
       const found = yield* SubscriptionRef.make<FoundProgram | null | undefined>(undefined)
@@ -63,7 +91,12 @@ export class Editors extends Context.Service<
       const beside: Beside = { _tag: "Missing" }
       const where = yield* SubscriptionRef.make<Where>("auto")
 
-      const stateOf = (program: FoundProgram | null, setting: Where): EditorsState => ({
+      const stateOf = (
+        program: FoundProgram | null,
+        setting: Where,
+        windows: ReadonlyArray<EditorWindow>,
+        added: string | null,
+      ): EditorsState => ({
         beside,
         mine:
           program === null
@@ -72,13 +105,13 @@ export class Editors extends Context.Service<
                 program: program.program,
                 name: PROGRAM_NAMES[program.program],
                 version: program.version,
-                companion: "unknown",
+                companion: companionOf(hash, windows, added),
               },
         looked: [...PROGRAMS],
-        windows: [],
+        windows,
         where: whereOf(setting, beside),
         copied: null,
-        rendezvous: null,
+        rendezvous: context.mode === "production" ? null : companions.rendezvous,
       })
 
       const look = Effect.gen(function* () {
@@ -101,13 +134,28 @@ export class Editors extends Context.Service<
       })
 
       return Editors.of({
-        watch: Stream.zipLatest(
+        watch: Stream.zipLatestAll(
           SubscriptionRef.changes(found),
           SubscriptionRef.changes(where),
+          companions.windows,
+          mine.added,
         ).pipe(
           Stream.filter(([program]) => program !== undefined),
-          Stream.map(([program, setting]) => stateOf(program ?? null, setting)),
+          Stream.map(([program, setting, windows, added]) =>
+            stateOf(program ?? null, setting, windows, added),
+          ),
         ),
+        addCompanion: Effect.fn("vscode.Editors.addCompanion")(function* () {
+          const editor = yield* program
+          if (editor === null || editor === undefined) {
+            return yield* new Refused({ message: VsCodeMessages.text("refused.noEditor") })
+          }
+          yield* mine.addCompanion(editor)
+        })(),
+        asks: companions.asks,
+        focused: Effect.fn("vscode.Editors.focused")(function* (client) {
+          yield* companions.focused(client)
+        }),
         check: Effect.fn("vscode.Editors.check")(function* () {
           yield* look
         })(),
