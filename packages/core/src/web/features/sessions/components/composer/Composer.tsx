@@ -362,7 +362,8 @@ const withHints = (base: string, hints: ReadonlyArray<string>): string =>
 /**
  * The composer of a session: a framed box whose field grows, its buttons
  * inside on the right: Send while Claude waits, Queue and Stop while it works. Enter sends (or
- * queues), Shift+Enter goes to the line, Esc stops and gives back what was queued. A failed send
+ * queues), Shift+Enter goes to the line, Esc stops and gives back what was queued (or, given
+ * `onEscape`, leaves the field and stops nothing). A failed send
  * gives its text back; its error shows above the box and leaves after 6 s. What I type stays per
  * session, across pages. `@` opens a list above the box: files and folders, and the `@` shortcuts
  * of plugins (`MentionMenu`). A message that starts with `!` is a command I run myself, as in
@@ -379,6 +380,7 @@ export const Composer = ({
   autoFocus = false,
   placeholder,
   id,
+  onEscape,
 }: {
   readonly session: Session | null
   /** Where what I type is kept: the session's id by default; required without a session. */
@@ -392,6 +394,11 @@ export const Composer = ({
   readonly autoFocus?: boolean
   /** The field's id, for a surface that focuses it (a tile among others). */
   readonly id?: string | undefined
+  /**
+   * Escape in the field, on a surface where it means « back » (a tile on a wall): it leaves the
+   * field and calls this, and stops nothing (`Stop` stays). Absent, Escape stops the turn.
+   */
+  readonly onEscape?: (() => void) | undefined
 }) => {
   const t = useT(SessionsWebMessages)
   const sdk = useT(SdkWebMessages)
@@ -628,6 +635,12 @@ export const Composer = ({
     if (event.key === "Enter" && !event.shiftKey && !event.altKey) {
       event.preventDefault()
       void send()
+    }
+    if (event.key === "Escape" && onEscape !== undefined) {
+      event.preventDefault()
+      field.current?.blur()
+      onEscape()
+      return
     }
     if (event.key === "Escape" && state.stoppable) {
       event.preventDefault()

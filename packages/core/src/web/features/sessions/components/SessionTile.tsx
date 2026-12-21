@@ -100,13 +100,16 @@ const CompactHeader = ({
 /**
  * A live session in a panel (`Host.SessionTile`), as a surface of several sessions shows it: its
  * page's body (`SessionBody`, `surface="tile"`) under a compact header. Its keys act inside it alone, so that several tiles side by side never move
- * together; its composer takes the focus only while the session waits for its first message.
+ * together; its composer takes the focus only while the session waits for its first message, or where
+ * `focus` sends it; Escape in its field calls `onEscape` when given, instead of stopping the turn.
  */
 export const SessionTile = ({
   session: id,
   actions,
   fills = false,
   composerId,
+  focus = null,
+  onEscape,
 }: SessionTileProps) => {
   const t = useT(SessionsWebMessages)
   const session = useAtomValue(sessionAtom(id))
@@ -120,6 +123,8 @@ export const SessionTile = ({
         actions={actions}
         fills={fills}
         composerId={composerId}
+        focus={focus}
+        onEscape={onEscape}
       />
     )
   }
@@ -159,11 +164,15 @@ const LiveTile = ({
   actions,
   fills,
   composerId,
+  focus,
+  onEscape,
 }: {
   readonly session: Session
   readonly actions: ReactNode
   readonly fills: boolean
   readonly composerId: string | undefined
+  readonly focus: "request" | "composer" | null
+  readonly onEscape: (() => void) | undefined
 }) => {
   const id = session.id
   const t = useT(SessionsWebMessages)
@@ -270,6 +279,8 @@ const LiveTile = ({
             reading={reading}
             seen={onScreen}
             composerId={composerId}
+            focus={focus}
+            onEscape={onEscape}
           />
         </div>
       </Frame>

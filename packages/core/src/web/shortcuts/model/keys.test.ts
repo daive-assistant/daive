@@ -192,6 +192,28 @@ describe("pressKey", () => {
     expect(pressKey([binding("f8", "f8")], null, press("F8", { code: "F8" })).match?.id).toBe("f8")
   })
 
+  it("reads shift+digit5 and alt+digit5 as digit5 with their modifiers, held or pressed", () => {
+    // A French keyboard: Shift types `5` on the key of `(`; Alt (⌥ on macOS) types `{`.
+    const shifted = press("5", { code: "Digit5", shift: true })
+    const alted = press("{", { code: "Digit5", alt: true })
+    for (const hold of [false, true]) {
+      const five = [
+        binding("five", "digit5", hold),
+        binding("shiftFive", "shift+digit5", hold),
+        binding("altFive", "alt+digit5", hold),
+      ]
+      expect(pressKey(five, null, press("(", { code: "Digit5" })).match?.id).toBe("five")
+      expect(pressKey(five, null, shifted).match?.id).toBe("shiftFive")
+      expect(pressKey(five, null, alted).match?.id).toBe("altFive")
+      expect(pressKey(five, null, press("5", { code: "Numpad5", shift: true })).match?.id).toBe(
+        "shiftFive",
+      )
+      expect(
+        pressKey(five, null, press("{", { code: "Digit5", alt: true, shift: true })).match,
+      ).toBeNull()
+    }
+  })
+
   it("binds a modifier alone only when held, in a field too, never in a dialog", () => {
     const right = press("Alt", { code: "AltRight" })
     expect(pressKey([binding("talk", "right-alt", true)], null, right).match?.id).toBe("talk")
