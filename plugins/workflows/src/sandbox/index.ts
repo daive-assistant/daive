@@ -223,7 +223,9 @@ export const REVIEW_FINDINGS = conversation("review-for-correctness", {
         result:
           " src/login.ts | 14 ++++++++++----\n src/login.test.ts | 9 +++++++++\n 2 files changed, 19 insertions(+), 4 deletions(-)",
       }),
-      step.say("Four things to change, one of them a security problem: `next` is trusted as given."),
+      step.say(
+        "Four things to change, one of them a security problem: `next` is trusted as given.",
+      ),
       verdict("ok", "Four findings: one security problem, a missing test, two small ones.", {
         findings: FOUR_FINDINGS,
         report: REVIEW_REPORT,

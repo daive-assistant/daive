@@ -21,7 +21,11 @@ export interface TryLine {
   readonly source: TrySource
   readonly index: number
   readonly text: string
-  readonly numbers: ReadonlyArray<{ readonly at: number; readonly text: string; readonly value: number }>
+  readonly numbers: ReadonlyArray<{
+    readonly at: number
+    readonly text: string
+    readonly value: number
+  }>
 }
 
 /** The lines of one output, ANSI codes out, its last empty line left out. */
@@ -31,7 +35,9 @@ const linesOf = (output: string): ReadonlyArray<string> => {
 }
 
 /** `stdout`, then `stderr`: the last `TRY_LINES` lines of both, each with its numbers. */
-export const tryLinesOf = (output: Pick<TryOutput, "stdout" | "stderr">): ReadonlyArray<TryLine> => {
+export const tryLinesOf = (
+  output: Pick<TryOutput, "stdout" | "stderr">,
+): ReadonlyArray<TryLine> => {
   const of = (source: TrySource): ReadonlyArray<TryLine> =>
     linesOf(output[source]).map((text, index) => ({
       source,
@@ -79,9 +85,7 @@ export type TryVerdict =
 /** The number `until` reads in a try, as the measure reads it: `stdout` first, then `stderr`. */
 export const triedValue = (output: TryOutput, until: Until): number | null => {
   const exit = output.end?._tag === "Exited" ? output.end.code : null
-  return (
-    measuredValue(output.stdout, until, null) ?? measuredValue(output.stderr, until, exit)
-  )
+  return measuredValue(output.stdout, until, null) ?? measuredValue(output.stderr, until, exit)
 }
 
 /** What the try says: still running, did not run, or how it ended against `until`. */

@@ -664,7 +664,9 @@ describe("the engine", () => {
             timeline: [succeeded(one.id, one.launch)],
           })),
           answer: (id, form) =>
-            id === "fix:target" ? { choice: "skip", values: {} } : { choice: form.choices[0]?.name ?? "", values: {} },
+            id === "fix:target"
+              ? { choice: "skip", values: {} }
+              : { choice: form.choices[0]?.name ?? "", values: {} },
         }),
       )
       expect(Exit.isSuccess(yield* run(again, document))).toBe(true)

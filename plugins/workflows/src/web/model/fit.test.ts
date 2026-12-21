@@ -115,11 +115,7 @@ describe("fitsAfter", () => {
 
   it("fills the inputs its binding takes from the target with the target, never asked", () => {
     const bound = action("agent:fix-findings", {
-      inputs: [
-        input("mr", { target: MR }),
-        input("branch", "branch"),
-        input("findings", FINDINGS),
-      ],
+      inputs: [input("mr", { target: MR }), input("branch", "branch"), input("findings", FINDINGS)],
       bindings: [
         {
           kind: MR,
