@@ -182,6 +182,8 @@ const CHANGED: { readonly [K in keyof typeof Session.fields]: Partial<Session> }
     },
   },
   wakesInARow: { wakesInARow: 1 },
+  listenedTo: { listenedTo: { at: 1, id: "e1" } },
+  letters: { letters: [{ from: "events", alone: false, text: "<daive-events" }] },
 }
 
 describe("keepById", () => {

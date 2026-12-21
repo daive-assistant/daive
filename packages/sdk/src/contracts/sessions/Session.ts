@@ -3,6 +3,7 @@ import { DrawnOutput } from "../actions/DrawnOutput.ts"
 import { OperationPreview } from "../actions/OperationPreview.ts"
 import { OutputForm } from "../actions/OutputForm.ts"
 import { isRequired, OutputSpec } from "../actions/Specs.ts"
+import { EventCursor } from "../events/Event.ts"
 import { StoredGrant } from "../launch/Grant.ts"
 import { LaunchDraft } from "../launch/LaunchDraft.ts"
 import { ReloadBusy } from "../plugins/Plugin.ts"
@@ -20,6 +21,7 @@ import {
 import { Text } from "../values/Text.ts"
 import type { Value } from "../values/Value.ts"
 import { WorkspaceId } from "../workspaces/Workspace.ts"
+import { SessionListen } from "./Listen.ts"
 import { PermissionMode } from "./PermissionMode.ts"
 import { QuotaKind } from "./Quota.ts"
 import { SessionTaskCause, SessionTaskKind } from "./SessionTask.ts"
@@ -172,6 +174,12 @@ export class SessionSpec extends Schema.Class<SessionSpec>("SessionSpec")({
    * session nobody is behind, nor for a dry run's.
    */
   subagents: Schema.optionalKey(Schema.Boolean),
+  /**
+   * What it listens to while it is active: the subscriptions of the action its run launched, copied
+   * when it opens (an agent's file read then). An event about one of its run's targets becomes a
+   * letter for Claude (`EventLetter.ts`). Absent: none. Never a plugin's to set.
+   */
+  listens: Schema.optionalKey(Schema.Array(SessionListen)),
 }) {}
 
 /** Whether a session opened with `spec` gets the core's tool `sleep_until`. */
@@ -421,6 +429,15 @@ export const SessionDelay = Schema.Union([
 ])
 export type SessionDelay = typeof SessionDelay.Type
 
+/** A letter Daive owes Claude in a session: who writes it, whether it may leave alone, its text. */
+export const WaitingLetter = Schema.Struct({
+  from: Schema.Literals(["runs", "events"]),
+  alone: Schema.Boolean,
+  /** The envelope and the sentence for Claude that follows it, as they will leave. */
+  text: Schema.String,
+})
+export type WaitingLetter = typeof WaitingLetter.Type
+
 /** A session of Claude Code this Daive holds. */
 export class Session extends Schema.Class<Session>("Session")({
   /** Claude Code's own id for it, drawn by Daive before its first message. */
@@ -513,6 +530,18 @@ export class Session extends Schema.Class<Session>("Session")({
    * `SLEEP_LIMITS.inARow`, `sleep_until` is refused.
    */
   wakesInARow: Schema.optionalKey(Schema.Int),
+  /**
+   * The last event of the journal whose letter left for Claude, for a session that listens
+   * (`SessionSpec.listens`): what came after it is told, even after a restart. Absent: from when it
+   * was opened.
+   */
+  listenedTo: Schema.optionalKey(EventCursor),
+  /**
+   * What Daive owes Claude here and has not given yet (`letters.ts`), one per sender: each leaves
+   * in a turn of its own when `alone`, else with my next message. Absent: none. Never kept: a
+   * restart drops them, and what posted them posts them again.
+   */
+  letters: Schema.optionalKey(Schema.Array(WaitingLetter)),
 }) {}
 
 /** `RequestWait` as a schema: what the request a session waits on asks of me. */

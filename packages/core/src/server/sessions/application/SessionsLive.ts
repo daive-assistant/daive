@@ -62,6 +62,7 @@ import {
   type TurnPause,
   type TurnWaiting,
   UserMessage,
+  type WaitingLetter,
   type Wake,
   WorkspacesMessages,
   wakeMessageOf,
@@ -514,26 +515,28 @@ export const SessionsService = Layer.effectContext(
       )
       yield* file.write({
         version: SESSIONS_FILE_VERSION,
-        sessions: all.map(({ session, spec, waits, cut, sleepNote }) => ({
-          // References and states only: no queued text, no words of Claude,
-          // no tool input but what is parked, scrubbed; a restart drops them anyway.
-          session: new Session({
-            ...session,
-            queued: [],
-            awaitsPlace: null,
-            pending: [],
-            lastWords: null,
-            lastTool: null,
-            delay: null,
+        sessions: all.map(
+          ({ session: { letters: _letters, ...session }, spec, waits, cut, sleepNote }) => ({
+            // References and states only: no queued text, no words of Claude, no letter,
+            // no tool input but what is parked, scrubbed; a restart drops them anyway.
+            session: new Session({
+              ...session,
+              queued: [],
+              awaitsPlace: null,
+              pending: [],
+              lastWords: null,
+              lastTool: null,
+              delay: null,
+            }),
+            spec,
+            parked: keptOf(
+              [...waits.values()].map(({ wait }) => wait),
+              now,
+            ).map((request) => scrubbedRequest(request, scrub)),
+            ...(cut > 0 ? { cut } : {}),
+            ...(sleepNote === null || (session.sleep ?? null) === null ? {} : { sleepNote }),
           }),
-          spec,
-          parked: keptOf(
-            [...waits.values()].map(({ wait }) => wait),
-            now,
-          ).map((request) => scrubbedRequest(request, scrub)),
-          ...(cut > 0 ? { cut } : {}),
-          ...(sleepNote === null || (session.sleep ?? null) === null ? {} : { sleepNote }),
-        })),
+        ),
       })
       const queues = savedQueuesOf(
         all.map(({ session, queue, later, kept }) => ({
@@ -2034,6 +2037,30 @@ export const SessionsService = Layer.effectContext(
         return text
       })
 
+    /** What `one` shows of the letters it owes Claude (`Session.letters`): written when it changed. */
+    const showLetters = (one: Held) =>
+      Effect.suspend(() => {
+        const shown = [...one.letters.values()]
+          .map(({ letter }) => letter)
+          .toSorted((a, b) => senderRank(a.key) - senderRank(b.key))
+          .flatMap((letter): ReadonlyArray<WaitingLetter> => {
+            const from = senderOf(letter.key)
+            return from === "runs" || from === "events"
+              ? [{ from, alone: letter.alone, text: letter.text }]
+              : []
+          })
+        const was = one.session.letters ?? []
+        const same =
+          was.length === shown.length &&
+          was.every(
+            (it, i) =>
+              it.from === shown[i]?.from &&
+              it.alone === shown[i]?.alone &&
+              it.text === shown[i]?.text,
+          )
+        return same ? Effect.void : update(one, { letters: shown })
+      })
+
     /** The order the letters of one message leave in: the runs' first, then the events'. */
     const SENDERS: ReadonlyArray<string> = ["runs", "events"]
     const senderRank = (key: string) => {
@@ -2071,6 +2098,7 @@ export const SessionsService = Layer.effectContext(
           .map(({ letter }) => letter)
           .toSorted((a, b) => senderRank(a.key) - senderRank(b.key))
         one.letters.clear()
+        yield* showLetters(one)
         if (taken.some((letter) => letter.outside) && !one.session.readOutside) {
           yield* update(one, { readOutside: true })
         }
@@ -2095,6 +2123,7 @@ export const SessionsService = Layer.effectContext(
             const sender = senderOf(letter.key)
             if (!one.letters.has(sender)) one.letters.set(sender, { letter, at: now })
           }
+          yield* showLetters(one)
           return
         }
         for (const letter of taken) {
@@ -3066,6 +3095,18 @@ export const SessionsService = Layer.effectContext(
         yield* endSleep(one, "cancelled")
       }),
 
+      listened: Effect.fn("sessions.HeldSessions.listened")(function* (id, cursor) {
+        const one = held.get(id)
+        const was = one?.session.listenedTo
+        if (one === undefined) return
+        if (
+          was !== undefined &&
+          (was.at > cursor.at || (was.at === cursor.at && was.id === cursor.id))
+        )
+          return
+        yield* update(one, { listenedTo: cursor })
+      }),
+
       loseSleep: Effect.fn("sessions.HeldSessions.loseSleep")(function* (id, sleepId, lost) {
         const one = held.get(id)
         const sleep = one?.session.sleep ?? null
@@ -3246,6 +3287,7 @@ export const SessionsService = Layer.effectContext(
         const one = held.get(id)
         if (one === undefined) return
         one.letters.set(senderOf(letter.key), { letter, at: yield* Clock.currentTimeMillis })
+        yield* showLetters(one)
         if (letter.alone) yield* wake
       }),
       withdraw: Effect.fn("sessions.SessionInbox.withdraw")(function* (
@@ -3257,6 +3299,7 @@ export const SessionsService = Layer.effectContext(
         if (one === undefined) return
         if (sender === undefined) one.letters.clear()
         else one.letters.delete(sender)
+        yield* showLetters(one)
       }),
       sent: Stream.fromPubSub(sentLetters),
     })
