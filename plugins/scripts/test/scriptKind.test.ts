@@ -1,4 +1,5 @@
 import {
+  DEFAULT_RADAR_POLICY,
   DEFAULT_WORKTREE_POLICY,
   DEFAULT_WORKTREE_RECIPE,
   literal,
@@ -250,6 +251,7 @@ const withKind = <A, E>(
                   available: true,
                   worktrees: DEFAULT_WORKTREE_POLICY,
                   recipe: DEFAULT_WORKTREE_RECIPE,
+                  radar: DEFAULT_RADAR_POLICY,
                   addedAt: 0,
                 })
               : Effect.fail(new Refused({ message: literal("No such workspace.") })),

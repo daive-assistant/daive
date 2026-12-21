@@ -17,6 +17,7 @@ import type { Value } from "../values/Value.ts"
 import type { WorkspaceChoice } from "../workspaces/Placement.ts"
 import { DEFAULT_WORKTREE_RECIPE } from "../workspaces/Recipe.ts"
 import type { Workspace } from "../workspaces/Workspace.ts"
+import { DEFAULT_RADAR_POLICY } from "../workspaces/Workspace.ts"
 import { type Choices, NO_CHOICES, type PlanInput } from "./Launch.ts"
 
 const field = (name: string, type: FieldType, trust: Trust = "own", lazy = false): FieldInfo => ({
@@ -84,6 +85,7 @@ const workspace = (id: string, kind: "git" | "folder", available = true): Worksp
   available,
   worktrees: { root: ".claude/worktrees", branch: "{name|lower}" },
   recipe: DEFAULT_WORKTREE_RECIPE,
+  radar: DEFAULT_RADAR_POLICY,
   addedAt: 0,
 })
 

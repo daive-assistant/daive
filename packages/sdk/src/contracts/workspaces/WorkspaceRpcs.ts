@@ -6,6 +6,7 @@ import { RecipePreview } from "./RecipePreview.ts"
 import {
   CheckoutDiff,
   FolderListing,
+  RadarPolicy,
   Workspace,
   WorkspaceGit,
   WorkspaceId,
@@ -37,6 +38,8 @@ export class WorkspaceRpcs extends RpcGroup.make(
       worktrees: Schema.optionalKey(WorktreePolicy),
       /** Refused with its issues when a field does not fit. */
       recipe: Schema.optionalKey(WorktreeRecipe),
+      /** Refused with its issues when beyond `RADAR_LIMITS`. */
+      radar: Schema.optionalKey(RadarPolicy),
     },
     success: Workspace,
     error: Refused,

@@ -52,6 +52,3 @@ export const ignoreOf = (patterns: ReadonlyArray<string>): ((path: string) => bo
     return ignored
   }
 }
-
-/** `path` as a pattern that matches it alone: its special characters protected. */
-export const exactPattern = (path: string): string => path.replace(/[\\*?!]/g, "\\$&")

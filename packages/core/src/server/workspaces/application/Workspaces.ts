@@ -1,9 +1,11 @@
 import {
   type Checkout,
   type CheckoutDiff,
+  DEFAULT_RADAR_POLICY,
   DEFAULT_WORKTREE_POLICY,
   DEFAULT_WORKTREE_RECIPE,
   type PlannedPlacement,
+  type RadarPolicy,
   Refused,
   remotePathOf,
   type Workspace,
@@ -30,6 +32,7 @@ import { workspaceIdOf } from "../domain/slug.ts"
 import { NAME_AT_MOST, type WorkspaceRecord } from "../domain/workspacesFile.ts"
 import { policyIssues } from "../domain/worktreePolicy.ts"
 import { GIT_POLL, GitReads } from "./GitReads.ts"
+import { radarIssues } from "./radarIssues.ts"
 import { recipeIssues } from "./recipeIssues.ts"
 import { refused } from "./refusals.ts"
 import { WorkspaceRecords } from "./WorkspaceRecords.ts"
@@ -41,6 +44,7 @@ export interface WorkspacePatch {
   readonly name?: string
   readonly worktrees?: WorktreePolicy
   readonly recipe?: WorktreeRecipe
+  readonly radar?: RadarPolicy
 }
 
 /** A checkout made real: its workspace, its checkout and its folder. */
@@ -73,7 +77,7 @@ export class Workspaces extends Context.Service<
       readonly path: string
       readonly name?: string
     }) => Effect.Effect<Workspace, Refused>
-    /** Name, worktree policy, worktree recipe. */
+    /** Name, worktree policy, worktree recipe, radar policy. */
     readonly update: (id: string, patch: WorkspacePatch) => Effect.Effect<Workspace, Refused>
     /** Forgets it; never touches the folder. */
     readonly remove: (id: string) => Effect.Effect<void, Refused>
@@ -136,6 +140,7 @@ export class Workspaces extends Context.Service<
             available: there && (record.kind === "folder" || facts.repository),
             worktrees: record.worktrees,
             recipe: record.recipe ?? DEFAULT_WORKTREE_RECIPE,
+            radar: record.radar ?? DEFAULT_RADAR_POLICY,
             addedAt: record.addedAt,
           }
         })
@@ -294,7 +299,17 @@ export class Workspaces extends Context.Service<
                 })
               }
             }
+            if (patch.radar !== undefined) {
+              const issues = radarIssues(patch.radar)
+              if (issues.length > 0) {
+                return yield* new Refused({
+                  message: WorkspacesMessages.text("radarRefused"),
+                  issues: issues.map((it) => ({ ...it, at: `radar.${it.at ?? ""}` })),
+                })
+              }
+            }
             const recipe = patch.recipe
+            const radar = patch.radar
             yield* records.change((current) =>
               current.some((it) => it.id === id)
                 ? Effect.succeed([
@@ -313,6 +328,16 @@ export class Workspaces extends Context.Service<
                                   },
                                 }),
                             ...(recipe === undefined ? {} : { recipe }),
+                            ...(radar === undefined
+                              ? {}
+                              : {
+                                  radar: {
+                                    watch: radar.watch,
+                                    ignore: radar.ignore
+                                      .map((pattern) => pattern.trim())
+                                      .filter((pattern) => pattern !== ""),
+                                  },
+                                }),
                           }
                         : it,
                     ),

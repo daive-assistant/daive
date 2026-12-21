@@ -42,6 +42,10 @@ export const WorkspacesMessages = defineMessages("core.workspaces", {
       })}.`,
     "recipe.setupLine": (p: { max: number }) =>
       `The setup command is one line of at most ${p.max} characters.`,
+    radarRefused: "These radar settings do not fit.",
+    "radar.ignoreTooMany": (p: { max: number }) => `At most ${p.max} ignored paths.`,
+    "radar.patternLine": (p: { max: number }) =>
+      `A pattern is one line of at most ${p.max} characters.`,
     worktreeMissing: (p: { branch: string }) =>
       `No worktree of this workspace is on the branch ${p.branch}.`,
     worktreeGone: (p: { branch: string }) => `The folder of the worktree ${p.branch} is gone.`,

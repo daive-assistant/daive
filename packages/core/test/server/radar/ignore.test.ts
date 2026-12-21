@@ -1,6 +1,6 @@
-import { DEFAULT_RADAR_IGNORE } from "@daive/sdk/contracts"
+import { DEFAULT_RADAR_IGNORE, exactIgnorePattern } from "@daive/sdk/contracts"
 import { describe, expect, it } from "vitest"
-import { exactPattern, globRegExp, ignoreOf } from "../../../src/server/radar/domain/ignore.ts"
+import { globRegExp, ignoreOf } from "../../../src/server/radar/domain/ignore.ts"
 
 describe("the paths the radar ignores", () => {
   it("ignores the defaults at any depth, the top included", () => {
@@ -39,7 +39,7 @@ describe("the paths the radar ignores", () => {
   })
 
   it("protects a path to match it alone", () => {
-    const pattern = exactPattern("src/a*?.ts")
+    const pattern = exactIgnorePattern("src/a*?.ts")
     expect(ignoreOf([pattern])("src/a*?.ts")).toBe(true)
     expect(ignoreOf([pattern])("src/abc.ts")).toBe(false)
   })

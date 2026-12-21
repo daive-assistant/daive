@@ -1,7 +1,13 @@
-import { type Collision, isRealClash, ME_GRANT, type RadarState } from "@daive/sdk/contracts"
+import {
+  type Collision,
+  exactIgnorePattern,
+  isRealClash,
+  ME_GRANT,
+  type RadarState,
+} from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
-import { Effect, FileSystem } from "effect"
+import { Effect, FileSystem, Option, Stream } from "effect"
 import { coreClient, HeldSessions, Scripted, TestApp } from "../../../src/testing/index.ts"
 import { first, keyOf } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
@@ -270,5 +276,63 @@ describe("the collision radar", () => {
         assert.strictEqual(again.since, opened.since)
       }).pipe(Effect.provide(daive), Effect.provide(WorkspacePortsAt(root)), Effect.scoped)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live(
+    "closes a collision when its path is ignored, opens it again when that is undone, and watches nothing when switched off",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "daive-radar-" }),
+        )
+        const repo = yield* repoAt(root)
+        yield* Effect.gen(function* () {
+          const client = yield* coreClient
+          yield* client.AddWorkspace({ path: repo })
+          const sessions = yield* HeldSessions
+          const fix = yield* sessions.create({
+            grant: ME_GRANT,
+            cwd: `${root}/fix`,
+            workspace: "api",
+          })
+          const sso = yield* sessions.create({
+            grant: ME_GRANT,
+            cwd: `${root}/sso`,
+            workspace: "api",
+          })
+          yield* client.SendToSession({ id: fix.id, text: "/conversation clash-a" })
+          yield* client.SendToSession({ id: sso.id, text: "/conversation clash-b" })
+          const collision = yield* collisionWhen()
+          const gone = (state: RadarState) =>
+            !state.collisions.some((one) => one.id === collision.id)
+
+          // `Ignore this file`: the one file that raised it leaves, and the collision with it.
+          const before = (yield* client.WatchWorkspaces().pipe(Stream.runHead)).pipe(
+            Option.flatMap((all) => Option.fromNullishOr(all.find((one) => one.id === "api"))),
+          )
+          assert.deepStrictEqual(Option.getOrNull(before)?.radar, { watch: true, ignore: [] })
+          const ignored = { watch: true, ignore: [exactIgnorePattern("src/index.js")] }
+          yield* client.UpdateWorkspace({ id: "api", radar: ignored })
+          yield* first(client.WatchRadar(undefined), gone)
+
+          // Undo: the radar reads again at once, and the collision comes back.
+          yield* client.UpdateWorkspace({ id: "api", radar: { watch: true, ignore: [] } })
+          const again = yield* collisionWhen((one) => one.id === collision.id)
+          assert.isAtLeast(again.since, collision.since)
+
+          // Switched off, the workspace is not watched at all.
+          yield* client.UpdateWorkspace({ id: "api", radar: { watch: false, ignore: [] } })
+          const off = yield* first(
+            client.WatchRadar(undefined),
+            (state: RadarState) => gone(state) && state.folders.length === 0,
+          )
+          assert.deepStrictEqual(off.collisions, [])
+        }).pipe(
+          Effect.provide(TestApp({ home: `${root}/home` })),
+          Effect.provide(WorkspacePortsAt(root)),
+          Effect.scoped,
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

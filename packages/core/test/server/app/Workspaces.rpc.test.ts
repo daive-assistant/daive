@@ -219,6 +219,37 @@ describe("workspaces over WebSocket", () => {
       ),
   )
 
+  it.live("saves the radar's policy, trimmed, refuses what does not fit, and keeps it", () =>
+    withApp(() =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const api = yield* client.AddWorkspace({ path: "~/api" })
+        assert.deepStrictEqual(api.radar, { watch: true, ignore: [] })
+        const radar = { watch: false, ignore: ["  docs/**  ", "", "!**/CHANGELOG.md"] }
+        const saved = yield* client.UpdateWorkspace({ id: "api", radar })
+        assert.deepStrictEqual(saved.radar, {
+          watch: false,
+          ignore: ["docs/**", "!**/CHANGELOG.md"],
+        })
+        const watched = yield* first(client.WatchWorkspaces(), (all) =>
+          all.some((one) => one.id === "api" && !one.radar.watch),
+        )
+        assert.deepStrictEqual(watched.find((one) => one.id === "api")?.radar, saved.radar)
+        // Another field alone leaves the policy as it was.
+        const renamed = yield* client.UpdateWorkspace({ id: "api", name: "Api" })
+        assert.deepStrictEqual(renamed.radar, saved.radar)
+        const refused = yield* Effect.flip(
+          client.UpdateWorkspace({
+            id: "api",
+            radar: { watch: true, ignore: ["ok", "x".repeat(201)] },
+          }),
+        )
+        assert.strictEqual(keyOf(refused), "core.workspaces.radarRefused")
+        assert.deepStrictEqual(fieldsOf(refused), ["radar.ignore.1"])
+      }),
+    ),
+  )
+
   it.live("watches the git of a workspace, then removes a worktree once nothing is lost", () =>
     withApp((userHome) =>
       Effect.gen(function* () {
