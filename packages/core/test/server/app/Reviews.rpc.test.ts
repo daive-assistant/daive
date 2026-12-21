@@ -52,6 +52,21 @@ const IN_SUB_FOLDER = conversation("reviewInSubFolder", {
 })
 
 /**
+ * A turn that changes the committed invoice and adds `src/a.ts`, a new file whose path sorts
+ * before it; the next turn answers the review.
+ */
+const NEW_BEFORE_CHANGED = conversation("reviewNewBeforeChanged", {
+  turns: [
+    [
+      step.writeFile("src/a.ts", "export const a = 1\n"),
+      step.writeFile("src/invoice.ts", `${INVOICE.join("\n")}\n// rounded once\n`),
+      step.say("Done."),
+    ],
+    [step.say("#1: done\n#2: done")],
+  ],
+})
+
+/**
  * A repository `api` under `root`, committed with the invoice, then changed by Claude: the invoice
  * edited, a test file added. Its folder, resolved.
  */
@@ -239,7 +254,9 @@ describe("my review of a session", () => {
       Effect.gen(function* () {
         const client = yield* coreClient
         const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: repo })
-        const nothing = yield* Effect.flip(client.SendReview({ session: id, tree: null }))
+        const nothing = yield* Effect.flip(
+          client.SendReview({ session: id, base: "all", tree: null }),
+        )
         assert.strictEqual(keyOf(nothing), "core.reviews.nothingToSend")
 
         yield* client.SaveReviewNote({
@@ -253,7 +270,7 @@ describe("my review of a session", () => {
           session: id,
           note: fileNote("send-0003", "src/invoice.test.ts", "Test the rounding."),
         })
-        const round = yield* client.SendReview({ session: id, tree: null })
+        const round = yield* client.SendReview({ session: id, base: "all", tree: null })
         assert.strictEqual(round.number, 1)
         assert.match(round.id, /^rv_[0-9a-z]{10}$/)
         // In the order of the list of files (the changed, then the new), a whole file first.
@@ -301,7 +318,7 @@ describe("my review of a session", () => {
         yield* client.SendToSession({ id, text: "hang" })
         yield* waitingOn("hang")
         yield* client.SaveReviewNote({ session: id, note: fileNote("queued-01", "src/invoice.ts") })
-        const round = yield* client.SendReview({ session: id, tree: null })
+        const round = yield* client.SendReview({ session: id, base: "all", tree: null })
         const queued = yield* reviewOf(id)
         assert.strictEqual(queued.rounds[0]?.delivery, "queued")
         const busy = yield* Effect.flip(client.RestoreReviewRound({ session: id, round: round.id }))
@@ -338,7 +355,7 @@ describe("my review of a session", () => {
             INVOICE[0] ?? "",
           ]),
         })
-        yield* client.SendReview({ session: id, tree: null })
+        yield* client.SendReview({ session: id, base: "all", tree: null })
         // The turn under way rewrites the lines before Claude reads the review.
         yield* hub.happen(WRITE_NOW)
         const delivered = yield* reviewWhen(
@@ -373,7 +390,7 @@ describe("my review of a session", () => {
             session: id,
             note: fileNote("restart-1", "src/invoice.ts"),
           })
-          const round = yield* client.SendReview({ session: id, tree: null })
+          const round = yield* client.SendReview({ session: id, base: "all", tree: null })
           yield* reviewWhen(id, (review) => review.rounds[0]?.round.answeredAt !== null)
           yield* client.SaveReviewNote({
             session: id,
@@ -402,6 +419,80 @@ describe("my review of a session", () => {
           )
         }).pipe(Effect.provide(daive), Effect.scoped)
       }),
+    ),
+  )
+
+  it.live("keeps what Claude said of each note across a restart", () =>
+    withRepo((repo, home) =>
+      Effect.gen(function* () {
+        const daive = TestApp({ home })
+        const id = yield* Effect.gen(function* () {
+          const client = yield* coreClient
+          const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: repo })
+          yield* client.SendToSession({ id, text: "/conversation review-loop" })
+          const all = yield* eventually(
+            client.ReadSessionReview({ session: id, base: "all" }),
+            (review) => review.diff.files.length === 3,
+          )
+          yield* eventually(
+            Effect.flatMap(HeldSessions, (sessions) => sessions.get(id)),
+            (session) => session.status === "idle",
+          )
+          yield* client.SaveReviewNote({
+            session: id,
+            note: fileNote("claim-01", "src/api/invoices.ts", "Keep the public API."),
+          })
+          yield* client.SendReview({ session: id, base: "all", tree: all.tree })
+          const answered = yield* reviewWhen(
+            id,
+            (review) => review.rounds[0]?.round.answeredAt !== null,
+          )
+          assert.strictEqual(answered.rounds[0]?.round.notes[0]?.claim?.said, "notDone")
+          return id
+        }).pipe(Effect.provide(daive), Effect.scoped)
+
+        yield* Effect.gen(function* () {
+          const review = yield* reviewOf(id)
+          const claim = review.rounds[0]?.round.notes[0]?.claim
+          assert.strictEqual(claim?.said, "notDone")
+          assert.strictEqual(claim?.words, "the API is public")
+        }).pipe(Effect.provide(daive), Effect.scoped)
+      }),
+    ),
+  )
+
+  it.live("numbers the notes in the order of the files the page showed", () =>
+    withRepo((repo, home) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: repo })
+        // What was there before the session is not its change.
+        yield* Effect.flatMap(GitRunner, (git) =>
+          git.run(repo, ["checkout", "--", "src/invoice.ts"]),
+        )
+        yield* client.SendToSession({ id, text: "/conversation reviewNewBeforeChanged" })
+        const all = yield* eventually(
+          client.ReadSessionReview({ session: id, base: "all" }),
+          (review) => review.diff.files.length === 2,
+        )
+        yield* eventually(
+          Effect.flatMap(HeldSessions, (sessions) => sessions.get(id)),
+          (session) => session.status === "idle",
+        )
+        // The new file first, as the page lists them, though git status tells the tracked first.
+        const shown = all.diff.files.map((file) => file.path)
+        assert.deepStrictEqual(shown, ["src/a.ts", "src/invoice.ts"])
+        yield* client.SaveReviewNote({ session: id, note: fileNote("order-01", "src/invoice.ts") })
+        yield* client.SaveReviewNote({ session: id, note: fileNote("order-02", "src/a.ts") })
+        const round = yield* client.SendReview({ session: id, base: "all", tree: all.tree })
+        assert.deepStrictEqual(
+          round.notes.map((one) => [
+            one.n,
+            one.note.anchor._tag === "File" ? one.note.anchor.path : "",
+          ]),
+          shown.map((path, index) => [index + 1, path]),
+        )
+      }).pipe(Effect.provide(TestApp({ home, conversations: [NEW_BEFORE_CHANGED] }))),
     ),
   )
 
@@ -500,7 +591,7 @@ describe("my review of a session", () => {
           session: id,
           note: fileNote("loop-0002", "src/billing/invoice.test.ts"),
         })
-        yield* client.SendReview({ session: id, tree: all.tree })
+        yield* client.SendReview({ session: id, base: "seen", tree: all.tree })
         const answered = yield* reviewWhen(
           id,
           (review) => review.rounds[0]?.round.answeredAt !== null,
@@ -582,7 +673,7 @@ describe("my review of a session", () => {
           session: id,
           note: fileNote("turn-0003", "src/api/invoices.ts", "Keep the public API."),
         })
-        const sent = yield* client.SendReview({ session: id, tree: all.tree })
+        const sent = yield* client.SendReview({ session: id, base: "all", tree: all.tree })
         const numberOf = (note: string) =>
           sent.notes.find((one) => one.note.id === note)?.n ?? Number.NaN
         assert.deepStrictEqual(["turn-0003", "turn-0002", "turn-0001"].map(numberOf), [1, 2, 3])
@@ -649,7 +740,7 @@ describe("my review of a session", () => {
 
         // Reopened with no words, it says its own; the next round says it follows.
         yield* client.SettleReviewNote({ session: id, round: sent.id, n: 2, state: "reopened" })
-        const next = yield* client.SendReview({ session: id, tree: null })
+        const next = yield* client.SendReview({ session: id, base: "all", tree: null })
         assert.strictEqual(next.number, 2)
         const said = yield* first(
           client.WatchSession({ id }),
