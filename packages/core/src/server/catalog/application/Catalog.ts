@@ -409,6 +409,13 @@ export class Catalog extends Context.Service<
     readonly published: Stream.Stream<ReadonlyMap<string, PublishedKind>>
     /** The action kind of `subject`, for the runs. */
     readonly kindOf: (subject: Subject) => Effect.Effect<ActionKind, Refused>
+    /**
+     * The definition `subject` its kind lists now, with its kind: what the sessions offer as a
+     * subagent. `null`: no kind or no listed definition of that name.
+     */
+    readonly definitionOf: (
+      subject: Subject,
+    ) => Effect.Effect<{ readonly kind: ActionKind; readonly def: ActionDef } | null>
     /** After a run ended: each kind reads its targets again (`TargetKind.refresh`). */
     readonly refresh: (refs: ReadonlyArray<TargetRef>) => Effect.Effect<void>
   }
@@ -991,6 +998,16 @@ export class Catalog extends Context.Service<
             return registered === undefined
               ? Effect.fail(new Refused({ message: LaunchMessages.text("unknownSubject") }))
               : Effect.succeed(registered.kind)
+          }),
+        ),
+
+        definitionOf: Effect.fn("catalog.Catalog.definitionOf")((subject: Subject) =>
+          Effect.map(SubscriptionRef.get(registry), (current) => {
+            const registered = current.actionKinds.get(subject.kind)
+            const def = registered?.definitions.find((one) => one.name === subject.name)
+            return registered === undefined || def === undefined
+              ? null
+              : { kind: registered.kind, def }
           }),
         ),
 

@@ -12,6 +12,8 @@ export const SessionsMessages = defineMessages("core.sessions", {
       "This session works in a worktree of no workspace: Claude Code would run the configuration its branch carries.",
     emptyMessage: "The message is empty.",
     dryRunMode: "This session is a dry run: its mode does not change.",
+    subagentGone: (p: { key: string }) => `There is no agent ${p.key} for this session any more.`,
+    subagentUnread: (p: { key: string }) => `Daive could not read what ${p.key} works on in time.`,
     tooManyProcesses: (p: { max: number }) =>
       `${p.max} sessions are already working at the same time: wait for one of them to finish.`,
     notAsked: "This request no longer waits for an answer.",

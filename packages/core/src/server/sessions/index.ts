@@ -15,6 +15,7 @@ import { TaskBooks } from "./application/TaskBooks.ts"
 import { ToolRegistry } from "./application/ToolRegistry.ts"
 
 export { NoSpend } from "./adapters/NoSpend.ts"
+export { NoSubagents } from "./adapters/NoSubagents.ts"
 export { SilentNotices } from "./adapters/SilentNotices.ts"
 export { SilentWriteNotes } from "./adapters/SilentWriteNotes.ts"
 export {
@@ -61,7 +62,7 @@ export {
   type RegisteredTool,
   ToolRegistry,
 } from "./application/ToolRegistry.ts"
-export { SESSION_MODEL_TEXTS, SLEEP_TEXTS } from "./domain/ModelTexts.ts"
+export { SESSION_MODEL_TEXTS, SLEEP_TEXTS, SUBAGENT_TEXTS } from "./domain/ModelTexts.ts"
 export { isMine } from "./domain/mine.ts"
 export { PARK_AFTER_MS, RESUME_MESSAGE } from "./domain/parking.ts"
 export { SPEND_WITHIN_MS, type Spend } from "./domain/quotaSpend.ts"
@@ -84,6 +85,11 @@ export {
   OVERSLEPT_MS,
   type SleepRefusal,
 } from "./domain/sleep.ts"
+export {
+  placementWants,
+  type SubagentChoice,
+  subagentChoicesOf,
+} from "./domain/subagents.ts"
 export {
   type Ask,
   type AskOutcome,
@@ -112,6 +118,7 @@ export {
   type SessionNoticeLevel,
   SessionNotices,
 } from "./ports/SessionNotices.ts"
+export { type OfferedSubagent, SessionSubagents } from "./ports/SessionSubagents.ts"
 export { AFTER_WRITE_WAIT_MS, WriteNotes } from "./ports/WriteNotes.ts"
 export { SessionHandlers } from "./rpc/handlers.ts"
 

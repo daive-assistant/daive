@@ -42,6 +42,7 @@ import {
   type Quota,
   type SessionCommands,
   type SessionInbox,
+  type SessionSubagents,
   SessionsLive,
   type SessionTasks,
   type ToolRegistry,
@@ -100,6 +101,7 @@ import { ScheduleAlarmsLive } from "./ScheduleAlarmsLive.ts"
 import { SessionEventsOfCore } from "./SessionEventsOfCore.ts"
 import { SessionNoticesLive } from "./SessionNoticesLive.ts"
 import { SessionSleepTool } from "./SessionSleepTool.ts"
+import { SessionSubagentsLive } from "./SessionSubagentsLive.ts"
 import { JournalCursorLive, SessionWakesLive } from "./SessionWakesLive.ts"
 import { FillWriteNotes, WriteNotesHolder, WriteNotesLive } from "./WriteNotes.ts"
 
@@ -131,6 +133,7 @@ export type CoreServices =
   | SessionInbox
   | SessionCommands
   | SessionTasks
+  | SessionSubagents
   | Preferences
   | PluginSettingsStore
   | PluginSettingsTabs
@@ -251,8 +254,9 @@ export const makeApp = <E1, E2>(
       ),
     ),
     Layer.provideMerge(AttentionLive.pipe(Layer.provide(AttentionInputsLive))),
-    // The tree of the work reads the sessions and the runs.
-    Layer.provideMerge(WorkLive),
+    // The tree of the work reads the sessions and the runs; the subagents of a session, the
+    // catalog, the planner, the runs and the workspaces.
+    Layer.provideMerge(Layer.merge(WorkLive, SessionSubagentsLive)),
     Layer.provideMerge(
       FillAloneStill(alone).pipe(
         Layer.provideMerge(TriggersLive),

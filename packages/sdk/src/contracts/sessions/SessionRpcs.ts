@@ -20,6 +20,7 @@ import { SessionTasksChange } from "./SessionTask.ts"
 import { SessionTaskOutput } from "./SessionTaskOutput.ts"
 import { SessionTaskThread } from "./SessionTaskThread.ts"
 import { SendWhenRequest } from "./Sleep.ts"
+import { SubagentInfo } from "./Subagent.ts"
 
 /** The sessions of Claude Code this Daive holds, and their conversations. */
 export class SessionRpcs extends RpcGroup.make(
@@ -275,6 +276,16 @@ export class SessionRpcs extends RpcGroup.make(
   Rpc.make("ListReceiptChecks", {
     payload: { id: Schema.String },
     success: KnownChecks,
+    error: Refused,
+  }),
+  /**
+   * My actions this session is offered as subagents, now: those whose kind works as a subagent and
+   * whose binding takes what the session works on (its run's targets, else its worktree and its
+   * workspace), but its own action. Empty for a session that has none. Read only.
+   */
+  Rpc.make("ListSessionSubagents", {
+    payload: { id: Schema.String },
+    success: Schema.Array(SubagentInfo),
     error: Refused,
   }),
   /** The most recent sessions Claude Code keeps on this machine. */

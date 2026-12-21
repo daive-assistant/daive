@@ -165,6 +165,12 @@ export class SessionSpec extends Schema.Class<SessionSpec>("SessionSpec")({
    * a run opened does not, unless its kind asks for it.
    */
   canSleep: Schema.optionalKey(Schema.Boolean),
+  /**
+   * It is offered my actions as subagents (`ActionKind.subagent`): a session I open, one of the
+   * core's session action, one of a kind that asks for it (an agent's). Absent: none. Never for a
+   * session nobody is behind.
+   */
+  subagents: Schema.optionalKey(Schema.Boolean),
 }) {}
 
 /** Whether a session opened with `spec` gets the core's tool `sleep_until`. */
