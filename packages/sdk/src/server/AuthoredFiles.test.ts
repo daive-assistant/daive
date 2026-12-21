@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Exit, FileSystem, Layer, Option, Schema, type Scope, Stream } from "effect"
+import { Effect, Exit, FileSystem, Layer, Option, Path, Schema, type Scope, Stream } from "effect"
 import { type AuthoredFiles, type AuthoredFolder, makeAuthoredFiles } from "./AuthoredFiles.ts"
-import { memoryFilesLayer } from "./fixtures/memoryFiles.ts"
+import { memoryFileSystem, memoryFilesLayer } from "./fixtures/memoryFiles.ts"
 import { PluginContext } from "./index.ts"
 
 const Thing = Schema.Struct({ version: Schema.Literal(1), name: Schema.String })
@@ -18,6 +18,7 @@ const withFiles = <A, E>(
     files: AuthoredFiles<Thing>,
     folder: string,
   ) => Effect.Effect<A, E, FileSystem.FileSystem | Scope.Scope>,
+  disk: Layer.Layer<FileSystem.FileSystem | Path.Path> = memoryFilesLayer,
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -33,7 +34,32 @@ const withFiles = <A, E>(
       Effect.provide(Layer.succeed(PluginContext, context)),
     )
     return yield* body(files, `${authoredDirectory}/things`)
-  }).pipe(Effect.provide(memoryFilesLayer))
+  }).pipe(Effect.provide(disk))
+
+/**
+ * A disk where another program writes `late.json` in the folder the moment its watcher is asked
+ * for, before it watches: after the folder was read, before a change can be told.
+ */
+const lateDisk = Layer.mergeAll(
+  Layer.sync(FileSystem.FileSystem, () => {
+    const disk = memoryFileSystem()
+    const written = new Set<string>()
+    return {
+      ...disk,
+      watch: (path, options) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            if (!written.has(path)) {
+              written.add(path)
+              yield* disk.writeFileString(`${path}/late.json`, '{ "version": 1, "name": "Late" }')
+            }
+            return disk.watch(path, options)
+          }).pipe(Effect.orDie),
+        ),
+    } satisfies FileSystem.FileSystem
+  }),
+  Path.layer,
+)
 
 /** The first state of the folder that `holds` is true of, within five seconds. */
 const until = (files: AuthoredFiles<Thing>, holds: (folder: AuthoredFolder<Thing>) => boolean) =>
@@ -184,6 +210,19 @@ describe("makeAuthoredFiles", () => {
           assert.strictEqual((yield* Effect.flip(files.remove("nothing"))).reason, "missing")
         }),
       ),
+  )
+
+  it.live("reads a file written while its watcher was starting", () =>
+    withFiles(
+      (files, folder) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          yield* fs.makeDirectory(folder, { recursive: true })
+          const late = yield* until(files, (state) => state.files.length === 1)
+          assert.deepStrictEqual(ids(late), ["late"])
+        }),
+      lateDisk,
+    ),
   )
 
   it.live("tells a change once: a touch of the folder tells nothing", () =>
