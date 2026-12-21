@@ -86,8 +86,17 @@ export const VsCodeMessages = defineMessages("vscode", {
       f.plural(p.count, { one: "and 1 more", other: `and ${f.number(p.count)} more` }),
     "problems.fix": "Ask Claude to fix them",
     "problems.ask": "Fix these problems on lines you wrote:",
-    "refused.settingsLater":
-      "My VS Code settings are copied once VS Code runs beside the conversation.",
+    "settings.mySettings": "My settings",
+    "settings.copiedFrom": (p: { name: string; at: number }, f: Formatters) =>
+      `Copied from ${p.name} on ${f.date(p.at)}`,
+    "settings.notCopied":
+      "Copied from my VS Code the first time VS Code starts beside the conversation.",
+    "settings.useAgain": "Use my VS Code settings again",
+    "settings.copiedNow": (p: { count: number }, f: Formatters) =>
+      `${f.plural(p.count, { one: "1 file", other: `${f.number(p.count)} files` })} copied from my VS Code.`,
+    "settings.copyFailed": "My VS Code settings weren't copied",
+    "refused.noSettings": "I found no VS Code settings to copy on this machine.",
+    "refused.settingsFailed": "My VS Code settings couldn't be copied.",
   },
 })
 

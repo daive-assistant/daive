@@ -23,7 +23,13 @@ import {
 import { type ReactNode, useContext } from "react"
 import { VsCodeMessages } from "../../messages.ts"
 import type { EditorsState } from "../../shared/index.ts"
-import { addCompanion, checkEditorsAtom, editorsAtom, stopBesideAtom } from "../data/editors.ts"
+import {
+  addCompanion,
+  checkEditorsAtom,
+  copyMySettings,
+  editorsAtom,
+  stopBesideAtom,
+} from "../data/editors.ts"
 import { INSTALL_LINUX, INSTALL_MAC, UPGRADE } from "./BesideState.tsx"
 
 /** The Daive extension in my editor: added, missing or out of date, with what makes it current. */
@@ -191,6 +197,36 @@ const BesideRow = ({ state }: { readonly state: EditorsState }) => {
   )
 }
 
+/** « My settings »: when they were copied from my VS Code, and copying them again. */
+const MySettingsRow = ({ state }: { readonly state: EditorsState }) => {
+  const t = useT(VsCodeMessages)
+  const registry = useContext(RegistryContext)
+  const host = useHost()
+  const { copied } = state
+  return (
+    <PreferenceRow
+      title={t("settings.mySettings")}
+      description={
+        copied === null ? (
+          <span className="text-secondary">{t("settings.notCopied")}</span>
+        ) : (
+          <span className="inline-flex items-center gap-1.5">
+            <CircleCheck aria-hidden className="size-3.5 shrink-0 text-success" />
+            {t("settings.copiedFrom", { name: copied.from, at: copied.at })}
+          </span>
+        )
+      }
+      control={
+        state.mine === null ? undefined : (
+          <Button variant="secondary" size="sm" onClick={() => copyMySettings(registry, host)}>
+            {t("settings.useAgain")}
+          </Button>
+        )
+      }
+    />
+  )
+}
+
 /** Outside production: where this Daive's rendezvous is, for an editor started by hand. */
 const RendezvousRow = ({ rendezvous }: { readonly rendezvous: string }) => {
   const t = useT(VsCodeMessages)
@@ -212,6 +248,7 @@ export const EditorsSettings = () => {
       <PreferenceCard>
         <MineRow state={editors.value} />
         <BesideRow state={editors.value} />
+        <MySettingsRow state={editors.value} />
         {editors.value.rendezvous === null ? null : (
           <RendezvousRow rendezvous={editors.value.rendezvous} />
         )}
