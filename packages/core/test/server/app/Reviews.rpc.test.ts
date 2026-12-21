@@ -1,0 +1,400 @@
+import {
+  Annotation,
+  FileAnchor,
+  LinesAnchor,
+  ME_GRANT,
+  reviewHeaderOf,
+  type SessionReview,
+} from "@daive/sdk/contracts"
+import { conversation, step } from "@daive/sdk/sandbox"
+import { NodeServices } from "@effect/platform-node"
+import { assert, describe, it, vi } from "@effect/vitest"
+import { Effect, FileSystem, Stream } from "effect"
+import { coreClient, HeldSessions, Scripted, TestApp } from "../../../src/testing/index.ts"
+import { eventually, first, keyOf } from "../../helpers.ts"
+import { WorkspacePortsAt } from "../workspaces/ports.ts"
+import { commit, makeRepo, write } from "../workspaces/repos.ts"
+
+// Real git on real repositories: slower than the default 5 s when the machine is busy.
+vi.setConfig({ testTimeout: 60_000 })
+
+const INVOICE = [
+  "export const total = (lines) => {",
+  "  const net = sum(lines)",
+  "  const cents = Math.round(net * 1.2)",
+  "  return cents",
+  "}",
+]
+
+/** The cue the first turn of `reviewWaits` holds on, before it rewrites the invoice. */
+const WRITE_NOW = "review-write-now"
+
+/** A turn that holds, then rewrites line 2 of the invoice; the next turn answers the review. */
+const REVIEW_WAITS = conversation("reviewWaits", {
+  turns: [
+    [
+      step.waitCue({ name: WRITE_NOW }),
+      step.writeFile(
+        "src/invoice.ts",
+        `${INVOICE.map((line, index) => (index === 1 ? "  const net = lines.reduce(add, 0)" : line)).join("\n")}\n`,
+      ),
+      step.say("I rewrote the sum."),
+    ],
+    [step.say("#1: done")],
+  ],
+})
+
+/**
+ * A repository `api` under `root`, committed with the invoice, then changed by Claude: the invoice
+ * edited, a test file added. Its folder, resolved.
+ */
+const repoAt = (root: string) =>
+  Effect.gen(function* () {
+    const { repo } = yield* makeRepo(root, "api")
+    yield* commit(repo, { "src/invoice.ts": `${INVOICE.join("\n")}\n` })
+    yield* write(repo, {
+      "src/invoice.ts": `${INVOICE.map((line, index) => (index === 2 ? "  const cents = Math.round(net * (1 + vat))" : line)).join("\n")}\n`,
+      "src/invoice.test.ts": "test('total', () => {})\n",
+    })
+    return repo
+  }).pipe(Effect.provide(WorkspacePortsAt(root)))
+
+/** A note on lines `start` to `end` of `path`, quoting what the file holds. */
+const linesNote = (
+  id: string,
+  path: string,
+  start: number,
+  quote: ReadonlyArray<string>,
+  body = "Look again.",
+  before: ReadonlyArray<string> = [],
+) =>
+  new Annotation({
+    id,
+    anchor: new LinesAnchor({
+      path,
+      side: "new",
+      start,
+      end: start + quote.length - 1,
+      quote,
+      before,
+      after: [],
+    }),
+    body,
+    suggestion: null,
+    createdAt: 1,
+    updatedAt: 1,
+  })
+
+const fileNote = (id: string, path: string, body = "Split this file.") =>
+  new Annotation({
+    id,
+    anchor: new FileAnchor({ path }),
+    body,
+    suggestion: null,
+    createdAt: 1,
+    updatedAt: 1,
+  })
+
+/** The review of `session` against HEAD. */
+const reviewOf = (session: string) =>
+  Effect.flatMap(coreClient, (client) => client.ReadSessionReview({ session, base: "all" }))
+
+/** The review of `session` once `when` holds of it. */
+const reviewWhen = (session: string, when: (review: SessionReview) => boolean) =>
+  eventually(reviewOf(session), when)
+
+/** The first message of mine in the conversation of `session`. */
+const firstMessage = (session: string) =>
+  Effect.gen(function* () {
+    const client = yield* coreClient
+    const entry = yield* first(
+      client.WatchSession({ id: session }),
+      ({ event }) => event._tag === "UserMessage",
+    )
+    return entry.event._tag === "UserMessage" ? entry.event.text : ""
+  })
+
+/** Waits until the scripted Claude waits on `cue`. */
+const waitingOn = (cue: string) =>
+  Effect.gen(function* () {
+    const hub = yield* Scripted
+    while (!hub.waitedFor.includes(cue)) yield* Effect.sleep("5 millis")
+  })
+
+/** A test on a repository of its own, the app's home beside it. */
+const withRepo = <A, E, R>(test: (repo: string, home: string) => Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "daive-review-" }))
+    const repo = yield* repoAt(root)
+    return yield* test(repo, `${root}/home`)
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+describe("my review of a session", () => {
+  it.live("keeps notes as a draft, read back placed, and refuses what cannot be one", () =>
+    withRepo((repo, home) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const fs = yield* FileSystem.FileSystem
+        const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: `${repo}/src` })
+
+        const empty = yield* reviewOf(id)
+        assert.deepStrictEqual(empty.base, { used: "head", at: null, rewritten: false })
+        // From the top of the checkout, though the session works in a sub-folder.
+        assert.deepStrictEqual(empty.diff.files.map((file) => file.path).toSorted(), [
+          "src/invoice.test.ts",
+          "src/invoice.ts",
+        ])
+        assert.deepStrictEqual(empty.draft, { notes: [], summary: "" })
+
+        yield* client.SaveReviewNote({
+          session: id,
+          note: linesNote("note-0001", "src/invoice.ts", 3, [
+            "  const cents = Math.round(net * (1 + vat))",
+          ]),
+        })
+        yield* client.SaveReviewSummary({ session: id, text: "Keep the API." })
+        const saved = yield* reviewOf(id)
+        assert.strictEqual(saved.draft.summary, "Keep the API.")
+        assert.deepStrictEqual(
+          saved.draft.notes.map(({ note, place }) => [note.id, place]),
+          [["note-0001", { _tag: "Here", start: 3, end: 3, near: false }]],
+        )
+        // Written by note, again by its id.
+        yield* client.SaveReviewNote({
+          session: id,
+          note: linesNote("note-0001", "src/invoice.ts", 3, ["  gone()"], "Changed my mind."),
+        })
+        const again = yield* reviewOf(id)
+        assert.strictEqual(again.draft.notes.length, 1)
+        assert.strictEqual(again.draft.notes[0]?.note.body, "Changed my mind.")
+        assert.strictEqual(again.draft.notes[0]?.place._tag, "Gone")
+        yield* client.RemoveReviewNote({ session: id, note: "note-0001" })
+        assert.deepStrictEqual((yield* reviewOf(id)).draft.notes, [])
+
+        // A hundred notes at most.
+        for (let index = 0; index < 100; index++) {
+          yield* client.SaveReviewNote({
+            session: id,
+            note: fileNote(`many-${String(index).padStart(4, "0")}`, "src/invoice.ts"),
+          })
+        }
+        const tooMany = yield* Effect.flip(
+          client.SaveReviewNote({ session: id, note: fileNote("many-0100", "src/invoice.ts") }),
+        )
+        assert.strictEqual(keyOf(tooMany), "core.reviews.tooManyNotes")
+        yield* client.DiscardReview({ session: id })
+        assert.deepStrictEqual((yield* reviewOf(id)).draft, { notes: [], summary: "" })
+
+        // Nothing outside the checkout: a path that climbs, or a link that leads out.
+        const climbs = yield* Effect.flip(
+          client.SaveReviewNote({ session: id, note: fileNote("outside-1", "../x") }),
+        )
+        assert.strictEqual(keyOf(climbs), "core.reviews.outsideFolder")
+        const outside = yield* fs.makeTempDirectoryScoped({ prefix: "daive-outside-" })
+        yield* fs.writeFileString(`${outside}/secret.txt`, "secret\n")
+        yield* fs.symlink(`${outside}/secret.txt`, `${repo}/src/link.txt`)
+        const linked = yield* Effect.flip(
+          client.SaveReviewNote({ session: id, note: fileNote("outside-2", "src/link.txt") }),
+        )
+        assert.strictEqual(keyOf(linked), "core.reviews.outsideFolder")
+        // Its quote holds one line per line it names.
+        const mismatch = yield* Effect.flip(
+          client.SaveReviewNote({
+            session: id,
+            note: new Annotation({
+              ...linesNote("mismatch-1", "src/invoice.ts", 2, ["a"]),
+              anchor: new LinesAnchor({
+                path: "src/invoice.ts",
+                side: "new",
+                start: 2,
+                end: 4,
+                quote: ["a"],
+                before: [],
+                after: [],
+              }),
+            }),
+          }),
+        )
+        assert.strictEqual(keyOf(mismatch), "core.reviews.linesMismatch")
+        // A session Daive does not hold has no review.
+        const unknown = yield* Effect.flip(reviewOf("no-such-session"))
+        assert.strictEqual(keyOf(unknown), "core.sessions.unknown")
+        // Its file is the person's alone.
+        const mode = (yield* fs.stat(`${home}/reviews/${id}.json`)).mode & 0o777
+        assert.strictEqual(mode.toString(8), "600")
+      }).pipe(Effect.provide(TestApp({ home }))),
+    ),
+  )
+
+  it.live("sends one message that starts with its header, delivered then answered", () =>
+    withRepo((repo, home) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: repo })
+        const nothing = yield* Effect.flip(client.SendReview({ session: id, tree: null }))
+        assert.strictEqual(keyOf(nothing), "core.reviews.nothingToSend")
+
+        yield* client.SaveReviewNote({
+          session: id,
+          note: linesNote("send-0002", "src/invoice.ts", 3, [
+            "  const cents = Math.round(net * (1 + vat))",
+          ]),
+        })
+        yield* client.SaveReviewNote({ session: id, note: fileNote("send-0001", "src/invoice.ts") })
+        yield* client.SaveReviewNote({
+          session: id,
+          note: fileNote("send-0003", "src/invoice.test.ts", "Test the rounding."),
+        })
+        const round = yield* client.SendReview({ session: id, tree: null })
+        assert.strictEqual(round.number, 1)
+        assert.match(round.id, /^rv_[0-9a-z]{10}$/)
+        // In the order of the list of files (the changed, then the new), a whole file first.
+        assert.deepStrictEqual(
+          round.notes.map((one) => [one.n, one.note.id]),
+          [
+            [1, "send-0001"],
+            [2, "send-0002"],
+            [3, "send-0003"],
+          ],
+        )
+
+        const message = yield* firstMessage(id)
+        assert.deepStrictEqual(reviewHeaderOf(message), {
+          id: round.id,
+          round: 1,
+          notes: 3,
+          files: 2,
+        })
+        assert.include(message, "  const cents = Math.round(net * (1 + vat))")
+
+        const answered = yield* reviewWhen(
+          id,
+          (review) => review.rounds[0]?.round.answeredAt !== null,
+        )
+        const [kept] = answered.rounds
+        assert.strictEqual(kept?.delivery, "delivered")
+        assert.isNotNull(kept?.round.deliveredAt)
+        assert.deepStrictEqual(answered.draft, { notes: [], summary: "" })
+        // Every note of a delivered round is placed on the file of today.
+        assert.deepStrictEqual(Object.keys(kept?.now ?? {}).toSorted(), ["1", "2", "3"])
+        const restored = yield* Effect.flip(
+          client.RestoreReviewRound({ session: id, round: round.id }),
+        )
+        assert.strictEqual(keyOf(restored), "core.reviews.roundDelivered")
+      }).pipe(Effect.provide(TestApp({ home }))),
+    ),
+  )
+
+  it.live("waits in the queue during a turn; stopped, it is lost and gives its notes back", () =>
+    withRepo((repo, home) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: repo })
+        yield* client.SendToSession({ id, text: "hang" })
+        yield* waitingOn("hang")
+        yield* client.SaveReviewNote({ session: id, note: fileNote("queued-01", "src/invoice.ts") })
+        const round = yield* client.SendReview({ session: id, tree: null })
+        const queued = yield* reviewOf(id)
+        assert.strictEqual(queued.rounds[0]?.delivery, "queued")
+        const busy = yield* Effect.flip(client.RestoreReviewRound({ session: id, round: round.id }))
+        assert.strictEqual(keyOf(busy), "core.reviews.roundQueued")
+
+        // Stop drops what waited: the review never reached Claude.
+        yield* client.InterruptSession({ id })
+        const lost = yield* reviewWhen(id, (review) => review.rounds[0]?.delivery === "lost")
+        assert.strictEqual(lost.rounds[0]?.delivery, "lost")
+        assert.deepStrictEqual(lost.draft.notes, [])
+
+        yield* client.RestoreReviewRound({ session: id, round: round.id })
+        const back = yield* reviewOf(id)
+        assert.deepStrictEqual(
+          back.draft.notes.map(({ note }) => note.id),
+          ["queued-01"],
+        )
+        assert.isNotNull(back.rounds[0]?.round.restoredAt)
+      }).pipe(Effect.provide(TestApp({ home }))),
+    ),
+  )
+
+  it.live("places a queued review on what Claude finds when it reads it", () =>
+    withRepo((repo, home) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const hub = yield* Scripted
+        const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: repo })
+        yield* client.SendToSession({ id, text: "/conversation reviewWaits" })
+        yield* waitingOn(WRITE_NOW)
+        yield* client.SaveReviewNote({
+          session: id,
+          note: linesNote("follow-01", "src/invoice.ts", 2, ["  const net = sum(lines)"], "Sum.", [
+            INVOICE[0] ?? "",
+          ]),
+        })
+        yield* client.SendReview({ session: id, tree: null })
+        // The turn under way rewrites the lines before Claude reads the review.
+        yield* hub.happen(WRITE_NOW)
+        const delivered = yield* reviewWhen(
+          id,
+          (review) => review.rounds[0]?.round.answeredAt !== null,
+        )
+        const [kept] = delivered.rounds
+        const from = kept?.round.notes[0]?.from
+        assert.strictEqual(from?._tag, "Lines")
+        assert.deepStrictEqual(from?._tag === "Lines" ? from.quote : [], [
+          "  const net = lines.reduce(add, 0)",
+        ])
+        // What the turn before it wrote is no answer: the lines are as Claude found them.
+        assert.deepStrictEqual(kept?.now["1"]?.place, {
+          _tag: "Here",
+          start: 2,
+          end: 2,
+          near: false,
+        })
+      }).pipe(Effect.provide(TestApp({ home, conversations: [REVIEW_WAITS] }))),
+    ),
+  )
+
+  it.live("keeps its draft and its rounds, delivered and answered, across a restart", () =>
+    withRepo((repo, home) =>
+      Effect.gen(function* () {
+        const daive = TestApp({ home })
+        const { id, round } = yield* Effect.gen(function* () {
+          const client = yield* coreClient
+          const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: repo })
+          yield* client.SaveReviewNote({
+            session: id,
+            note: fileNote("restart-1", "src/invoice.ts"),
+          })
+          const round = yield* client.SendReview({ session: id, tree: null })
+          yield* reviewWhen(id, (review) => review.rounds[0]?.round.answeredAt !== null)
+          yield* client.SaveReviewNote({
+            session: id,
+            note: fileNote("restart-2", "src/invoice.test.ts"),
+          })
+          return { id, round }
+        }).pipe(Effect.provide(daive), Effect.scoped)
+
+        yield* Effect.gen(function* () {
+          const review = yield* reviewOf(id)
+          assert.deepStrictEqual(
+            review.draft.notes.map(({ note }) => note.id),
+            ["restart-2"],
+          )
+          const [kept] = review.rounds
+          assert.strictEqual(kept?.round.id, round.id)
+          assert.strictEqual(kept?.delivery, "delivered")
+          assert.isNotNull(kept?.round.answeredAt)
+          // The conversation still opens on the review's message.
+          const client = yield* coreClient
+          const said = yield* client.WatchSession({ id }).pipe(Stream.take(1), Stream.runCollect)
+          const [entry] = [...said]
+          assert.strictEqual(
+            entry?.event._tag === "UserMessage" ? reviewHeaderOf(entry.event.text)?.id : null,
+            round.id,
+          )
+        }).pipe(Effect.provide(daive), Effect.scoped)
+      }),
+    ),
+  )
+})

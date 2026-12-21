@@ -1,0 +1,19 @@
+import { ReviewRpcs } from "@daive/sdk/contracts"
+import { Effect } from "effect"
+import { Reviews } from "../application/Reviews.ts"
+
+/** `ReviewRpcs`: each handler hands over to its service. */
+export const ReviewHandlers = ReviewRpcs.toLayer(
+  Effect.gen(function* () {
+    const reviews = yield* Reviews
+    return ReviewRpcs.of({
+      ReadSessionReview: ({ session, base }) => reviews.read(session, base),
+      SaveReviewNote: ({ session, note }) => reviews.saveNote(session, note),
+      RemoveReviewNote: ({ session, note }) => reviews.removeNote(session, note),
+      SaveReviewSummary: ({ session, text }) => reviews.saveSummary(session, text),
+      DiscardReview: ({ session }) => reviews.discard(session),
+      SendReview: ({ session, tree }) => reviews.send(session, tree),
+      RestoreReviewRound: ({ session, round }) => reviews.restore(session, round),
+    })
+  }),
+)

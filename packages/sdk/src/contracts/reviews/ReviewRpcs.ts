@@ -1,0 +1,44 @@
+import { Schema } from "effect"
+import { Rpc, RpcGroup } from "effect/rpc"
+import { Refused } from "../values/Refused.ts"
+import { Annotation, NoteId } from "./Annotation.ts"
+import { REVIEW_SUMMARY_LIMIT, ReviewBase, ReviewRound, SessionReview, TreeId } from "./Review.ts"
+
+const session = Schema.String
+
+/**
+ * My review of what Claude changed in a session (`reviews/` of the core): notes on lines and files,
+ * kept on the server as a draft, sent to the session in one message. Every one refuses with
+ * `Refused`. `ReadSessionReview` is no `List…`: from step 2 on, it writes a snapshot in Daive's own
+ * store (never in the repository).
+ */
+export class ReviewRpcs extends RpcGroup.make(
+  Rpc.make("ReadSessionReview", {
+    payload: { session, base: ReviewBase },
+    success: SessionReview,
+    error: Refused,
+  }),
+  /** Writes one note, new or not (by its id). */
+  Rpc.make("SaveReviewNote", { payload: { session, note: Annotation }, error: Refused }),
+  Rpc.make("RemoveReviewNote", { payload: { session, note: NoteId }, error: Refused }),
+  Rpc.make("SaveReviewSummary", {
+    payload: { session, text: Schema.String.check(Schema.isMaxLength(REVIEW_SUMMARY_LIMIT)) },
+    error: Refused,
+  }),
+  /** Drops every note of the draft, and its summary. */
+  Rpc.make("DiscardReview", { payload: { session }, error: Refused }),
+  /**
+   * Sends the draft to the session in one message: it starts a turn, or waits for the one under
+   * way. `tree`: what the page showed (step 2), marked as seen.
+   */
+  Rpc.make("SendReview", {
+    payload: { session, tree: Schema.NullOr(TreeId) },
+    success: ReviewRound,
+    error: Refused,
+  }),
+  /** Puts the notes of a round that was never delivered back in the draft. */
+  Rpc.make("RestoreReviewRound", {
+    payload: { session, round: Schema.String },
+    error: Refused,
+  }),
+) {}

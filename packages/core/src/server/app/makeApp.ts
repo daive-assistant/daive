@@ -26,6 +26,7 @@ import {
   Redactor,
 } from "../platform/index.ts"
 import { type Plugins, PluginsLive } from "../plugins/index.ts"
+import { type ReviewStore, type Reviews, ReviewsLive } from "../reviews/index.ts"
 import {
   type Launcher,
   type RunLog,
@@ -163,6 +164,8 @@ export type CoreServices =
   | TriggerEngine
   | Attention
   | Work
+  | Reviews
+  | ReviewStore
 
 export interface MakeAppOptions<E1, E2> {
   readonly home: Layer.Layer<Home, E1, PlatformServices>
@@ -271,6 +274,8 @@ export const makeApp = <E1, E2>(
       ),
     ),
     Layer.provideMerge(CatalogLive.pipe(Layer.provideMerge(CatalogSourcesLive))),
+    // My reviews of the sessions read them whole, and git.
+    Layer.provideMerge(ReviewsLive),
     Layer.provideMerge(
       FillBusyCheckouts(busy).pipe(
         Layer.provideMerge(SessionsLive),

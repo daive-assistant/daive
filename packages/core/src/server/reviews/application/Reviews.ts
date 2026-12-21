@@ -1,0 +1,482 @@
+import { sep } from "node:path"
+import {
+  type Annotation,
+  type CheckoutDiff,
+  linesOfText,
+  numberNotes,
+  REVIEW_LENGTH_LIMIT,
+  REVIEW_NOTES_LIMIT,
+  Refused,
+  type ReviewBase,
+  type ReviewDelivery,
+  type ReviewNote,
+  ReviewRound,
+  ReviewsMessages,
+  reviewHeaderLine,
+  reviewMessageOf,
+  type Session,
+  type SessionReview,
+  type Text,
+} from "@daive/sdk/contracts"
+import { Clock, Context, Effect, FileSystem, Layer, Semaphore, Stream } from "effect"
+import { HeldSessions } from "../../sessions/index.ts"
+import { GitReads } from "../../workspaces/index.ts"
+import { type FileRead, fromOf, isPlainRelative, placeOf, refusalOfNote } from "../domain/notes.ts"
+import {
+  nextRoundNumber,
+  type ReviewFile,
+  roundIdOf,
+  withNote,
+  withoutNote,
+  withRound,
+  withRoundChanged,
+} from "../domain/reviewFile.ts"
+import { ReviewStore } from "./ReviewStore.ts"
+
+/** A file of the checkout is read whole up to 1 MiB, and one read looks at 100 files at most. */
+const FILE_BYTES = 1024 * 1024
+const FILES_READ = 100
+
+/** The header of a round, as its message starts. */
+const headerOf = (round: ReviewRound): string =>
+  reviewHeaderLine({
+    id: round.id,
+    round: round.number,
+    notes: round.notes.length,
+    files: new Set(
+      round.notes.flatMap((one) =>
+        one.note.anchor._tag === "Block" ? [] : [one.note.anchor.path],
+      ),
+    ).size,
+  })
+
+/** Whether a message sent to `session` now starts a turn at once, rather than waiting in its queue. */
+const startsAtOnce = (session: Session): boolean =>
+  session.status !== "running" &&
+  session.status !== "waiting" &&
+  session.queued.length === 0 &&
+  (session.awaitsPlace ?? null) === null
+
+const refused = (message: Text) => new Refused({ message })
+
+/**
+ * My review of what Claude changed in a session: notes kept as a draft on the server, placed on
+ * the file of today, sent in one message (`reviewMessageOf`), and what became of each round I sent.
+ * A fiber reads the sessions' events: a round's message entering the conversation marks it
+ * delivered, and the end of the turn after it marks it answered.
+ */
+export class Reviews extends Context.Service<
+  Reviews,
+  {
+    readonly read: (session: string, base: ReviewBase) => Effect.Effect<SessionReview, Refused>
+    readonly saveNote: (session: string, note: Annotation) => Effect.Effect<void, Refused>
+    readonly removeNote: (session: string, note: string) => Effect.Effect<void, Refused>
+    readonly saveSummary: (session: string, text: string) => Effect.Effect<void, Refused>
+    readonly discard: (session: string) => Effect.Effect<void, Refused>
+    readonly send: (session: string, tree: string | null) => Effect.Effect<ReviewRound, Refused>
+    readonly restore: (session: string, round: string) => Effect.Effect<void, Refused>
+  }
+>()("@daive/core/server/reviews/Reviews") {
+  static readonly layer = Layer.effect(
+    Reviews,
+    Effect.gen(function* () {
+      const sessions = yield* HeldSessions
+      const git = yield* GitReads
+      const store = yield* ReviewStore
+      const fs = yield* FileSystem.FileSystem
+
+      /** The rounds whose sending is under way: they are `queued` until it ends. */
+      const sending = new Set<string>()
+      /**
+       * The rounds sent while their session did nothing: they entered the conversation at once,
+       * and what Claude found then is what they were placed on. One sent while a turn worked is
+       * placed again when it enters (what Claude changed before reading it is no answer).
+       */
+      const atOnce = new Set<string>()
+      const locks = new Map<string, Semaphore.Semaphore>()
+      const lockOf = (session: string) => {
+        const known = locks.get(session)
+        if (known !== undefined) return known
+        const made = Semaphore.makeUnsafe(1)
+        locks.set(session, made)
+        return made
+      }
+
+      /** The checkout the session works in: its top, where git's paths start from. */
+      const rootOf = (session: Session) =>
+        Effect.gen(function* () {
+          const root = yield* git.root(session.worktree?.path ?? session.cwd)
+          if (root === null) return yield* refused(ReviewsMessages.text("notRepository"))
+          return root
+        })
+
+      /** Reads files of the checkout at `root`, each once, 100 at most, never outside it. */
+      const readerOf = (root: string) =>
+        Effect.gen(function* () {
+          const realRoot = yield* fs.realPath(root).pipe(Effect.orElseSucceed(() => root))
+          const inside = (real: string) => real === realRoot || real.startsWith(`${realRoot}${sep}`)
+          const known = new Map<string, FileRead>()
+          const unread = (key: "tooLarge" | "unreadable" | "outside" | "tooMany"): FileRead => ({
+            _tag: "Unread",
+            reason: ReviewsMessages.text(`unread.${key}`),
+          })
+          const readFresh = (path: string): Effect.Effect<FileRead> =>
+            Effect.gen(function* () {
+              if (!isPlainRelative(path)) return unread("outside")
+              if (known.size >= FILES_READ) return unread("tooMany")
+              const absolute = `${root}/${path}`
+              const info = yield* Effect.result(fs.stat(absolute))
+              if (info._tag === "Failure") {
+                return info.failure.reason._tag === "NotFound"
+                  ? { _tag: "Missing" as const }
+                  : unread("unreadable")
+              }
+              const real = yield* Effect.option(fs.realPath(absolute))
+              if (real._tag === "None") return unread("unreadable")
+              if (!inside(real.value)) return unread("outside")
+              if (info.success.type !== "File") return unread("unreadable")
+              if (Number(info.success.size) > FILE_BYTES) return unread("tooLarge")
+              const text = yield* Effect.option(fs.readFileString(absolute))
+              return text._tag === "None"
+                ? unread("unreadable")
+                : { _tag: "Lines" as const, lines: linesOfText(text.value) }
+            })
+          return (path: string): Effect.Effect<FileRead> =>
+            Effect.gen(function* () {
+              const cached = known.get(path)
+              if (cached !== undefined) return cached
+              const read = yield* readFresh(path)
+              known.set(path, read)
+              return read
+            })
+        })
+
+      /** Whether a path names a place inside the checkout, a file to come or gone included. */
+      const insideCheckout = (root: string, path: string) =>
+        Effect.gen(function* () {
+          if (!isPlainRelative(path)) return false
+          const realRoot = yield* fs.realPath(root).pipe(Effect.orElseSucceed(() => root))
+          // The closest existing folder of the path (or the path itself) decides.
+          const parts = path.split("/")
+          for (let length = parts.length; length >= 0; length--) {
+            const at = [root, ...parts.slice(0, length)].join("/")
+            const real = yield* Effect.option(fs.realPath(at))
+            if (real._tag === "Some") {
+              return real.value === realRoot || real.value.startsWith(`${realRoot}${sep}`)
+            }
+          }
+          return false
+        })
+
+      /** How far a round got, from its file and what the session holds now. */
+      const deliveryOf = (round: ReviewRound, session: Session): ReviewDelivery => {
+        if (round.deliveredAt !== null) return "delivered"
+        if (sending.has(round.id)) return "queued"
+        const header = headerOf(round)
+        return session.queued.some((message) => message.text.includes(header)) ? "queued" : "lost"
+      }
+
+      const held = (id: string) => sessions.get(id)
+
+      const fileOf = (id: string) =>
+        Effect.gen(function* () {
+          yield* held(id)
+          return yield* store.fileOf(id)
+        })
+
+      /** The draft's notes placed on the files of today, and the files' order the page shows. */
+      const placed = (
+        notes: ReadonlyArray<Annotation>,
+        read: (path: string) => Effect.Effect<FileRead>,
+      ) =>
+        Effect.forEach(notes, (note) =>
+          Effect.gen(function* () {
+            const file: FileRead =
+              note.anchor._tag === "Block" ? { _tag: "Missing" } : yield* read(note.anchor.path)
+            return { note, place: placeOf(note.anchor, file), file }
+          }),
+        )
+
+      const read = Effect.fn("reviews.Reviews.read")(function* (id: string, _base: ReviewBase) {
+        const session = yield* held(id)
+        const root = yield* rootOf(session)
+        const diff: CheckoutDiff = yield* git.diff(root, {})
+        const content = yield* (yield* store.fileOf(id)).read
+        const reader = yield* readerOf(root)
+        const draft = yield* placed(content.draft.notes, reader)
+        const rounds = yield* Effect.forEach(content.rounds.toReversed(), (round) =>
+          Effect.gen(function* () {
+            const delivery = deliveryOf(round, session)
+            const now: Record<string, { place: ReturnType<typeof placeOf>; fileChanged: null }> = {}
+            if (delivery === "delivered") {
+              for (const one of round.notes) {
+                if (one.settled !== null) continue
+                const anchor = one.from
+                const place =
+                  anchor === null
+                    ? ({ _tag: "Gone" } as const)
+                    : placeOf(
+                        anchor,
+                        anchor._tag === "Block" ? { _tag: "Missing" } : yield* reader(anchor.path),
+                      )
+                now[String(one.n)] = { place, fileChanged: null }
+              }
+            }
+            return { round, delivery, now }
+          }),
+        )
+        return {
+          base: { used: "head" as const, at: null, rewritten: false },
+          tree: null,
+          skipped: 0,
+          diff,
+          draft: {
+            notes: draft.map(({ note, place }) => ({ note, place })),
+            summary: content.draft.summary,
+          },
+          rounds,
+        }
+      })
+
+      const saveNote = Effect.fn("reviews.Reviews.saveNote")(function* (
+        id: string,
+        note: Annotation,
+      ) {
+        const session = yield* held(id)
+        const refusal = refusalOfNote(note)
+        if (refusal !== null) return yield* refused(refusal)
+        const root = yield* rootOf(session)
+        if (note.anchor._tag !== "Block" && !(yield* insideCheckout(root, note.anchor.path))) {
+          return yield* refused(ReviewsMessages.text("outsideFolder"))
+        }
+        const file = yield* store.fileOf(id)
+        yield* lockOf(id).withPermits(1)(
+          Effect.gen(function* () {
+            const { draft } = yield* file.read
+            const isNew = !draft.notes.some((one) => one.id === note.id)
+            if (isNew && draft.notes.length >= REVIEW_NOTES_LIMIT) {
+              return yield* refused(
+                ReviewsMessages.text("tooManyNotes", { count: draft.notes.length + 1 }),
+              )
+            }
+            yield* file.update((content) => withNote(content, note))
+          }),
+        )
+      })
+
+      const changeDraft = (id: string, change: (content: ReviewFile) => ReviewFile) =>
+        Effect.gen(function* () {
+          const file = yield* fileOf(id)
+          yield* lockOf(id).withPermits(1)(file.update(change))
+        })
+
+      const send = Effect.fn("reviews.Reviews.send")(function* (id: string, _tree: string | null) {
+        return yield* lockOf(id).withPermits(1)(
+          Effect.gen(function* () {
+            const session = yield* held(id)
+            const file = yield* store.fileOf(id)
+            const content = yield* file.read
+            const { notes, summary } = content.draft
+            if (notes.length === 0 && summary.trim() === "") {
+              return yield* refused(ReviewsMessages.text("nothingToSend"))
+            }
+            if (notes.length > REVIEW_NOTES_LIMIT) {
+              return yield* refused(ReviewsMessages.text("tooManyNotes", { count: notes.length }))
+            }
+            const root = yield* rootOf(session)
+            const diff = yield* git.diff(root, {})
+            const reader = yield* readerOf(root)
+            const places = yield* placed(notes, reader)
+            const numbered = numberNotes(
+              places,
+              diff.files.map((one) => one.path),
+            )
+            const bytes = crypto.getRandomValues(new Uint8Array(10))
+            const roundId = roundIdOf(bytes)
+            const number = nextRoundNumber(content)
+            const text = reviewMessageOf({ id: roundId, round: number, summary, notes: numbered })
+            if (text.length > REVIEW_LENGTH_LIMIT) {
+              return yield* refused(ReviewsMessages.text("tooLong", { length: text.length }))
+            }
+            const sentAt = yield* Clock.currentTimeMillis
+            const round = new ReviewRound({
+              id: roundId,
+              number,
+              kind: "changes",
+              summary,
+              notes: numbered.map(
+                (one): ReviewNote => ({
+                  n: one.n,
+                  note: one.note,
+                  from: fromOf(one.note.anchor, one.place, one.file),
+                  claim: null,
+                  settled: null,
+                }),
+              ),
+              sentAt,
+              deliveredAt: null,
+              answeredAt: null,
+              restoredAt: null,
+              tree: null,
+              plan: null,
+            })
+            if (startsAtOnce(session)) atOnce.add(roundId)
+            sending.add(roundId)
+            // One write: the round, the draft emptied. Should the session refuse it, the round
+            // stays, lost, and a click puts its notes back in the draft.
+            yield* file.update((before) => ({
+              ...withRound(before, round),
+              draft: { notes: [], summary: "" },
+            }))
+            yield* sessions
+              .send(id, text, { by: "me" })
+              .pipe(Effect.ensuring(Effect.sync(() => sending.delete(roundId))))
+            return round
+          }),
+        )
+      })
+
+      const restore = Effect.fn("reviews.Reviews.restore")(function* (id: string, roundId: string) {
+        const session = yield* held(id)
+        const file = yield* store.fileOf(id)
+        yield* lockOf(id).withPermits(1)(
+          Effect.gen(function* () {
+            const content = yield* file.read
+            const round = content.rounds.find((one) => one.id === roundId)
+            if (round === undefined) return yield* refused(ReviewsMessages.text("roundUnknown"))
+            const delivery = deliveryOf(round, session)
+            if (delivery === "delivered") {
+              return yield* refused(ReviewsMessages.text("roundDelivered"))
+            }
+            if (delivery === "queued") return yield* refused(ReviewsMessages.text("roundQueued"))
+            if (round.restoredAt !== null) return
+            const at = yield* Clock.currentTimeMillis
+            yield* file.update((before) => {
+              const kept = new Set(before.draft.notes.map((note) => note.id))
+              const back = round.notes.map((one) => one.note).filter((note) => !kept.has(note.id))
+              const restored = withRoundChanged(
+                before,
+                roundId,
+                (one) => new ReviewRound({ ...one, restoredAt: at }),
+              )
+              return {
+                ...restored,
+                draft: {
+                  notes: [...before.draft.notes, ...back],
+                  summary: before.draft.summary === "" ? round.summary : before.draft.summary,
+                },
+              }
+            })
+          }),
+        )
+      })
+
+      /** A message of mine entered the conversation of `id`: the round it is, if one, is delivered. */
+      const delivered = (id: string, text: string, at: number) =>
+        Effect.gen(function* () {
+          if (!text.includes("<review id=") || !(yield* store.has(id))) return
+          const file = yield* store.fileOf(id)
+          const content = yield* file.read
+          const round = content.rounds.find(
+            (one) => one.deliveredAt === null && text.includes(headerOf(one)),
+          )
+          if (round === undefined) return
+          // Placed again on what Claude finds now, when it waited behind a turn.
+          let notes = round.notes
+          if (!atOnce.has(round.id)) {
+            const session = yield* Effect.option(held(id))
+            const root =
+              session._tag === "None" ? null : yield* Effect.option(rootOf(session.value))
+            if (root !== null && root._tag === "Some") {
+              const reader = yield* readerOf(root.value)
+              notes = yield* Effect.forEach(round.notes, (one) =>
+                Effect.gen(function* () {
+                  const anchor = one.note.anchor
+                  const read: FileRead =
+                    anchor._tag === "Block" ? { _tag: "Missing" } : yield* reader(anchor.path)
+                  return { ...one, from: fromOf(anchor, placeOf(anchor, read), read) }
+                }),
+              )
+            }
+          }
+          atOnce.delete(round.id)
+          yield* lockOf(id).withPermits(1)(
+            file.update((before) =>
+              withRoundChanged(
+                before,
+                round.id,
+                (one) => new ReviewRound({ ...one, notes, deliveredAt: at }),
+              ),
+            ),
+          )
+        })
+
+      /** A turn of `id` ended: the last round delivered before it and not answered yet is answered. */
+      const answered = (id: string, at: number) =>
+        Effect.gen(function* () {
+          if (!(yield* store.has(id))) return
+          const file = yield* store.fileOf(id)
+          const content = yield* file.read
+          const round = content.rounds.findLast(
+            (one) => one.deliveredAt !== null && one.answeredAt === null && one.deliveredAt <= at,
+          )
+          if (round === undefined) return
+          yield* lockOf(id).withPermits(1)(
+            file.update((before) =>
+              withRoundChanged(
+                before,
+                round.id,
+                (one) => new ReviewRound({ ...one, answeredAt: one.answeredAt ?? at }),
+              ),
+            ),
+          )
+        })
+
+      yield* Effect.forkScoped(
+        Stream.runForEach(sessions.events, ({ sessionId, entry }) => {
+          // A conversation rebuilt from Claude Code's transcript tells nothing new.
+          if (entry.rebuilt === true) return Effect.void
+          const { event } = entry
+          const handled =
+            event._tag === "UserMessage"
+              ? delivered(sessionId, event.text, entry.at)
+              : event._tag === "TurnFinished"
+                ? answered(sessionId, entry.at)
+                : Effect.void
+          return handled.pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("A review could not follow its session", cause),
+            ),
+          )
+        }),
+      )
+
+      // The files of sessions long gone go.
+      yield* Effect.forkScoped(
+        Effect.gen(function* () {
+          const all = yield* sessions.list
+          yield* store.sweep(new Set(all.map((one) => one.id)))
+        }).pipe(Effect.ignore),
+      )
+
+      return Reviews.of({
+        read,
+        saveNote,
+        removeNote: Effect.fn("reviews.Reviews.removeNote")(function* (id: string, note: string) {
+          yield* changeDraft(id, (content) => withoutNote(content, note))
+        }),
+        saveSummary: Effect.fn("reviews.Reviews.saveSummary")(function* (id: string, text: string) {
+          yield* changeDraft(id, (content) => ({
+            ...content,
+            draft: { ...content.draft, summary: text },
+          }))
+        }),
+        discard: Effect.fn("reviews.Reviews.discard")(function* (id: string) {
+          yield* changeDraft(id, (content) => ({ ...content, draft: { notes: [], summary: "" } }))
+        }),
+        send,
+        restore,
+      })
+    }),
+  )
+}
