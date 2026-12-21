@@ -211,6 +211,15 @@ export const ClaudeCodeSdk = {
                 })
                 return modeInEffectOf(answer, asked)
               }),
+            // The definition Claude Code runs under each name: Daive's, or one of the same name.
+            agents: Effect.tryPromise({
+              try: () => claude.supportedAgents(),
+              catch: claudeCodeErrorOf,
+            }).pipe(
+              Effect.map((agents) =>
+                agents.map(({ name, description }) => ({ name, description })),
+              ),
+            ),
           } satisfies Conversation)
         }),
         pastSessions: Effect.fn("sessions.ClaudeCode.pastSessions")((limit) =>

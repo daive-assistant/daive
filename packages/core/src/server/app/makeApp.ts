@@ -110,7 +110,11 @@ import { ScheduleAlarmsLive } from "./ScheduleAlarmsLive.ts"
 import { SessionEventsOfCore } from "./SessionEventsOfCore.ts"
 import { SessionNoticesLive } from "./SessionNoticesLive.ts"
 import { SessionSleepTool } from "./SessionSleepTool.ts"
-import { SessionSubagentsLive } from "./SessionSubagentsLive.ts"
+import {
+  SessionSubagentsDoor,
+  SessionSubagentsHolder,
+  SessionSubagentsLive,
+} from "./SessionSubagentsLive.ts"
 import { JournalCursorLive, SessionWakesLive } from "./SessionWakesLive.ts"
 import { FillWriteNotes, WriteNotesHolder, WriteNotesLive } from "./WriteNotes.ts"
 
@@ -242,6 +246,7 @@ export const makeApp = <E1, E2>(
   const busy = new BusyCheckoutsHolder()
   const writes = new WriteNotesHolder()
   const alone = new AloneStillHolder()
+  const subagents = new SessionSubagentsHolder()
   // The clock opens last, once every owner of an alarm has set it again.
   const Services = ClockStart.pipe(
     // The sleeps' alarms are set again once the plugins declared their kinds of event; the alarms
@@ -269,7 +274,7 @@ export const makeApp = <E1, E2>(
     Layer.provideMerge(AttentionLive.pipe(Layer.provide(AttentionInputsLive))),
     // The tree of the work reads the sessions and the runs; the subagents of a session, the
     // catalog, the planner, the runs and the workspaces.
-    Layer.provideMerge(Layer.merge(WorkLive, SessionSubagentsLive)),
+    Layer.provideMerge(Layer.merge(WorkLive, SessionSubagentsLive(subagents))),
     Layer.provideMerge(
       FillAloneStill(alone).pipe(
         Layer.provideMerge(TriggersLive),
@@ -302,6 +307,7 @@ export const makeApp = <E1, E2>(
             WriteNotesLive(writes, options.plugins),
             JournalCursorLive,
             FirstTurnLive,
+            SessionSubagentsDoor(subagents),
           ),
         ),
         // A session's first turn takes the start of its changes, for the review.

@@ -467,6 +467,13 @@ describe("permissionResultOf", () => {
     })
   })
 
+  it("lets a subagent's call go on with the input Daive rendered", () => {
+    assert.deepStrictEqual(
+      permissionResultOf({ _tag: "AllowWith", input: { prompt: "<daive-agent>" } }, input),
+      { behavior: "allow", updatedInput: { prompt: "<daive-agent>" } },
+    )
+  })
+
   it("gives the answers to its questions in the call's input", () => {
     assert.deepStrictEqual(
       permissionResultOf(new Answer({ answers: { "Which one?": "The first" } }), { questions: [] }),
@@ -745,5 +752,107 @@ describe("optionsOf", () => {
       ["/repo/plugins/hello/src/server/x.ts", "tu1"],
       ["/repo/README.md", "tu2"],
     ])
+  })
+
+  describe("my actions as subagents", () => {
+    const look = { label: "Rebase", description: "Rebases. Mark.", model: "opus", maxTurns: 40 }
+    const gated = (gate: ConversationRequest["gate"]): ConversationRequest => ({
+      ...request(),
+      subagents: [{ key: "rebase", look }],
+      gate,
+    })
+    const call = (agent?: string) => ({
+      hook_event_name: "PreToolUse" as const,
+      session_id: "s1",
+      transcript_path: "/tmp/t.jsonl",
+      cwd: "/repo",
+      tool_name: "Agent",
+      tool_input: { subagent_type: "rebase", prompt: "Rebase it." },
+      tool_use_id: "tu1",
+      ...(agent === undefined ? {} : { agent_id: agent }),
+    })
+    const signal = new AbortController().signal
+
+    it("gives each definition neither a mode nor tools, and never the Agent tool", () => {
+      assert.notProperty(optionsOf(request(), {}, closing, serve), "agents")
+      const options = optionsOf(
+        gated(() => Effect.succeed({ _tag: "NotOurs" })),
+        {},
+        closing,
+        serve,
+      )
+      const rebase = options.agents?.rebase
+      assert.isDefined(rebase)
+      assert.notProperty(rebase, "permissionMode")
+      assert.notProperty(rebase, "tools")
+      assert.deepStrictEqual(rebase?.disallowedTools, ["Agent"])
+      assert.deepStrictEqual(
+        [rebase?.description, rebase?.model, rebase?.maxTurns],
+        ["Rebases. Mark.", "opus", 40],
+      )
+      assert.include(rebase?.prompt ?? "", '"Rebase"')
+    })
+
+    it("gates every call of Agent with a hook that blocks when it fails, only with subagents", async () => {
+      assert.notProperty(optionsOf({ ...request(), subagents: [] }, {}, closing, serve), "hooks")
+      const seen: Array<unknown> = []
+      const options = optionsOf(
+        gated((given) =>
+          Effect.sync(() => {
+            seen.push(given)
+            return { _tag: "Allow", input: { ...given.input, prompt: "<daive-agent>" } } as const
+          }),
+        ),
+        {},
+        closing,
+        serve,
+      )
+      const [matcher] = options.hooks?.PreToolUse ?? []
+      assert.deepStrictEqual(
+        [matcher?.matcher, matcher?.onFailure, matcher?.timeout],
+        ["Agent", "block", 30],
+      )
+      const [hook] = matcher?.hooks ?? []
+      if (hook === undefined) return assert.fail("no hook")
+      assert.deepStrictEqual(await hook(call("a1"), "tu1", { signal }), {
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "allow",
+          updatedInput: { subagent_type: "rebase", prompt: "<daive-agent>" },
+        },
+      })
+      assert.deepStrictEqual(seen, [
+        {
+          toolUse: "tu1",
+          fromSubagent: true,
+          input: { subagent_type: "rebase", prompt: "Rebase it." },
+        },
+      ])
+    })
+
+    it("denies the call when the gate dies, asks or lets Claude Code decide as it says", async () => {
+      const hookOf = (gate: ConversationRequest["gate"]) => {
+        const [matcher] = optionsOf(gated(gate), {}, closing, serve).hooks?.PreToolUse ?? []
+        const [hook] = matcher?.hooks ?? []
+        if (hook === undefined) throw new Error("no hook")
+        return hook
+      }
+      assert.deepStrictEqual(await hookOf(() => Effect.die("boom"))(call(), "tu1", { signal }), {
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason:
+            "Daive could not prepare this agent, so nothing was started. Try again later.",
+        },
+      })
+      assert.deepStrictEqual(
+        await hookOf(() => Effect.succeed({ _tag: "Ask" }))(call(), "tu1", { signal }),
+        { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask" } },
+      )
+      assert.deepStrictEqual(
+        await hookOf(() => Effect.succeed({ _tag: "NotOurs" }))(call(), "tu1", { signal }),
+        {},
+      )
+    })
   })
 })

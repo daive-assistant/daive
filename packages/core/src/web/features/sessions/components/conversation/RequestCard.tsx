@@ -82,12 +82,13 @@ import { OperationPreviewView } from "../OperationPreviewView.tsx"
 import { LiveCommandCard, useEndWords, useLiveCommand, useSessionCommands } from "./Commands.tsx"
 import { ConversationSession } from "./folds.tsx"
 import { useSessionActions } from "./SessionActions.tsx"
+import { SubagentCard, SubagentResolved } from "./SubagentCard.tsx"
 
 /** Answers a request; gives back why it failed, if it did. */
 export type OnAnswer = (decision: PermissionDecision) => Promise<Text | null>
 
 /** Sends `decision`, showing it pending and its failure under the buttons. */
-const useAnswer = (onAnswer: OnAnswer) => {
+export const useAnswer = (onAnswer: OnAnswer) => {
   const [pending, setPending] = useState<string | null>(null)
   const [error, setError] = useState<Text | null>(null)
   const answer = async (key: string, decision: PermissionDecision) => {
@@ -105,7 +106,7 @@ const useAnswer = (onAnswer: OnAnswer) => {
  * body, the actions. `Mod+Enter` anywhere inside presses the primary action, but not held down nor
  * right after an answer (`answerPace.ts`).
  */
-const Frame = ({
+export const Frame = ({
   icon: Icon,
   title,
   label,
@@ -177,7 +178,7 @@ const Frame = ({
 }
 
 /** When a request parks if I do not answer, or since when it is parked (`requestTimeOf`). */
-const Meta = ({
+export const Meta = ({
   request,
   state,
 }: {
@@ -209,7 +210,7 @@ const ParkedNote = () => {
  * What I write back with a no, on as many lines as it takes (it grows): Enter sends it,
  * Shift+Enter goes to the line, and Mod+Enter sends it too, never the card's yes.
  */
-const ReasonField = ({
+export const ReasonField = ({
   label,
   value,
   onChange,
@@ -965,7 +966,7 @@ const LINE_TONES = {
   neutral: "text-tertiary",
 } as const
 
-const Line = ({
+export const Line = ({
   icon: Icon,
   tone,
   children,
@@ -1035,6 +1036,20 @@ export const RequestCard = ({ item }: { readonly item: RequestItem }) => {
             <LaunchCard session={session} request={request} parked={state === "parked"} id={id} />
           )
         }
+      />
+    )
+  }
+  // One of my agents as a subagent: its own card, then its own line.
+  if (request.subagent !== undefined) {
+    return state === "answered" || state === "closed" ? (
+      <SubagentResolved item={item} draft={request.subagent} />
+    ) : (
+      <SubagentCard
+        request={request}
+        draft={request.subagent}
+        state={state}
+        onAnswer={onAnswer}
+        id={id}
       />
     )
   }

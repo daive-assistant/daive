@@ -48,9 +48,12 @@ export const SessionHandlers = SessionRpcs.toLayer(
       RemoveSession: ({ id }) => sessions.remove(id),
       ListPastSessions: ({ limit }) => sessions.past(limit),
       ListSessionSubagents: ({ id }) =>
-        Effect.flatMap(sessions.opened(id), ({ session, spec }) =>
+        Effect.flatMap(sessions.opened(id), ({ session, spec, shadowed }) =>
           Effect.map(subagents.offered(session, spec), (all) =>
-            all.map(({ look: _look, ...info }) => info),
+            all.map(({ look: _look, ...info }) => ({
+              ...info,
+              shadowed: shadowed.has(info.key),
+            })),
           ),
         ),
       ResumeSession: ({ id }) => sessions.resume(id),

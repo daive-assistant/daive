@@ -193,4 +193,22 @@ export const reloadLineOf = (note: ReloadNote, now: number): string => {
  */
 export const SUBAGENT_TEXTS = {
   mark: " An agent the person wrote in Daive; the person confirms before it starts.",
+  /** The system prompt of each definition: its instructions come with its task. */
+  system: (label: string) =>
+    `You are "${label}", an agent the person wrote in Daive, working inside one of their sessions. Your task starts with <daive-agent>: where you work, the person's instructions, then what the session asks. If it does not, answer only "Daive did not give me my instructions." and stop.`,
+  /** Added to the instructions of a session that is offered subagents. */
+  hint: "Agents the person wrote in Daive are among your subagents. Calling one shows the person a card first, unless they named it with @agent-<name> or an event let it start alone. It works in this folder, on its current branch: do not edit the files it works on while it runs.",
+  /** The task a subagent of Daive is given: where, its instructions, then what Claude asks. */
+  task: (key: string, folder: string, branch: string | null, brief: string, asked: string) =>
+    `<daive-agent key="${key}">\nYou work in ${folder}${branch === null ? "" : `, on branch ${branch}`}.\n\n${brief}\n</daive-agent>\n\nWhat the session asks:\n${asked}`,
+  declined: (reason: string) =>
+    `The person chose not to run it${reason === "" ? "" : `: ${reason}`}. Do not call it again unless they ask.`,
+  gone: (key: string) => `There is no agent ${key} in Daive any more.`,
+  notHere: (key: string) => `${key} does not work on what this session works on.`,
+  nested: "Daive agents start from the session itself, never from a subagent.",
+  failed: "Daive could not prepare this agent, so nothing was started. Try again later.",
+  parkedYes: (key: string) =>
+    `The person said yes to running ${key} as you proposed. Call it again now: it will not ask.`,
+  parkedNo: (key: string, reason: string) =>
+    `The person chose not to run ${key}${reason === "" ? "" : `: ${reason}`}. Go on without it.`,
 } as const

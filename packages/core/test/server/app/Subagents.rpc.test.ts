@@ -1,6 +1,8 @@
 import {
   type ActionDef,
+  Allow,
   type CatalogSnapshot,
+  Deny,
   literal,
   NO_CHOICES,
   plan,
@@ -13,6 +15,7 @@ import {
   type TargetRef,
   type Workspace,
 } from "@daive/sdk/contracts"
+import { conversation, step } from "@daive/sdk/sandbox"
 import type { ActionKind, TargetKind } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
@@ -20,8 +23,15 @@ import { Effect, FileSystem, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Launcher } from "../../../src/server/runs/index.ts"
 import { HeldSessions, SessionSubagents } from "../../../src/server/sessions/index.ts"
-import { coreClient, TestApp } from "../../../src/testing/index.ts"
-import { first } from "../../helpers.ts"
+import { ClaudeCodeCalls, coreClient, Scripted, TestApp } from "../../../src/testing/index.ts"
+import {
+  conversation as conversationOf,
+  first,
+  keyOf,
+  taskLabelled,
+  tasksWhen,
+  threadWhen,
+} from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
 
@@ -36,22 +46,33 @@ vi.setConfig({ testTimeout: 60_000 })
  */
 const withApp = <A, E, R>(test: (workspace: string) => Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const root = yield* fs.realPath(
-      yield* fs.makeTempDirectoryScoped({ prefix: "daive-subagents-" }),
-    )
-    yield* fs.makeDirectory(`${root}/home/user-home`, { recursive: true })
-    yield* makeRepo(`${root}/home/user-home`, "api").pipe(Effect.provide(WorkspacePortsAt(root)))
-    return yield* Effect.gen(function* () {
-      const client = yield* coreClient
-      const { id } = yield* client.AddWorkspace({ path: "~/api" })
-      yield* first(client.WatchWorkspaces(), (all: ReadonlyArray<Workspace>) =>
-        all.some((one) => one.id === id),
-      )
-      yield* registerProbe(id)
-      return yield* test(id)
-    }).pipe(Effect.provide(TestApp({ home: `${root}/home` })))
+    const home = yield* homeWithRepo
+    return yield* onApp(test).pipe(Effect.provide(TestApp({ home, conversations: CONVERSATIONS })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+/** A temporary home whose person's folder holds the repository `api`. */
+const homeWithRepo = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "daive-subagents-" }))
+  yield* fs.makeDirectory(`${root}/home/user-home`, { recursive: true })
+  yield* makeRepo(`${root}/home/user-home`, "api").pipe(Effect.provide(WorkspacePortsAt(root)))
+  return `${root}/home`
+})
+
+/** `test` on an app where `api` is a workspace (added once) and the probe is registered. */
+const onApp = <A, E, R>(test: (workspace: string) => Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const client = yield* coreClient
+    const known = yield* first(client.WatchWorkspaces())
+    const id =
+      known.find((one: Workspace) => one.path.endsWith("/api"))?.id ??
+      (yield* client.AddWorkspace({ path: "~/api" })).id
+    yield* first(client.WatchWorkspaces(), (all: ReadonlyArray<Workspace>) =>
+      all.some((one) => one.id === id),
+    )
+    yield* registerProbe(id)
+    return yield* test(id)
+  })
 
 const thingKind = (workspace: string): TargetKind<{ readonly id: string }> => ({
   kind: "thing",
@@ -92,6 +113,12 @@ const definition = (
 })
 
 /**
+ * What the helpers look like now, which a test changes: those not offered (`hidden` at first), and
+ * what their instructions say more.
+ */
+const probe = { hidden: new Set<string>(["hidden"]), more: "" }
+
+/**
  * The kind `helper`, which works as a subagent: `open` opens a session that has subagents, `bare`
  * one that has none; `fix` works on a thing's branch; `tidy` on a workspace; `hidden` is never
  * offered (its `look` says so). Each is told its name and the label of its target.
@@ -115,12 +142,12 @@ const helperKind: ActionKind = {
   subagent: {
     look: (def) =>
       Effect.succeed(
-        def.name === "hidden"
+        probe.hidden.has(def.name)
           ? null
           : { label: `The ${def.name}`, description: `What ${def.name} does.`, maxTurns: 5 },
       ),
     brief: (def, inputs) =>
-      Effect.succeed(renderTemplate(`I am ${def.name} on {{ thing }}.`, inputs).text),
+      Effect.succeed(renderTemplate(`I am ${def.name} on {{ thing }}.${probe.more}`, inputs).text),
   },
   start: (scope) =>
     Effect.asVoid(
@@ -220,6 +247,8 @@ describe("the subagents of a session", () => {
           assert.deepStrictEqual(yield* subagents.brief(now, spec, "fix"), {
             text: "I am fix on thing#1.",
             outside: false,
+            // Its run ended once its body opened the session: it would not hold its verdict.
+            foreground: false,
           })
           const all = yield* subagents.offered(now, spec)
           assert.isTrue(
@@ -266,5 +295,286 @@ describe("the subagents of a session", () => {
         assert.strictEqual(unknown._tag, "Refused")
       }),
     ),
+  )
+})
+
+/** Claude calls `fix` as a subagent, then says it is back. */
+const CALLS_FIX = conversation("probe-calls-fix", {
+  turns: [
+    [
+      step.say("I hand the thing to its fixer."),
+      step.task({
+        kind: "agent",
+        agent: "fix",
+        label: "Fix the thing",
+        prompt: "Fix it now.",
+        steps: [step.say("Fixed.")],
+        end: { state: "done", summary: "Fixed." },
+      }),
+      step.say("Back."),
+    ],
+  ],
+})
+
+/** Claude says something, at each turn. */
+const TALKS = conversation("probe-talks", {
+  turns: [[step.say("One.")], [step.say("Two.")], [step.say("Three.")]],
+})
+
+const CONVERSATIONS = [CALLS_FIX, TALKS]
+
+/** The request the session `id` waits on, once it waits on one. */
+const waitingOn = (id: string) =>
+  Effect.gen(function* () {
+    const client = yield* coreClient
+    const all = yield* first(client.WatchSessions(), (all: ReadonlyArray<Session>) =>
+      all.some((one) => one.id === id && one.pending.length > 0),
+    )
+    const [request] = all.find((one) => one.id === id)?.pending ?? []
+    if (request === undefined) return yield* Effect.die("The session asks nothing.")
+    return request
+  })
+
+/** The session `id` once it rests after a turn. */
+const restingAfter = (id: string, turns = 1) =>
+  Effect.gen(function* () {
+    const client = yield* coreClient
+    return yield* conversationOf(client.WatchSession({ id }), turns)
+  })
+
+/** The first entry of the thread of the task labelled `label` of the session `id`. */
+const firstOfThread = (id: string, label: string) =>
+  Effect.gen(function* () {
+    const client = yield* coreClient
+    const held = yield* tasksWhen(
+      client.WatchSessionTasks({ id }),
+      (held) => taskLabelled(held, label) !== undefined,
+    )
+    const task = taskLabelled(held, label)
+    if (task === undefined) return yield* Effect.die("no task")
+    const [line] = yield* threadWhen(
+      client.WatchSessionTask({ id, task: task.id }),
+      (lines) => lines.length > 0,
+    )
+    return line ?? ""
+  })
+
+describe("the gate and the card of a subagent", () => {
+  it.live(
+    "Claude's call of an offered agent asks me on a card, and my changed task reaches its thread with its instructions",
+    () =>
+      withApp(() =>
+        Effect.gen(function* () {
+          probe.hidden = new Set(["hidden"])
+          const client = yield* coreClient
+          const session = yield* sessionOfLaunch(OPEN)
+          yield* client.SendToSession({ id: session.id, text: "/conversation probe-calls-fix" })
+          const request = yield* waitingOn(session.id)
+          const draft = request.subagent
+          assert.strictEqual(request.tool, "Agent")
+          assert.deepStrictEqual(request.grants, [])
+          assert.deepStrictEqual(
+            [draft?.key, draft?.says, draft?.asked, draft?.target.id, draft?.gone],
+            ["fix", "Fix the thing", "Fix it now.", "1", false],
+          )
+          assert.deepStrictEqual(
+            [draft?.where.folder, draft?.where.wants, draft?.where.apart],
+            [session.cwd, "thing-1", true],
+          )
+
+          // The process knows my actions under their keys, with neither mode nor tools, and the hint.
+          const opened = (yield* ClaudeCodeCalls).opened.findLast(
+            (one) => one.sessionId === session.id,
+          )
+          assert.deepStrictEqual(
+            opened?.subagents?.map((one) => one.key),
+            ["bare", "fix"],
+          )
+          assert.isDefined(opened?.gate)
+          assert.include(opened?.instructions ?? "", "Agents the person wrote in Daive")
+
+          yield* client.AnswerPermission({
+            id: session.id,
+            requestId: request.id,
+            decision: new Allow({ prompt: "Fix it my way." }),
+          })
+          const lines = yield* restingAfter(session.id)
+          assert.include(lines, "AssistantText: Back.")
+          const thread = yield* firstOfThread(session.id, "Fix the thing")
+          assert.isTrue(thread.startsWith('UserMessage: <daive-agent key="fix">'))
+          assert.include(thread, `You work in ${session.cwd}`)
+          assert.include(thread, "I am fix on thing#1.")
+          assert.include(thread, "What the session asks:\nFix it my way.")
+          // Through the gate: the net under it leaves it be.
+          assert.notInclude(lines, "SessionNotice: core.sessions.subagentUnstarted")
+        }),
+      ),
+  )
+
+  it.live("my no reaches Claude with my reason; a key gone is refused on its card", () =>
+    withApp(() =>
+      Effect.gen(function* () {
+        probe.hidden = new Set(["hidden"])
+        const client = yield* coreClient
+        const session = yield* sessionOfLaunch(OPEN)
+        yield* client.SendToSession({ id: session.id, text: "/conversation probe-calls-fix" })
+        const asked = yield* waitingOn(session.id)
+        yield* client.AnswerPermission({
+          id: session.id,
+          requestId: asked.id,
+          decision: new Deny({ reason: "Not today" }),
+        })
+        const lines = yield* restingAfter(session.id)
+        assert.include(
+          lines,
+          "ToolResult: The person chose not to run it: Not today. Do not call it again unless they ask.",
+        )
+        const answered = (yield* first(
+          client.WatchSession({ id: session.id }),
+          (entry) => entry.event._tag === "PermissionAnswered",
+        )).event
+        assert.deepStrictEqual(
+          answered._tag === "PermissionAnswered" ? answered.decision : null,
+          new Deny({ reason: "Not today" }),
+        )
+
+        // Asked again, then the agent goes: my yes is refused, and its card says so.
+        yield* client.SendToSession({ id: session.id, text: "/conversation probe-calls-fix" })
+        const again = yield* waitingOn(session.id)
+        probe.hidden = new Set(["hidden", "fix"])
+        const refused = yield* Effect.flip(
+          client.AnswerPermission({ id: session.id, requestId: again.id, decision: new Allow() }),
+        )
+        assert.strictEqual(keyOf(refused), "core.sessions.subagentGone")
+        const gone = yield* first(client.WatchSessions(), (all: ReadonlyArray<Session>) =>
+          all.some((one) => one.id === session.id && one.pending[0]?.subagent?.gone === true),
+        )
+        assert.isTrue(gone.some((one) => one.id === session.id))
+        probe.hidden = new Set(["hidden"])
+      }),
+    ),
+  )
+
+  it.live(
+    "a key Claude Code shadows is its own, without a card; a task of Daive's key that skips the gate is stopped",
+    () =>
+      withApp(() =>
+        Effect.gen(function* () {
+          probe.hidden = new Set(["hidden"])
+          const client = yield* coreClient
+          const hub = yield* Scripted
+          hub.shadowed.add("fix")
+          const shadowed = yield* sessionOfLaunch(OPEN)
+          yield* client.SendToSession({ id: shadowed.id, text: "/conversation probe-calls-fix" })
+          const lines = yield* restingAfter(shadowed.id)
+          assert.notInclude(lines, "PermissionAsked")
+          assert.notInclude(lines, "SessionNotice: core.sessions.subagentUnstarted")
+          const listed = yield* client.ListSessionSubagents({ id: shadowed.id })
+          assert.deepStrictEqual(
+            listed.map((one) => [one.key, one.shadowed]),
+            [
+              ["bare", false],
+              ["fix", true],
+            ],
+          )
+          hub.shadowed.clear()
+
+          hub.skipsGate = true
+          const skipped = yield* sessionOfLaunch(OPEN)
+          yield* client.SendToSession({ id: skipped.id, text: "/conversation probe-calls-fix" })
+          const stopped = yield* first(
+            client.WatchSession({ id: skipped.id }),
+            (entry) =>
+              entry.event._tag === "SessionNotice" &&
+              keyOf(entry.event.text) === "core.sessions.subagentUnstarted",
+          )
+          assert.strictEqual(stopped.event._tag, "SessionNotice")
+          hub.skipsGate = false
+        }),
+      ),
+  )
+
+  it.live(
+    "changing an agent's instructions keeps the process; offering one more opens it again",
+    () =>
+      withApp(() =>
+        Effect.gen(function* () {
+          probe.hidden = new Set(["hidden"])
+          probe.more = ""
+          const client = yield* coreClient
+          const session = yield* sessionOfLaunch(OPEN)
+          const openings = Effect.map(
+            ClaudeCodeCalls,
+            ({ opened }) => opened.filter((one) => one.sessionId === session.id).length,
+          )
+          yield* client.SendToSession({ id: session.id, text: "/conversation probe-talks" })
+          yield* restingAfter(session.id)
+          assert.strictEqual(yield* openings, 1)
+
+          probe.more = " Be careful."
+          yield* client.SendToSession({ id: session.id, text: "again" })
+          yield* restingAfter(session.id, 2)
+          assert.strictEqual(yield* openings, 1)
+
+          probe.hidden = new Set()
+          yield* client.SendToSession({ id: session.id, text: "and again" })
+          yield* restingAfter(session.id, 3)
+          assert.strictEqual(yield* openings, 2)
+          const last = (yield* ClaudeCodeCalls).opened.findLast(
+            (one) => one.sessionId === session.id,
+          )
+          assert.deepStrictEqual(
+            last?.subagents?.map((one) => one.key),
+            ["bare", "fix", "hidden"],
+          )
+          probe.hidden = new Set(["hidden"])
+          probe.more = ""
+        }),
+      ),
+  )
+
+  it.live(
+    "a card parked by a restart, then my yes: Claude is told to call it again, which does not ask, and nothing waits",
+    () =>
+      Effect.gen(function* () {
+        probe.hidden = new Set(["hidden"])
+        const home = yield* homeWithRepo
+        const daive = () => TestApp({ home, conversations: CONVERSATIONS })
+        const [id, card] = yield* onApp(() =>
+          Effect.gen(function* () {
+            const client = yield* coreClient
+            const session = yield* sessionOfLaunch(OPEN)
+            yield* client.SendToSession({ id: session.id, text: "/conversation probe-calls-fix" })
+            const request = yield* waitingOn(session.id)
+            return [session.id, request.id] as const
+          }),
+        ).pipe(Effect.provide(daive()), Effect.scoped)
+
+        yield* onApp(() =>
+          Effect.gen(function* () {
+            const client = yield* coreClient
+            const back = yield* (yield* HeldSessions).get(id)
+            assert.isDefined(back.pending[0]?.parkedAt)
+            assert.strictEqual(back.pending[0]?.subagent?.key, "fix")
+            yield* client.AnswerPermission({
+              id,
+              requestId: card,
+              decision: new Allow({ prompt: "Fix it after the restart." }),
+            })
+            const lines = yield* restingAfter(id)
+            assert.include(
+              lines,
+              "UserMessage: The person said yes to running fix as you proposed. Call it again now: it will not ask.",
+            )
+            // Called again, it went through on its pass: no card more.
+            assert.strictEqual(lines.filter((line) => line === "PermissionAsked").length, 1)
+            assert.include(lines, "AssistantText: Back.")
+            const thread = yield* firstOfThread(id, "Fix the thing")
+            assert.include(thread, "What the session asks:\nFix it after the restart.")
+            const after = yield* (yield* HeldSessions).get(id)
+            assert.deepStrictEqual(after.pending, [])
+          }),
+        ).pipe(Effect.provide(daive()), Effect.scoped)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

@@ -34,10 +34,12 @@ import {
 } from "@daive/sdk/contracts"
 import { Effect, Predicate, Schema } from "effect"
 import { MODEL_TEXTS } from "../../platform/index.ts"
-import { SESSION_MODEL_TEXTS } from "../domain/ModelTexts.ts"
+import { SESSION_MODEL_TEXTS, SUBAGENT_TEXTS } from "../domain/ModelTexts.ts"
 import { resetTimeOf } from "../domain/pause.ts"
 import { callTextOf } from "../domain/taskEvents.ts"
 import type {
+  AgentCall,
+  AgentGate,
   Ask,
   AskOutcome,
   BoundTool,
@@ -766,6 +768,8 @@ export const permissionResultOf = (
     }
     case "Answer":
       return { behavior: "allow", updatedInput: { ...input, answers: { ...outcome.answers } } }
+    case "AllowWith":
+      return { behavior: "allow", updatedInput: { ...outcome.input } }
     case "Deny":
       return { behavior: "deny", message: outcome.reason || SESSION_MODEL_TEXTS.denied }
     case "Parked":
@@ -933,6 +937,110 @@ const hookOptions = (request: ConversationRequest, closing: AbortSignal) => {
   return { hooks: { PostToolUse: [matcher] } } satisfies Options
 }
 
+/** The tool of Claude Code that starts a subagent: the gate's matcher. */
+export const AGENT_TOOL = "Agent"
+
+/**
+ * The `PreToolUse` hook of the gate: what `gate` says of a call of `Agent`, as Claude Code takes
+ * it. `NotOurs` decides nothing, `Ask` leaves it to `canUseTool`, `Deny` refuses with its reason,
+ * `Allow` lets it through with the input Daive rendered. Whatever fails or dies in `gate` refuses
+ * it: the gate closes when it fails.
+ */
+export const hookOf =
+  (gate: (call: AgentCall) => Effect.Effect<AgentGate>, closing: AbortSignal) =>
+  async (
+    input: HookInput,
+    toolUseId: string | undefined,
+    options: { readonly signal: AbortSignal },
+  ): Promise<HookJSONOutput> => {
+    if (input.hook_event_name !== "PreToolUse") return {}
+    const args = Predicate.isObject(input.tool_input)
+      ? (input.tool_input as Readonly<Record<string, unknown>>)
+      : {}
+    const call: AgentCall = {
+      toolUse: toolUseId ?? input.tool_use_id,
+      fromSubagent: typeof input.agent_id === "string" && input.agent_id !== "",
+      input: args,
+    }
+    const said = await Effect.runPromise(
+      gate(call).pipe(
+        Effect.catchCause(() =>
+          Effect.succeed<AgentGate>({ _tag: "Deny", reason: SUBAGENT_TEXTS.failed }),
+        ),
+      ),
+      { signal: AbortSignal.any([options.signal, closing]) },
+    ).catch((): AgentGate => ({ _tag: "Deny", reason: SUBAGENT_TEXTS.failed }))
+    switch (said._tag) {
+      case "NotOurs":
+        return {}
+      case "Ask":
+        return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask" } }
+      case "Deny":
+        return {
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason: said.reason,
+          },
+        }
+      case "Allow":
+        return {
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "allow",
+            updatedInput: { ...said.input },
+          },
+        }
+    }
+  }
+
+/** How long the gate may take on a call before Claude Code blocks it itself. */
+export const GATE_TIMEOUT_SECONDS = 30
+
+/**
+ * The definitions of my actions as subagents of a conversation, each under its key: no mode and
+ * no list of tools (it has its session's), never able to start another one. None without them.
+ */
+const agentsOf = (request: ConversationRequest) => {
+  const subagents = request.subagents ?? []
+  if (subagents.length === 0) return {}
+  return {
+    agents: Object.fromEntries(
+      subagents.map(({ key, look }) => [
+        key,
+        {
+          description: look.description,
+          prompt: SUBAGENT_TEXTS.system(look.label),
+          ...(look.model === undefined ? {} : { model: look.model }),
+          ...(look.effort === undefined ? {} : { effort: look.effort }),
+          ...(look.maxTurns === undefined ? {} : { maxTurns: look.maxTurns }),
+          disallowedTools: [AGENT_TOOL],
+        },
+      ]),
+    ),
+  } satisfies Options
+}
+
+/**
+ * The hooks of a conversation: what Daive did with a file Claude wrote (`afterWrite`), and the
+ * gate on every call of `Agent` of one that has subagents, which blocks the call when it fails.
+ */
+const hooksOf = (request: ConversationRequest, closing: AbortSignal) => {
+  const written = hookOptions(request, closing)
+  const gate = request.gate
+  const gated = gate !== undefined && (request.subagents ?? []).length > 0
+  if (!gated) return written
+  const matcher: HookCallbackMatcher = {
+    matcher: AGENT_TOOL,
+    hooks: [hookOf(gate, closing)],
+    onFailure: "block",
+    timeout: GATE_TIMEOUT_SECONDS,
+  }
+  return {
+    hooks: { ...("hooks" in written ? written.hooks : {}), PreToolUse: [matcher] },
+  } satisfies Options
+}
+
 /**
  * The options of the process `request` asks for. No `settingSources`: every setting, as the CLI,
  * so a session reads the Claude Code configuration of the project it runs in (user, project and
@@ -977,7 +1085,8 @@ export const optionsOf = (
   includePartialMessages: true,
   permissionMode: request.permissionMode,
   canUseTool: approverOf(request.ask, closing),
-  ...hookOptions(request, closing),
+  ...hooksOf(request, closing),
+  ...agentsOf(request),
   systemPrompt: {
     type: "preset",
     preset: "claude_code",

@@ -696,5 +696,34 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
       `It was due at ${f.dateTime(p.time)}. Send it anyway?`,
     queuedExpiredLabel: "Did not happen",
     editQueuedWhen: "Edit: the message and when it leaves",
+    // One of my agents Claude asks to run as a subagent of this session (spec 26).
+    "subagent.title": "Claude wants to run a subagent",
+    "subagent.key": (p: { key: string }) => `agent · ${p.key}`,
+    "subagent.on": (p: { target: string }) => `on ${p.target}`,
+    "subagent.words": "Claude's words",
+    "subagent.task": "The task Claude gives it",
+    "subagent.reset": "Back to Claude's",
+    "subagent.edited": (p: { label: string }) =>
+      `Changed by me. ${p.label} gets the task as I left it.`,
+    "subagent.here": (p: { folder: string }) => `Works here, in ${p.folder}.`,
+    "subagent.apart": (p: { folder: string }) =>
+      `Works here, in ${p.folder}. As a run it would get its own worktree.`,
+    "subagent.otherBranch": (p: { branch: string; wants: string }) =>
+      `This folder is on ${p.branch}, not ${p.wants}.`,
+    "subagent.rights": (p: { mode: string }) =>
+      `Same rights as this session: ${p.mode}. Daive's writes still ask me; its commands follow ${p.mode}.`,
+    "subagent.aloneUsed": "Already ran alone once since my last message.",
+    "subagent.run": (p: { label: string }) => `Run ${p.label}`,
+    "subagent.notNow": "Not now",
+    "subagent.why": "Tell Claude why (optional)",
+    "subagent.parked": "Needs me · Claude stopped here.",
+    "subagent.gone": "This agent is no longer in Daive.",
+    "subagent.declined": (p: { reason: string }) =>
+      p.reason === "" ? "Not run" : `Not run · “${p.reason}”`,
+    "subagent.started": "Started",
+    "subagent.working": "Working",
+    "subagent.done": "Done",
+    "subagent.failed": "Failed",
+    "subagent.stopped": "Stopped by me",
   },
 })

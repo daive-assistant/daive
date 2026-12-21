@@ -110,7 +110,12 @@ import {
 import { contextAfter, withWindow } from "../domain/context.ts"
 import { totalAfter } from "../domain/costs.ts"
 import { foldLastOfTurn } from "../domain/lastWords.ts"
-import { reloadLineOf, SESSION_MODEL_TEXTS, SESSION_TOOL_TEXTS } from "../domain/ModelTexts.ts"
+import {
+  reloadLineOf,
+  SESSION_MODEL_TEXTS,
+  SESSION_TOOL_TEXTS,
+  SUBAGENT_TEXTS,
+} from "../domain/ModelTexts.ts"
 import { isMine } from "../domain/mine.ts"
 import {
   asked,
@@ -163,9 +168,11 @@ import {
   sleepRefusalOf,
   wokenSleep,
 } from "../domain/sleep.ts"
+import { offeredDigest, shadowedOf } from "../domain/subagents.ts"
 import { liveTasks, type TaskReport } from "../domain/taskBook.ts"
 import { resumedTitleOf } from "../domain/titles.ts"
 import {
+  type AgentCall,
   type AskOutcome,
   type BoundTool,
   ClaudeCode,
@@ -173,6 +180,7 @@ import {
   type Conversation,
   type ConversationEvent,
   type ConversationRequest,
+  type KnownAgent,
   PARKED,
   type TurnRefused,
 } from "../ports/ClaudeCode.ts"
@@ -183,6 +191,7 @@ import {
   type SessionNoticeLevel,
   SessionNotices,
 } from "../ports/SessionNotices.ts"
+import { type OfferedSubagent, SessionSubagents } from "../ports/SessionSubagents.ts"
 import { WriteNotes } from "../ports/WriteNotes.ts"
 import { type DraftCell, makeDraftCell } from "./Drafts.ts"
 import {
@@ -197,10 +206,18 @@ import { Quota } from "./Quota.ts"
 import { ReceiptChecks } from "./ReceiptChecks.ts"
 import { type Letter, SessionInbox, senderOf } from "./SessionInbox.ts"
 import { SessionRequests } from "./SessionRequests.ts"
+import { AGENT_TOOL, makeSubagentGate, type SubagentPass } from "./SubagentGate.ts"
 import { TaskBooks } from "./TaskBooks.ts"
 import { type RegisteredTool, ToolRegistry } from "./ToolRegistry.ts"
 
 export { PROCESSES_AT_MOST } from "../domain/activity.ts"
+
+/** How many times, and how far apart, the first message of a subagent's thread is looked for. */
+const THREAD_TRIES = 5
+const THREAD_PAUSE = "500 millis"
+
+/** How long a process is given to list the agents it knows. */
+const AGENTS_SECONDS = 10
 
 /** How long an interrupted turn has to end before its process is closed. */
 const INTERRUPT_SECONDS = 5
@@ -244,6 +261,15 @@ interface Process {
    * conversation.
    */
   readonly revision: string
+  /** My actions Claude Code knows as its subagents, each under its key. */
+  readonly subagents: ReadonlyArray<OfferedSubagent>
+  /** The keys Claude Code runs another definition under: the gate never judges them. */
+  readonly shadowed: ReadonlySet<string>
+  /**
+   * What it was offered (`offeredDigest`): once what the session is offered differs, an idle one
+   * is opened again at the next turn. Never the instructions, which go with each call.
+   */
+  readonly offeredDigest: string
 }
 
 /** A request that waits for the person (`domain/parking.ts`), and where its answer goes. */
@@ -253,6 +279,8 @@ interface Waiting {
   answer: Deferred.Deferred<AskOutcome> | null
   /** Answered after it parked: held for the turn started for it, dropped when that turn ends. */
   armed: boolean
+  /** My own answer, when what Claude Code got of it differs (a subagent's card): what is shown. */
+  mine?: PermissionDecision
 }
 
 /** A session Daive holds, and what it keeps of it in memory. */
@@ -345,6 +373,12 @@ interface Held {
    * each was posted. In memory: what posts them posts them again after a restart.
    */
   readonly letters: Map<string, { readonly letter: Letter; readonly at: number }>
+  /** The passes of its subagents, by key (`SubagentGate`). In memory: a restart loses them. */
+  readonly passes: Map<string, SubagentPass>
+  /** The calls of `Agent` its gate let through or asked about, by `tool_use` id: their key. */
+  readonly gated: Map<string, string>
+  /** Its gate judges one call at a time. */
+  readonly gateLock: Semaphore.Semaphore
 }
 
 /**
@@ -418,6 +452,8 @@ export const SessionsService = Layer.effectContext(
     )
     // Optional: a test of the sessions alone has no review, which nothing begins.
     const firstTurn = Option.getOrNull(yield* Effect.serviceOption(FirstTurn))
+    // Optional: a test of the sessions alone has no catalog, and offers no subagent.
+    const subagentsPort = Option.getOrNull(yield* Effect.serviceOption(SessionSubagents))
     const redactor = yield* Redactor
     const wouldDos = yield* WouldDos
     const gate = yield* PluginGate
@@ -641,6 +677,9 @@ export const SessionsService = Layer.effectContext(
           turnFrom: now,
           lowered: null,
           letters: new Map(),
+          passes: new Map(),
+          gated: new Map(),
+          gateLock: yield* Semaphore.make(1),
         }
         // What Claude Code keeps of it, for a session that started before this Daive did.
         if (!known) {
@@ -747,6 +786,8 @@ export const SessionsService = Layer.effectContext(
       for (const waiting of one.waits.values()) {
         if (waiting.wait._tag === "Answered") waiting.armed = true
       }
+      // A pass is for the turn that starts: it ends with it.
+      for (const pass of one.passes.values()) pass.armed = true
     }
 
     /** Drops what the turn that ended held without Claude asking it again. */
@@ -754,6 +795,7 @@ export const SessionsService = Layer.effectContext(
       for (const [id, waiting] of one.waits) {
         if (waiting.armed && waiting.wait._tag === "Answered") one.waits.delete(id)
       }
+      for (const [key, pass] of one.passes) if (pass.armed) one.passes.delete(key)
     }
 
     /** Claude's sleep in `one` ends without its wake-up, and the conversation says why. */
@@ -816,11 +858,80 @@ export const SessionsService = Layer.effectContext(
       else if (one.queue.length > 0) one.kept = true
     }
 
+    /** Marks `one` as having read what comes from outside: its writes ask at each call. */
+    const markOutside = (one: Held) =>
+      one.session.readOutside ? Effect.void : update(one, { readOutside: true })
+
+    /**
+     * The one door of my actions as subagents of `one` (`SubagentGate`), none without the catalog:
+     * a test of the sessions alone offers none.
+     */
+    const subagentGate =
+      subagentsPort === null ? null : makeSubagentGate<Held>(subagentsPort, markOutside)
+
+    /** Its card shows that the subagent of `request` is gone: my yes is refused. */
+    const markGone = (one: Held, requestId: string) =>
+      Effect.gen(function* () {
+        const waiting = one.waits.get(requestId)
+        const draft = waiting?.wait.request.subagent
+        if (waiting === undefined || draft === undefined || draft.gone) return
+        const request = new PermissionRequest({
+          ...waiting.wait.request,
+          subagent: { ...draft, gone: true },
+        })
+        waiting.wait = { ...waiting.wait, request } as Wait
+        yield* syncPending(one)
+      })
+
+    /**
+     * My answer to the card of a subagent of `one`. Live: my yes goes on with the task as the card
+     * shows it, rendered now (refused, and the card says so, once it is gone); my no with my reason.
+     * Parked: no wait holds it, since Claude would write its call again: my yes gives a pass with
+     * my task and tells Claude to call it again, my no tells it to go on without.
+     */
+    const answerSubagent = (
+      one: Held,
+      requestId: string,
+      waiting: Waiting,
+      decision: PermissionDecision,
+      gate: NonNullable<typeof subagentGate>,
+    ) =>
+      Effect.gen(function* () {
+        const request = waiting.wait.request
+        const gone = (refusal: Refused) =>
+          Effect.andThen(markGone(one, requestId), Effect.fail(refusal))
+        if (waiting.answer !== null) {
+          const answer = waiting.answer
+          const outcome: AskOutcome =
+            decision._tag === "Deny"
+              ? gate.declined(decision.reason)
+              : yield* gate
+                  .allowed(one, request, decision._tag === "Allow" ? decision.prompt : undefined)
+                  .pipe(Effect.catch(gone))
+          waiting.mine = decision
+          return yield* Deferred.succeed(answer, outcome)
+        }
+        const text = yield* gate.answerParked(one, request, decision).pipe(Effect.catch(gone))
+        one.waits.delete(requestId)
+        yield* append(
+          one,
+          new PermissionAnswered({ requestId, allowed: decision._tag !== "Deny", decision }),
+        )
+        yield* syncPending(one)
+        // My answer: Claude reads it at once, never behind a place.
+        yield* sendTo(one, text, { now: true })
+      })
+
     /** Asks the person what the process of `one` leaves to one, until they answer or it parks. */
     const ask =
       (one: Held) =>
-      (given: PermissionRequest): Effect.Effect<AskOutcome> =>
+      (raw: PermissionRequest): Effect.Effect<AskOutcome> =>
         Effect.gen(function* () {
+          // A call of one of my actions as a subagent: its card shows the task Claude gives it.
+          const given =
+            subagentGate === null || raw.tool !== AGENT_TOOL
+              ? raw
+              : yield* subagentGate.draftOf(one, raw).pipe(Effect.orElseSucceed(() => raw))
           const now = yield* Clock.currentTimeMillis
           // What `sessions.json` kept of a request parked before a restart is scrubbed: Claude's
           // call is matched against it scrubbed too. Claude Code is answered on its own input.
@@ -874,7 +985,9 @@ export const SessionsService = Layer.effectContext(
                 // My answer acts on it: it goes when that ends (`settle`).
                 if (waiting.wait._tag === "Settling") return
                 one.waits.delete(id)
-                const decision = Exit.isSuccess(exit) ? exit.value : undefined
+                const given = Exit.isSuccess(exit) ? exit.value : undefined
+                // What I answered, when Claude Code got it otherwise (a subagent's rendered task).
+                const decision = waiting.mine ?? (given?._tag === "AllowWith" ? new Allow() : given)
                 yield* append(
                   one,
                   new PermissionAnswered({
@@ -1221,6 +1334,54 @@ export const SessionsService = Layer.effectContext(
         yield* wake
       })
 
+    /**
+     * The net under the gate: a task of `one` that runs one of Daive's keys without the gate's
+     * decision on its call, or whose thread does not start with the task Daive gave it, is stopped,
+     * the log says so, and the conversation tells me.
+     */
+    const watchSubagent = (
+      one: Held,
+      process: Process,
+      started: Extract<ConversationEvent, { readonly _tag: "TaskStarted" }>,
+    ) =>
+      Effect.gen(function* () {
+        const key = started.agentType
+        if (key === null || process.shadowed.has(key)) return
+        const offered = process.subagents.find((it) => it.key === key)
+        if (offered === undefined) return
+        const stop = Effect.gen(function* () {
+          yield* Effect.ignore(process.conversation.stopTask(started.task))
+          yield* Effect.logWarning(`[daive] subagent ${key} started without the gate`)
+          yield* append(
+            one,
+            new SessionNotice({
+              level: "error",
+              text: SessionsMessages.text("subagentUnstarted", { label: offered.look.label }),
+            }),
+          )
+        })
+        if (started.toolUse === null || !one.gated.has(started.toolUse)) return yield* stop
+        // Through the gate: its thread must start with what Daive gave it, once it is written.
+        const firstOf = claude.thread(one.session.id, one.session.cwd, started.task).pipe(
+          Effect.map((thread) => {
+            const first = thread?.find((entry) => entry._tag === "UserMessage")
+            return first === undefined ? null : first.text
+          }),
+          Effect.orElseSucceed(() => null),
+        )
+        const check = Effect.gen(function* () {
+          for (let tries = 0; tries < THREAD_TRIES; tries++) {
+            const first = yield* firstOf
+            if (first !== null) {
+              if (!first.trimStart().startsWith("<daive-agent")) yield* stop
+              return
+            }
+            yield* Effect.sleep(THREAD_PAUSE)
+          }
+        })
+        yield* Effect.forkIn(check, scope)
+      })
+
     /** What the process of `one` tells, as it comes. */
     const handle = (one: Held, process: Process, event: ConversationEvent) =>
       Effect.gen(function* () {
@@ -1278,6 +1439,7 @@ export const SessionsService = Layer.effectContext(
             // Kept in the session's book, which counts what runs in the background. Its reports
             // go in the conversation before what follows: Claude goes on after them.
             const applied = yield* taskBooks.apply(one.session.id, event)
+            if (event._tag === "TaskStarted") yield* watchSubagent(one, process, event)
             if (event._tag === "TaskAnswered") {
               // A subagent's call of a tool of Daive is answered here, never by a `ToolResult`:
               // what Daive kept of it for the result goes with it.
@@ -1525,6 +1687,12 @@ export const SessionsService = Layer.effectContext(
       }
     })
 
+    /** My actions `one` is offered as subagents now: none without the catalog. */
+    const offeredTo = (one: Held) =>
+      subagentsPort === null || one.spec.subagents !== true
+        ? Effect.succeed<ReadonlyArray<OfferedSubagent>>([])
+        : subagentsPort.offered(one.session, one.spec)
+
     /**
      * What a process of `one` is opened with. Unless the session is `isolated`, Claude Code reads
      * the configuration of the folder it runs in, as the CLI does: the person's user settings, the
@@ -1533,7 +1701,10 @@ export const SessionsService = Layer.effectContext(
      * workspace is gone is refused. Daive adds its tools, the Claude Code plugin folders of the
      * active plugins and the plugins' rules.
      */
-    const requestOf = (one: Held): Effect.Effect<ConversationRequest, Refused> =>
+    const requestOf = (
+      one: Held,
+      offered: ReadonlyArray<OfferedSubagent>,
+    ): Effect.Effect<ConversationRequest, Refused> =>
       Effect.gen(function* () {
         const { session, spec } = one
         // A dry run reads none of my settings: no command I allowed for good may run in it.
@@ -1558,11 +1729,15 @@ export const SessionsService = Layer.effectContext(
         // A worktree Daive prepared: its variables, and what Claude is told of it (its ports).
         const prepared = session.worktree === null ? null : yield* preparation.given(session.cwd)
         const told = prepared?.told ?? null
+        // My actions as subagents, behind the gate, with their line of instructions.
+        const gate = subagentGate
+        const gated = offered.length > 0 && gate !== null
         const hints = [
           ...(given.some((tool) => tool.name === SLEEP_TOOL_NAME)
             ? [SESSION_MODEL_TEXTS.sleepHint]
             : []),
           ...(told === null ? [] : [SESSION_MODEL_TEXTS.worktree(told)]),
+          ...(gated ? [SUBAGENT_TEXTS.hint] : []),
         ]
         const instructions =
           hints.length === 0
@@ -1602,6 +1777,12 @@ export const SessionsService = Layer.effectContext(
           // tools keep `ask` (`callOf`), which `guarded` holds before any card when they write.
           ask: dryRun ? heldAsk(one) : ask(one),
           afterWrite: afterWrite(one),
+          ...(gated
+            ? {
+                subagents: offered.map(({ key, look }) => ({ key, look })),
+                gate: (call: AgentCall) => gate.gate(one, call),
+              }
+            : {}),
         } satisfies ConversationRequest
       })
 
@@ -1647,12 +1828,27 @@ export const SessionsService = Layer.effectContext(
         const processScope = yield* Scope.make()
         // Read before the request: a change in between makes the next turn open it again.
         const revision = yield* registry.revision
-        const request = yield* requestOf(one)
+        const offered = yield* offeredTo(one)
+        const request = yield* requestOf(one, offered)
         const conversation = yield* claude.open(request).pipe(
           Scope.provide(processScope),
           Effect.onError(() => Scope.close(processScope, Exit.void)),
           Effect.catch((error: ClaudeCodeError) => Effect.flip(refusedAs(error.message))),
         )
+        const given = request.subagents === undefined ? [] : offered
+        // Which definition Claude Code runs under each key: one of the same name shadows Daive's.
+        // Unread, none is shadowed: the gate judges each call of Daive's keys, and asks me.
+        const agents =
+          given.length === 0
+            ? []
+            : Option.getOrElse(
+                yield* conversation.agents.pipe(
+                  Effect.timeoutOption(`${AGENTS_SECONDS} seconds`),
+                  Effect.orElseSucceed(() => Option.none<ReadonlyArray<KnownAgent>>()),
+                ),
+                () => null,
+              )
+        const shadowed = agents === null ? new Set<string>() : shadowedOf(given, agents)
         const process: Process = {
           conversation,
           request,
@@ -1660,6 +1856,9 @@ export const SessionsService = Layer.effectContext(
           costBefore: one.session.costUsd,
           continues: null,
           revision,
+          subagents: given,
+          shadowed,
+          offeredDigest: offeredDigest(given, shadowed),
         }
         one.process = process
         // A process that opens tells its tasks again, from none.
@@ -1688,7 +1887,13 @@ export const SessionsService = Layer.effectContext(
         yield* renewReceipts(one)
         const process = one.process
         if (process === null) return null
-        if (process.revision === (yield* registry.revision)) return process
+        const offered = subagentGate === null ? [] : yield* offeredTo(one)
+        if (
+          process.revision === (yield* registry.revision) &&
+          offeredDigest(offered, process.shadowed) === process.offeredDigest
+        ) {
+          return process
+        }
         // Tasks still run in its background, which closing it would end: kept as it is.
         if (worksInBackground(one.session)) return process
         yield* closeProcess(one)
@@ -2490,7 +2695,11 @@ export const SessionsService = Layer.effectContext(
       ),
 
       opened: Effect.fn("sessions.HeldSessions.opened")((id) =>
-        Effect.map(find(id), (one) => ({ session: one.session, spec: one.spec })),
+        Effect.map(find(id), (one) => ({
+          session: one.session,
+          spec: one.spec,
+          shadowed: one.process?.shadowed ?? new Set<string>(),
+        })),
       ),
 
       create: Effect.fn("sessions.HeldSessions.create")(function* (given) {
@@ -2609,6 +2818,10 @@ export const SessionsService = Layer.effectContext(
           return yield* refused(SessionsMessages.text("answerOnCard"))
         }
         const decision = normalized(waiting.wait.request, given)
+        // A call of one of my actions as a subagent: its own answers.
+        if (waiting.wait.request.subagent !== undefined && subagentGate !== null) {
+          return yield* answerSubagent(one, requestId, waiting, decision, subagentGate)
+        }
         if (waiting.answer !== null) return yield* Deferred.succeed(waiting.answer, decision)
         // Parked: the answer is held for Claude's same call, and the session resumes.
         const next = step(waiting.wait, { _tag: "Answer", decision })

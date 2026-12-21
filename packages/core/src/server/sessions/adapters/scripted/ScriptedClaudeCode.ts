@@ -98,6 +98,16 @@ export class ScriptedHub {
   quotaWindows: ReadonlyArray<QuotaWindow> | null = null
   /** The quota cannot be read: Claude Code's `/usage` fails (a test's). */
   quotaUnreadable = false
+  /**
+   * The names under which Claude Code holds an agent of its own (a `.claude/agents/<name>.md`):
+   * a process lists them with another description than Daive's, whatever it was given.
+   */
+  readonly shadowed = new Set<string>()
+  /**
+   * While set, a call of `Agent` runs without Daive's gate, as a Claude Code that ignored its hook
+   * would (a test's): what the net under the gate is for.
+   */
+  skipsGate = false
   /** What the next sessions opened for an action play, by action, in order, until each is taken. */
   readonly #nextByAction = new Map<string, Array<string>>()
   readonly #waiting = new Map<string, Array<Deferred.Deferred<void>>>()
@@ -527,7 +537,65 @@ export const ScriptedClaudeCode = {
                 if (outcome._tag === "Allow" && outcome.always === true) {
                   for (const grant of ask.grants) granted.add(grant)
                 }
-                return outcome
+                // A rendered input is a subagent's alone, which `gateAgent` asks.
+                return outcome._tag === "AllowWith" ? new Allow() : outcome
+              }),
+            // As Claude Code's `PreToolUse` hook on `Agent`, then `canUseTool` when it asks.
+            gateAgent: (call, place) =>
+              Effect.gen(function* () {
+                const gate = request.gate
+                if (gate === undefined || hub.skipsGate) {
+                  return { _tag: "Run", input: call.input } as const
+                }
+                const said = yield* gate(call)
+                switch (said._tag) {
+                  case "NotOurs":
+                    return { _tag: "Run", input: call.input } as const
+                  case "Allow":
+                    return { _tag: "Run", input: said.input } as const
+                  case "Deny":
+                    return { _tag: "Refused", text: said.reason } as const
+                  case "Ask":
+                    break
+                }
+                yield* change((session) => ({
+                  ...session,
+                  open: { turn, message, cursor: place.cursor, answers: place.answers },
+                }))
+                const outcome = yield* request.ask(
+                  new PermissionRequest({
+                    id: call.toolUse,
+                    tool: "Agent",
+                    input: call.input,
+                    title: null,
+                    reason: null,
+                    preview: null,
+                    grants: [],
+                  }),
+                )
+                if (outcome._tag === "Parked") {
+                  const result = new ToolResult({
+                    id: call.toolUse,
+                    isError: true,
+                    text: SESSION_MODEL_TEXTS.parked,
+                  })
+                  yield* Queue.offer(events, result)
+                  yield* keep(result)
+                  parking = true
+                  return yield* Effect.interrupt
+                }
+                yield* change((session) => ({ ...session, open: null }))
+                switch (outcome._tag) {
+                  case "AllowWith":
+                    return { _tag: "Run", input: outcome.input } as const
+                  case "Deny":
+                    return {
+                      _tag: "Refused",
+                      text: outcome.reason || SESSION_MODEL_TEXTS.denied,
+                    } as const
+                  default:
+                    return { _tag: "Run", input: call.input } as const
+                }
               }),
             callDaive: (name, input, id) => {
               const tool = request.tools.find((one) => one.name === name)
@@ -746,6 +814,16 @@ export const ScriptedClaudeCode = {
             // A scripted Claude Code runs no model: options change nothing it plays, and it takes
             // the mode asked.
             configure: (options) => Effect.succeed(options.permissionMode),
+            // What it was given, but the names it holds an agent of its own under.
+            agents: Effect.sync(() => [
+              { name: "general-purpose", description: "Claude Code's own agent." },
+              ...(request.subagents ?? []).map(({ key, look }) => ({
+                name: key,
+                description: hub.shadowed.has(key)
+                  ? "An agent of this project's .claude/agents folder."
+                  : look.description,
+              })),
+            ]),
           })
         })
 
