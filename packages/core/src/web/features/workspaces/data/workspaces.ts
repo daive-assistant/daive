@@ -43,16 +43,3 @@ export const checkoutDiffAtom = Atom.family((key: string) => {
 /** The key of `checkoutDiffAtom`. */
 export const checkoutKey = (workspace: string, branch: string | null) =>
   `${workspace}\0${branch ?? ""}`
-
-/**
- * The changed files of several checkouts at once (keys of `checkoutDiffAtom`, one per line), for
- * the conflict radar: each with its result, read in parallel.
- */
-export const checkoutsFilesAtom = Atom.family((keys: string) =>
-  Atom.make((get) =>
-    keys
-      .split("\n")
-      .filter((key) => key !== "")
-      .map((key) => ({ key, result: get(checkoutDiffAtom(key)) })),
-  ),
-)

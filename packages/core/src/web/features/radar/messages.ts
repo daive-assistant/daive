@@ -86,5 +86,41 @@ export const RadarWebMessages = defineMessages("web.radar", {
     toldBoth: (p: { a: string; b: string }) => `Told ${p.a} and ${p.b}.`,
     toldOne: (p: { title: string }) => `Told ${p.title}.`,
     notTold: (p: { title: string }) => `${p.title} was not told:`,
+    ignoreFile: "Ignore this file",
+    ignoreHint: (p: { path: string }) => `The radar stops comparing ${p.path} in this workspace.`,
+    ignoring: (p: { path: string; workspace: string }) => `Ignoring ${p.path} in ${p.workspace}.`,
+    undo: "Undo",
+    lineLoading: "Reading the radar",
+    lineOff: "Radar · off for this workspace",
+    lineNothing: "Radar · nothing to compare yet",
+    lineWatching: (p: { folders: number; clashes: number }, f: Formatters) =>
+      `Radar · watching ${f.plural(p.folders, {
+        one: "1 folder",
+        other: `${f.number(p.folders)} folders`,
+      })} · ${
+        p.clashes === 0
+          ? "no overlapping lines found"
+          : f.plural(p.clashes, {
+              one: "1 clash",
+              other: `${f.number(p.clashes)} clashes`,
+            })
+      }`,
+    lineSlow: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "Not watched: git took more than 10 s here.",
+        other: `Not watched in ${f.number(p.count)} folders: git took more than 10 s there.`,
+      }),
+    lineUnreadable: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "Not watched: git could not read this folder.",
+        other: `Not watched in ${f.number(p.count)} folders: git could not read them.`,
+      }),
+    lineSkipped: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "1 file is too large to compare.",
+        other: `${f.number(p.count)} files are too large to compare.`,
+      }),
+    lineLeftOut: (p: { watched: number; count: number }) =>
+      `Watching the ${p.watched} most active folders of this workspace (${p.count} left out).`,
   },
 })

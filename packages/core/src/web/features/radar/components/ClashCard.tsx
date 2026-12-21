@@ -6,6 +6,7 @@ import {
   type ClashFile,
   type ClashSide,
   type Collision,
+  exactIgnorePattern,
   isTextKey,
   type Session,
   type TellResult,
@@ -22,20 +23,35 @@ import {
   toast,
   useNow,
 } from "@daive/sdk/ui"
-import { causeTextOf, hrefOf, navigate, type SideOpen, sessionAtom } from "@daive/sdk/web"
+import {
+  causeTextOf,
+  hrefOf,
+  navigate,
+  type SideOpen,
+  sessionAtom,
+  workspacesAtom,
+} from "@daive/sdk/web"
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { ChevronRight, ExternalLink, GitCompareArrows, Send } from "lucide-react"
+import { ChevronRight, ExternalLink, EyeOff, GitCompareArrows, Send } from "lucide-react"
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react"
-import { blocksAtom, blocksKeyOf, collisionAtom, tellCollisionAtom } from "../data/radar.ts"
+import {
+  blocksAtom,
+  blocksKeyOf,
+  collisionAtom,
+  tellCollisionAtom,
+  updateRadarPolicyAtom,
+} from "../data/radar.ts"
 import { RadarWebMessages } from "../messages.ts"
 import {
   absoluteIn,
   blockAfter,
   blocksInOrder,
   countsOf,
+  fileToIgnore,
   firstLineOf,
+  ignoreWith,
   linesOf,
   otherSide,
   proposedKeeper,
@@ -171,18 +187,24 @@ const FileRows = ({
   texts,
   sides,
   base,
+  onFocusFile,
 }: {
   readonly file: ClashFile
   readonly texts: Texts
   readonly sides: Sides
   readonly base: string
+  /** The file where the focus went last: the one `Ignore this file` takes. */
+  readonly onFocusFile: (path: string) => void
 }) => {
   const t = useT(RadarWebMessages)
   const { real, added } = blocksInOrder(file)
   const count = file.blocks.length + file.moreBlocks
   const where = (line: string | null) => line ?? t("notFound")
   return (
-    <li className="flex flex-col gap-2 border-t border-default px-4 py-2.5 first:border-t-0">
+    <li
+      className="flex flex-col gap-2 border-t border-default px-4 py-2.5 first:border-t-0"
+      onFocus={() => onFocusFile(file.path)}
+    >
       <div className="flex min-w-0 items-baseline gap-2">
         <code
           className="min-w-0 flex-1 truncate font-mono text-mono-sm text-primary"
@@ -353,6 +375,42 @@ const CardBody = ({
     })
   }
 
+  const [focusedFile, setFocusedFile] = useState<string | null>(null)
+  const workspaces = useAtomValue(workspacesAtom)
+  const workspace = AsyncResult.isSuccess(workspaces)
+    ? workspaces.value.find((one) => one.id === collision.workspace)
+    : undefined
+  const updatePolicy = useAtomSet(updateRadarPolicyAtom, { mode: "promiseExit" })
+  const toIgnore = fileToIgnore(collision, focusedFile)
+
+  /** Adds the file to the workspace's ignored paths; the toast takes it back. */
+  const ignoreFile = async () => {
+    if (workspace === undefined || toIgnore === null) return
+    const before = workspace.radar
+    const path = toIgnore
+    const exit = await updatePolicy({
+      payload: {
+        id: workspace.id,
+        radar: {
+          watch: before.watch,
+          ignore: ignoreWith(before.ignore, exactIgnorePattern(path)),
+        },
+      },
+    })
+    if (Exit.isFailure(exit)) {
+      toast({ tone: "danger", title: <TextView text={causeTextOf(exit.cause)} /> })
+      return
+    }
+    toast({
+      tone: "info",
+      title: t("ignoring", { path: visible(path), workspace: workspace.name }),
+      action: {
+        label: t("undo"),
+        onClick: () => void updatePolicy({ payload: { id: workspace.id, radar: before } }),
+      },
+    })
+  }
+
   const open = () => {
     const line = first === undefined ? null : firstLineOf(first, mine)
     if (openFile !== undefined && first !== undefined) {
@@ -390,6 +448,9 @@ const CardBody = ({
         case "o":
           if (event.shiftKey) openOther()
           else open()
+          return true
+        case "i":
+          void ignoreFile()
           return true
         case "j":
           moveBlock(1)
@@ -466,6 +527,7 @@ const CardBody = ({
               texts={texts}
               sides={sides}
               base={collision.base}
+              onFocusFile={setFocusedFile}
             />
           ))}
           {collision.moreFiles > 0 ? (
@@ -526,6 +588,17 @@ const CardBody = ({
             shortcut="O"
           >
             {t("open")}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={EyeOff}
+            disabled={workspace === undefined || toIgnore === null}
+            title={toIgnore === null ? undefined : t("ignoreHint", { path: visible(toIgnore) })}
+            shortcut="I"
+            onClick={() => void ignoreFile()}
+          >
+            {t("ignoreFile")}
           </Button>
           {lead === undefined ? null : (
             <Button

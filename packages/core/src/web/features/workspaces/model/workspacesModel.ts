@@ -425,36 +425,6 @@ export const latestSessionsOf = (
 export const whereInOf = (cwd: string, base: string): string | null =>
   cwd === base ? null : cwd.startsWith(`${base}/`) ? cwd.slice(base.length + 1) : cwd
 
-/** A copy of a repository and the files changed in it, for the conflict radar. */
-export interface Lot {
-  readonly label: string
-  readonly files: ReadonlyArray<string>
-}
-
-/** What the conflict radar says: how many copies it compared, and each file changed in two. */
-export interface Radar {
-  readonly compared: number
-  readonly shared: ReadonlyArray<{ readonly path: string; readonly lots: ReadonlyArray<string> }>
-}
-
-/**
- * The conflict radar: the files changed in more than one copy of a repository (its folder and its
- * worktrees), which would conflict once merged; by path.
- */
-export const radarOf = (lots: ReadonlyArray<Lot>): Radar => {
-  const by = new Map<string, Array<string>>()
-  for (const lot of lots) {
-    for (const path of new Set(lot.files)) by.set(path, [...(by.get(path) ?? []), lot.label])
-  }
-  return {
-    compared: lots.length,
-    shared: [...by.entries()]
-      .filter(([, labels]) => labels.length > 1)
-      .map(([path, labels]) => ({ path, lots: labels }))
-      .toSorted((a, b) => a.path.localeCompare(b.path)),
-  }
-}
-
 /** A worktree's folder as the workspace sees it: `.claude/worktrees/abc-12`, or its full path. */
 export const worktreePlaceOf = (workspacePath: string, worktreePath: string): string =>
   worktreePath.startsWith(`${workspacePath}/`)

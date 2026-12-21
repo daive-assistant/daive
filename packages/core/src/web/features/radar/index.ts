@@ -5,5 +5,7 @@
  */
 export { ClashCard } from "./components/ClashCard.tsx"
 export { ClashChip, type ClashChipProps, SessionClash } from "./components/ClashChip.tsx"
+export { RadarLine } from "./components/RadarLine.tsx"
+export { WorktreeClash } from "./components/WorktreeClash.tsx"
 export { radarAtom } from "./data/radar.ts"
 export { RadarWebMessages } from "./messages.ts"
