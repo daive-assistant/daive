@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import {
   type CatalogSnapshot,
+  DEFAULT_RADAR_POLICY,
   DEFAULT_WORKTREE_POLICY,
   DEFAULT_WORKTREE_RECIPE,
   type Launchable,
@@ -53,6 +54,7 @@ const WORKSPACE: Workspace = {
   available: true,
   worktrees: DEFAULT_WORKTREE_POLICY,
   recipe: DEFAULT_WORKTREE_RECIPE,
+  radar: DEFAULT_RADAR_POLICY,
   addedAt: 0,
 }
 
