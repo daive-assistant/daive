@@ -98,6 +98,14 @@ export interface SessionTileProps {
   readonly fills?: boolean
   /** The composer's id, so that the surface can focus it. */
   readonly composerId?: string
+  /**
+   * Where the focus goes once the tile can take it: `"composer"` its field, `"request"` the card
+   * of what the session asks me; `null` (the default) leaves it where it is. Taken once per value:
+   * the surface gives `null` then the value again to ask again.
+   */
+  readonly focus?: "request" | "composer" | null
+  /** Escape in the field: it leaves the field and calls this, instead of stopping the turn. */
+  readonly onEscape?: () => void
 }
 
 /** What `Host.RunTile` shows a run with. */

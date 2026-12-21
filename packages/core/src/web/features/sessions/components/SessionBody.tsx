@@ -11,7 +11,14 @@ import {
 } from "@daive/sdk/web"
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { ArrowRight } from "lucide-react"
-import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef } from "react"
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+} from "react"
 import {
   composerTextAtom,
   editQueuedMessageAtom,
@@ -36,6 +43,7 @@ import { tileKeyAction } from "../model/tileKeys.ts"
 import { Composer } from "./composer/Composer.tsx"
 import { Conversation } from "./conversation/Conversation.tsx"
 import { ConversationSession, useToggleLine } from "./conversation/folds.tsx"
+import { requestAnchor } from "./conversation/RequestCard.tsx"
 import { OpenTaskContext, useStableActions } from "./conversation/SessionActions.tsx"
 import { useRequestAnswer } from "./conversation/useRequestAnswer.ts"
 import { NowDock, type NowKeys } from "./now/NowDock.tsx"
@@ -53,6 +61,13 @@ export interface SessionBodyProps extends Omit<SessionConversationProps, "sessio
   readonly surface: SessionSurface
   /** The composer's id, for a surface that focuses it (a tile among others). */
   readonly composerId?: string | undefined
+  /**
+   * Where the focus goes once the body can take it (a tile a surface opens): the composer's
+   * field, or the card of the request it waits on; `null` leaves it where it is. Once per value.
+   */
+  readonly focus?: "request" | "composer" | null | undefined
+  /** Escape in the composer's field: called instead of stopping the turn (a tile on a wall). */
+  readonly onEscape?: (() => void) | undefined
   /**
    * The reading of a surface whose own header moves through the turns and searches them (the
    * page, a tile); read here otherwise.
@@ -149,6 +164,38 @@ const useShown = (id: string) => {
   }, [id, setShown])
 }
 
+/**
+ * Puts the focus where `focus` says once it can be taken: the composer's field while it is
+ * enabled, or the card of `request` once it is drawn in `root`. Once per value of `focus`: a
+ * request that comes later, or the session moving, never takes the focus back from where I am.
+ */
+const useFocusOnce = (
+  focus: "request" | "composer" | null,
+  root: RefObject<HTMLDivElement | null>,
+  input: RefObject<HTMLTextAreaElement | null>,
+  request: string | null,
+  drawn: boolean,
+) => {
+  const taken = useRef<"request" | "composer" | null>(null)
+  useEffect(() => {
+    if (focus !== taken.current && taken.current !== null) taken.current = null
+    if (focus === null || taken.current === focus) return
+    const target =
+      focus === "composer"
+        ? input.current !== null && !input.current.disabled
+          ? input.current
+          : null
+        : request === null || !drawn
+          ? null
+          : ([...(root.current?.querySelectorAll<HTMLElement>("[id]") ?? [])].find(
+              (element) => element.id === requestAnchor(request),
+            ) ?? null)
+    if (target === null) return
+    target.focus()
+    taken.current = focus
+  })
+}
+
 /** Whether `target` is where the person types: the keys of the line are theirs there. */
 const typingIn = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
@@ -207,6 +254,8 @@ const Body = ({
   placeholder,
   onOverview,
   onOpenWork,
+  focus = null,
+  onEscape,
 }: BodyProps & { readonly reading: SessionReading }) => {
   const id = session.id
   const t = useT(SessionsWebMessages)
@@ -222,8 +271,10 @@ const Body = ({
   const [refused, setRefused] = useAtom(sessionRefusedAtom(id))
   const input = useRef<HTMLTextAreaElement>(null)
   const keys = useRef<NowKeys | null>(null)
+  const root = useRef<HTMLDivElement>(null)
   const toggleLine = useToggleLine()
   const { entries, items, turns, scroller } = reading
+  useFocusOnce(focus, root, input, reading.waiting?.id ?? null, entries !== undefined)
   // A plugin's panel tells the page what it shows; the page and a tile leave that to the page.
   usePageContext(surface === "panel" ? sessionPartOf(session, turns) : null)
   usePrefill(id, prefill, input)
@@ -344,6 +395,7 @@ const Body = ({
     <ConversationSession value={id}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: in a tile, the keys of its line, scoped to it; each has its own control too. */}
       <div
+        ref={root}
         className="relative flex min-h-0 min-w-0 flex-1 flex-col"
         data-surface={surface}
         onKeyDown={onKeyDown}
@@ -414,6 +466,7 @@ const Body = ({
           // Only the page and a tile take the focus, and only while the session waits for its
           // first message; a panel's prefill puts the caret where it goes.
           autoFocus={surface !== "panel" && !session.started}
+          onEscape={onEscape}
           actions={{
             send: sendText,
             stop: async () => failureTextOf(await interrupt({ payload: { id } })),
