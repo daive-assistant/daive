@@ -428,9 +428,10 @@ const normalized = (request: PermissionRequest, decision: PermissionDecision) =>
  *   it. What a session of no run queued is kept in `session-queues.json`: after a restart, or once
  *   its turn failed, it waits for my word (`queueKept`), and nothing leaves until I say so.
  * - A turn waits for a place while `Preferences.sessions.atOnce` processes work (`takesPlace`):
- *   my messages, a plugin's outside a run, the resume of a paused turn (`nextTurn`: mine first,
- *   then the oldest; one not mine leaves a place free). Never a turn the body of a live run sends,
- *   one Claude Code starts by itself, the "continue" of an answer, nor Start now; past
+ *   my messages, a plugin's outside a run, the resume of a paused turn of no run (`nextTurn`:
+ *   mine first, then the oldest; one not mine leaves a place free). Never a turn the body of a
+ *   live run sends, the resume of a live run's paused turn, one Claude Code starts by itself, the
+ *   "continue" of an answer, nor Start now; past
  *   `PROCESSES_AT_MOST` working processes, a new one is refused.
  * - A request nobody answers in time parks (`domain/parking.ts`): kept across restarts, answering
  *   it resumes the session with "continue", and Claude's same call gets the answer.
@@ -2047,7 +2048,10 @@ export const SessionsService = Layer.effectContext(
         }),
       ).length
 
-    /** A session I hold, opened by me: its paused turn resumes as my message would. */
+    /**
+     * A session I hold, opened by me: its paused turn resumes as my message would. One of a live
+     * run waits for no place (`letThrough`); a plugin's outside a run leaves one free.
+     */
     const heldByMe = (one: Held) => one.session.run === null && one.session.origin === null
 
     /** Whether `one` is due to wake up, and nothing else of it waits or works. */
@@ -2232,6 +2236,20 @@ export const SessionsService = Layer.effectContext(
         // so does their hold until a time.
         const paused = aloneHeldUntil(now.automations, yield* Clock.currentTimeMillis) !== null
         const admitted: Array<Admitted> = []
+        // The paused turn of a live run's session waits for no place, as its body's turn: taken
+        // now, so that what waits counts it. Once its run ended, its paused turn was stopped.
+        for (const one of held.values()) {
+          if (
+            one.session.run !== null &&
+            due.has(one.session.id) &&
+            one.turn &&
+            (one.session.pause ?? null) !== null &&
+            !one.resuming
+          ) {
+            one.resuming = true
+            admitted.push({ one, text: null })
+          }
+        }
         for (;;) {
           const waiting: Array<TurnWaiting> = []
           for (const one of held.values()) {
@@ -2672,9 +2690,10 @@ export const SessionsService = Layer.effectContext(
       })
 
     /**
-     * Resumes the paused turns whose limit reset a minute ago, as places free: mine first, then
-     * the oldest (`nextTurn`, with the messages that wait). None in the first minute after a start
-     * (`afterStart`). What waits for a place is looked at again in the same pass.
+     * Resumes the paused turns whose limit reset a minute ago: a live run's at once, the others as
+     * places free, mine first, then the oldest (`nextTurn`, with the messages that wait). None in
+     * the first minute after a start (`afterStart`). What waits for a place is looked at again in
+     * the same pass.
      */
     const resumeDue = (now: number) =>
       Effect.gen(function* () {
