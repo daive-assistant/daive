@@ -948,6 +948,7 @@ export const optionsOf = (
   cwd: request.cwd,
   env: {
     ...env,
+    ...request.env,
     ...(request.isolated === true ? { ENABLE_CLAUDEAI_MCP_SERVERS: "false" } : {}),
   },
   ...(request.isolated === true ? { settingSources: [] } : {}),

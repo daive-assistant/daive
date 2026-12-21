@@ -226,6 +226,7 @@ const Form = ({ workspace }: { readonly workspace: Workspace }) => {
             workspace={workspace}
             recipe={draft.recipe}
             onChange={(recipe) => setDraft({ ...draft, recipe })}
+            errorOf={fieldError}
           />
         )}
         <FormActionBar

@@ -68,7 +68,12 @@ import {
 } from "../../../src/server/sessions/index.ts"
 import { MemoryVault, SecretsRedaction, SettingsLive } from "../../../src/server/settings/index.ts"
 import { WouldDos } from "../../../src/server/shadow/index.ts"
-import { GitReads, Workspaces, Worktrees } from "../../../src/server/workspaces/index.ts"
+import {
+  GitReads,
+  Workspaces,
+  WorktreePreparation,
+  Worktrees,
+} from "../../../src/server/workspaces/index.ts"
 import { eventually } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 
@@ -118,7 +123,8 @@ const refusedNo = () => Effect.fail(new Refused({ message: literal("no") }))
 
 /**
  * A double of the workspaces context: `list`, `get` and `place` over `workspaces` (git reads
- * refused), and worktrees that list none (the core `worktree` kind publishes nothing).
+ * refused), worktrees that list none (the core `worktree` kind publishes nothing), and nothing
+ * prepared in them.
  */
 export const FakeWorkspaces = (
   workspaces: ReadonlyArray<Workspace>,
@@ -126,6 +132,14 @@ export const FakeWorkspaces = (
   kept: Seen,
 ) =>
   Layer.mergeAll(
+    Layer.succeed(
+      WorktreePreparation,
+      WorktreePreparation.of({
+        prepare: () => Effect.void,
+        preview: refusedNo,
+        given: () => Effect.succeed({ env: {}, told: null }),
+      }),
+    ),
     Layer.succeed(
       Worktrees,
       Worktrees.of({

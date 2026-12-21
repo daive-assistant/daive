@@ -12,6 +12,7 @@ import { Worktrees } from "./application/Worktrees.ts"
 
 export { NodeCloner } from "./adapters/NodeCloner.ts"
 export { NodeGit } from "./adapters/NodeGit.ts"
+export { NodePortProbe } from "./adapters/NodePortProbe.ts"
 export { FolderBrowser } from "./application/FolderBrowser.ts"
 export { type DiffOptions, type FolderFacts, GitReads } from "./application/GitReads.ts"
 export { GitSnapshots, SNAPSHOTS_FOLDER } from "./application/GitSnapshots.ts"
@@ -19,6 +20,7 @@ export { type PlacedCheckout, type WorkspacePatch, Workspaces } from "./applicat
 export {
   BY_ME,
   type PlaceContext,
+  type WorktreeGiven,
   WorktreePreparation,
 } from "./application/WorktreePreparation.ts"
 export {
@@ -28,6 +30,7 @@ export {
   Worktrees,
 } from "./application/Worktrees.ts"
 export { WORKSPACES_FILE } from "./domain/workspacesFile.ts"
+export type { PortSlice, WorktreeTold } from "./domain/worktreePorts.ts"
 export { BusyCheckouts } from "./ports/BusyCheckouts.ts"
 export { CloneFailed, Cloner } from "./ports/Cloner.ts"
 export {
@@ -37,10 +40,11 @@ export {
   type GitOutput,
   GitRunner,
 } from "./ports/GitRunner.ts"
+export { PortProbe } from "./ports/PortProbe.ts"
 export { WorkspaceHandlers } from "./rpc/handlers.ts"
 
 /**
- * Every service of the context. Needs the `GitRunner`, `Cloner` and `BusyCheckouts` ports, `Home`,
+ * Every service of the context. Needs the `GitRunner`, `Cloner`, `PortProbe` and `BusyCheckouts` ports, `Home`, `AppInfo`,
  * `ChildEnv` (the person's home folder), `Confinement` and the platform's file system.
  */
 export const WorkspacesLive = Layer.mergeAll(Workspaces.layer, FolderBrowser.layer).pipe(

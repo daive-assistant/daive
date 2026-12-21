@@ -68,6 +68,7 @@ const worktree = (over: Partial<Worktree> = {}): Worktree => ({
   behind: 0,
   dirty: 0,
   prepared: null,
+  answering: [],
   ...over,
 })
 

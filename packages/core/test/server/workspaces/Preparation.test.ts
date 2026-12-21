@@ -71,14 +71,21 @@ type Needs =
   | FileSystem.FileSystem
   | Path.Path
 
-/** The workspaces context on the home of `root`, with `cloner` (the real one by default). */
-const contextAt = (root: string, cloner?: Layer.Layer<Cloner, never, FileSystem.FileSystem>) =>
+/**
+ * The workspaces context on the home of `root`, with `cloner` (the real one by default) and the
+ * ports something answers on (`answering`; none by default).
+ */
+const contextAt = (
+  root: string,
+  cloner?: Layer.Layer<Cloner, never, FileSystem.FileSystem>,
+  answering: (port: number) => boolean = () => false,
+) =>
   WorkspacesLive.pipe(
     Layer.provideMerge(
-      WorkspacePortsAt(
-        root,
-        cloner === undefined ? {} : { cloner: cloner.pipe(Layer.provide(NodeServices.layer)) },
-      ),
+      WorkspacePortsAt(root, {
+        answering,
+        ...(cloner === undefined ? {} : { cloner: cloner.pipe(Layer.provide(NodeServices.layer)) }),
+      }),
     ),
     Layer.provideMerge(Home.layerAt(`${root}/home`)),
   )
@@ -90,11 +97,12 @@ const contextAt = (root: string, cloner?: Layer.Layer<Cloner, never, FileSystem.
 const withApi = <A, E>(
   clones: boolean | "real",
   test: (repo: string, root: string) => Effect.Effect<A, E, Needs>,
+  answering?: (port: number) => boolean,
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "daive-prep-" }))
-    const context = contextAt(root, clones === "real" ? undefined : fakeCloner(clones))
+    const context = contextAt(root, clones === "real" ? undefined : fakeCloner(clones), answering)
     return yield* Effect.gen(function* () {
       const { repo } = yield* makeRepo(root, "api")
       yield* commit(repo, { ".gitignore": "node_modules/\n.env.local\n" }, "Ignore")
@@ -545,6 +553,66 @@ describe("previewing what a new worktree gets", () => {
           Effect.flatMap(WorktreePreparation, (it) => it.preview("nope")),
         )
         assert.strictEqual(keyOf(unknown.message), "unknown")
+      }),
+    ),
+  )
+})
+
+describe("the ports of a worktree", () => {
+  it.live("gives each its own slice, past one something answers on, and takes them back", () =>
+    withApi(
+      true,
+      () =>
+        Effect.gen(function* () {
+          const workspaces = yield* Workspaces
+          const notes: Array<string> = []
+          const placing = (name: string) =>
+            workspaces.place("api", isolated(name), {
+              ...BY_ME,
+              note: (line) => Effect.sync(() => notes.push(line)).pipe(Effect.as(true)),
+            })
+          // Two at once: one slice each, the busy one (5100) skipped.
+          const [a, b] = yield* Effect.all([placing("abc-1"), placing("abc-2")], {
+            concurrency: 2,
+          })
+          const slices = [
+            (yield* preparedAt(a.path))?.ports,
+            (yield* preparedAt(b.path))?.ports,
+          ].map((ports) => ports?.first)
+          assert.sameMembers(slices, [5110, 5120])
+          assert.includeMembers(notes, ["ports 5110-5114", "ports 5120-5124"])
+          const given = yield* (yield* WorktreePreparation).given(a.path)
+          assert.strictEqual(given.env.DAIVE_WORKTREE, "abc-1")
+          assert.strictEqual(given.env.DAIVE_PORT, String(slices[0]))
+          assert.deepStrictEqual(given.told?.ports, { first: slices[0], count: 5 })
+          // Elsewhere, nothing.
+          assert.deepStrictEqual(yield* (yield* WorktreePreparation).given("/elsewhere"), {
+            env: {},
+            told: null,
+          })
+
+          // Removed, its slice is free again.
+          const first = slices[0] === 5110 ? a : b
+          yield* (yield* Worktrees).remove("api", {
+            path: first.path,
+            branch: first === a ? "abc-1" : "abc-2",
+          })
+          const c = yield* placing("abc-3")
+          assert.strictEqual((yield* preparedAt(c.path))?.ports?.first, 5110)
+        }),
+      (port) => port === 5102,
+    ),
+  )
+
+  it.live("gives none when the recipe asks for none", () =>
+    withApi(true, () =>
+      Effect.gen(function* () {
+        const workspaces = yield* Workspaces
+        yield* workspaces.update("api", { recipe: { ...DEFAULT_WORKTREE_RECIPE, ports: 0 } })
+        const placed = yield* workspaces.place("api", isolated("abc-1"), BY_ME)
+        assert.isNull((yield* preparedAt(placed.path))?.ports)
+        const given = yield* (yield* WorktreePreparation).given(placed.path)
+        assert.deepStrictEqual(given.env, { DAIVE_WORKTREE: "abc-1" })
       }),
     ),
   )

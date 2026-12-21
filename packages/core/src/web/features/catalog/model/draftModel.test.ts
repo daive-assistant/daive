@@ -99,6 +99,7 @@ describe("what the card says of where and when it runs", () => {
         behind: 0,
         dirty: 2,
         prepared: null,
+        answering: [],
       },
     ],
     readAt: 0,

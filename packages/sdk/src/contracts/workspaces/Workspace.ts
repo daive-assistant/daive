@@ -63,6 +63,8 @@ export const Worktree = Schema.Struct({
   dirty: Schema.NullOr(Schema.Number),
   /** What Daive did to it when it made it; `null`: not Daive's, or made before Daive prepared any. */
   prepared: Schema.NullOr(Prepared),
+  /** Of its ports (`prepared.ports`), those something answers on now. */
+  answering: Schema.Array(Schema.Int),
 })
 export type Worktree = typeof Worktree.Type
 

@@ -30,6 +30,7 @@ import {
   Redactor,
   ShellCommands,
 } from "../../platform/index.ts"
+import { WorktreePreparation } from "../../workspaces/index.ts"
 import { SESSION_MODEL_TEXTS } from "../domain/ModelTexts.ts"
 import { HeldSessions } from "./HeldSessions.ts"
 
@@ -81,6 +82,7 @@ export class SessionCommands extends Context.Service<
     Effect.gen(function* () {
       const sessions = yield* HeldSessions
       const shell = yield* ShellCommands
+      const preparation = yield* WorktreePreparation
       const fs = yield* FileSystem.FileSystem
       const redactor = yield* Redactor
       const scope = yield* Effect.scope
@@ -120,7 +122,8 @@ export class SessionCommands extends Context.Service<
 
       /**
        * Runs `command` in `cwd` until it ends, is stopped or runs too long (`ShellCommands`);
-       * shows what it prints as `run` (its command scrubbed).
+       * shows what it prints as `run` (its command scrubbed). In a worktree Daive prepared, with
+       * its variables (`DAIVE_PORT`).
        */
       const execute = (
         id: string,
@@ -129,13 +132,16 @@ export class SessionCommands extends Context.Service<
         command: string,
         stop: Deferred.Deferred<void>,
       ) =>
-        shell.run({
-          cwd,
-          command,
-          limit: Duration.minutes(COMMAND_MINUTES),
-          stop,
-          onPrinted: (now) => show(id, run, now),
-        })
+        Effect.flatMap(preparation.given(cwd), (given) =>
+          shell.run({
+            cwd,
+            command,
+            limit: Duration.minutes(COMMAND_MINUTES),
+            env: given.env,
+            stop,
+            onPrinted: (now) => show(id, run, now),
+          }),
+        )
 
       /**
        * Gives Claude what `run` printed: as the answer to its request, if it still waits on it, else

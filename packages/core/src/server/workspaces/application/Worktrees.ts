@@ -24,8 +24,10 @@ import { changedCopiesOf, preparingFrom } from "../domain/recipe.ts"
 import { removalIssues, removalRefusals, removesBranch } from "../domain/removal.ts"
 import type { WorkspaceRecord } from "../domain/workspacesFile.ts"
 import { isBelow, isBranchName } from "../domain/worktreePolicy.ts"
+import { portsOf } from "../domain/worktreePorts.ts"
 import { BusyCheckouts } from "../ports/BusyCheckouts.ts"
 import { GitRunner } from "../ports/GitRunner.ts"
+import { PortProbe } from "../ports/PortProbe.ts"
 import { GIT_POLL, GitReads } from "./GitReads.ts"
 import { refused } from "./refusals.ts"
 import { WorkspaceRecords } from "./WorkspaceRecords.ts"
@@ -92,6 +94,7 @@ export class Worktrees extends Context.Service<
       const reads = yield* GitReads
       const git = yield* GitRunner
       const busy = yield* BusyCheckouts
+      const probe = yield* PortProbe
       const confinement = yield* Confinement
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -178,6 +181,8 @@ export class Worktrees extends Context.Service<
                   `refs/heads/${entry.branch}`,
                 )
               : null
+          const prepared = record.owned.find((owned) => owned.path === entry.path)?.prepared ?? null
+          const ports = entry.prunable ? null : (prepared?.ports ?? null)
           return {
             workspace: record.id,
             path: entry.path,
@@ -188,7 +193,8 @@ export class Worktrees extends Context.Service<
             ahead: distance?.ahead ?? null,
             behind: distance?.behind ?? null,
             dirty: entry.prunable ? null : yield* reads.changedCount(entry.path),
-            prepared: record.owned.find((owned) => owned.path === entry.path)?.prepared ?? null,
+            prepared,
+            answering: ports === null ? [] : yield* probe.answering(portsOf(ports)),
           }
         })
 

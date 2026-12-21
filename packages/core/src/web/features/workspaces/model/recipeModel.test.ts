@@ -1,6 +1,14 @@
 import { DEFAULT_WORKTREE_RECIPE, type RecipePreview } from "@daive/sdk/contracts"
 import { describe, expect, it } from "vitest"
-import { gainOf, rowsOf, sameRecipe, visibleRowsOf, withChoice } from "./recipeModel.ts"
+import {
+  gainOf,
+  rowsOf,
+  sameRecipe,
+  visibleRowsOf,
+  withChoice,
+  withEnv,
+  withPorts,
+} from "./recipeModel.ts"
 
 const group = (name: string, files: number, folders: number, examples: Array<string> = [name]) => ({
   name,
@@ -149,5 +157,25 @@ describe("sameRecipe", () => {
     }
     expect(sameRecipe(a, b)).toBe(true)
     expect(sameRecipe(a, DEFAULT_WORKTREE_RECIPE)).toBe(false)
+  })
+})
+
+describe("the ports and the variables of the form", () => {
+  it("keeps the ports typed between 0 and 10", () => {
+    expect(withPorts(DEFAULT_WORKTREE_RECIPE, "3").ports).toBe(3)
+    expect(withPorts(DEFAULT_WORKTREE_RECIPE, "42").ports).toBe(10)
+    expect(withPorts(DEFAULT_WORKTREE_RECIPE, "-1").ports).toBe(0)
+    expect(withPorts(DEFAULT_WORKTREE_RECIPE, "").ports).toBe(0)
+  })
+
+  it("adds, changes and removes a variable in its place", () => {
+    const one = withEnv(DEFAULT_WORKTREE_RECIPE, 0, { name: "PORT", value: "{port}" })
+    const two = withEnv(one, 1, { name: "API", value: "x" })
+    expect(withEnv(two, 0, { name: "PORT", value: "{port+1}" }).env).toEqual([
+      { name: "PORT", value: "{port+1}" },
+      { name: "API", value: "x" },
+    ])
+    expect(withEnv(two, 0, null).env).toEqual([{ name: "API", value: "x" }])
+    expect(DEFAULT_WORKTREE_RECIPE.env).toEqual([])
   })
 })
