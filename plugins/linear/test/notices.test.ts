@@ -25,7 +25,7 @@ import {
 } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, FileSystem, Redacted, SubscriptionRef } from "effect"
+import { Clock, Effect, FileSystem, Redacted, SubscriptionRef } from "effect"
 import linear from "../src/sandbox/index.ts"
 import {
   FAKE_KEY,
@@ -217,6 +217,53 @@ describe("what Linear tells", () => {
       assert.strictEqual((yield* eventsOf("commented", 1)).length, 1)
     }).pipe(Effect.scoped, Effect.provide(TestApp({ plugins: [PLUGIN] }))),
   )
+
+  it.live("what the hourly check reads again is told, once, as any live pass", () => {
+    // The app's clock, moved forward at will: the hour of the check passes in a moment.
+    let ahead = 0
+    return Effect.gen(function* () {
+      const live = yield* Clock.Clock
+      const now = () => live.currentTimeMillisUnsafe() + ahead
+      const moved: Clock.Clock = {
+        currentTimeMillisUnsafe: now,
+        currentTimeMillis: Effect.sync(now),
+        currentTimeNanosUnsafe: () => BigInt(now()) * 1_000_000n,
+        currentTimeNanos: Effect.sync(() => BigInt(now()) * 1_000_000n),
+        monotonicTimeNanosUnsafe: () => live.monotonicTimeNanosUnsafe(),
+        monotonicTimeNanos: live.monotonicTimeNanos,
+        sleep: (duration) => live.sleep(duration),
+      }
+      yield* Effect.gen(function* () {
+        const fake = yield* fakeLinear
+        yield* connect(fake.url)
+        yield* copied
+
+        // Ana completes ENG-40 and comments on ENG-7; the next read is the hourly check.
+        yield* SubscriptionRef.update(fake.world, (world) =>
+          issueCommented(issueUnblocked(world, Date.now()), Date.now()),
+        )
+        ahead = 61 * 60_000
+        const core = yield* coreClient
+        yield* core.RefreshDataSource({ id: SYNCED })
+        assert.deepStrictEqual((yield* noticesWhen("unblocked", 1)).map(keyOfTitle), ["ENG-41"])
+        assert.deepStrictEqual((yield* noticesWhen("commented", 1)).map(keyOfTitle), ["ENG-7"])
+        assert.strictEqual((yield* eventsOf("completed", 1)).length, 1)
+
+        // The live passes after it find nothing new: once is once.
+        yield* core.RefreshDataSource({ id: SYNCED })
+        yield* SubscriptionRef.update(fake.world, (world) => issueAssigned(world, now()))
+        yield* core.RefreshDataSource({ id: SYNCED })
+        yield* noticesWhen("assigned", 1)
+        assert.strictEqual((yield* noticesOf("unblocked")).length, 1)
+        assert.strictEqual((yield* noticesOf("commented")).length, 1)
+        assert.strictEqual((yield* eventsOf("completed", 1)).length, 1)
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(TestApp({ plugins: [PLUGIN] })),
+        Effect.provideService(Clock.Clock, moved),
+      )
+    })
+  })
 
   it.live("tells five at most in a read, then says how many issues it did not", () =>
     Effect.gen(function* () {

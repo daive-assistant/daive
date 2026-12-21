@@ -7,7 +7,6 @@ import {
   type IgnoredGap,
   IgnoredFile,
   isIgnored,
-  LINK_DELAY_MS,
   missingLinkOf,
   type Team,
 } from "../../shared/index.ts"
@@ -79,10 +78,8 @@ export const makeGaps = (input: {
         const key = link === null ? null : `${id}\u0000${link.url}`
         const since = key === null ? null : (wasSeen.get(key) ?? now)
         if (key !== null && since !== null) nowSeen.set(key, since)
-        // What it would be, its 10 minutes passed: an ignored gap is kept while it stays the same.
-        const whole = gapOf(issue, work, team, since === null ? null : now - LINK_DELAY_MS, now)
-        if (whole !== null && isIgnored(held, id, whole)) continue
-        const gap = gapOf(issue, work, team, since, now)
+        // An ignored gap is silent while it stays the same; the other one may still show.
+        const gap = gapOf(issue, work, team, since, now, (one) => isIgnored(held, id, one))
         if (gap !== null) gaps.set(id, gap)
       }
       yield* Ref.set(seen, nowSeen)

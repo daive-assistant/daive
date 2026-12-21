@@ -161,6 +161,10 @@ export type CursorRow = typeof CursorRow.Type
 export const SyncPhase = Schema.Literals(["mine", "copy", "live"])
 export type SyncPhase = typeof SyncPhase.Type
 
+/** A file the person writes that cannot be read: named as the repository has it, with why. */
+export const UnreadableFile = Schema.Struct({ file: Schema.String, reason: Text })
+export type UnreadableFile = typeof UnreadableFile.Type
+
 /** Linear as the page knows it, at once and on every change (`WatchLinear`). */
 export const LinearState = Schema.TaggedUnion({
   /** No key in the vault: nothing is read. */
@@ -177,7 +181,9 @@ export const LinearState = Schema.TaggedUnion({
     /** My views, files of the project's `linear/views/`, by id. */
     views: Schema.Array(IssueView),
     /** The files of `views/` that cannot be read, named and left as they are. */
-    unreadableViews: Schema.Array(Schema.Struct({ file: Schema.String, reason: Text })),
+    unreadableViews: Schema.Array(UnreadableFile),
+    /** The folder rules of `folders/` that cannot be read, named and left as they are. */
+    unreadableFolders: Schema.Array(UnreadableFile),
     linearViews: Schema.Array(LinearView),
     writes: Schema.Struct({
       allowed: Schema.Boolean,

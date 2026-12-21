@@ -2,7 +2,12 @@ import { Refused } from "@daive/sdk/contracts"
 import { defineServerPlugin, makeConnection } from "@daive/sdk/server"
 import { Effect, Layer, SubscriptionRef } from "effect"
 import { LinearMessages as M } from "../messages.ts"
-import { CHANGES_AT_MOST, LinearPlugin, LinearRpcs } from "../shared/index.ts"
+import {
+  CHANGES_AT_MOST,
+  LinearPlugin,
+  LinearRpcs,
+  type UnreadableFile,
+} from "../shared/index.ts"
 import { makeGraphQL } from "./adapters/graphql.ts"
 import { probe } from "./application/check.ts"
 import { makeFolders } from "./application/folders.ts"
@@ -39,6 +44,7 @@ const Live = Layer.unwrap(
     const views = yield* makeViews
     const following = yield* makeFollowing({ graphql, connection, pace, views })
     const readOnlyTeams = yield* SubscriptionRef.make<ReadonlyArray<string>>([])
+    const unreadableFolders = yield* SubscriptionRef.make<ReadonlyArray<UnreadableFile>>([])
     const works = yield* makeWorks
     const gaps = yield* makeGaps({ works })
     const notices = yield* makeNotices
@@ -49,11 +55,12 @@ const Live = Layer.unwrap(
       views,
       following,
       readOnlyTeams,
+      unreadableFolders,
       works,
       gaps,
       notices,
     })
-    const folders = yield* makeFolders({ sync, following })
+    const folders = yield* makeFolders({ sync, following, unreadable: unreadableFolders })
     const issues = yield* makeIssues({ graphql, connection, pace, sync, folders, works })
     const writer = yield* makeWriter({ graphql, connection, sync, readOnlyTeams })
     yield* registerKind({ sync, folders, issues, views, following })

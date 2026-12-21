@@ -49,6 +49,7 @@ import {
   stageOf,
   stepOf,
   Team,
+  type UnreadableFile,
   type Work,
 } from "../../shared/index.ts"
 import type { GraphQLClient, LinearConnection, RateLimits } from "../adapters/graphql.ts"
@@ -239,6 +240,8 @@ export const makeSync = (input: {
   readonly following: Following
   /** The teams where the key cannot write, learned from Linear's refusals. */
   readonly readOnlyTeams: SubscriptionRef.SubscriptionRef<ReadonlyArray<string>>
+  /** The folder rules that cannot be read, kept by the folders. */
+  readonly unreadableFolders: SubscriptionRef.SubscriptionRef<ReadonlyArray<UnreadableFile>>
   /** What Daive does on each issue, and what changed in Linear under an agent. */
   readonly works: Works
   /** Where Linear is behind what Daive sees. */
@@ -247,8 +250,18 @@ export const makeSync = (input: {
   readonly notices: Notices
 }): Effect.Effect<Sync, never, Store | PluginSettings | Scope.Scope> =>
   Effect.gen(function* () {
-    const { graphql, connection, pace, views, following, readOnlyTeams, works, gaps, notices } =
-      input
+    const {
+      graphql,
+      connection,
+      pace,
+      views,
+      following,
+      readOnlyTeams,
+      unreadableFolders,
+      works,
+      gaps,
+      notices,
+    } = input
     const store = yield* Store
     const settings = yield* PluginSettings
     const withSettings = Effect.provideService(PluginSettings, settings)
@@ -424,6 +437,20 @@ export const makeSync = (input: {
         } satisfies Batch
       })
 
+    /**
+     * A live pass, the hourly one included: its changes are told, with Linear's notifications new
+     * since `since`, read at each pass.
+     */
+    const hear = (c: LinearConnection, since: string) =>
+      Effect.gen(function* () {
+        yield* Ref.set(live, true)
+        const spoken = yield* ask(c, notificationsQuery, NotificationsAnswer)
+        yield* Ref.set(heard, {
+          notifications: spoken.notifications.nodes,
+          since: Date.parse(since),
+        })
+      })
+
     const read = (params: SyncedParams, context: ReadContext) =>
       Effect.gen(function* () {
         yield* Ref.set(continues, false)
@@ -536,6 +563,8 @@ export const makeSync = (input: {
             kept.some((one) => one.id === issue.id),
           )
           const carriedIds = new Set(carried.map((issue) => issue.id))
+          // A live pass too: what it read again changed in Linear, and is told as any change.
+          yield* hear(c, plan.since)
           return {
             full: true,
             rows: {
@@ -585,13 +614,7 @@ export const makeSync = (input: {
           if (held.has(id) && !changed.some((issue) => issue.id === id)) gone.add(id)
         }
         const carried = carriedBlockers(held, changed).filter((issue) => !gone.has(issue.id))
-        yield* Ref.set(live, true)
-        // Read at each pass: what is new since the last one is told with what the pass changed.
-        const spoken = yield* ask(c, notificationsQuery, NotificationsAnswer)
-        yield* Ref.set(heard, {
-          notifications: spoken.notifications.nodes,
-          since: Date.parse(plan.since),
-        })
+        yield* hear(c, plan.since)
         return {
           full: false,
           rows: {
@@ -689,6 +712,7 @@ export const makeSync = (input: {
         Stream.map(views.changes, () => undefined),
         Stream.map(views.unreadable, () => undefined),
         Stream.map(SubscriptionRef.changes(readOnlyTeams), () => undefined),
+        Stream.map(SubscriptionRef.changes(unreadableFolders), () => undefined),
         works.changes,
         gaps.changes,
       ],
@@ -725,6 +749,7 @@ export const makeSync = (input: {
                 file: `views/${one.file.split(/[\\/]/).at(-1) ?? one.id}`,
                 reason: one.reason,
               })),
+            unreadableFolders: [...(yield* SubscriptionRef.get(unreadableFolders))],
             linearViews: cursor?.linearViews ?? [],
             writes: {
               allowed: allowWrites,
