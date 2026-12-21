@@ -3,6 +3,7 @@ import {
   type FieldType,
   type FilterField,
   type FilterGrammar,
+  type FilterSubject,
   isListType,
   isLiteral,
   isRecordType,
@@ -10,6 +11,7 @@ import {
   launchableIn,
   lowestTrust,
   parseSubjectKey,
+  type SubjectValue,
   type Text,
   type Trust,
   textOf,
@@ -532,6 +534,35 @@ export const grammarOf = (known: ReadonlyArray<Known>): FilterGrammar => {
     for (const field of fieldsOf(one)) if (!fields.has(field.name)) fields.set(field.name, field)
   }
   return { fields: [...fields.values()] }
+}
+
+/** A value as a condition reads it: a record or a list of records as text. */
+const subjectValueOf = (value: Value): SubjectValue => {
+  if (value === null || typeof value !== "object") return value
+  if (Array.isArray(value)) return value.map((one) => textOf(one))
+  return textOf(value)
+}
+
+/**
+ * The values of a condition's fields among `known`, by their name in the condition (a list by its
+ * `.count`), each read by `read`: what the engine judges a condition on, and what the bench says
+ * it is worth now.
+ */
+export const conditionSubject = (
+  known: ReadonlyArray<Known>,
+  read: (ref: Ref) => Trusted | null,
+): FilterSubject => {
+  const subject: Record<string, SubjectValue> = {}
+  for (const one of known) {
+    const value = read(refOf(one.ref))?.value ?? null
+    const name = conditionName(one.ref)
+    if (isListType(one.type)) {
+      subject[`${name}.count`] = Array.isArray(value) ? value.length : null
+    } else {
+      subject[name] = subjectValueOf(value)
+    }
+  }
+  return subject
 }
 
 /** The grammar of a `wait`'s condition: the target's fields only. */

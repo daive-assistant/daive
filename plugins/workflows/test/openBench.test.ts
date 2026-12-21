@@ -102,7 +102,12 @@ describe("the bench's one door", () => {
         })
 
         // Kept: the draft goes, the workflow is a file of the project, in `printDocument`'s bytes.
-        const kept = yield* workflows.KeepBench({ id, name: "ask-twice", label: "Ask twice", ask: [] })
+        const kept = yield* workflows.KeepBench({
+          id,
+          name: "ask-twice",
+          label: "Ask twice",
+          ask: [],
+        })
         assert.strictEqual(kept.name, "ask-twice")
         const saved = join(home, "authored", "workflows", "ask-twice.json")
         assert.strictEqual(
@@ -114,7 +119,9 @@ describe("the bench's one door", () => {
         assert.deepStrictEqual(draftsOf(home), [])
 
         // Opening the workflow makes its bench; opening it again gives the same one.
-        yield* first(workflows.WatchWorkflows(), (all) => all.some((one) => one.name === "ask-twice"))
+        yield* first(workflows.WatchWorkflows(), (all) =>
+          all.some((one) => one.name === "ask-twice"),
+        )
         const other = newDraftId(Date.now(), Math.random())
         const edit = yield* workflows.OpenBench({
           id: other,

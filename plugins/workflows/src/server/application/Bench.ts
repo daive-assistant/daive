@@ -13,6 +13,7 @@ import {
 import { Catalog, Runs } from "@daive/sdk/server"
 import { Context, Effect, Layer, Option, Stream } from "effect"
 import { WorkflowsMessages } from "../../messages.ts"
+import { BENCH_ITEMS } from "../../shared/bench.ts"
 import { issuesOf } from "../../shared/check.ts"
 import {
   allSteps,
@@ -28,16 +29,10 @@ import type { AskEachTime, BenchState, From, Trace, WorkflowEntry } from "../../
 import { templateOf } from "../../shared/templates.ts"
 import { defsOf, NAME, WORKFLOW_KIND, type WorkflowFile } from "../domain/defs.ts"
 import { NO_TRACE, Traces } from "./Traces.ts"
-import {
-  DRAFT_PREFIX,
-  draftActionName,
-  editedOf,
-  WorkflowDrafts,
-} from "./WorkflowDrafts.ts"
+import { DRAFT_PREFIX, draftActionName, editedOf, WorkflowDrafts } from "./WorkflowDrafts.ts"
 import { WorkflowFiles } from "./WorkflowFiles.ts"
 
-/** How many items of each `each` a try of the bench runs, unless I ask for the others. */
-export const BENCH_ITEMS = 1
+export { BENCH_ITEMS } from "../../shared/bench.ts"
 
 /** A workflow with no step yet: what « New » starts from. */
 export const EMPTY_DOCUMENT: WorkflowDocument = { version: DOCUMENT_VERSION, label: "", steps: [] }
@@ -144,7 +139,10 @@ export class Bench extends Context.Service<
       id: string,
       document: WorkflowDocument,
       base: string | null,
-    ) => Effect.Effect<{ readonly digest: string; readonly issues: WorkflowEntry["issues"] }, Refused>
+    ) => Effect.Effect<
+      { readonly digest: string; readonly issues: WorkflowEntry["issues"] },
+      Refused
+    >
     readonly keep: (input: {
       readonly id: string
       readonly name: string
@@ -189,15 +187,17 @@ export class Bench extends Context.Service<
 
       /** The last ended run of the workflow `name`: the first try of its bench keeps from it. */
       const lastRunOf = (name: string) =>
-        runs.list({ subject: `${WORKFLOW_KIND}:${name}`, limit: 20 }).pipe(
-          Effect.map(
-            (all) =>
-              all
-                .filter((one: RunSummary) => isEnded(one.status))
-                .toSorted((a, b) => (b.endedAt ?? b.updatedAt) - (a.endedAt ?? a.updatedAt))[0]
-                ?.id ?? null,
-          ),
-        )
+        runs
+          .list({ subject: `${WORKFLOW_KIND}:${name}`, limit: 20 })
+          .pipe(
+            Effect.map(
+              (all) =>
+                all
+                  .filter((one: RunSummary) => isEnded(one.status))
+                  .toSorted((a, b) => (b.endedAt ?? b.updatedAt) - (a.endedAt ?? a.updatedAt))[0]
+                  ?.id ?? null,
+            ),
+          )
 
       const make = (id: string, document: WorkflowDocument, origin: string | null, trace: Trace) =>
         Effect.gen(function* () {
@@ -310,9 +310,7 @@ export class Bench extends Context.Service<
           const tried = yield* traces.tried(id)
           const document = entry.document
           const fates =
-            document === null
-              ? {}
-              : benchFatesOf({ document, catalog: snapshot, trace, tried })
+            document === null ? {} : benchFatesOf({ document, catalog: snapshot, trace, tried })
           const estimateUsd =
             document === null
               ? null
@@ -334,20 +332,17 @@ export class Bench extends Context.Service<
         })
 
       const watch = (id: string): Stream.Stream<BenchState, Refused> =>
-        Stream.zipLatestAll(
-          drafts.drafts.watch(id),
-          files.files,
-          catalog.changes,
-          runsTold,
-        ).pipe(
+        Stream.zipLatestAll(drafts.drafts.watch(id), files.files, catalog.changes, runsTold).pipe(
           Stream.mapEffect(([event, project, snapshot, told]) =>
             event._tag === "Gone"
               ? Effect.succeed<BenchState>({ _tag: "Gone", savedAs: event.savedAs })
-              : drafts.read(id).pipe(
-                  Effect.flatMap((draftFile) =>
-                    stateOf(id, draftFile, project, snapshot, told.history),
+              : drafts
+                  .read(id)
+                  .pipe(
+                    Effect.flatMap((draftFile) =>
+                      stateOf(id, draftFile, project, snapshot, told.history),
+                    ),
                   ),
-                ),
           ),
           Stream.takeUntil((state) => state._tag === "Gone"),
         )

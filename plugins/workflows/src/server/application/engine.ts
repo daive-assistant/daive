@@ -9,7 +9,6 @@ import {
   type FilterSubject,
   filterMatches,
   isEnded,
-  isListType,
   isStepEnded,
   isTextKey,
   type LabelledRef,
@@ -19,7 +18,6 @@ import {
   parseSubjectKey,
   type Run,
   type RunStepHead,
-  type SubjectValue,
   type TargetRef,
   type Text,
   type Trust,
@@ -54,14 +52,12 @@ import {
 } from "../../shared/document.ts"
 import {
   childTrust,
-  conditionName,
+  conditionSubject,
   gathered,
   grammarOf,
-  type Known,
   knownAt,
   knownInside,
   type Ref,
-  refOf,
   resolve,
   type Trusted,
   valueAt,
@@ -181,12 +177,6 @@ const isTargetValue = (value: Value): value is { readonly kind: string; readonly
 const textValue = (message: Text): string => (isTextKey(message) ? message.key : message.literal)
 
 /** What a condition reads of a value. */
-const subjectValueOf = (value: Value): SubjectValue => {
-  if (value === null || typeof value !== "object") return value
-  if (Array.isArray(value)) return value.map((one) => textOf(one))
-  return textOf(value)
-}
-
 /** The answer's name of a choice `name`, labelled. */
 const choice = (name: string, label: Text) => ({ name, label })
 
@@ -1123,22 +1113,7 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
       })
 
     /** The value of a condition's fields among `known`, by their name in the condition. */
-    const subjectOf = (
-      known: ReadonlyArray<Known>,
-      read: (ref: Ref) => Trusted | null,
-    ): FilterSubject => {
-      const subject: Record<string, SubjectValue> = {}
-      for (const one of known) {
-        const value = read(refOf(one.ref))?.value ?? null
-        const name = conditionName(one.ref)
-        if (isListType(one.type)) {
-          subject[`${name}.count`] = Array.isArray(value) ? value.length : null
-        } else {
-          subject[name] = subjectValueOf(value)
-        }
-      }
-      return subject
-    }
+    const subjectOf = conditionSubject
 
     /** The value of a condition's fields at `step`, by their name in the condition. */
     const subjectAt = (frame: Frame, step: Step): FilterSubject =>

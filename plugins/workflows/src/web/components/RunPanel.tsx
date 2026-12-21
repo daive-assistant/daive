@@ -171,8 +171,15 @@ const summaryOf = (node: GraphNode): string | undefined => {
   }
 }
 
-/** The graph as the SDK's canvas draws it, in words. */
-const useCanvas = (graph: Graph, start: string) => {
+/**
+ * The graph as the SDK's canvas draws it, in words. On the bench (`edit`), a step's card may be
+ * removed, a line takes a card, and a card says how many issues it has.
+ */
+export const useCanvas = (
+  graph: Graph,
+  start: string,
+  edit?: { readonly issues: ReadonlyMap<string, number> },
+) => {
   const text = useText()
   const t = useT(WorkflowsMessages)
   return useMemo(() => {
@@ -190,7 +197,8 @@ const useCanvas = (graph: Graph, start: string) => {
         status: node.status,
         mark:
           node.mark === null ? undefined : { label: text(node.mark.text), tone: node.mark.tone },
-        deletable: false,
+        deletable: edit !== undefined && node.step !== null,
+        ...(edit === undefined ? {} : { issues: edit.issues.get(node.id) ?? 0 }),
       }),
     )
     const edges = graph.edges.map(
@@ -201,6 +209,7 @@ const useCanvas = (graph: Graph, start: string) => {
         target: edge.target,
         kind: edge.join ? "join" : "normal",
         taken: edge.taken,
+        ...(edit === undefined ? {} : { insert: true }),
       }),
     )
     const frames = graph.frames.map(
@@ -213,7 +222,7 @@ const useCanvas = (graph: Graph, start: string) => {
       }),
     )
     return { nodes, edges, frames }
-  }, [graph, start, text, t])
+  }, [graph, start, text, t, edit])
 }
 
 /** What `Try again` launches: the same workflow on the same targets, from the steps it kept. */
