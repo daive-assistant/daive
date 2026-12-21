@@ -9,6 +9,7 @@ import { tileAtom } from "../data/tiles.ts"
 import { sessionOfNode, type WallTile } from "../model/sessionTiles.ts"
 import { TileFace } from "./TileFace.tsx"
 import { TileOpen } from "./TileOpen.tsx"
+import type { QuietControl } from "./useQuiet.tsx"
 
 /** What a tile asks of the wall: the same functions for every tile, for the wall's life. */
 export interface TileActions {
@@ -34,7 +35,14 @@ export interface TileFrameProps {
   /** Where the grid places it, from 1. */
   readonly column: number
   readonly row: number
+  /** Open by my hand or a glance. */
   readonly open: boolean
+  /** A conversation by its size alone, judged at rest: it stays one while another opens. */
+  readonly bySize: boolean
+  /** My hand opened it: its session is read; open otherwise, it is only glanced at. */
+  readonly marksRead: boolean
+  /** It is 88 px high or more: what its session did is read and shown. */
+  readonly glimpse: boolean
   /** A digit or Space is held on it: its footer says what the release and Enter do. */
   readonly held: boolean
   /** Its field takes the cursor once it is open. */
@@ -46,6 +54,7 @@ export interface TileFrameProps {
   /** How many seats the swap menu offers. */
   readonly seats: number
   readonly actions: TileActions
+  readonly quiet: QuietControl
 }
 
 const M = MultiplexMessages
@@ -61,12 +70,16 @@ export const TileFrame = memo(function TileFrame({
   column,
   row,
   open,
+  bySize,
+  marksRead,
+  glimpse,
   held,
   write,
   focused,
   frozen,
   seats,
   actions,
+  quiet,
 }: TileFrameProps) {
   const t = useT(M)
   const close = useT(ComponentsMessages)
@@ -141,7 +154,7 @@ export const TileFrame = memo(function TileFrame({
         if (event.target === event.currentTarget) actions.focus(id)
       }}
       onClick={(event) => {
-        if (open || event.defaultPrevented) return
+        if (marksRead || event.defaultPrevented) return
         if ((event.target as HTMLElement).closest("button, a, [role=menu]") !== null) return
         actions.open(id)
       }}
@@ -159,7 +172,7 @@ export const TileFrame = memo(function TileFrame({
       <div className="flex h-8 shrink-0 items-center gap-2 px-2">
         <button
           type="button"
-          onClick={() => (open ? actions.close(id) : actions.open(id))}
+          onClick={() => (marksRead ? actions.close(id) : actions.open(id))}
           className="flex h-6 min-w-6 items-center justify-center rounded font-mono text-small font-semibold text-secondary tabular-nums hover:bg-hover"
           aria-label={name}
         >
@@ -185,15 +198,16 @@ export const TileFrame = memo(function TileFrame({
         ) : null}
         {menuButton}
       </div>
-      {open && sessionId !== null ? (
+      {(open || bySize) && sessionId !== null ? (
         <TileOpen
           session={sessionId}
           actions={null}
           write={write}
+          marksRead={marksRead}
           onEscape={() => actions.leaveField(id)}
         />
       ) : (
-        <TileFace tile={tile} session={session} />
+        <TileFace tile={tile} session={session} glimpse={glimpse} quiet={quiet} />
       )}
       {held ? (
         <p className="shrink-0 border-t border-subtle px-3 py-1.5 text-caption text-secondary">

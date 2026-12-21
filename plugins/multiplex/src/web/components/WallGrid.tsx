@@ -1,9 +1,10 @@
 import { type KeyboardEvent, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { geometryOf, placeOf } from "../model/cells.ts"
 import { type Opened, openedTracks } from "../model/opened.ts"
-import type { Size } from "../model/shape.ts"
+import { bySizeNow, GLIMPSE_FROM, restOf, type Size } from "../model/shape.ts"
 import { LEAST, OPEN, tracksOf } from "../model/tracks.ts"
 import { type TileActions, TileFrame } from "./TileFrame.tsx"
+import type { QuietControl } from "./useQuiet.tsx"
 
 /** The box until it is measured: the wall of the spec's screens. */
 const UNMEASURED: Size = { width: 1330, height: 790 }
@@ -59,6 +60,10 @@ const px = (tracks: ReadonlyArray<number>) =>
  * stretched and the others squeezed, at once (no animation, which would stretch the text). Its
  * tiles are drawn in the order of their ids and placed by `grid-column` / `grid-row`: a tile that
  * moves is never mounted again. One tab stop; the arrows follow the grid as it shows.
+ *
+ * Three tiles or fewer, each at least 400 × 360 at rest, are conversations by their size
+ * (`opensAlone`), judged at rest only: one that shrinks because I open another stays mounted. A
+ * tile reads what its session did only from 88 px high.
  */
 export const WallGrid = ({
   seats,
@@ -68,6 +73,7 @@ export const WallGrid = ({
   focused,
   frozen,
   actions,
+  quiet,
   onFocusTile,
   onSpace,
 }: {
@@ -80,6 +86,7 @@ export const WallGrid = ({
   readonly focused: string | null
   readonly frozen: boolean
   readonly actions: TileActions
+  readonly quiet: QuietControl
   /** An arrow moved the focus to `id`. */
   readonly onFocusTile: (id: string) => void
   /** Space went down on the tile `id` that has the focus: a press, held or typed. */
@@ -126,6 +133,13 @@ export const WallGrid = ({
       }),
     [seats, geometry],
   )
+  // Judged at rest, else as it was: a conversation mounted by its size stays while another opens.
+  const bySize = useRef(false)
+  bySize.current = bySizeNow(bySize.current, {
+    tiles: placed.length,
+    rest: restOf(geometry, size),
+    atRest: opened.hand === null && opened.glance === null,
+  })
   const ordered = useMemo(() => placed.toSorted((a, b) => (a.id < b.id ? -1 : 1)), [placed])
   const tabStop =
     focused !== null && placed.some((one) => one.id === focused) ? focused : (placed[0]?.id ?? null)
@@ -176,12 +190,16 @@ export const WallGrid = ({
           column={one.column}
           row={one.row}
           open={open.has(one.id)}
+          bySize={bySize.current}
+          marksRead={one.id === opened.hand}
+          glimpse={(rows[one.row - 1] ?? 0) >= GLIMPSE_FROM}
           held={one.id === held}
           write={one.id === writeIn}
           focused={one.id === tabStop}
           frozen={frozen}
           seats={Math.max(9, seats.length)}
           actions={actions}
+          quiet={quiet}
         />
       ))}
     </div>
