@@ -1,6 +1,8 @@
 import { Context, type Effect, Schema, type Stream } from "effect"
 import type {
   Behind,
+  CheckRound,
+  Checks,
   LabelledRef,
   LaunchRefused,
   OperationPreview,
@@ -262,6 +264,18 @@ export interface RunScope {
    * opens next start marked. A child's mark never reaches its parent otherwise.
    */
   readonly markOutside: Effect.Effect<void>
+  /**
+   * One round of `checks` now, in the run's folder, in my own shell, under the same admission as
+   * the checks an action declares, judged again at each call: after text written by others it
+   * asks me first, and a yes given then holds for that call only. A rule's run or a plugin's
+   * trigger runs only commands I approved for this workspace, else a card asks (`Confirm`, as for
+   * a write); my launch approves its own. `null` when I said no, and in a dry run (nothing to
+   * check). No repair, no second try (a loop's check fails on purpose), nothing kept: the round
+   * is the answer, and the kind keeps what it needs of it. Each command leaves one line in the
+   * run's log, how it ended, never what it printed; what it printed is in `attempts`, cleaned,
+   * cut and scrubbed. Stop and Pause stop the command with the body.
+   */
+  readonly check: (checks: Checks) => Effect.Effect<CheckRound | null>
   /** Runs it launches as its steps (child runs). */
   readonly children: RunChildren
 }

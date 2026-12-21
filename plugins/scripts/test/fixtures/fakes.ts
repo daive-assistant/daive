@@ -192,6 +192,7 @@ export const recordingScope = (run: Run, answers: ScopeAnswers = {}) => {
         return typeof answer === "function" ? answer() : answer
       }),
     markOutside: Effect.sync(() => void calls.push({ _tag: "markOutside" })),
+    check: () => Effect.die(new Error("unused check")),
     children: {
       launch: (child) => {
         calls.push({ _tag: "launch", child })

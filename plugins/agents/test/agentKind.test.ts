@@ -106,6 +106,7 @@ const recordingScope = (
     stores: { get: noStore, rows: noStore, count: noStore, refresh: noStore },
     confirm: () => Effect.succeed("deny"),
     markOutside: Effect.void,
+    check: () => Effect.die(new Error("an agent runs its checks through its action")),
     children: {
       launch: () => Effect.die(new Error("an agent launches no child run")),
       follow: () => Stream.empty,

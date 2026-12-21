@@ -1,4 +1,6 @@
 import {
+  CHECK_RUN_AT_MOST,
+  CHECK_SECONDS,
   type CheckAttempt,
   type CheckEnd,
   type CheckFreshness,
@@ -8,18 +10,37 @@ import {
   type Checks as ChecksSpec,
   type CommandEnd,
   checkSecondsOf,
+  checksIssues,
   filesNamed,
-  type Refused,
+  Refused,
   type Run,
   type RunChecks,
   type RunChecksEvent,
   type Snapshot,
   stateOfRound,
+  type TryOutput,
   withRound,
 } from "@daive/sdk/contracts"
-import { Clock, Context, Duration, Effect, FileSystem, Layer, PubSub, Stream } from "effect"
-import { type Outputs, printedText, Redactor, ShellCommands } from "../../platform/index.ts"
-import { GitReads, GitSnapshots } from "../../workspaces/index.ts"
+import {
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Path,
+  PubSub,
+  Queue,
+  Stream,
+} from "effect"
+import {
+  isWithin,
+  type Outputs,
+  printedText,
+  Redactor,
+  ShellCommands,
+} from "../../platform/index.ts"
+import { GitReads, GitSnapshots, Workspaces } from "../../workspaces/index.ts"
 import { checkStampKey, secondTryWorth } from "../domain/checkStamps.ts"
 import { CheckFiles } from "./CheckFiles.ts"
 import { RunLog } from "./RunLog.ts"
@@ -28,8 +49,8 @@ import { RunStore } from "./RunStore.ts"
 /** How long the reason of a command that did not start may be, in characters. */
 const REASON_AT_MOST = 300
 
-/** How a command of a check ended, as a check keeps it: its timeout in seconds. */
-const checkEndOf = (end: CommandEnd, spec: CheckSpec, stderr: string): CheckEnd => {
+/** How a command ended, as a check keeps it: `seconds` is the timeout it had. */
+const checkEndOf = (end: CommandEnd, seconds: number, stderr: string): CheckEnd => {
   switch (end._tag) {
     case "Exited":
       return { _tag: "Exited", code: end.code }
@@ -38,7 +59,7 @@ const checkEndOf = (end: CommandEnd, spec: CheckSpec, stderr: string): CheckEnd 
     // A check is stopped by its timeout alone; a stop is the run's, which interrupts it.
     case "TimedOut":
     case "Stopped":
-      return { _tag: "TimedOut", seconds: checkSecondsOf(spec) }
+      return { _tag: "TimedOut", seconds }
   }
 }
 
@@ -87,6 +108,25 @@ export class Checks extends Context.Service<
     /** One round of `checks` on `run`, kept: what it said. */
     readonly round: (run: Run, checks: ChecksSpec) => Effect.Effect<CheckRound>
     /**
+     * One round of `checks` on `run` for its body (`RunScope.check`): the commands in series in
+     * its folder, each once, as `round` runs them, but with no stamp of the folder, no second try
+     * and nothing kept nor told: the round is the answer. What each printed is cleaned and
+     * scrubbed, and each command leaves its line in the run's log. Its commands must be valid
+     * (`checksIssues`): a body that gives others is a bug, and dies.
+     */
+    readonly once: (run: Run, checks: ChecksSpec) => Effect.Effect<CheckRound>
+    /**
+     * "Try it" (`TryCommand`): `command` run once in `folder` of the workspace `workspace`, for
+     * no run: what it printed so far as it prints (`end` `null`), then once more when it ended.
+     * Closing the stream stops it. Refused for an unknown workspace, a folder that is not one of
+     * its, an empty command or one that is too long.
+     */
+    readonly tryCommand: (input: {
+      readonly workspace: string
+      readonly path: string
+      readonly command: string
+    }) => Stream.Stream<TryOutput, Refused>
+    /**
      * Keeps what the one repair of `run` is (`RunChecks.repair`), changed by `f` from what is kept
      * (`null` before it was asked), and tells it.
      */
@@ -116,6 +156,8 @@ export class Checks extends Context.Service<
       const snapshots = yield* GitSnapshots
       const git = yield* GitReads
       const fs = yield* FileSystem.FileSystem
+      const pathing = yield* Path.Path
+      const workspaces = yield* Workspaces
       const told = yield* PubSub.unbounded<Told>()
       /** What the command under way of each run printed so far, by run. */
       const live = new Map<string, Extract<RunChecksEvent, { readonly _tag: "Live" }>>()
@@ -149,10 +191,11 @@ export class Checks extends Context.Service<
             )
 
       /** Runs the command `spec` of the run `run` once: how it ended and what it printed, scrubbed. */
-      const tryOnce = (run: Run, spec: CheckSpec, again: boolean) =>
+      const tryOnce = (run: Run, spec: CheckSpec, again: boolean, track = true) =>
         Effect.gen(function* () {
           const since = yield* Clock.currentTimeMillis
-          yield* current(run.id, { name: spec.name, since })
+          // A check of the body (`once`) is not the run's checks phase: it names no command.
+          if (track) yield* current(run.id, { name: spec.name, since })
           const shown = (outputs: Outputs) =>
             Effect.map(redactor.scrubber, (scrub) => ({
               stdout: scrub(printedText(outputs.stdout)),
@@ -174,7 +217,7 @@ export class Checks extends Context.Service<
             .pipe(Effect.ensuring(Effect.sync(() => live.delete(run.id))))
           const durationMs = (yield* Clock.currentTimeMillis) - since
           const printed = yield* shown(ran.outputs)
-          const end = checkEndOf(ran.end, spec, printed.stderr)
+          const end = checkEndOf(ran.end, checkSecondsOf(spec), printed.stderr)
           const line = lineOf(again ? `${spec.name} (second try)` : spec.name, end, durationMs)
           yield* log.note(run.id, line)
           return { end, durationMs, stdout: printed.stdout, stderr: printed.stderr } satisfies Tried
@@ -256,6 +299,118 @@ export class Checks extends Context.Service<
           return paths === null ? null : filesNamed(paths)
         })
 
+      const once = Effect.fn("runs.Checks.once")(function* (run: Run, checks: ChecksSpec) {
+        const invalid = checksIssues(checks)
+        if (invalid.length > 0) {
+          return yield* Effect.die(
+            new Error(`checks of a body are not valid: ${invalid.map((it) => it.code).join(", ")}`),
+          )
+        }
+        yield* Effect.annotateCurrentSpan({ run: run.id, "checks.count": checks.commands.length })
+        const at = yield* Clock.currentTimeMillis
+        const attempts: Array<CheckAttempt> = []
+        for (const spec of checks.commands) {
+          const tried = yield* tryOnce(run, spec, false, false)
+          attempts.push({
+            name: spec.name,
+            run: yield* redactor.scrub(spec.run),
+            ...tried,
+            second: null,
+          })
+        }
+        const state = stateOfRound(attempts, null, null)
+        yield* Effect.annotateCurrentSpan({ "checks.state": state })
+        return {
+          n: 1,
+          at,
+          state,
+          attempts,
+          before: null,
+          after: null,
+          moved: [],
+          partial: false,
+        } satisfies CheckRound
+      })
+
+      /** The folder `given` of the workspace `workspace`, real; refused when it is not one of its. */
+      const folderOf = (workspace: string, given: string) =>
+        Effect.gen(function* () {
+          const home = yield* workspaces.get(workspace)
+          const refused = (why: "notHere" | "gone") =>
+            new Refused({ message: ChecksMessages.text(`try.${why}`) })
+          if (!home.available) return yield* refused("gone")
+          const real = (target: string) =>
+            fs.realPath(pathing.resolve(home.path, target)).pipe(Effect.option)
+          const folder = yield* real(given)
+          if (folder._tag === "None") return yield* refused("gone")
+          const info = yield* fs.stat(folder.value).pipe(Effect.option)
+          if (info._tag === "None" || info.value.type !== "Directory") return yield* refused("gone")
+          const base = yield* real(".")
+          if (base._tag === "Some" && isWithin(folder.value, base.value)) return folder.value
+          // One of its worktrees, wherever its policy put it.
+          const git = yield* workspaces.git(workspace).pipe(Effect.orElseSucceed(() => null))
+          for (const worktree of git?.worktrees ?? []) {
+            const there = yield* real(worktree.path)
+            if (there._tag === "Some" && isWithin(folder.value, there.value)) return folder.value
+          }
+          return yield* refused("notHere")
+        })
+
+      const tryCommand = (input: {
+        readonly workspace: string
+        readonly path: string
+        readonly command: string
+      }): Stream.Stream<TryOutput, Refused> =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const command = input.command.trim()
+            if (command === "") {
+              return yield* new Refused({ message: ChecksMessages.text("issue.runEmpty") })
+            }
+            if (command.length > CHECK_RUN_AT_MOST) {
+              return yield* new Refused({
+                message: ChecksMessages.text("issue.runTooLong", { n: CHECK_RUN_AT_MOST }),
+              })
+            }
+            const cwd = yield* folderOf(input.workspace, input.path)
+            // The latest output is the one that counts: a slow reader drops what an update says again.
+            return Stream.callback<TryOutput>(
+              (queue) =>
+                Effect.gen(function* () {
+                  const since = yield* Clock.currentTimeMillis
+                  const shown = (outputs: Outputs) =>
+                    Effect.map(redactor.scrubber, (scrub) => ({
+                      stdout: scrub(printedText(outputs.stdout)),
+                      stderr: scrub(printedText(outputs.stderr)),
+                    }))
+                  const told = (outputs: Outputs, end: CheckEnd | null) =>
+                    Effect.gen(function* () {
+                      const now = yield* Clock.currentTimeMillis
+                      yield* Queue.offer(queue, {
+                        ...(yield* shown(outputs)),
+                        end,
+                        durationMs: now - since,
+                      })
+                    })
+                  // Interrupted with the stream, it takes its process group down with it.
+                  const ran = yield* shell.run({
+                    cwd,
+                    command,
+                    limit: Duration.seconds(CHECK_SECONDS.default),
+                    onPrinted: (outputs) => told(outputs, null),
+                  })
+                  const printed = yield* shown(ran.outputs)
+                  yield* told(
+                    ran.outputs,
+                    checkEndOf(ran.end, CHECK_SECONDS.default, printed.stderr),
+                  )
+                  yield* Queue.end(queue)
+                }),
+              { bufferSize: 2, strategy: "sliding" },
+            )
+          }),
+        )
+
       const freshness = Effect.fn("runs.Checks.freshness")(function* (id: string) {
         const run = yield* store.get(id)
         const unknown = (reason: "gone" | "notGit" | "tooMany" | "unknown"): CheckFreshness => ({
@@ -317,7 +472,7 @@ export class Checks extends Context.Service<
         return yield* files.read(id)
       })
 
-      return Checks.of({ round, kept, noteRepair, watch, freshness })
+      return Checks.of({ round, once, tryCommand, kept, noteRepair, watch, freshness })
     }),
   )
 }

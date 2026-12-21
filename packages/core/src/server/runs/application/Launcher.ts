@@ -9,6 +9,7 @@ import {
   canAbandon,
   canPause,
   checkedStateOf,
+  checksIssues,
   checkValue,
   claimsOf,
   failedNamesOf,
@@ -111,6 +112,7 @@ import {
 import { Preferences } from "../../settings/index.ts"
 import { WouldDos } from "../../shadow/index.ts"
 import { Workspaces } from "../../workspaces/index.ts"
+import { checkAdmissionOf } from "../domain/checkAdmission.ts"
 import {
   ancestorRunsOf,
   gateRunOf,
@@ -123,7 +125,6 @@ import {
 import { ancestorsOf, grantOf, openingMode, refusedBelow, startedAlone } from "../domain/grants.ts"
 import { WRITE_NOT_LOGGED } from "../domain/modelTexts.ts"
 import { SESSION_KIND } from "../domain/notices.ts"
-import { checkAdmissionOf } from "../domain/checkAdmission.ts"
 import { repairMessage, worthRepairing } from "../domain/repairMessage.ts"
 import {
   drawnOutputOf,
@@ -889,6 +890,7 @@ export class Launcher extends Context.Service<
             allowed ? "allow" : "deny",
           ),
         markOutside: markOutside(run.id),
+        check: (spec) => checkOnce(run.id, spec, behind),
         children: {
           launch: (child) => launchChild(run.id, child),
           follow: (id) =>
@@ -1166,9 +1168,16 @@ export class Launcher extends Context.Service<
        * `behind`: they run, approved for its workspace when my launch is behind them; or a card
        * (its checks `checking` meanwhile, so that the page says they wait for me) asks me, my yes
        * approving them for its workspace when I never had, and holding for this run alone after
-       * text written by others. `false`: I said no.
+       * text written by others. `false`: I said no. `marking` (the checks phase) says in the run's
+       * `checked` that they wait for me; a check of the body (`RunScope.check`) leaves `checked`
+       * `null`, as its body has not ended.
        */
-      const admitChecks = (id: string, declared: NonNullable<Run["checks"]>, behind: Behind) =>
+      const admitChecks = (
+        id: string,
+        declared: NonNullable<Run["checks"]>,
+        behind: Behind,
+        marking = true,
+      ) =>
         Effect.gen(function* () {
           const run = yield* store.get(id)
           const workspace = run.placement.workspace
@@ -1185,16 +1194,18 @@ export class Launcher extends Context.Service<
             if (admission.record) yield* checkApprovals.approve(workspace, commands)
             return true
           }
-          yield* update(id, (now, at) => ({
-            ...now,
-            checked: {
-              state: "checking",
-              why: null,
-              current: null,
-              repairAsked: now.checked?.repairAsked ?? false,
-            },
-            updatedAt: at,
-          }))
+          if (marking) {
+            yield* update(id, (now, at) => ({
+              ...now,
+              checked: {
+                state: "checking",
+                why: null,
+                current: null,
+                repairAsked: now.checked?.repairAsked ?? false,
+              },
+              updatedAt: at,
+            }))
+          }
           const yes = yield* askConfirm(id, checksPreview(admission.why, commands), {
             allow: ChecksMessages.text("card.allow"),
             deny: ChecksMessages.text("card.deny"),
@@ -1204,6 +1215,28 @@ export class Launcher extends Context.Service<
           }
           return yes
         })
+
+      /**
+       * One round of `spec` for the body of the run `id` (`RunScope.check`), `behind` being who is
+       * behind what the body was given: judged again at each call (`admitChecks`, a yes after
+       * text from outside holds for this call alone), then run once (`Checks.once`), nothing
+       * kept. `null`: I said no, or it is a dry run, which has nothing to check. Commands that are
+       * not valid die: a bug of the kind.
+       */
+      const checkOnce = (id: string, spec: NonNullable<Run["checks"]>, behind: Behind) =>
+        Effect.gen(function* () {
+          const invalid = checksIssues(spec)
+          if (invalid.length > 0) {
+            return yield* Effect.die(
+              new Error(
+                `checks of a body are not valid: ${invalid.map((it) => it.code).join(", ")}`,
+              ),
+            )
+          }
+          if ((yield* Effect.orDie(store.get(id))).grant.shadow) return null
+          if (!(yield* admitChecks(id, spec, behind, false))) return null
+          return yield* checks.once(yield* Effect.orDie(store.get(id)), spec)
+        }).pipe(Effect.orDie)
 
       /** One round of `declared` on the run `id`, its checks marked `checking` first. */
       const checkRound = (id: string, declared: NonNullable<Run["checks"]>, repairAsked: boolean) =>

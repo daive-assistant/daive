@@ -86,6 +86,18 @@ export const CheckEnd = Schema.TaggedUnion({
 })
 export type CheckEnd = typeof CheckEnd.Type
 
+/**
+ * What "Try it" shows of a command run before any launch (`TryCommand`): what it printed so far
+ * (cleaned, cut and scrubbed), how long it has run, and `end` once it ended (`null` while it runs).
+ */
+export const TryOutput = Schema.Struct({
+  stdout: Schema.String,
+  stderr: Schema.String,
+  end: Schema.NullOr(CheckEnd),
+  durationMs: Schema.Number,
+})
+export type TryOutput = typeof TryOutput.Type
+
 /** Whether `end` is a pass: exit 0. */
 export const passedEnd = (end: CheckEnd): boolean => end._tag === "Exited" && end.code === 0
 

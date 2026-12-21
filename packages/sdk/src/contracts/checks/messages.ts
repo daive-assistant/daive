@@ -88,6 +88,9 @@ export const ChecksMessages = defineMessages("core.checks", {
     "mark.unsettledHint": "The checks passed, but files changed while they ran.",
     "mark.failedHint": "A check of the action failed.",
     addCheck: "Add a check",
+    /** "Try it" (`TryCommand`), refused. */
+    "try.notHere": "That folder is not one of this workspace's.",
+    "try.gone": "The folder is gone.",
     /** The launch dialog's line: the commands are in its tooltip. */
     launchThen: (p: { names: string }) => `Then checks: ${p.names}`,
   },
