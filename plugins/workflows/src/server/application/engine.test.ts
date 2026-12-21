@@ -16,6 +16,7 @@ import {
 import type { CallRequest, ChildLaunch, RunScope } from "@daive/sdk/server"
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Exit, Stream } from "effect"
+import { TestClock } from "effect/testing"
 import type { Step, WorkflowDocument } from "../../shared/document.ts"
 import { input, MR, output, catalog as sharedCatalog } from "../../shared/testFixtures.ts"
 import { BUDGET_KEY, runEngine, type WorkflowTarget } from "./engine.ts"
@@ -135,6 +136,12 @@ interface WorldOptions {
   readonly inputs?: Readonly<Record<string, Value>>
   /** Stops the body once the journal holds this many lines (a cut). */
   readonly cutAt?: number
+  /** The target's fields at its `n`th read (from 1): the last one given stays. */
+  readonly reads?: (n: number) => Readonly<Record<string, Value>>
+  /** Whether a data source holds the target (`refreshRow`); `true` without it. */
+  readonly followed?: boolean
+  /** Something to do at each read of the target, before it answers (moving the clock on). */
+  readonly onRead?: Effect.Effect<void>
 }
 
 /** A fake core for one run of a workflow: its journal, its children, my answers. */
@@ -146,6 +153,8 @@ const world = (options: WorldOptions = {}) => {
   const outputs: Record<string, Value> = {}
   const waits: Array<string> = []
   const limits: Array<string> = []
+  const sleeps: Array<{ readonly id: string; readonly at: number }> = []
+  let readCount = 0
   const answer =
     options.answer ?? ((_, form) => ({ choice: form.choices[0]?.name ?? "", values: {} }))
   const timeline =
@@ -203,7 +212,11 @@ const world = (options: WorldOptions = {}) => {
     waitForReply: () => Effect.void,
     wait: (wait) => Effect.sync(() => void waits.push(`wait ${wait.id}`)),
     unwait: (id) => Effect.sync(() => void waits.push(`unwait ${id}`)),
-    sleepUntil: () => unused("sleepUntil"),
+    sleepUntil: ({ id, at }) =>
+      Effect.sync(() => {
+        sleeps.push({ id, at })
+        return { lateMs: 0 }
+      }),
     ask: ({ id, form }) =>
       Effect.sync(() => {
         asked.push(id)
@@ -230,7 +243,7 @@ const world = (options: WorldOptions = {}) => {
       rows: () => unused("stores.rows"),
       count: () => unused("stores.count"),
       refresh: () => unused("stores.refresh"),
-      refreshRow: () => unused("stores.refreshRow"),
+      refreshRow: () => Effect.succeed(options.followed ?? true),
     },
     confirm: () => unused("confirm"),
     markOutside: Effect.void,
@@ -279,7 +292,29 @@ const world = (options: WorldOptions = {}) => {
       of: () => Effect.succeed(new Map()),
     },
   }
-  return { scope, lines, children, asked, calls, outputs, waits, limits, heads: headsOf }
+  const readTarget = () =>
+    Effect.gen(function* () {
+      readCount += 1
+      if (options.onRead !== undefined) yield* options.onRead
+      const fields = options.reads?.(readCount) ?? { pipeline: "running" }
+      return Object.fromEntries(
+        Object.entries(fields).map(([name, value]) => [name, { value, trust: "own" as const }]),
+      )
+    })
+  return {
+    scope,
+    lines,
+    children,
+    asked,
+    calls,
+    outputs,
+    waits,
+    limits,
+    sleeps,
+    heads: headsOf,
+    readTarget,
+    reads: () => readCount,
+  }
 }
 
 type World = ReturnType<typeof world>
@@ -296,7 +331,17 @@ const doc = (
 })
 
 const run = (w: World, document: WorkflowDocument) =>
-  Effect.exit(runEngine({ scope: w.scope, document, catalog, target: TARGET }))
+  Effect.exit(
+    runEngine({
+      scope: w.scope,
+      document,
+      catalog,
+      target: TARGET,
+      readTarget: w.readTarget,
+      // An event about the target comes at once: the wait reads it again without a nap.
+      nextEvent: () => Effect.void,
+    }),
+  )
 
 /** The end of a run: what each step became, and what the workflow gave. */
 const endOf = (w: World) => ({
@@ -642,6 +687,153 @@ describe("the engine", () => {
         "each[1].say",
         "each[2].say",
       ])
+    }),
+  )
+  /** Fixes, then waits for a new pipeline, until it is green: 3 turns at most. */
+  const fixUntilGreen = doc([
+    {
+      id: "green",
+      kind: "repeat",
+      until: "ci.pipeline:success",
+      upTo: 3,
+      steps: [
+        { id: "fix", kind: "action", action: "agent:echo", inputs: { turn: "{{ turn }}" } },
+        {
+          id: "ci",
+          kind: "wait",
+          // The filters' grammar has no list of values: one condition per value, joined by OR.
+          until: "target.pipeline:success OR target.pipeline:failed",
+          fresh: { field: "pipeline_sha", since: "fix" },
+          upTo: "2 hours",
+        },
+      ],
+    },
+  ])
+
+  it.effect("repeats its turns up to upTo, then fails: not green", () =>
+    Effect.gen(function* () {
+      // Each read finds a new pipeline that failed.
+      const w = world({ reads: (n) => ({ pipeline: "failed", pipeline_sha: `sha-${n}` }) })
+      const exit = yield* run(w, fixUntilGreen)
+      expect(Exit.isFailure(exit)).toBe(true)
+      expect(w.children.map((one) => one.step)).toEqual(["green[1].fix", "green[2].fix", "green[3].fix"])
+      expect(w.children.map((one) => one.launch.inputs.turn?.value)).toEqual([1, 2, 3])
+      expect(w.heads().get("green")).toMatchObject({
+        state: "failed",
+        error: { key: "workflows.step.notGreen", params: { turns: 3 } },
+      })
+      expect(w.heads().has("green[4].fix")).toBe(false)
+    }),
+  )
+
+  it.effect("ends its repeat at the first green turn, and reads the last turn from outside", () =>
+    Effect.gen(function* () {
+      const w = world({
+        reads: (n) =>
+          n <= 2
+            ? { pipeline: "failed", pipeline_sha: `sha-${n}` }
+            : { pipeline: "success", pipeline_sha: `sha-${n}` },
+      })
+      const exit = yield* run(
+        w,
+        doc(fixUntilGreen.steps, { outputs: { said: "{{ fix.out }}" } }),
+      )
+      expect(Exit.isSuccess(exit)).toBe(true)
+      expect(w.children.map((one) => one.step)).toEqual(["green[1].fix", "green[2].fix"])
+      expect(w.outputs.said).toBe('echo({"turn":2})')
+      expect(w.heads().get("green")?.state).toBe("done")
+    }),
+  )
+
+  it.effect("fresh ignores the old pipeline, finished while « Fix » worked", () =>
+    Effect.gen(function* () {
+      const reads: ReadonlyArray<Record<string, Value>> = [
+        // « Fix » begins: the old pipeline runs on the old head.
+        { pipeline: "running", pipeline_sha: "old" },
+        // It finished while « Fix » worked: green, but on the old commit.
+        { pipeline: "success", pipeline_sha: "old" },
+        // The new one, on the pushed commit, fails.
+        { pipeline: "failed", pipeline_sha: "new" },
+        // Second turn: « Fix » begins on the commit of the failed pipeline, which is old now.
+        { pipeline: "failed", pipeline_sha: "new" },
+        { pipeline: "success", pipeline_sha: "newer" },
+      ]
+      const w = world({ reads: (n) => reads[Math.min(n, reads.length) - 1] ?? {} })
+      const exit = yield* run(w, fixUntilGreen)
+      expect(Exit.isSuccess(exit)).toBe(true)
+      expect(w.reads()).toBe(5)
+      expect(w.children.map((one) => one.step)).toEqual(["green[1].fix", "green[2].fix"])
+      expect(w.heads().get("green[1].fix")?.seen).toMatchObject({ pipeline_sha: "old" })
+      expect(w.heads().get("green[2].fix")?.seen).toMatchObject({ pipeline_sha: "new" })
+      const firstCi = w.lines.flatMap((line) =>
+        "side" in line && line.key === "green[1].ci" && line.side === "outputs" ? [line.values] : [],
+      )
+      expect(firstCi[0]).toMatchObject({
+        met: { value: true },
+        pipeline: { value: "failed" },
+        pipeline_sha: { value: "new" },
+      })
+    }),
+  )
+
+  it.effect("a wait on a time, cut and replayed, keeps its first time", () =>
+    Effect.gen(function* () {
+      const document = doc([
+        { id: "later", kind: "wait", for: "10 minutes" },
+        { id: "then", kind: "action", action: "agent:echo" },
+      ])
+      yield* TestClock.setTime(1_000_000)
+      const first = world({ cutAt: 3 })
+      expect(Exit.isFailure(yield* run(first, document))).toBe(true)
+      expect(first.heads().get("later")?.state).toBe("waiting")
+
+      // Daive comes back 7 minutes later: the wait ends at the same time.
+      yield* TestClock.adjust("7 minutes")
+      const again = world({ lines: first.lines })
+      expect(Exit.isSuccess(yield* run(again, document))).toBe(true)
+      expect(again.sleeps).toEqual([{ id: "later", at: 1_000_000 + 10 * 60_000 }])
+      expect(again.heads().get("later")?.startedAt).toBe(1_000_000)
+      expect(again.children.map((one) => one.step)).toEqual(["then"])
+    }),
+  )
+
+  it.effect("a wait on a state gives up at upTo, read once more, with met false", () =>
+    Effect.gen(function* () {
+      // Each read comes 50 minutes after the one before: the laptop slept.
+      const w = world({
+        reads: () => ({ pipeline: "running", pipeline_sha: "a" }),
+        onRead: TestClock.adjust("50 minutes"),
+      })
+      const exit = yield* run(
+        w,
+        doc(
+          [
+            { id: "ci", kind: "wait", until: "target.pipeline:success", upTo: "2 hours" },
+            { id: "after", kind: "action", action: "agent:echo", inputs: { met: "{{ ci.met }}" } },
+          ],
+          { outputs: { said: "{{ after.out }}" } },
+        ),
+      )
+      expect(Exit.isSuccess(exit)).toBe(true)
+      // Read at 0, 50 and 100 minutes; the read that began at 150 is the last one.
+      expect(w.reads()).toBe(4)
+      expect(w.outputs.said).toBe('echo({"met":false})')
+      expect(w.waits).toContain("wait steps")
+    }),
+  )
+
+  it.effect("a wait on a target no data source follows fails at once", () =>
+    Effect.gen(function* () {
+      const w = world({ followed: false })
+      const exit = yield* run(
+        w,
+        doc([{ id: "ci", kind: "wait", until: "target.pipeline:success", upTo: "1 hour" }]),
+      )
+      expect(Exit.isFailure(exit)).toBe(true)
+      expect(w.heads().get("ci")).toMatchObject({
+        state: "failed",
+        error: { key: "workflows.step.notFollowed", params: { target: "team/api!42" } },
+      })
     }),
   )
 })

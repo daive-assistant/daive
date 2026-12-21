@@ -194,7 +194,7 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "wait.until": (p: { what: string; now: string; read: string; upTo: string }) =>
       `Waits until ${p.what} · now ${p.now}, read ${p.read} ago · gives up at ${p.upTo}`,
     "wait.steps": (p: { count: number }) => `Waits for ${p.count} steps`,
-    "wait.time": (p: { at: string }) => `Waits until ${p.at}`,
+    "wait.time": (p: { at: number }, f: Formatters) => `Waits until ${f.dateTime(p.at)}`,
     "step.notGreen": (p: { turns: number }) => `Not green after ${p.turns} turns.`,
     "step.tooManyItems": (p: { max: number; count: number }) =>
       `${p.max} at most, it got ${p.count}. Filter the list before.`,
@@ -206,7 +206,6 @@ export const WorkflowsMessages = defineMessages("workflows", {
       `The try stops here: “${p.step}” needs what a write held back would give.`,
     "step.skipped": "Skipped",
     "step.failed": "The step failed.",
-    "step.notYet": "This kind of step does not run yet.",
     "step.noTarget": (p: { ref: string }) => `${p.ref} is not a target.`,
     "step.functionGone": (p: { function: string }) =>
       `The function ${p.function} is not here any more.`,
