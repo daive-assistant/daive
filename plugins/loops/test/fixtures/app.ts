@@ -12,9 +12,11 @@ import {
 } from "@daive/sandbox/testing"
 import {
   type CatalogSnapshot,
+  hereOf,
   NO_CHOICES,
   plan,
   type Run,
+  type Session,
   subjectKey,
   type Value,
   WORKSPACE_KIND,
@@ -59,8 +61,11 @@ export const shop = Effect.gen(function* () {
   return found
 })
 
-/** Launches a loop on the shop, as the launch dialog does, with `inputs`: its run's id. */
-export const launch = (inputs: Readonly<Record<string, Value>>) =>
+/**
+ * Launches a loop on the shop, as the launch dialog does, with `inputs`: its run's id. With
+ * `from`, my launch from that session's composer (`Here` is its folder).
+ */
+export const launch = (inputs: Readonly<Record<string, Value>>, from?: Session) =>
   Effect.gen(function* () {
     const core = yield* coreClient
     const snapshot = yield* until(core.WatchCatalog(), (it: CatalogSnapshot) =>
@@ -72,6 +77,7 @@ export const launch = (inputs: Readonly<Record<string, Value>>) =>
     if (launchable === undefined) return yield* Effect.die("a loop is not launchable")
     const workspace = yield* shop
     const targets = yield* core.ListTargets({ refs: [{ kind: WORKSPACE_KIND, id: workspace.id }] })
+    const here = from === undefined ? undefined : hereOf(from)
     const planned = plan({
       launchable,
       targets: targets.flatMap((one) => (one._tag === "Found" ? [one.snapshot] : [])),
@@ -79,9 +85,12 @@ export const launch = (inputs: Readonly<Record<string, Value>>) =>
       workspaces: yield* until(core.WatchWorkspaces(), (all) => all.length > 0),
       reads: {},
       choices: { ...NO_CHOICES, inputs },
+      ...(here === undefined ? {} : { here }),
     })
     if (planned.request === null) return yield* Effect.die(JSON.stringify(planned.needs))
-    return (yield* core.Launch({ request: planned.request })).run.id
+    if (from === undefined) return (yield* core.Launch({ request: planned.request })).run.id
+    const request = { ...planned.request, session: from.id }
+    return (yield* core.Launch({ request, tell: "next" })).run.id
   })
 
 export const TESTS_PASS = { goal: "Make the unit tests pass.", check: CHECK, until: UNTIL }

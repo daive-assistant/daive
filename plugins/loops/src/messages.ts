@@ -67,6 +67,7 @@ export const LoopsMessages = defineMessages("loops", {
     "rest.retry": "The last round failed: trying again soon.",
     "rest.hands": "Waiting 2 minutes after my last message.",
     "rest.claude": "Claude waits for something.",
+    "rest.beside": "The conversation it came from is working.",
 
     "ask.stalled": "It is not getting better",
     "ask.bound.rounds": (p: { n: number }, f: Formatters) => `${f.number(p.n)} rounds done`,

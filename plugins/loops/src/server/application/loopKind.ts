@@ -326,6 +326,42 @@ export const makeLoopKind = Effect.gen(function* () {
       const waiting = yield* Ref.make<Waiting>(null)
       const orders = yield* Queue.unbounded<Order>()
       const working = yield* Ref.make<string | null>(null)
+
+      // Launched from a session in the same folder: two Claudes in one tree make the measure lie,
+      // so each round and each of the body's measures waits for that session to rest.
+      const origin = scope.run.launchedBy._tag === "Session" ? scope.run.launchedBy.session : null
+      const besideWorks = (list: ReadonlyArray<SessionSummary>): boolean => {
+        const one = list.find((session) => session.id === origin)
+        return one !== undefined && one.cwd === scope.cwd && isTurning(one)
+      }
+      /** Waits while the session it came from works beside it (`Round now` does not wait longer). */
+      const beside: Effect.Effect<void> =
+        origin === null
+          ? Effect.void
+          : Effect.gen(function* () {
+              if (!besideWorks(yield* sessions.list)) return
+              const since = yield* now
+              yield* loops.update(run, (loop) => ({
+                ...loop,
+                resting: { since, until: since, why: "beside" },
+              }))
+              yield* scope.wait({ id: "beside", reason: t("rest.beside"), forMe: false })
+              yield* Queue.clear(orders)
+              yield* Ref.set(waiting, "rest")
+              yield* Effect.raceAll([
+                sessions.changes.pipe(
+                  Stream.filter((list) => !besideWorks(list)),
+                  Stream.runHead,
+                  Effect.asVoid,
+                ),
+                takeOrder("now"),
+              ])
+              yield* Ref.set(waiting, null)
+              yield* scope.unwait("beside")
+              yield* loops.update(run, (loop) => ({ ...loop, resting: null }))
+            })
+      /** A measure of the body: after the session beside it rests. Claude's own does not wait. */
+      const measureBeside = beside.pipe(Effect.andThen(measureNow))
       const forClaude: Effect.Effect<CheckAnswer, { readonly message: string }> = Effect.gen(
         function* () {
           const measured = yield* measureNow
@@ -463,7 +499,7 @@ export const makeLoopKind = Effect.gen(function* () {
       const roundZero = Effect.gen(function* () {
         yield* scope.now(t("now.start"))
         const startedAt = yield* now
-        const measured = yield* measureNow
+        const measured = yield* measureBeside
         const round: Round = {
           ...blankRound(0, startedAt),
           endedAt: yield* now,
@@ -475,6 +511,7 @@ export const makeLoopKind = Effect.gen(function* () {
       /** One round of Claude: kept or new session, the loop's message, its turn followed, measured. */
       const doRound = (next: Extract<Next, { _tag: "Round" }>, n: number, lateMs = 0) =>
         Effect.gen(function* () {
+          yield* beside
           let loop = yield* loops.open(run, yield* now)
           let fresh = next.session === "new" || held.current === null
           if (!fresh && held.current !== null && held.current.own.id !== loop.session) fresh = true
@@ -611,7 +648,7 @@ export const makeLoopKind = Effect.gen(function* () {
             how.asleep && slept !== null
               ? { deadline: slept.deadline, reason: slept.about ?? "" }
               : null
-          const measured = how.measure ? yield* measureNow : null
+          const measured = how.measure ? yield* measureBeside : null
           yield* closeRound(
             {
               ...round,
@@ -890,7 +927,7 @@ export const makeLoopKind = Effect.gen(function* () {
             yield* measureAndClose(cut, session.own, { measure: true, asleep: false })
           }
         } else {
-          const measured = yield* measureNow
+          const measured = yield* measureBeside
           yield* closeRound(
             { ...cut, endedAt: yield* now, measure: measured?.measure ?? null },
             measured,
