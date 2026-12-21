@@ -38,3 +38,12 @@ export const endedRunsAtom = watchAtom(DaiveClient, "WatchRuns", {
   status: ["succeeded", "failed", "cancelled"],
   limit: 30,
 })
+
+/**
+ * The last runs that ended, any action's (`Runs.list`): what `Then` reads the `≈` of each action
+ * from, and which actions I launched after another.
+ */
+export const thenRunsAtom = watchAtom(DaiveClient, "WatchRuns", {
+  status: ["succeeded", "failed", "cancelled"],
+  limit: 300,
+})

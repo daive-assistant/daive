@@ -3,6 +3,7 @@ import { Workflow } from "lucide-react"
 import { WorkflowsMessages } from "../messages.ts"
 import { WorkflowsPlugin } from "../shared/plugin.ts"
 import { RunPanel } from "./components/RunPanel.tsx"
+import { ThenButton } from "./components/ThenDialog.tsx"
 import { BenchPage } from "./pages/BenchPage.tsx"
 import { WorkflowPage, WorkflowsPage } from "./pages/WorkflowsPage.tsx"
 import { newRoute } from "./routes.ts"
@@ -35,5 +36,7 @@ export default defineWebPlugin(WorkflowsPlugin, {
     },
     { path: "/w/:name", component: WorkflowPage, title: WorkflowsMessages.text("page.title") },
   ],
+  // `Then` on every finished run: its header and its tile.
+  runActions: [{ id: "workflows.then", component: ThenButton }],
   navigation: [{ label: WorkflowsMessages.text("nav"), icon: Workflow, order: 35 }],
 })
