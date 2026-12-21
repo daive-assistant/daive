@@ -1,0 +1,106 @@
+import { coreClient, pluginClient, sandboxClient, textKeyOf } from "@daive/sandbox/testing"
+import { isEnded } from "@daive/sdk/contracts"
+import { assert, describe, it, vi } from "@effect/vitest"
+import { Effect, Exit, Stream } from "effect"
+import { LoopsPlugin } from "../src/shared/index.ts"
+import {
+  launch,
+  loopUntil,
+  onReady,
+  roundsOf,
+  runUntil,
+  TESTS_PASS,
+  valuesOf,
+} from "./fixtures/app.ts"
+
+// The real app, real git and real commands: slower than the default under load.
+vi.setConfig({ testTimeout: 90_000 })
+
+describe("a loop in the sandbox", () => {
+  it.live("goes from 14 to 0 through a new tack, without a permission card", () =>
+    onReady(
+      Effect.gen(function* () {
+        const core = yield* coreClient
+        const id = yield* launch(TESTS_PASS)
+        const statuses = yield* core.WatchRun({ id }).pipe(
+          Stream.map((run) => run.status),
+          Stream.takeUntil(isEnded),
+          Stream.runCollect,
+        )
+        const done = yield* runUntil(id, (run) => isEnded(run.status))
+        assert.strictEqual(done.status, "succeeded")
+        assert.deepStrictEqual(done.outputs.rounds ?? null, 8)
+        assert.deepStrictEqual(done.outputs.value ?? null, 0)
+        const loop = yield* loopUntil(id, () => true)
+        assert.deepStrictEqual(valuesOf(loop), [14, 11, 11, 6, 3, 3, 3, 3, 0])
+        assert.deepStrictEqual(
+          roundsOf(loop).map((one) => one.mark),
+          ["start", "better", "same", "better", "better", "same", "same", "same", "done"],
+        )
+        // Round 8 is a new tack, in a session of its own; the old one was let go.
+        const eighth = roundsOf(loop).at(-1)
+        assert.isTrue(eighth?.newTack)
+        assert.strictEqual(done.sessions.length, 2)
+        assert.notStrictEqual(eighth?.session, roundsOf(loop)[1]?.session)
+        // Its usage follows the rounds: eight turns of Claude.
+        assert.strictEqual(done.usage?.turns, 8)
+        // Nothing asked me: Claude ran the check through Daive, from its tool, every round.
+        assert.notInclude(statuses, "waiting")
+        const log = (yield* core
+          .WatchRunLog({ id, from: 0 })
+          .pipe(Stream.interruptWhen(Effect.sleep("1 second")), Stream.runCollect))
+          .map((chunk) => chunk.text)
+          .join("")
+        // Round 0, then each of the 8 rounds twice: Claude's own call of `loops_check`, which runs
+        // `scope.check` from its tool's fiber while the body lives, and the round's measure.
+        const checks = log.split("\n").filter((line) => line.startsWith("[daive] check check:"))
+        assert.strictEqual(checks.length, 1 + 8 * 2)
+      }),
+    ),
+  )
+
+  it.live("waits for me at a bound, and Go on goes on", () =>
+    onReady(
+      Effect.gen(function* () {
+        const core = yield* coreClient
+        const sandbox = yield* sandboxClient
+        const loops = yield* pluginClient(LoopsPlugin)
+        const id = yield* launch({ ...TESTS_PASS, rounds: 2 })
+        const asking = yield* loopUntil(id, (loop) => loop.ask !== null)
+        assert.strictEqual(asking.ask?.why, "bound")
+        assert.strictEqual(asking.ask?.detail, "rounds")
+        assert.deepStrictEqual(valuesOf(asking), [14, 11, 11])
+        const waiting = yield* runUntil(id, (run) => run.status === "waiting")
+        assert.isTrue(waiting.waits.some((wait) => wait._tag === "Kind" && wait.forMe))
+        // `Round now` is not what it waits for.
+        const now = yield* Effect.exit(loops.OrderLoop({ run: id, order: "now" }))
+        assert.isTrue(Exit.isFailure(now))
+
+        // A message of mine while it waits for me is a conversation: it resets the stall, and the
+        // loop still waits for my Go on.
+        yield* core.SendToSession({ id: asking.session ?? "", text: "Look at the checkout first." })
+        const spoken = yield* loopUntil(id, (loop) => loop.since === 3)
+        yield* Effect.sleep("300 millis")
+        const still = yield* loopUntil(id, () => true)
+        assert.strictEqual(still.ask?.why, "bound")
+        assert.strictEqual(roundsOf(still).length, roundsOf(spoken).length)
+
+        yield* loops.OrderLoop({ run: id, order: "goOn" })
+        // It rests two minutes after my message, then goes on.
+        yield* sandbox.Happen({ cue: "core/clock", args: { by: "3 minutes" } })
+        // Twice: the second finds nothing to answer.
+        const again = yield* Effect.exit(loops.OrderLoop({ run: id, order: "goOn" }))
+        assert.isTrue(Exit.isFailure(again))
+        const done = yield* runUntil(id, (run) => isEnded(run.status))
+        assert.strictEqual(done.status, "succeeded")
+        const loop = yield* loopUntil(id, () => true)
+        assert.deepStrictEqual(loop.more.rounds, 10)
+        assert.deepStrictEqual(valuesOf(loop).at(-1), 0)
+
+        // Once it ended, an order says so.
+        const ended = yield* Effect.flip(loops.OrderLoop({ run: id, order: "goOn" }))
+        assert.strictEqual(textKeyOf(ended), "loops.order.ended")
+      }),
+    ),
+  )
+})
