@@ -351,6 +351,17 @@ export interface ActionKind {
     scope: RunScope,
   ) => Effect.Effect<void, RunFailed | RunInterrupted, Scope.Scope>
   /**
+   * Gives the work back once, when the run's checks failed (`ActionDef.checks`): sends `message`
+   * (written by the core, what the failed commands printed fenced in it) to the run's session and
+   * follows its answer, as `resume` does. The checks run again whatever it gives: `RunFailed` is
+   * kept as why the repair did not finish, `RunInterrupted` interrupts the run. Never called twice
+   * for a run. Without it, a failed check fails the run at once.
+   */
+  readonly repair?: (
+    scope: RunScope,
+    message: string,
+  ) => Effect.Effect<void, RunFailed | RunInterrupted, Scope.Scope>
+  /**
    * The path that runs when I abandon a run (`AbandonRun`, from `running`, `waiting`, `failed` or
    * `interrupted`; the core's Stop of a run of a kind that has it is an abandon too). The core
    * first stops the body and the live children, then calls it with a fresh `RunScope` while the

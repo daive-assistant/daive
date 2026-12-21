@@ -8,6 +8,7 @@ import {
   checkSecondsOf,
   type Refused,
   type Run,
+  type RunChecks,
   type RunChecksEvent,
   stateOfRound,
   withRound,
@@ -69,6 +70,16 @@ export class Checks extends Context.Service<
   {
     /** One round of `checks` on `run`, kept: what it said. */
     readonly round: (run: Run, checks: ChecksSpec) => Effect.Effect<CheckRound>
+    /**
+     * Keeps what the one repair of `run` is (`RunChecks.repair`), changed by `f` from what is kept
+     * (`null` before it was asked), and tells it.
+     */
+    readonly noteRepair: (
+      run: string,
+      f: (repair: RunChecks["repair"]) => RunChecks["repair"],
+    ) => Effect.Effect<void>
+    /** What the checks of `run` kept; `null` before their first round. */
+    readonly kept: (run: string) => Effect.Effect<RunChecks | null>
     /** What the checks of `run` kept, then each change; what the command under way prints. */
     readonly watch: (run: string) => Stream.Stream<RunChecksEvent, Refused>
   }
@@ -157,6 +168,14 @@ export class Checks extends Context.Service<
         return kept
       })
 
+      const noteRepair = Effect.fn("runs.Checks.noteRepair")(function* (
+        id: string,
+        f: (repair: RunChecks["repair"]) => RunChecks["repair"],
+      ) {
+        const checksNow = yield* files.update(id, (held) => ({ ...held, repair: f(held.repair) }))
+        yield* PubSub.publish(told, { run: id, event: { _tag: "Kept", checks: checksNow } })
+      })
+
       const watch = (id: string): Stream.Stream<RunChecksEvent, Refused> =>
         Stream.unwrap(
           Effect.gen(function* () {
@@ -178,7 +197,11 @@ export class Checks extends Context.Service<
           }),
         )
 
-      return Checks.of({ round, watch })
+      const kept = Effect.fn("runs.Checks.kept")(function* (id: string) {
+        return yield* files.read(id)
+      })
+
+      return Checks.of({ round, kept, noteRepair, watch })
     }),
   )
 }

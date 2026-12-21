@@ -183,6 +183,40 @@ describe("the card « Checked by Daive »", () => {
     expect(logs[0]).toBe("not ok 1 - rounds the total once")
   })
 
+  it("tells the one repair after the round it followed, its session and why it did not finish", async () => {
+    const passed: CheckRound = {
+      ...ROUND,
+      n: 2,
+      state: "passed",
+      attempts: ROUND.attempts.map((one) => ({ ...one, end: { _tag: "Exited", code: 0 } })),
+    }
+    const repair = {
+      at: 1,
+      afterRound: 1,
+      session: "s1",
+      failed: ["test"],
+      error: literal("Claude hit its limit."),
+      changed: null,
+    }
+    const container = await mount(
+      Stream.concat(
+        Stream.make({ _tag: "Kept", checks: { rounds: [ROUND, passed], repair } } as const),
+        Stream.never,
+      ),
+      run({
+        status: "succeeded",
+        checked: { state: "repaired", why: null, current: null, repairAsked: true },
+      }),
+    )
+    const text = container.textContent ?? ""
+    expect(text).toContain("Passed after one repair")
+    expect(text).toContain("Repair · Claude got what test printed")
+    expect(text).toContain("Claude could not finish the repair: Claude hit its limit.")
+    expect(text.indexOf("Round 1")).toBeLessThan(text.indexOf("Repair ·"))
+    expect(text.indexOf("Repair ·")).toBeLessThan(text.indexOf("Round 2"))
+    expect(container.querySelector("a")?.getAttribute("href")).toContain("/sessions/s1")
+  })
+
   it("says the checks could not be read", async () => {
     const container = await mount(Stream.fail("down"), run())
     expect(container.textContent).toContain("The checks could not be read.")

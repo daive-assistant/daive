@@ -15,7 +15,7 @@ import {
   WORKSPACE_KIND,
   type Workspace,
 } from "@daive/sdk/contracts"
-import type { ActionKind } from "@daive/sdk/server"
+import { type ActionKind, RunFailed, type RunScope } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem, Redacted, Stream } from "effect"
@@ -71,19 +71,37 @@ const withApp = <A, E, R>(test: (ctx: Ctx) => Effect.Effect<A, E, R>) =>
     }).pipe(Effect.provide(TestApp({ home })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
-/** An action of the kind `probe`: its checks, and what its body does. */
+/** An action of the kind `probe`: its checks, what its body does, and what its repair does. */
 interface Probe {
   readonly checks: Checks
   readonly body?: ActionKind["start"]
+  readonly repair?: NonNullable<ActionKind["repair"]>
+}
+
+/** What the kind `probe` was asked: its bodies started, its repairs and their messages, by action. */
+interface Asked {
+  readonly started: Map<string, number>
+  readonly repaired: Map<string, ReadonlyArray<string>>
+  readonly resumed: Map<string, number>
 }
 
 /**
  * Registers the kind `probe` as a plugin's layer would: one action per entry of `probes`, on a
- * workspace, with its checks. Gives how many times a body was started, by action.
+ * workspace, with its checks; it repairs, and resumes when `resumes`. Gives how many times a body
+ * was started, by action (`Map` for the tests that count only that).
  */
-const registerProbes = (probes: Readonly<Record<string, Probe>>) =>
+const registerProbes = (probes: Readonly<Record<string, Probe>>, options?: { resumes?: boolean }) =>
+  Effect.map(registerProbesAsked(probes, options), (asked) => asked.started)
+
+/** `registerProbes`, giving all its kind was asked. */
+const registerProbesAsked = (
+  probes: Readonly<Record<string, Probe>>,
+  options?: { resumes?: boolean },
+) =>
   Effect.gen(function* () {
     const started = new Map<string, number>()
+    const repaired = new Map<string, ReadonlyArray<string>>()
+    const resumed = new Map<string, number>()
     yield* (yield* Catalog).registerActionKind("probe", {
       kind: "probe",
       label: literal("Probe"),
@@ -112,8 +130,23 @@ const registerProbes = (probes: Readonly<Record<string, Probe>>) =>
           started.set(name, (started.get(name) ?? 0) + 1)
           yield* probes[name]?.body?.(scope) ?? Effect.void
         }),
+      repair: (scope, message) =>
+        Effect.gen(function* () {
+          const name = scope.run.subject.name
+          repaired.set(name, [...(repaired.get(name) ?? []), message])
+          yield* probes[name]?.repair?.(scope, message) ?? Effect.void
+        }),
+      ...(options?.resumes === true
+        ? {
+            resume: (scope: RunScope) =>
+              Effect.sync(() => {
+                const name = scope.run.subject.name
+                resumed.set(name, (resumed.get(name) ?? 0) + 1)
+              }),
+          }
+        : {}),
     })
-    return started
+    return { started, repaired, resumed } satisfies Asked
   })
 
 /** Launches `probe:<name>` on the workspace as the dialog would: its run's id. */
@@ -295,11 +328,14 @@ describe("the checks of a run", () => {
         assert.deepStrictEqual([passed.checked?.state, passed.error], ["passed", null])
         assert.strictEqual(started.get("fix"), 1)
         const kept: RunChecks | null = yield* keptOf(id)
+        // Its one repair changed nothing: its second round failed too. The third passed, not
+        // right after the repair: `passed`, never `repaired`.
         assert.deepStrictEqual(
           kept?.rounds.map((round) => [round.n, round.state]),
           [
             [1, "failed"],
-            [2, "passed"],
+            [2, "failed"],
+            [3, "passed"],
           ],
         )
         // A succeeded run is not checked again.
@@ -357,6 +393,95 @@ describe("the checks of a run", () => {
       ),
   )
 
+  it.live("give the work back once when a command fails, then the next round decides", () =>
+    withApp(({ workspace, folder }) =>
+      Effect.gen(function* () {
+        const touch = (file: string) => Effect.sync(() => writeFileSync(`${folder}/${file}`, ""))
+        const asked = yield* registerProbesAsked({
+          mends: {
+            checks: {
+              commands: [
+                {
+                  name: "test",
+                  run: "test -f mended || { echo 'expected 245, got 244'; exit 1; }",
+                },
+                { name: "types", run: "true" },
+              ],
+            },
+            repair: () => touch("mended"),
+          },
+          // Its repair fails, yet it wrote the fix first: the commands decide, not Claude.
+          gives: {
+            checks: check("test -f given"),
+            repair: () =>
+              Effect.andThen(
+                touch("given"),
+                Effect.fail(new RunFailed({ message: literal("Claude hit its limit.") })),
+              ),
+          },
+          stays: { checks: check("exit 1") },
+          missing: { checks: check("nope-not-here") },
+          never: { checks: { commands: [{ name: "test", run: "exit 1" }], repair: false } },
+        })
+        const mends = yield* launch(workspace, "mends")
+        const mended = yield* runWhen(mends, ended)
+        assert.deepStrictEqual(
+          [mended.status, mended.checked?.state, mended.checked?.repairAsked, mended.error],
+          ["succeeded", "repaired", true, null],
+        )
+        const [message] = asked.repaired.get("mends") ?? []
+        assert.strictEqual(asked.repaired.get("mends")?.length, 1)
+        assert.include(message, "These failed: test.")
+        assert.include(message, "expected 245, got 244")
+        assert.notInclude(message, "types · ")
+        const kept = yield* keptOf(mends)
+        assert.deepStrictEqual(
+          kept?.rounds.map((round) => [round.n, round.state]),
+          [
+            [1, "failed"],
+            [2, "passed"],
+          ],
+        )
+        assert.deepStrictEqual(
+          [kept?.repair?.afterRound, kept?.repair?.failed, kept?.repair?.error],
+          [1, ["test"], null],
+        )
+        assert.strictEqual(asked.started.get("mends"), 1)
+
+        const gives = yield* runWhen(yield* launch(workspace, "gives"), ended)
+        assert.deepStrictEqual([gives.status, gives.checked?.state], ["succeeded", "repaired"])
+        assert.deepStrictEqual((yield* keptOf(gives.id))?.repair?.error, {
+          literal: "Claude hit its limit.",
+        })
+
+        // Still failing after its one repair: failed, and never a second.
+        const stays = yield* runWhen(yield* launch(workspace, "stays"), ended)
+        assert.deepStrictEqual(
+          [stays.status, stays.checked?.state, stays.checked?.repairAsked, keyOf(stays.error)],
+          ["failed", "failed", true, "core.checks.runFailed"],
+        )
+        assert.strictEqual(asked.repaired.get("stays")?.length, 1)
+        const client = yield* coreClient
+        yield* client.ResumeRun({ id: stays.id })
+        yield* runWhen(stays.id, (run) => run.status === "running")
+        const again = yield* runWhen(stays.id, ended)
+        assert.deepStrictEqual([again.status, again.checked?.state], ["failed", "failed"])
+        assert.strictEqual((yield* keptOf(stays.id))?.rounds.length, 3)
+        assert.strictEqual(asked.repaired.get("stays")?.length, 1)
+
+        // A command not found is not Claude's fault; an action may refuse the repair.
+        const missing = yield* runWhen(yield* launch(workspace, "missing"), ended)
+        const never = yield* runWhen(yield* launch(workspace, "never"), ended)
+        assert.deepStrictEqual(
+          [missing.status, missing.checked?.repairAsked, never.status, never.checked?.repairAsked],
+          ["failed", false, "failed", false],
+        )
+        assert.isUndefined(asked.repaired.get("missing"))
+        assert.isUndefined(asked.repaired.get("never"))
+      }),
+    ),
+  )
+
   it.live("keep a secret of the vault out of what they show, keep and log", () =>
     withApp(({ workspace, home }) =>
       Effect.gen(function* () {
@@ -398,6 +523,67 @@ describe("the checks of a run", () => {
 })
 
 describe("the checks of a run across a restart of Daive", () => {
+  for (const resumes of [false, true]) {
+    it.live(
+      `a repair cut by a restart is never asked again: Resume ${resumes ? "goes on with it, then" : "runs"} the round after it`,
+      () =>
+        Effect.gen(function* () {
+          const home = yield* homeWithRepo
+          const daive = TestApp({ home })
+          const { id, folder, first } = yield* Effect.gen(function* () {
+            const { workspace, folder } = yield* addApi
+            const asked = yield* registerProbesAsked(
+              { cut: { checks: check("test -f mended"), repair: () => Effect.never } },
+              { resumes },
+            )
+            const id = yield* launch(workspace, "cut")
+            yield* runWhen(id, (run) => run.checked?.state === "repairing")
+            yield* eventually(
+              Effect.sync(() => asked.repaired.get("cut")?.length ?? 0),
+              (n) => n > 0,
+            )
+            return {
+              id,
+              folder,
+              first: [asked.started.get("cut"), asked.repaired.get("cut")?.length],
+            }
+          }).pipe(Effect.provide(daive), Effect.scoped)
+          assert.deepStrictEqual(first, [1, 1])
+
+          yield* Effect.gen(function* () {
+            const client = yield* coreClient
+            const cut = yield* runWhen(id, (run) => run.status === "interrupted")
+            assert.deepStrictEqual(
+              [cut.checked?.state, cut.checked?.repairAsked],
+              ["repairing", true],
+            )
+            const asked = yield* registerProbesAsked(
+              { cut: { checks: check("test -f mended"), repair: () => Effect.never } },
+              { resumes },
+            )
+            yield* Effect.sync(() => writeFileSync(`${folder}/mended`, ""))
+            yield* client.ResumeRun({ id })
+            const passed = yield* runWhen(id, (run) => run.status === "succeeded")
+            assert.deepStrictEqual(
+              [passed.checked?.state, passed.checked?.repairAsked],
+              ["repaired", true],
+            )
+            assert.deepStrictEqual(
+              [asked.started.get("cut"), asked.repaired.get("cut"), asked.resumed.get("cut")],
+              [undefined, undefined, resumes ? 1 : undefined],
+            )
+            assert.deepStrictEqual(
+              (yield* keptOf(id))?.rounds.map((round) => [round.n, round.state]),
+              [
+                [1, "failed"],
+                [2, "passed"],
+              ],
+            )
+          }).pipe(Effect.provide(daive), Effect.scoped)
+        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
+  }
+
   it.live("a round cut by a restart is interrupted, then run anew on Resume, never the body", () =>
     Effect.gen(function* () {
       const home = yield* homeWithRepo
