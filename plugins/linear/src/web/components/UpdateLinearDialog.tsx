@@ -6,12 +6,7 @@ import { Exit } from "effect"
 import { CircleCheck, CircleHelp, CircleX, LoaderCircle, RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { LinearMessages } from "../../messages.ts"
-import {
-  type ChangeResult,
-  gapToOf,
-  type IssueChange,
-  type IssueItem,
-} from "../../shared/index.ts"
+import { type ChangeResult, gapToOf, type IssueChange, type IssueItem } from "../../shared/index.ts"
 import { applyAtom, ignoreGapsAtom } from "../data/linear.ts"
 import { gapChangeOf } from "../model/changes.ts"
 import { tellRefused, useIssueWrites } from "./useIssueWrites.tsx"
@@ -62,9 +57,7 @@ const OutcomeBadge = ({ outcome }: { readonly outcome: Outcome }) => {
         <StatusBadge
           tone="waiting"
           icon={RefreshCw}
-          label={
-            outcome.message === null ? t("write.failed") : <TextView text={outcome.message} />
-          }
+          label={outcome.message === null ? t("write.failed") : <TextView text={outcome.message} />}
         />
       )
     case "refused":

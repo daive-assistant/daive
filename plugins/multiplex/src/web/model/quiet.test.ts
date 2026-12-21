@@ -25,17 +25,13 @@ describe("quiet", () => {
     },
   )
 
-  it.prop(
-    "changes next at quietChangesAt, and not before",
-    [Time, Since],
-    ([movedAt, since]) => {
-      const now = movedAt + since
-      const at = quietChangesAt(movedAt, now)
-      assert.isAbove(at, now)
-      assert.strictEqual(quietFor(movedAt, at - 1), quietFor(movedAt, now))
-      assert.notStrictEqual(quietFor(movedAt, at), quietFor(movedAt, now))
-    },
-  )
+  it.prop("changes next at quietChangesAt, and not before", [Time, Since], ([movedAt, since]) => {
+    const now = movedAt + since
+    const at = quietChangesAt(movedAt, now)
+    assert.isAbove(at, now)
+    assert.strictEqual(quietFor(movedAt, at - 1), quietFor(movedAt, now))
+    assert.notStrictEqual(quietFor(movedAt, at), quietFor(movedAt, now))
+  })
 
   it.prop(
     "quietAt keeps the quiet ones and the nearest change",

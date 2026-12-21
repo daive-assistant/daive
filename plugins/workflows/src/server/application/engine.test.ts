@@ -716,7 +716,11 @@ describe("the engine", () => {
       const w = world({ reads: (n) => ({ pipeline: "failed", pipeline_sha: `sha-${n}` }) })
       const exit = yield* run(w, fixUntilGreen)
       expect(Exit.isFailure(exit)).toBe(true)
-      expect(w.children.map((one) => one.step)).toEqual(["green[1].fix", "green[2].fix", "green[3].fix"])
+      expect(w.children.map((one) => one.step)).toEqual([
+        "green[1].fix",
+        "green[2].fix",
+        "green[3].fix",
+      ])
       expect(w.children.map((one) => one.launch.inputs.turn?.value)).toEqual([1, 2, 3])
       expect(w.heads().get("green")).toMatchObject({
         state: "failed",
@@ -734,10 +738,7 @@ describe("the engine", () => {
             ? { pipeline: "failed", pipeline_sha: `sha-${n}` }
             : { pipeline: "success", pipeline_sha: `sha-${n}` },
       })
-      const exit = yield* run(
-        w,
-        doc(fixUntilGreen.steps, { outputs: { said: "{{ fix.out }}" } }),
-      )
+      const exit = yield* run(w, doc(fixUntilGreen.steps, { outputs: { said: "{{ fix.out }}" } }))
       expect(Exit.isSuccess(exit)).toBe(true)
       expect(w.children.map((one) => one.step)).toEqual(["green[1].fix", "green[2].fix"])
       expect(w.outputs.said).toBe('echo({"turn":2})')
@@ -766,7 +767,9 @@ describe("the engine", () => {
       expect(w.heads().get("green[1].fix")?.seen).toMatchObject({ pipeline_sha: "old" })
       expect(w.heads().get("green[2].fix")?.seen).toMatchObject({ pipeline_sha: "new" })
       const firstCi = w.lines.flatMap((line) =>
-        "side" in line && line.key === "green[1].ci" && line.side === "outputs" ? [line.values] : [],
+        "side" in line && line.key === "green[1].ci" && line.side === "outputs"
+          ? [line.values]
+          : [],
       )
       expect(firstCi[0]).toMatchObject({
         met: { value: true },

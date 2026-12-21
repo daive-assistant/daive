@@ -2,12 +2,7 @@ import { Refused } from "@daive/sdk/contracts"
 import { defineServerPlugin, makeConnection } from "@daive/sdk/server"
 import { Effect, Layer, SubscriptionRef } from "effect"
 import { LinearMessages as M } from "../messages.ts"
-import {
-  CHANGES_AT_MOST,
-  LinearPlugin,
-  LinearRpcs,
-  type UnreadableFile,
-} from "../shared/index.ts"
+import { CHANGES_AT_MOST, LinearPlugin, LinearRpcs, type UnreadableFile } from "../shared/index.ts"
 import { makeGraphQL } from "./adapters/graphql.ts"
 import { probe } from "./application/check.ts"
 import { makeFolders } from "./application/folders.ts"
