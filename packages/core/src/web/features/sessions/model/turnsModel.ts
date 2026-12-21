@@ -3,6 +3,7 @@
  * ("Turns"), the search in it, and which turns are drawn in full. Pure: `TurnsBar` and the
  * conversation draw it. The older turns fold into their line instead of a list library.
  */
+import { turnAfter } from "@daive/sdk/contracts"
 import { type Item, inputSummary, statedPurpose } from "./conversationModel.ts"
 import { relativePath } from "./toolLooks.ts"
 
@@ -85,11 +86,14 @@ export const turnsOf = (
   },
   before: ReadonlyArray<Turn> = [],
 ): ReadonlyArray<Turn> => {
+  // Counted as every side counts them (`turnAfter`): a plugin's « turn 4 » is this one.
   const groups: Array<Array<Item>> = []
+  let turn = 0
   for (const item of items) {
-    const current = groups.at(-1)
-    if (isMessage(item) || current === undefined) groups.push([item])
-    else current.push(item)
+    const next = turnAfter(turn, isMessage(item))
+    if (next !== turn) groups.push([item])
+    else groups.at(-1)?.push(item)
+    turn = next
   }
   const known = new Map(before.map((turn) => [turn.key, turn]))
   const turns = groups.map((group, index): Turn => {

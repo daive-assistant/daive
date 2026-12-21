@@ -169,6 +169,15 @@ export const commandInputOf = (text: string): string | null => {
 }
 
 /**
+ * The note Claude Code writes before a `!` command it does not answer: for Claude, not for me
+ * (`<local-command-caveat>`). Pure.
+ */
+export const isCommandCaveat = (text: string): boolean => {
+  const trimmed = text.trim()
+  return trimmed.startsWith("<local-command-caveat>") && trimmed.endsWith("</local-command-caveat>")
+}
+
+/**
  * The output of a message that is `<bash-stdout>…</bash-stderr>` alone: the second of the two
  * messages Claude Code writes for a `!` command; `null` for anything else. Pure.
  */

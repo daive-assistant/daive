@@ -1,5 +1,6 @@
+import { isCommandCaveat } from "@daive/sdk/contracts"
 import { describe, expect, it } from "@effect/vitest"
-import { composerCommandOf, endLookOf, isCommandCaveat, runnableOf } from "./shellModel.ts"
+import { composerCommandOf, endLookOf, runnableOf } from "./shellModel.ts"
 
 describe("the composer's `!`", () => {
   it("runs what follows it, as in Claude Code", () => {
