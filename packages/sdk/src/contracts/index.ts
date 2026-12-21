@@ -6,6 +6,7 @@ import type { AnyCatalog } from "../i18n/index.ts"
 import { ActionsCatalogs } from "./actions/messages.ts"
 import { AttentionRpcs } from "./attention/AttentionRpcs.ts"
 import { AttentionMessages } from "./attention/messages.ts"
+import { ChecksMessages } from "./checks/messages.ts"
 import { ClockMessages } from "./clock/messages.ts"
 import { ConnectionMessages } from "./connections/messages.ts"
 import { DraftMessages } from "./drafts/messages.ts"
@@ -58,6 +59,9 @@ export * from "./actions/template.ts"
 export * from "./attention/Attention.ts"
 export * from "./attention/AttentionRpcs.ts"
 export * from "./attention/messages.ts"
+export * from "./checks/Check.ts"
+export * from "./checks/messages.ts"
+export * from "./checks/RunChecks.ts"
 export * from "./clock/look.ts"
 export * from "./clock/messages.ts"
 export * from "./clock/times.ts"
@@ -225,6 +229,7 @@ export const coreCatalogs: ReadonlyArray<AnyCatalog> = [
   ClockMessages,
   AttentionMessages,
   ReceiptsMessages,
+  ChecksMessages,
   WorkMessages,
   ReviewsMessages,
 ]

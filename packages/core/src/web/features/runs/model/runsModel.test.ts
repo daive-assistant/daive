@@ -55,6 +55,7 @@ const summary = (id: string, more: Partial<RunSummary> = {}): RunSummary => ({
   claims: { folder: null, target: null, claude: false },
   group: null,
   tell: null,
+  checked: null,
   createdAt: 1,
   startedAt: 1,
   endedAt: 2,
@@ -228,6 +229,7 @@ describe("a run", () => {
       resume: false,
       again: false,
       dismiss: false,
+      checkAgain: false,
     })
     expect(movesOf(summary("a", { status: "interrupted", waitingForMe: true }))).toEqual({
       stop: true,
@@ -236,6 +238,7 @@ describe("a run", () => {
       resume: true,
       again: true,
       dismiss: true,
+      checkAgain: false,
     })
     expect(movesOf(summary("a"))).toEqual({
       stop: false,
@@ -244,7 +247,24 @@ describe("a run", () => {
       resume: false,
       again: true,
       dismiss: false,
+      checkAgain: false,
     })
+  })
+
+  it("checks again a run its checks failed, and no other failed run", () => {
+    const checked = (state: "failed" | "skipped") => ({
+      state,
+      why: null,
+      current: null,
+      repairAsked: false,
+    })
+    expect(movesOf(summary("a", { status: "failed", checked: checked("failed") })).checkAgain).toBe(
+      true,
+    )
+    expect(movesOf(summary("a", { status: "failed", checked: null })).checkAgain).toBe(false)
+    expect(
+      movesOf(summary("a", { status: "succeeded", checked: checked("skipped") })).checkAgain,
+    ).toBe(false)
   })
 
   it("pauses a run whose kind resumes, abandons through its kind's path", () => {
@@ -279,6 +299,7 @@ describe("a run", () => {
       outputs: {},
       fromParent: null,
       page: null,
+      checks: null,
       outputForm: null,
       base: null,
       changed: null,

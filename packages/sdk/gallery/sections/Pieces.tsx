@@ -421,6 +421,7 @@ const runSample = (more: Partial<RunSummary>): RunSummary => ({
   claims: { folder: null, target: null, claude: false },
   group: null,
   tell: null,
+  checked: null,
   createdAt: WORK_NOW - 300_000,
   startedAt: WORK_NOW - 300_000,
   endedAt: null,

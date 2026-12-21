@@ -1,6 +1,7 @@
 import {
   Binding,
   ButtonFile,
+  Checks,
   Effects,
   Effort,
   InputSpec,
@@ -116,6 +117,11 @@ export const AgentDocument = Schema.Struct({
    * actions: their session tools are given to its sessions.
    */
   tools: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * The commands Daive runs in its folder once it ended well, in my shell: they decide whether it
+   * succeeded (`core.checks`). Written by hand for now.
+   */
+  checks: Schema.optionalKey(Checks),
   /** The template it was made from, if any. */
   template: Schema.optionalKey(Schema.String),
   /** What it listens to while one of its sessions is active; none without it. */

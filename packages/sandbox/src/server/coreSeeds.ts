@@ -374,6 +374,7 @@ export const heavyRuns = (
       claims: { folder: null, target: null, claude: false },
       group: null,
       tell: null,
+      checked: null,
       createdAt: startedAt - 1_000,
       startedAt,
       endedAt,
@@ -384,5 +385,6 @@ export const heavyRuns = (
       outputForm: null,
       fromParent: null,
       page: null,
+      checks: null,
     }
   })

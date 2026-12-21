@@ -24,6 +24,7 @@ import {
   LocalOnly,
   PluginGate,
   Redactor,
+  ShellCommands,
 } from "../platform/index.ts"
 import { type Plugins, PluginsLive } from "../plugins/index.ts"
 import {
@@ -129,6 +130,7 @@ export type CoreServices =
   | AccessToken
   | Home
   | Redactor
+  | ShellCommands
   | Confinement
   | PluginGate
   | Plugins
@@ -318,7 +320,14 @@ export const makeApp = <E1, E2>(
     Layer.provideMerge(SettingsLive),
     // The redactor knows the access token too: nothing the app keeps ever holds it.
     Layer.provideMerge(AccessToken.layer(options.access)),
-    Layer.provideMerge(Layer.mergeAll(Redactor.layer, Confinement.layer, gateOf(options.plugins))),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        Redactor.layer,
+        Confinement.layer,
+        ShellCommands.layer,
+        gateOf(options.plugins),
+      ),
+    ),
     Layer.provideMerge(options.adapters),
     Layer.provideMerge(options.home),
   )

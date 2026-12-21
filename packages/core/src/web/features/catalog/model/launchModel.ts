@@ -291,6 +291,7 @@ export const actionDefOf = (launchable: Launchable): ActionDef => ({
   digest: launchable.digest,
   ...(launchable.exclusive === true ? { exclusive: true } : {}),
   ...(launchable.tools === undefined ? {} : { tools: launchable.tools }),
+  ...(launchable.checks === undefined ? {} : { checks: launchable.checks }),
 })
 
 /**

@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { Checks } from "../checks/Check.ts"
 import { fingerprint } from "../values/fingerprint.ts"
 import { Issue } from "../values/Issue.ts"
 import { literal, Text } from "../values/Text.ts"
@@ -257,6 +258,11 @@ export const ActionDef = Schema.Struct({
    * plugin's offered tool `<plugin>.<name>`). Absent: none.
    */
   tools: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * The commands Daive runs in the run's folder once its body ended well, whose exit codes judge
+   * the work (`Checks`). Copied into each run when it is made. Absent: none.
+   */
+  checks: Schema.optionalKey(Checks),
 })
 export type ActionDef = typeof ActionDef.Type
 
@@ -329,6 +335,8 @@ export const Launchable = Schema.Struct({
   tools: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The page of Daive where I edit its definition, when its kind has one. Absent: none to link to. */
   editor: Schema.optionalKey(Schema.String),
+  /** `ActionDef.checks`; absent for an action that declares none. */
+  checks: Schema.optionalKey(Checks),
 })
 export type Launchable = typeof Launchable.Type
 
@@ -359,4 +367,5 @@ export const launchableOfAction = (
   issues: [...def.issues, ...extraIssues],
   ...(def.exclusive === true ? { exclusive: true } : {}),
   ...(def.tools === undefined || def.tools.length === 0 ? {} : { tools: def.tools }),
+  ...(def.checks === undefined ? {} : { checks: def.checks }),
 })

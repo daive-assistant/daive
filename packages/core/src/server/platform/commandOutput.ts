@@ -1,6 +1,6 @@
 /**
- * A command I run myself in a session (`application/SessionCommands.ts`), the pure part: the
- * shell it runs in, and what Daive keeps of what it printed.
+ * A command run in my own shell (`ShellCommands.ts`: "Run it myself" in a session, the checks of
+ * a run), the pure part: the shell it runs in, and what Daive keeps of what it printed.
  */
 
 /** How a command is started: a program and its arguments. */

@@ -35,6 +35,7 @@ export const summaryOf = (run: Run): RunSummary => {
     fromParent: _fromParent,
     page: _page,
     grant,
+    checks: _checks,
     ...summary
   } = run
   return grant.shadow ? { ...summary, shadow: true } : summary

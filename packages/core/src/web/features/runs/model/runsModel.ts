@@ -237,6 +237,8 @@ export interface Moves {
   readonly resume: boolean
   readonly again: boolean
   readonly dismiss: boolean
+  /** "Check again": its checks failed it; they run again, never its body (`ResumeRun`). */
+  readonly checkAgain: boolean
 }
 
 /**
@@ -244,7 +246,7 @@ export interface Moves {
  * running, waiting, failed and interrupted when its kind has an abandon path, and then Stop (the
  * same thing) is not offered beside it; for a kind without one, Stop does it, and Abandon is
  * offered only for a failed run, which Stop refuses. During an abandon, only Stop, which ends it
- * at once.
+ * at once. Check again for a run its checks failed.
  */
 export const movesOf = (run: RunSummary, kind: KindMoves = {}): Moves => {
   const cancels = kind.cancels === true
@@ -257,6 +259,7 @@ export const movesOf = (run: RunSummary, kind: KindMoves = {}): Moves => {
     resume: run.status === "interrupted",
     again: run.status !== "queued" && run.status !== "preparing" && run.status !== "running",
     dismiss: run.waitingForMe && (run.status === "failed" || run.status === "interrupted"),
+    checkAgain: run.status === "failed" && run.checked?.state === "failed",
   }
 }
 

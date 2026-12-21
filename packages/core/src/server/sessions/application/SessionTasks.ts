@@ -22,8 +22,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect"
-import { Redactor } from "../../platform/index.ts"
-import { cleanOutput } from "../domain/commandOutput.ts"
+import { cleanOutput, Redactor } from "../../platform/index.ts"
 import {
   holdupOf,
   kindOfTask,

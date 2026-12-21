@@ -3,7 +3,13 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, FileSystem, Layer, Redacted } from "effect"
 import { RpcTest } from "effect/rpc"
-import { AppInfo, Home, PluginGate, Redactor } from "../../../src/server/platform/index.ts"
+import {
+  AppInfo,
+  Home,
+  PluginGate,
+  Redactor,
+  ShellCommands,
+} from "../../../src/server/platform/index.ts"
 import {
   NoSpend,
   NoSubagents,
@@ -43,7 +49,9 @@ const contextsAt = (directory: string) => {
     Layer.provideMerge(WorkspacesLive),
     Layer.provideMerge(Layer.merge(SecretsRedaction, WouldDos.layer)),
     Layer.provideMerge(SettingsLive),
-    Layer.provideMerge(Layer.merge(Redactor.layer, PluginGate.layer(new Map()))),
+    Layer.provideMerge(
+      Layer.mergeAll(Redactor.layer, ShellCommands.layer, PluginGate.layer(new Map())),
+    ),
     Layer.provideMerge(
       Layer.mergeAll(
         MemoryVault.layer,

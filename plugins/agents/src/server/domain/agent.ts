@@ -74,6 +74,7 @@ export const actionDefOf = (entry: AgentEntry): ActionDef | null => {
     issues: entry.issues,
     digest: entry.digest,
     ...((document.tools ?? []).length === 0 ? {} : { tools: document.tools }),
+    ...(document.checks === undefined ? {} : { checks: document.checks }),
   }
 }
 

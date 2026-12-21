@@ -1,5 +1,6 @@
 import { QueueRpcs, RunRpcs } from "@daive/sdk/contracts"
 import { Effect, Stream } from "effect"
+import { Checks } from "../application/Checks.ts"
 import { Gate } from "../application/Gate.ts"
 import { Launcher } from "../application/Launcher.ts"
 import { RunLog } from "../application/RunLog.ts"
@@ -15,6 +16,7 @@ export const RunHandlers = RunRpcs.toLayer(
     const log = yield* RunLog
     const gate = yield* Gate
     const launches = yield* SessionLaunches
+    const checks = yield* Checks
     return RunRpcs.of({
       Launch: ({ request, start, tell }) =>
         Effect.gen(function* () {
@@ -36,6 +38,7 @@ export const RunHandlers = RunRpcs.toLayer(
       WatchRun: ({ id }) => runs.watch(id),
       WatchWouldDos: ({ run }) => runs.wouldDos(run),
       WatchRunLog: ({ id, from }) => Stream.unwrap(Effect.as(runs.get(id), log.watch(id, from))),
+      WatchRunChecks: ({ run }) => checks.watch(run),
       StopRun: ({ id }) => launcher.stop(id),
       PauseRun: ({ id }) => launcher.pause(id),
       AbandonRun: ({ id }) => launcher.abandon(id),

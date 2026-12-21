@@ -1,0 +1,251 @@
+import { type CheckAttempt, ChecksMessages, type Run } from "@daive/sdk/contracts"
+import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
+import { Disclosure, ErrorState, LogView, SkeletonText } from "@daive/sdk/ui"
+import { causeTextOf } from "@daive/sdk/web"
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react"
+import { Option } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import {
+  CircleCheck,
+  CircleStop,
+  CircleX,
+  Loader,
+  type LucideIcon,
+  ShieldCheck,
+  ShieldExclamationPoint,
+  ShieldOff,
+  ShieldX,
+  Wrench,
+} from "lucide-react"
+import { useState } from "react"
+import { runChecksAtom } from "../data/checks.ts"
+import {
+  attemptKey,
+  type CheckLook,
+  type CheckStateLine,
+  checkStateOf,
+  endTextOf,
+  type HeldChecks,
+  openAtFirst,
+  shownOutput,
+} from "../model/checkModel.ts"
+import { useNow } from "./useNow.ts"
+
+/** The icon of each look of the checks: never their color alone. */
+const ICONS: Readonly<Record<CheckLook, LucideIcon>> = {
+  checking: Loader,
+  repairing: Wrench,
+  passed: ShieldCheck,
+  flaky: ShieldExclamationPoint,
+  failed: ShieldX,
+  skipped: ShieldOff,
+  stopped: CircleStop,
+}
+
+/** The text class of each tone of the card's first line. */
+const TONE_TEXT: Readonly<Record<CheckStateLine["tone"], string>> = {
+  neutral: "text-secondary",
+  success: "text-success",
+  warning: "text-warning",
+  danger: "text-danger",
+}
+
+/** What a command printed, each stream as plain text; a line when it printed nothing. */
+const Printed = ({ stdout, stderr }: { readonly stdout: string; readonly stderr: string }) => {
+  const t = useT(ChecksMessages)
+  if (stdout === "" && stderr === "") {
+    return <p className="text-small text-tertiary">{t("printedNothing")}</p>
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      {stdout === "" ? null : (
+        <LogView text={shownOutput(stdout)} aria-label={t("stdout")} empty={null} />
+      )}
+      {stderr === "" ? null : (
+        <LogView text={shownOutput(stderr)} aria-label={t("stderr")} empty={null} />
+      )}
+    </div>
+  )
+}
+
+/** One command of a round: a button that unfolds what it printed. */
+const AttemptRow = ({
+  attempt,
+  open,
+  onOpenChange,
+}: {
+  readonly attempt: CheckAttempt
+  readonly open: boolean
+  readonly onOpenChange: (open: boolean) => void
+}) => {
+  const f = useFormatters()
+  const t = useT(ChecksMessages)
+  const last = attempt.second ?? attempt
+  const passed = last.end._tag === "Exited" && last.end.code === 0
+  const Icon = passed ? CircleCheck : CircleX
+  return (
+    <Disclosure
+      open={open}
+      onOpenChange={onOpenChange}
+      title={
+        <span className="inline-flex min-w-0 items-center gap-2">
+          <Icon
+            aria-hidden
+            className={`size-4 shrink-0 ${passed ? "text-success" : "text-danger"}`}
+          />
+          <span className="font-mono text-mono-sm">{attempt.name}</span>
+          <span className="min-w-0 truncate font-mono text-mono-sm text-tertiary">
+            {attempt.run}
+          </span>
+        </span>
+      }
+      meta={
+        <>
+          <TextView text={endTextOf(last.end, (n) => f.number(n, { maximumFractionDigits: 1 }))} />
+          {" · "}
+          {f.duration(last.durationMs)}
+        </>
+      }
+    >
+      <Printed stdout={last.stdout} stderr={last.stderr} />
+      {attempt.second === null ? null : (
+        <p className="mt-2 text-caption text-tertiary">{t("state.flaky")}</p>
+      )}
+    </Disclosure>
+  )
+}
+
+/** The commands of a round under way: the one running with what it prints, those after it waiting. */
+const UnderWay = ({ run, held }: { readonly run: Run; readonly held: HeldChecks }) => {
+  const t = useT(ChecksMessages)
+  const current = run.checked?.current ?? null
+  const commands = run.checks?.commands ?? []
+  const at = current === null ? -1 : commands.findIndex((one) => one.name === current.name)
+  if (at < 0) return null
+  const live = held.live !== null && held.live.name === current?.name ? held.live : null
+  return (
+    <ul className="flex flex-col gap-2" aria-label={t("title")}>
+      {commands.slice(at).map((command, index) => (
+        <li key={command.name} className="flex flex-col gap-1.5">
+          <span className="inline-flex min-w-0 items-center gap-2 text-body">
+            {index === 0 ? (
+              <Loader
+                aria-hidden
+                className="size-4 shrink-0 text-secondary motion-safe:animate-spin"
+              />
+            ) : (
+              <span aria-hidden className="size-4 shrink-0" />
+            )}
+            <span className="font-mono text-mono-sm text-primary">{command.name}</span>
+            <span className="min-w-0 truncate font-mono text-mono-sm text-tertiary">
+              {command.run}
+            </span>
+            <span className="ml-auto shrink-0 text-small text-tertiary">
+              {index === 0 ? t("end.running") : t("end.waits")}
+            </span>
+          </span>
+          {index === 0 ? (
+            <div className="pl-6">
+              <LogView
+                text={shownOutput(`${live?.stdout ?? ""}${live?.stderr ?? ""}`)}
+                aria-label={t("stdout")}
+                empty={t("printedNothing")}
+              />
+            </div>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Every round the checks kept, the newest last, each command folded but the one to read first. */
+const Rounds = ({ held }: { readonly held: HeldChecks }) => {
+  const f = useFormatters()
+  const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map())
+  const first = openAtFirst(held.kept)
+  const rounds = held.kept?.rounds ?? []
+  return rounds.map((round) => (
+    <section key={round.n} className="flex flex-col gap-1">
+      <h4 className="text-small font-medium text-secondary">
+        <TextView text={ChecksMessages.text("round", { n: round.n, at: f.time(round.at) })} />
+      </h4>
+      {round.attempts.map((attempt) => {
+        const key = attemptKey(round.n, attempt.name)
+        return (
+          <AttemptRow
+            key={key}
+            attempt={attempt}
+            open={opened.get(key) ?? key === first}
+            onOpenChange={(open) => setOpened((now) => new Map(now).set(key, open))}
+          />
+        )
+      })}
+    </section>
+  ))
+}
+
+/**
+ * « Checked by Daive »: where the checks of a run stand, and each round they ran, with what each
+ * command printed as plain text (the first that did not pass in the last round unfolded); the
+ * command under way with what it prints as it runs. Only for a run whose action declares checks.
+ */
+export const CheckCard = ({ run }: { readonly run: Run }) => {
+  const t = useT(ChecksMessages)
+  const f = useFormatters()
+  const atom = runChecksAtom(run.id)
+  const read = useAtomValue(atom)
+  const retry = useAtomRefresh(atom)
+  const checking = run.checked?.state === "checking" && run.status === "running"
+  const now = useNow(checking)
+  // A failure after a success keeps what was already read, with the failure above it.
+  const held = AsyncResult.value(read)
+  const state = checkStateOf(
+    run,
+    Option.match(held, { onNone: () => null, onSome: (one) => one.kept }),
+    now,
+    f.duration,
+  )
+  const Icon = state === null ? null : ICONS[state.look]
+  return (
+    <section
+      data-testid="run-checks"
+      aria-label={t("title")}
+      className="flex min-w-0 flex-col gap-3 rounded-xl border border-default bg-raised px-4 py-3 shadow-xs"
+    >
+      <header className="flex min-w-0 flex-col gap-1">
+        <h3 className="text-small font-medium text-tertiary">{t("title")}</h3>
+        {state === null || Icon === null ? null : (
+          <p
+            className={`flex min-w-0 items-center gap-2 text-body font-medium ${TONE_TEXT[state.tone]}`}
+          >
+            <Icon
+              aria-hidden
+              className={`size-4 shrink-0 ${state.look === "checking" ? "motion-safe:animate-spin" : ""}`}
+            />
+            <span className="min-w-0">
+              <TextView text={state.text} />
+            </span>
+          </p>
+        )}
+      </header>
+      {AsyncResult.isInitial(read) ? <SkeletonText lines={2} /> : null}
+      {AsyncResult.isFailure(read) ? (
+        <ErrorState
+          title={t("loadFailed")}
+          message={<TextView text={causeTextOf(read.cause)} />}
+          onRetry={retry}
+        />
+      ) : null}
+      {Option.match(held, {
+        onNone: () => null,
+        onSome: (one) => (
+          <>
+            <Rounds held={one} />
+            {checking ? <UnderWay run={run} held={one} /> : null}
+          </>
+        ),
+      })}
+    </section>
+  )
+}

@@ -8,6 +8,29 @@
 
 An automation can launch an agent too, when an event happens (a pipeline fails): the run is the same, and its page says which rule launched it. Launched alone, its session opens in my default permission mode at most: see [automations](automations.md).
 
+## Checks
+
+An agent may declare **checks**: commands Daive runs in the run's folder once Claude has declared that it is done, such as `node --test` or `pnpm test --filter billing`. For now I write them by hand in the agent's file:
+
+```json
+"checks": {
+  "commands": [
+    { "name": "test", "run": "node --test" },
+    { "name": "types", "run": "pnpm typecheck", "timeout": 300 }
+  ]
+}
+```
+
+A name is lower case letters, digits and dashes; five checks at most; each stops after its `timeout` in seconds (ten minutes when absent, thirty at most).
+
+- The commands run one after the other, in my own shell, with my rights, on the code Claude just wrote. **It is not a sandbox**: a check can do anything I can do. Write only commands I would run myself in that folder.
+- The commands decide, not Claude's verdict. A command that does not exit with `0` fails the run (`Checks failed: test.`), even when Claude declared **OK**.
+- The run's page shows **Checked by Daive** beside **Declared by Claude**: each command, how it ended and how long it took, and what it printed, as plain text. What a command prints shows as it runs. A value of my vault is hidden everywhere it would show.
+- When Claude declared **Failed**, the commands do not run: there is nothing to check.
+- For now, only a run I launched myself is checked. A run an automation or a plugin launched, or one that read text written by others, says **Not checked** and why.
+- **Check again**: I fix the last detail myself, then click **Check again** on the failed run. The commands run again on the folder as it is now; Claude is not called. If they pass, the run succeeds.
+- **Stop** stops the command under way. A run whose checks a restart of Daive cut can be **Resumed**: the commands run again, never the agent.
+
 ## When it writes outside
 
 When Claude calls an operation that writes, such as posting a review, the run waits for me: a card shows exactly what will leave (each comment of a review, at its file and line). **Allow** sends it; **Deny** sends nothing, and Claude is told so. Nothing allows a write in advance.

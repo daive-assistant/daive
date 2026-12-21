@@ -40,7 +40,13 @@ import { ClaudeLimitLive } from "../../../src/server/app/ClaudeLimitLive.ts"
 import { LinkedSessionsLive } from "../../../src/server/app/LinkedSessionsLive.ts"
 import { CatalogHandlers, CatalogLive, CatalogSources } from "../../../src/server/catalog/index.ts"
 import { EventKinds, EventsLive } from "../../../src/server/events/index.ts"
-import { AppInfo, Home, PluginGate, Redactor } from "../../../src/server/platform/index.ts"
+import {
+  AppInfo,
+  Home,
+  PluginGate,
+  Redactor,
+  ShellCommands,
+} from "../../../src/server/platform/index.ts"
 import {
   AloneStill,
   Gate,
@@ -255,7 +261,9 @@ export const runsApp = (
     ),
     Layer.provideMerge(SecretsRedaction),
     Layer.provideMerge(SettingsLive),
-    Layer.provideMerge(Layer.merge(Redactor.layer, PluginGate.layer(new Map()))),
+    Layer.provideMerge(
+      Layer.mergeAll(Redactor.layer, ShellCommands.layer, PluginGate.layer(new Map())),
+    ),
     Layer.provideMerge(
       Layer.mergeAll(
         MemoryVault.layer,
@@ -549,6 +557,7 @@ export const storedRun = (
   claims: { folder: null, target: null, claude: false },
   group: null,
   tell: null,
+  checked: null,
   createdAt: now - (daysAgo + 1) * DAY,
   startedAt: now - (daysAgo + 1) * DAY,
   endedAt:
@@ -568,6 +577,7 @@ export const storedRun = (
   outputs: {},
   fromParent: null,
   page: null,
+  checks: null,
   outputForm: null,
   ...patch,
 })

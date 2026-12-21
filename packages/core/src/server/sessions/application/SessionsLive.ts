@@ -86,7 +86,14 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect"
-import { Confinement, Home, MODEL_TEXTS, PluginGate, Redactor } from "../../platform/index.ts"
+import {
+  Confinement,
+  cleanOutput,
+  Home,
+  MODEL_TEXTS,
+  PluginGate,
+  Redactor,
+} from "../../platform/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import { WouldDos } from "../../shadow/index.ts"
 import { Workspaces, Worktrees } from "../../workspaces/index.ts"
@@ -100,7 +107,6 @@ import {
   statusAfterRestart,
   takesPlace,
 } from "../domain/activity.ts"
-import { cleanOutput } from "../domain/commandOutput.ts"
 import { contextAfter, withWindow } from "../domain/context.ts"
 import { totalAfter } from "../domain/costs.ts"
 import { foldLastOfTurn } from "../domain/lastWords.ts"

@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
+import { RunChecksEvent } from "../checks/RunChecks.ts"
 import { LaunchRefused, LaunchRequest } from "../launch/Launch.ts"
 import { RunStart } from "../queue/QueueRpcs.ts"
 import { WouldDos } from "../shadow/WouldDo.ts"
@@ -76,6 +77,17 @@ export class RunRpcs extends RpcGroup.make(
     stream: true,
   }),
   /**
+   * What its checks kept (`Kept`, first, then at each change), and what the command under way
+   * printed so far (`Live`, four times a second at most): cleaned, cut and scrubbed. "Check again"
+   * has no RPC of its own: it is `ResumeRun`.
+   */
+  Rpc.make("WatchRunChecks", {
+    payload: { run: Schema.String },
+    success: RunChecksEvent,
+    error: Refused,
+    stream: true,
+  }),
+  /**
    * Final: the run ends `cancelled`. For a run whose kind has a path of its own for that, and that
    * runs, waits or is interrupted, it is `AbandonRun`; during an abandon, it ends it at once.
    */
@@ -95,7 +107,11 @@ export class RunRpcs extends RpcGroup.make(
    * Abandon or Stop ends it at once.
    */
   Rpc.make("AbandonRun", { payload: { id: Schema.String }, error: Refused }),
-  /** Resume: refused, with why, when the run or its kind cannot. */
+  /**
+   * Resume: refused, with why, when the run or its kind cannot. A run whose body ended
+   * (`checked` not `null`), failed by its checks or cut while they ran, is checked again: its
+   * body is never entered again ("Check again").
+   */
   Rpc.make("ResumeRun", { payload: { id: Schema.String }, success: RunSummary, error: Refused }),
   /**
    * My answer to a `Confirm` wait of a run: `allow` lets the write leave, else it is cancelled.
