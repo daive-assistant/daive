@@ -2,6 +2,7 @@ import type { Run } from "@daive/sdk/contracts"
 import { Clock, Context, Effect, Layer, Schedule, Stream, SubscriptionRef } from "effect"
 import { Catalog } from "../../catalog/index.ts"
 import { Preferences } from "../../settings/index.ts"
+import { WouldDos } from "../../shadow/index.ts"
 import { purgeable } from "../domain/retention.ts"
 import { REATTACH_WAIT } from "./Launcher.ts"
 import { RunLog } from "./RunLog.ts"
@@ -13,7 +14,8 @@ export const PURGE_EVERY = "1 day"
 /**
  * The runs Daive keeps for a settable time (`Preferences.runs.keepDays`, 30 days by default). Once
  * at start, every day after, and when the setting changes, the families of runs that all ended
- * more than that ago (`purgeable`) are deleted: their file, their log, their line in the index,
+ * more than that ago (`purgeable`) are deleted: their file, their log, what a dry run held
+ * (`WouldDos`), their line in the index,
  * their `produced` links; then each one's kind forgets what it kept of it (`ActionKind.forget`),
  * once that kind is registered (after a start, the plugins load after the core: it waits for them
  * as `reattach` does).
@@ -30,6 +32,7 @@ export class RunRetention extends Context.Service<
     Effect.gen(function* () {
       const store = yield* RunStore
       const log = yield* RunLog
+      const wouldDos = yield* WouldDos
       const preferences = yield* Preferences
       const catalog = yield* Catalog
       const layerScope = yield* Effect.scope
@@ -65,7 +68,15 @@ export class RunRetention extends Context.Service<
         const expired = purgeable((yield* SubscriptionRef.get(store.runs)).values(), now, keepDays)
         if (expired.length === 0) return []
         const removed = yield* store.remove(expired.map((run) => run.id))
-        yield* Effect.forEach(removed, (run) => log.forget(run.id), { discard: true })
+        yield* Effect.forEach(
+          removed,
+          (run) =>
+            Effect.andThen(
+              log.forget(run.id),
+              run.grant.shadow ? wouldDos.forget(run.id) : Effect.void,
+            ),
+          { discard: true },
+        )
         const byKind = new Map<string, Array<Run>>()
         for (const run of removed) {
           byKind.set(run.subject.kind, [...(byKind.get(run.subject.kind) ?? []), run])

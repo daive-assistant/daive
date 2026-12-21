@@ -31,7 +31,7 @@ import { EventKinds, Events } from "../events/index.ts"
 import { NoticeKinds, NotificationCenter } from "../notifications/index.ts"
 import { AppInfo, Home, PLUGINS_DATA_FOLDER, Redactor, scrubPatterns } from "../platform/index.ts"
 import { type PluginDeclarations, PluginEnvFactory, type PluginIdentity } from "../plugins/index.ts"
-import { RunLog, RunStore, Runs, runsFacetOf } from "../runs/index.ts"
+import { RunBody, RunLog, RunStore, Runs, runsFacetOf } from "../runs/index.ts"
 import { HeldSessions, ToolRegistry } from "../sessions/index.ts"
 import { PluginSettingsStore, Preferences, Secrets, SettingsChecks } from "../settings/index.ts"
 import { DataSources, fingerprintTextOf, isOwnWrite, Stores } from "../store/index.ts"
@@ -197,13 +197,21 @@ export const PluginEnvLive = Layer.effect(
 
     /**
      * The scope of an event the plugin `id` records about `entity`: Daive's own (`byDaive`) when
-     * the read it tells now found that row changed by the plugin's own write (`writing`). The
-     * core marks it, so that a plugin cannot forget to; outside a read's `applied`, nothing is.
+     * the read it tells now found that row changed by the plugin's own write (`writing`); a dry
+     * run's (`shadow`) when the body of one records it (`RunBody`), so that no rule fires on it.
+     * The core marks it, so that a plugin cannot forget to.
      */
     const scopeOf = (id: string, entity: EntityRef | undefined) =>
-      Effect.map(isOwnWrite(id, entity), (byDaive) =>
-        byDaive ? ({ byDaive: true } as const) : undefined,
-      )
+      Effect.gen(function* () {
+        const byDaive = yield* isOwnWrite(id, entity)
+        const shadow = (yield* RunBody)?.shadow === true
+        return byDaive || shadow
+          ? {
+              ...(byDaive ? { byDaive: true as const } : {}),
+              ...(shadow ? { shadow: true as const } : {}),
+            }
+          : undefined
+      })
 
     /** The events, as the plugin `id` records them: under its own id, never another's. */
     const eventsOf = (id: string): Sdk.Events["Service"] => ({

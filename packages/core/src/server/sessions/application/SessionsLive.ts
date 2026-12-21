@@ -7,6 +7,7 @@ import {
   canSleepOf,
   type DeclaredResult,
   Deny,
+  dryRunModeOf,
   isConditional,
   isSleeping,
   isTextKey,
@@ -87,6 +88,7 @@ import {
 } from "effect"
 import { Confinement, Home, MODEL_TEXTS, PluginGate, Redactor } from "../../platform/index.ts"
 import { Preferences } from "../../settings/index.ts"
+import { WouldDos } from "../../shadow/index.ts"
 import { Workspaces, Worktrees } from "../../workspaces/index.ts"
 import {
   closeRefusal,
@@ -406,6 +408,7 @@ export const SessionsService = Layer.effectContext(
       (): JournalReads => ({ happened: () => Effect.succeed(null) }),
     )
     const redactor = yield* Redactor
+    const wouldDos = yield* WouldDos
     const gate = yield* PluginGate
     const worktrees = yield* Worktrees
     const workspaces = yield* Workspaces
@@ -874,6 +877,30 @@ export const SessionsService = Layer.effectContext(
           )
         })
 
+    /**
+     * What Claude Code asks permission for in a dry run (`grant.shadow`): kept for the run it
+     * belongs to (`WouldDos`), on disk, then told no. Never a card: nothing it asks is done.
+     * Only the requests of Claude Code come here; the cards of Daive's own tools keep `ask`.
+     */
+    const heldAsk =
+      (one: Held) =>
+      (given: PermissionRequest): Effect.Effect<AskOutcome> =>
+        Effect.gen(function* () {
+          const run = one.session.run
+          if (run !== null) {
+            yield* wouldDos.hold({
+              run,
+              session: one.session.id,
+              door: "claude",
+              name: given.tool,
+              preview: null,
+              input: given.input,
+              at: yield* Clock.currentTimeMillis,
+            })
+          }
+          return new Deny({ reason: SESSION_MODEL_TEXTS.heldAsk })
+        })
+
     /** Parks what `one` asks past its delay (Settings › Sessions): its turn is told no, the card stays. */
     const parkDue = (one: Held, now: number) =>
       Effect.gen(function* () {
@@ -1014,6 +1041,20 @@ export const SessionsService = Layer.effectContext(
               markOutside: Effect.suspend(() =>
                 one.session.readOutside ? Effect.void : update(one, { readOutside: true }),
               ),
+              hold: ({ preview, input }) =>
+                Effect.gen(function* () {
+                  const run = one.session.run
+                  if (run === null) return
+                  yield* wouldDos.hold({
+                    run,
+                    session: one.session.id,
+                    door: "tool",
+                    name: `${registered.owner}.${tool.name}`,
+                    preview,
+                    input,
+                    at: yield* Clock.currentTimeMillis,
+                  })
+                }),
             }),
           ),
           Effect.onExit(() => keep),
@@ -1483,6 +1524,9 @@ export const SessionsService = Layer.effectContext(
     const requestOf = (one: Held): Effect.Effect<ConversationRequest, Refused> =>
       Effect.gen(function* () {
         const { session, spec } = one
+        // A dry run reads none of my settings: no command I allowed for good may run in it.
+        const dryRun = session.grant.shadow
+        const isolated = spec.isolated === true || dryRun
         const configRoot =
           session.worktree === null
             ? undefined
@@ -1513,7 +1557,9 @@ export const SessionsService = Layer.effectContext(
           effort: session.effort ?? undefined,
           maxTurns: spec.maxTurns,
           result: spec.result,
-          permissionMode: one.lowered ?? session.permissionMode,
+          permissionMode: dryRun
+            ? dryRunModeOf(one.lowered ?? session.permissionMode)
+            : (one.lowered ?? session.permissionMode),
           instructions,
           ...(action === undefined ? {} : { action }),
           ...(spec.origin === undefined
@@ -1523,12 +1569,14 @@ export const SessionsService = Layer.effectContext(
           ...(spec.builtinTools === undefined ? {} : { builtinTools: spec.builtinTools }),
           ...(disallowed.length === 0 ? {} : { disallowedTools: disallowed }),
           // The Claude Code plugin folders the active plugins ship, unless isolated.
-          plugins: spec.isolated === true ? [] : yield* registry.claudePlugins,
-          ...(spec.isolated === true ? { isolated: true } : {}),
+          plugins: isolated ? [] : yield* registry.claudePlugins,
+          ...(isolated ? { isolated: true } : {}),
           ...(configRoot === undefined ? {} : { configRoot }),
           // Stopping a turn stops the turn alone: its tasks of the background go on.
           perTaskStopAffordance: true,
-          ask: ask(one),
+          // In a dry run, what Claude Code asks is held and refused; the cards of Daive's own
+          // tools keep `ask` (`callOf`), which `guarded` holds before any card when they write.
+          ask: dryRun ? heldAsk(one) : ask(one),
           afterWrite: afterWrite(one),
         } satisfies ConversationRequest
       })
@@ -2422,7 +2470,10 @@ export const SessionsService = Layer.effectContext(
             cwd: spec.cwd,
             status: "idle",
             model: spec.model ?? null,
-            permissionMode: spec.permissionMode ?? (yield* defaultMode),
+            // A dry run's session asks before it acts: `default`, or `plan`.
+            permissionMode: spec.grant.shadow
+              ? dryRunModeOf(spec.permissionMode ?? (yield* defaultMode))
+              : (spec.permissionMode ?? (yield* defaultMode)),
             origin: spec.origin ?? null,
             ...SESSION_DEFAULTS,
             effort: spec.effort ?? null,
@@ -2600,6 +2651,14 @@ export const SessionsService = Layer.effectContext(
         options: SessionOptions,
       ) {
         const one = yield* find(id)
+        // A dry run's mode was chosen with it: changed now, Claude could act without asking.
+        if (
+          one.session.grant.shadow &&
+          options.permissionMode !== undefined &&
+          options.permissionMode !== one.session.permissionMode
+        ) {
+          return yield* refused(SessionsMessages.text("dryRunMode"))
+        }
         // The mode Claude Code is in, not the one asked: it may keep another.
         const permissionMode =
           one.process === null

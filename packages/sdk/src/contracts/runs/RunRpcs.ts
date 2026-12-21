@@ -2,6 +2,7 @@ import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { LaunchRefused, LaunchRequest } from "../launch/Launch.ts"
 import { RunStart } from "../queue/QueueRpcs.ts"
+import { WouldDos } from "../shadow/WouldDo.ts"
 import { TargetRef } from "../targets/Target.ts"
 import { Refused } from "../values/Refused.ts"
 import { LogChunk, RanHere, Run, RunFilter, RunSummary, SessionTarget } from "./Run.ts"
@@ -61,6 +62,16 @@ export class RunRpcs extends RpcGroup.make(
   Rpc.make("WatchRunLog", {
     payload: { id: Schema.String, from: Schema.Number },
     success: LogChunk,
+    error: Refused,
+    stream: true,
+  }),
+  /**
+   * What the dry run `run` and its steps held (`WouldDo`), in the order held, at once and then
+   * each time one more is held. Empty for a run that is not a dry run.
+   */
+  Rpc.make("WatchWouldDos", {
+    payload: { run: Schema.String },
+    success: WouldDos,
     error: Refused,
     stream: true,
   }),

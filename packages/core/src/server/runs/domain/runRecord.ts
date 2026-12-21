@@ -34,10 +34,10 @@ export const summaryOf = (run: Run): RunSummary => {
     outputForm: _outputForm,
     fromParent: _fromParent,
     page: _page,
-    grant: _grant,
+    grant,
     ...summary
   } = run
-  return summary
+  return grant.shadow ? { ...summary, shadow: true } : summary
 }
 
 /**
@@ -238,6 +238,13 @@ export const writeLineOf = (
   approvedBeforehand: boolean,
 ): string =>
   `${writeNamed(id, target)}: ${approvedBeforehand ? "approved beforehand" : "confirmed"}\n`
+
+/**
+ * The line a write of a dry run leaves in its run's log instead: held, never sent. Never what it
+ * would have sent: the run's page shows that.
+ */
+export const writeHeldLineOf = (id: string, target: LabelledRef | null): string =>
+  `${writeNamed(id, target)}: dry run, not sent\n`
 
 /**
  * The line that follows it when the call then fails (the service or its plugin refused it, or it

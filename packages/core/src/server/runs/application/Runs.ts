@@ -1,4 +1,6 @@
 import {
+  type WouldDos as HeldWrites,
+  NO_WOULD_DOS,
   type RanHere,
   Refused,
   type Run,
@@ -15,6 +17,7 @@ import {
 } from "@daive/sdk/contracts"
 import { Context, Effect, Layer, Option, Stream, SubscriptionRef } from "effect"
 import { Catalog, Links } from "../../catalog/index.ts"
+import { mergedOf, WouldDos } from "../../shadow/index.ts"
 import { forMeOf, listed, ranOn, sameList, summaryOf, targetRefsOf } from "../domain/runRecord.ts"
 import { firstTargetsOf, sessionTargetsOf } from "../domain/sessionTargets.ts"
 import { LinkedSessions } from "../ports/LinkedSessions.ts"
@@ -32,6 +35,11 @@ export class Runs extends Context.Service<
     readonly changes: (filter: RunFilter) => Stream.Stream<ReadonlyArray<RunSummary>>
     readonly get: (id: string) => Effect.Effect<Run, Refused>
     readonly watch: (id: string) => Stream.Stream<Run, Refused>
+    /**
+     * What the dry run `id` and its steps held, in the order held: at once, then each time one
+     * more is. Nothing for a run that is not a dry run.
+     */
+    readonly wouldDos: (id: string) => Stream.Stream<HeldWrites, Refused>
     readonly ranHere: (ref: TargetRef) => Effect.Effect<RanHere>
     /** What the session `id` works on, at once and on every change; none for one not held. */
     readonly sessionTargets: (id: string) => Stream.Stream<ReadonlyArray<SessionTarget>>
@@ -45,6 +53,30 @@ export class Runs extends Context.Service<
       const sessions = yield* LinkedSessions
       const catalog = yield* Catalog
       const links = yield* Links
+      const held = yield* WouldDos
+
+      /** `id` and the runs below it, at any depth, as they are kept now. */
+      const familyOf = (all: ReadonlyMap<string, Run>, id: string): ReadonlyArray<string> => {
+        const family = [id]
+        for (let at = 0; at < family.length; at++) {
+          const parent = family[at]
+          for (const run of all.values()) {
+            if (run.parent === parent && !family.includes(run.id)) family.push(run.id)
+          }
+        }
+        return family
+      }
+
+      /** What the dry run `id` and its steps held, as one list. */
+      const heldBy = (id: string) =>
+        Effect.gen(function* () {
+          const all = yield* SubscriptionRef.get(store.runs)
+          const lists = yield* Effect.forEach(
+            familyOf(all, id).filter((one) => all.get(one)?.grant.shadow === true),
+            held.of,
+          )
+          return mergedOf(lists)
+        })
 
       const refused = (key: "notDismissable") =>
         Effect.fail(new Refused({ message: RunMessages.text(key) }))
@@ -128,6 +160,20 @@ export class Runs extends Context.Service<
                 Stream.filter((run): run is Run => run !== undefined),
                 Stream.changesWith((a, b) => a === b),
               ),
+            ),
+          ),
+
+        wouldDos: (id) =>
+          Stream.unwrap(
+            Effect.map(store.get(id), (run) =>
+              run.grant.shadow
+                ? held.changes.pipe(
+                    Stream.mapEffect(() => heldBy(id)),
+                    Stream.changesWith(
+                      (a, b) => a.dropped === b.dropped && a.items.length === b.items.length,
+                    ),
+                  )
+                : Stream.make(NO_WOULD_DOS),
             ),
           ),
 

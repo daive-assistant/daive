@@ -394,6 +394,19 @@ export default defineSandboxPlugin(AgentsPlugin, {
           step.say(
             "The change is small and clear. One thing is missing: a test of a `next` page that is not ours.",
           ),
+          // A command that asks me first: what a dry run holds of Claude Code's own requests.
+          step.askPermission({
+            tool: "Bash",
+            input: { command: "pnpm test src/login.test.ts" },
+            allowed: [
+              step.tool({
+                tool: "Bash",
+                input: { command: "pnpm test src/login.test.ts" },
+                result: " ✓ src/login.test.ts (4 tests)\n Tests  4 passed (4)",
+              }),
+            ],
+            denied: [step.say("I could not run the tests; I review without them.")],
+          }),
           postReview([
             {
               id: "1",

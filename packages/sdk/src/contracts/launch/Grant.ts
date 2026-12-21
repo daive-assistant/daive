@@ -25,7 +25,13 @@ export const Grant = Schema.Struct({
   starts: Schema.Int,
   /** Kept for the shape of the rights; nothing sets nor reads it yet. */
   budgetUsd: Schema.NullOr(Schema.Number),
-  /** Writes are shown, not made. Nothing sets it yet. */
+  /**
+   * A dry run: what would leave through Daive is held and shown, never sent. At each door a write
+   * leaves by (a body's function, a session's tool of Daive, what Claude Code asks permission for)
+   * the call is kept (`WouldDo`) and answered as held; the run goes on to its end. Its sessions
+   * open `isolated`, in `default` (or `plan`), and their mode does not change. Inherited by every
+   * step (`narrow`).
+   */
   shadow: Schema.Boolean,
   /** My gesture on this very run: the launch dialog, my go-ahead. Never inherited. */
   gesture: Schema.Boolean,
@@ -66,6 +72,13 @@ export const StoredGrant = Schema.Unknown.pipe(
   }),
   Schema.withDecodingDefaultKey(Effect.succeed(null)),
 )
+
+/**
+ * The mode a session of a dry run opens in, its kind asking for `mode`: `plan` stays `plan`, any
+ * other is `default`, so that Claude Code asks before it acts and Daive holds what it asks.
+ */
+export const dryRunModeOf = (mode: PermissionMode): PermissionMode =>
+  mode === "plan" ? "plan" : "default"
 
 /** The permission modes, from the one that does the least without me to the one that does the most. */
 export const MODE_ORDER: ReadonlyArray<PermissionMode> = ["plan", "default", "acceptEdits", "auto"]

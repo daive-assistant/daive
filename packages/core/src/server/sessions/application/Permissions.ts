@@ -1,4 +1,4 @@
-import { PermissionRequest, type Session } from "@daive/sdk/contracts"
+import { type OperationPreview, PermissionRequest, type Session } from "@daive/sdk/contracts"
 import type { SessionCall, SessionTool } from "@daive/sdk/server"
 import { Effect, type Schema } from "effect"
 import { SESSION_MODEL_TEXTS } from "../domain/ModelTexts.ts"
@@ -15,6 +15,10 @@ import type { CoreTool } from "./CoreTool.ts"
  * - a tool with `secret` always asks too, its request naming the secret (`PermissionRequest.
  *   secret`): the person's card writes the value to the vault itself, then allows the call; the
  *   value never comes here. Declined, the call fails with why;
+ * - in a dry run (`Session.grant.shadow`), a tool that `writes` is held, before anything else: its
+ *   preview is made (a failure is the same as in a live run), the call is kept (`hold`) and Claude
+ *   reads that it was not sent. Neither a card nor its handler: nothing leaves. A tool that asks a
+ *   secret, or confirms without writing, keeps its card;
  * - a tool that `writes` is refused, before any preview, in a session nobody is behind
  *   (`refusedForSession`, read on the session's own grant: right even once its run is purged);
  * - none can be "always allowed": their request says it would allow nothing more;
@@ -116,12 +120,39 @@ export interface GuardedCall {
   readonly ask: (request: PermissionRequest) => Effect.Effect<AskOutcome>
   /** Marks the session `readOutside`. */
   readonly markOutside: Effect.Effect<void>
+  /**
+   * Keeps a write of a dry run for the person to read, never sending it (`WouldDos.hold`): its
+   * preview, or what was asked. Left out, a dry run's write is refused.
+   */
+  readonly hold?: (held: {
+    readonly preview: OperationPreview | null
+    readonly input: unknown
+  }) => Effect.Effect<void>
 }
+
+/** Whether a call of `tool` from `session` is held rather than made: a write in a dry run. */
+export const heldInDryRun = (tool: AnyTool, session: Pick<Session, "grant">): boolean =>
+  tool.writes === true && session.grant.shadow
 
 /** Runs a call of a tool of Daive with the rules above. What fails is what the model reads. */
 export const guarded = (guard: GuardedCall): Effect.Effect<unknown, { readonly message: string }> =>
   Effect.gen(function* () {
     const { tool, call } = guard
+    // A dry run shows what it would have written, whoever is behind it: nothing leaves.
+    if (heldInDryRun(tool, call.session)) {
+      const hold = guard.hold
+      if (hold === undefined) return yield* Effect.fail({ message: SESSION_MODEL_TEXTS.notHeld })
+      const preview =
+        tool.confirm === undefined
+          ? null
+          : yield* tool.confirm.preview(guard.args, call).pipe(
+              Effect.mapError((error) => ({
+                message: SESSION_MODEL_TEXTS.previewFailed(error.reason),
+              })),
+            )
+      yield* hold({ preview, input: guard.args })
+      return SESSION_MODEL_TEXTS.heldTool
+    }
     if (tool.writes === true && refusedForSession(call.session)) {
       return yield* Effect.fail({ message: SESSION_MODEL_TEXTS.nobodyBehindWrite })
     }

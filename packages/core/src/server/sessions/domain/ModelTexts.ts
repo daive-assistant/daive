@@ -23,6 +23,14 @@ export const SESSION_MODEL_TEXTS = {
   /** A write called in a session nobody is behind (`Grant.behind`). */
   nobodyBehindWrite:
     "This call writes outside Daive, and nobody launched the run this session belongs to: Daive refuses it, so nothing was done. Do not retry it; say in your answer what you would have written.",
+  /** A write of a dry run, held at Daive's door: it was not sent. */
+  heldTool:
+    "Not sent: this is a dry run. Daive kept it for the person to look at. Go on as if it was sent, and do not send it again.",
+  /** A write of a dry run that no door could keep: refused, nothing left. */
+  notHeld: "Not sent: this is a dry run, and Daive could not keep this call. Do not send it again.",
+  /** What Claude Code asked permission for in a dry run: held, and refused. */
+  heldAsk:
+    "Not done: this is a dry run, and Daive says no to everything that asks for permission. What you asked is kept. Go on without it, and do not ask again for the same thing.",
   /** A call of a tool of Daive that Claude Code cancelled (its turn stopped, its process closed). */
   cancelled: "This call was stopped before it answered.",
   /** A confirmed tool's request that parked. */

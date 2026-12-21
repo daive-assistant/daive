@@ -284,6 +284,7 @@ const snapshotOfRegistry = (
         ...(kind.plural === undefined ? {} : { plural: kind.plural }),
         ...(kind.resume === undefined ? {} : { resumes: true }),
         ...(kind.cancel === undefined ? {} : { cancels: true }),
+        ...(kind.dryRuns === true ? { dryRuns: true } : {}),
         ...(kind.opensPage === true ? { opensPage: true } : {}),
         ...(kind.alwaysOpensSession === true ? { alwaysOpensSession: true } : {}),
       }),

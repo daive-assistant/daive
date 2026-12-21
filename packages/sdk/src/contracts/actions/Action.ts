@@ -271,6 +271,8 @@ export const ActionKindInfo = Schema.Struct({
   resumes: Schema.optionalKey(Schema.Boolean),
   /** It has a path of its own that runs when I abandon one of its runs. */
   cancels: Schema.optionalKey(Schema.Boolean),
+  /** Its runs can be launched as dry runs (`ActionKind.dryRuns`): "Dry run" is offered. */
+  dryRuns: Schema.optionalKey(Schema.Boolean),
   /** Its runs lead to a page of Daive (`Run.page`): the launch dialog goes there, not to the run. */
   opensPage: Schema.optionalKey(Schema.Boolean),
   /** Each of its runs opens a session of Claude Code: held while Claude's limit is reached. */

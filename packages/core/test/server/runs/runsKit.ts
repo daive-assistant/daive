@@ -60,6 +60,7 @@ import {
   SilentWriteNotes,
 } from "../../../src/server/sessions/index.ts"
 import { MemoryVault, SecretsRedaction, SettingsLive } from "../../../src/server/settings/index.ts"
+import { WouldDos } from "../../../src/server/shadow/index.ts"
 import { Workspaces, Worktrees } from "../../../src/server/workspaces/index.ts"
 import { eventually } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
@@ -246,7 +247,9 @@ export const runsApp = (
         FakeWorkspaces(workspaces, placing, kept),
       ),
     ),
-    Layer.provideMerge(CoreEventKinds.pipe(Layer.provideMerge(EventsLive))),
+    Layer.provideMerge(
+      Layer.merge(WouldDos.layer, CoreEventKinds.pipe(Layer.provideMerge(EventsLive))),
+    ),
     Layer.provideMerge(SecretsRedaction),
     Layer.provideMerge(SettingsLive),
     Layer.provideMerge(Layer.merge(Redactor.layer, PluginGate.layer(new Map()))),

@@ -56,6 +56,7 @@ import {
   type SettingsChecks,
   SettingsLive,
 } from "../settings/index.ts"
+import { WouldDos } from "../shadow/index.ts"
 import { type DataSources, StoreLive, type StoreReads, type Stores } from "../store/index.ts"
 import { type Rules, type TriggerEngine, TriggersLive } from "../triggers/index.ts"
 import { type Work, WorkLive } from "../work/index.ts"
@@ -287,6 +288,7 @@ export const makeApp = <E1, E2>(
     Layer.provideMerge(
       Layer.mergeAll(
         StoreLive,
+        WouldDos.layer,
         AlarmsLive.pipe(Layer.provideMerge(CoreEventKinds.pipe(Layer.provideMerge(EventsLive)))),
         NotificationsLive,
       ),

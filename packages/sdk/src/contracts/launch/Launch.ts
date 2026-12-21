@@ -33,6 +33,11 @@ export const LaunchRequest = Schema.Struct({
    * default. Absent: launched from nowhere.
    */
   session: Schema.optionalKey(Schema.String),
+  /**
+   * A dry run (`Grant.shadow`): its writes through Daive are held and shown, never sent. Refused
+   * for an action whose kind does not say it can (`ActionKindInfo.dryRuns`).
+   */
+  shadow: Schema.optionalKey(Schema.Literal(true)),
 })
 export type LaunchRequest = typeof LaunchRequest.Type
 

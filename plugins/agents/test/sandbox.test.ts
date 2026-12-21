@@ -54,6 +54,8 @@ const MERGE_REQUEST = { kind: "gitlab.merge_request", id: "1042" } as const
 
 const FIX = { kind: "agent", name: FIX_THE_PIPELINE.name } as const
 
+const REVIEW = { kind: "agent", name: "review" } as const
+
 const ended = (run: Run) => run.status === "succeeded" || run.status === "failed"
 
 /** The test `body` on the sandbox of the project, seeded `ready`, on a home of its own. */
@@ -282,6 +284,62 @@ describe("the agents plugin in the sandbox", () => {
             writes.map((one) => [one.kind, one.entity, one.body]),
             [["merge_request.discussion", MERGE_REQUEST, { body: FIX_THE_PIPELINE_COMMENT }]],
           )
+        }),
+      ),
+    60_000,
+  )
+
+  it.live(
+    "plays « Review a merge request » as a dry run: the review and the command are held, the fake GitLab gets nothing",
+    () =>
+      onReady(
+        Effect.gen(function* () {
+          const core = yield* coreClient
+          const sandbox = yield* sandboxClient
+          const snapshot = yield* until(core.WatchCatalog(), (it: CatalogSnapshot) =>
+            it.launchables.some((one) => subjectKey(one.subject) === subjectKey(REVIEW)),
+          )
+          // The agents say they can run dry: the launch dialog offers it.
+          assert.isTrue(snapshot.actionKinds.find((one) => one.kind === "agent")?.dryRuns)
+          const launchable = snapshot.launchables.find(
+            (one) => subjectKey(one.subject) === subjectKey(REVIEW),
+          )
+          if (launchable === undefined) return yield* Effect.die("the agent is not launchable")
+          const found = yield* mergeRequestRead
+          const workspaces = yield* until(core.WatchWorkspaces(), (all) => all.length > 0)
+          // Planned as the dialog plans it: its lazy fields read first.
+          const planOf = (reads: Parameters<typeof plan>[0]["reads"]) =>
+            plan({
+              launchable,
+              targets: found.flatMap((one) => (one._tag === "Found" ? [one.snapshot] : [])),
+              kinds: snapshot.targetKinds,
+              workspaces,
+              reads,
+              choices: NO_CHOICES,
+            })
+          const asked = yield* core.ListLaunchReads({ reads: planOf({}).reads })
+          const planned = planOf(Object.fromEntries(asked.map((one) => [one.key, one.state])))
+          if (planned.request === null) return yield* Effect.die(JSON.stringify(planned.needs))
+          const { run } = yield* core.Launch({ request: { ...planned.request, shadow: true } })
+          assert.isTrue(run.shadow)
+          const done = yield* until(core.WatchRun({ id: run.id }), ended)
+          assert.strictEqual(done.status, "succeeded", JSON.stringify(done.error))
+          // Nothing asked me: what would have asked is held.
+          const held = yield* until(
+            core.WatchWouldDos({ run: run.id }),
+            (it) => it.items.length >= 2,
+          )
+          assert.deepStrictEqual(
+            held.items.map((one) => [one.door, one.name]),
+            [
+              ["claude", "Bash"],
+              ["tool", "gitlab.post_review"],
+            ],
+          )
+          assert.include(held.items[0]?.asked?.input ?? "", "pnpm test src/login.test.ts")
+          assert.strictEqual(held.items[1]?.preview?.operation, "gitlab.post_review")
+          assert.include(held.items[1]?.preview?.text ?? "", "Add a test where `next`")
+          assert.deepStrictEqual(yield* sandbox.ListFakeWrites({ plugin: "gitlab" }), [])
         }),
       ),
     60_000,

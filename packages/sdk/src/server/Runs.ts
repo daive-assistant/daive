@@ -87,10 +87,18 @@ export interface CallRequest {
 
 /** What a function gave a body: each output with its trust, and the preview I confirmed. */
 export interface Called {
-  /** By name; each one's trust is its `OutputSpec.trust`, else the function's. */
+  /** By name; each one's trust is its `OutputSpec.trust`, else the function's. `{}` when held. */
   readonly outputs: Readonly<Record<string, { readonly value: Value; readonly trust: Trust }>>
-  /** What I said yes to, as it was shown; `null` when nothing was asked (a read, an approved write). */
+  /**
+   * What I said yes to, as it was shown; `null` when nothing was asked (a read, an approved write).
+   * In a dry run, the card a live run would have shown for the write it held.
+   */
   readonly preview: OperationPreview | null
+  /**
+   * It left. `false`: a write a dry run held (`run.grant.shadow`), never sent, its `outputs` `{}`;
+   * the body goes on as if it was sent.
+   */
+  readonly sent: boolean
 }
 
 /** A confirmation of a kind's own write toward the outside (`RunScope.confirm`). */
@@ -232,6 +240,11 @@ export interface RunScope {
    * run `readOutside`; a `{ target }` output of a write is `produced`.
    *
    * An operation has no such path: a session's write always asks.
+   *
+   * In a dry run (`run.grant.shadow`), a write never leaves, approved beforehand or not: its
+   * preview is made (a failure is the same as in a live run), it is held for me to read
+   * (`WouldDo`), a line `[daive] write <function> on <target>: dry run, not sent` goes in the log,
+   * and it answers `sent: false` with no outputs.
    */
   readonly call: (
     request: CallRequest,
