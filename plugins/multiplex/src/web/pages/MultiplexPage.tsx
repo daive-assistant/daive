@@ -6,10 +6,13 @@ import {
   attentionAtom,
   CloseSessionDialog,
   connectionLostAtom,
+  currentRoute,
   DaiveClient,
   heldSessionsAtom,
+  navigate,
   sessionAtom,
   useHost,
+  useQuery,
   useShortcut,
   useShowing,
 } from "@daive/sdk/web"
@@ -494,6 +497,25 @@ export const MultiplexPage = () => {
   const openNeedsMeRef = useRef(openNeedsMe)
   openNeedsMeRef.current = openNeedsMe
 
+  // The glance of another page typed (`?open=<seat>`): that seat's tile opens here, by my hand,
+  // once the wall is seated; the address is then cleaned. A seat nobody holds says so.
+  const openSeat = useQuery().get("open")
+  const opening = useRef<string | null>(null)
+  useEffect(() => {
+    if (openSeat === null) {
+      opening.current = null
+      return
+    }
+    if (opening.current === openSeat || !fresh) return
+    opening.current = openSeat
+    const seat = Number(openSeat)
+    const id = Number.isInteger(seat) ? (wallRef.current.seats[seat - 1] ?? null) : null
+    const there = id !== null && (listRef.current?.some((tile) => tile.id === id) ?? false)
+    if (id !== null && there) actions.open(id, askingNow(id) === null ? "composer" : "request")
+    else toast({ title: M.text("noSeat", { seat: Number.isInteger(seat) ? seat : 0 }) })
+    navigate(currentRoute(), { replace: true })
+  })
+
   const group = M.text("title")
   for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
     // The nine digits are fixed: one hook each, in the same order on every render. Read by their
@@ -502,7 +524,8 @@ export const MultiplexPage = () => {
     useShortcut(
       {
         id: `multiplex.seat.${n}`,
-        keys: [`digit${n}`],
+        // `⌥` + digit is the same press, as it is from every other page (`GlanceOverlay`).
+        keys: [`digit${n}`, `alt+digit${n}`],
         scope: "target",
         group,
         label: M.text("glanceHere", { seat: n }),
