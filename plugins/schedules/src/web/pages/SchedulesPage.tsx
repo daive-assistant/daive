@@ -63,6 +63,8 @@ interface ScheduleQuery {
   readonly edit: boolean
   readonly pause: boolean
   readonly write: boolean
+  /** A sentence to fill the line with, from a proposal of Claude's. */
+  readonly say: string | null
 }
 
 const QUERY: QueryCodec<ScheduleQuery> = {
@@ -71,6 +73,7 @@ const QUERY: QueryCodec<ScheduleQuery> = {
     edit: params.get("edit") === "1",
     pause: params.get("pause") === "1",
     write: params.get("write") === "1",
+    say: params.get("say"),
   }),
   encode: (query) => {
     const params = new URLSearchParams()
@@ -78,6 +81,7 @@ const QUERY: QueryCodec<ScheduleQuery> = {
     if (query.edit) params.set("edit", "1")
     if (query.pause) params.set("pause", "1")
     if (query.write) params.set("write", "1")
+    if (query.say !== null) params.set("say", query.say)
     const text = params.toString()
     return text === "" ? "" : `?${text}`
   },
@@ -189,7 +193,13 @@ export const SchedulesPage = () => {
 
   const open = (name: string | null, options: { edit?: boolean; pause?: boolean } = {}) =>
     update(
-      () => ({ name, edit: options.edit === true, pause: options.pause === true, write: false }),
+      () => ({
+        name,
+        edit: options.edit === true,
+        pause: options.pause === true,
+        write: false,
+        say: null,
+      }),
       { replace: false },
     )
   const focusLine = () => inputRef.current?.focus()
@@ -200,8 +210,10 @@ export const SchedulesPage = () => {
   }, [])
   useEffect(() => {
     if (!query.write) return
+    // A proposal opened here brings its sentence: the line is filled with it, to read and change.
+    if (query.say !== null) setSentence(query.say)
     focusLine()
-    update((now) => ({ ...now, write: false }), { replace: true })
+    update((now) => ({ ...now, write: false, say: null }), { replace: true })
   }, [query.write])
 
   const all = AsyncResult.isSuccess(schedules) ? schedules.value : null

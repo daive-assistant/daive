@@ -1,4 +1,10 @@
-import { defineCue, defineSandboxPlugin, type SeedContext } from "@daive/sdk/sandbox"
+import {
+  conversation,
+  defineCue,
+  defineSandboxPlugin,
+  type SeedContext,
+  step,
+} from "@daive/sdk/sandbox"
 import { Clock, Effect, FileSystem, Path, Schema } from "effect"
 import { ScheduleMessages } from "../messages.ts"
 import { DOCUMENT_VERSION, type ScheduleDocument, textOf } from "../shared/document.ts"
@@ -201,6 +207,48 @@ const branchWithout = defineCue({
     }),
 })
 
+/** What Claude proposes in `propose-schedule`: a new session every Friday at 17:00, in `api`. */
+export const FRIDAY_WRAP_UP = {
+  label: "Friday wrap-up",
+  when: "every friday at 17:00",
+  message: "List what I left unfinished this week, one line for each.",
+  workspace: "api",
+} as const
+
+/**
+ * Claude proposes a schedule (`/conversation propose-schedule`): it shows as a card with its next
+ * times and the week it would have had; nothing exists until I click Create.
+ */
+export const PROPOSE_CONVERSATION = conversation("propose-schedule", {
+  turns: [
+    [
+      step.say("You could have this written down as a schedule."),
+      step.callDaive(SchedulesPlugin.tools.propose_schedule, FRIDAY_WRAP_UP),
+      step.say("It is not created yet: create it from the card, or open it to change it."),
+    ],
+  ],
+})
+
+/** What Claude writes first in `propose-schedule-again`: a moment that says no time. */
+export const UNCLEAR_WHEN = "whenever it suits me"
+
+/**
+ * Claude proposes a moment that says no time, reads the examples the tool answers with, and says it
+ * again (`/conversation propose-schedule-again`).
+ */
+export const PROPOSE_AGAIN_CONVERSATION = conversation("propose-schedule-again", {
+  turns: [
+    [
+      step.callDaive(SchedulesPlugin.tools.propose_schedule, {
+        ...FRIDAY_WRAP_UP,
+        when: UNCLEAR_WHEN,
+      }),
+      step.say("That time is not one Daive reads; I say it again."),
+      step.callDaive(SchedulesPlugin.tools.propose_schedule, FRIDAY_WRAP_UP),
+    ],
+  ],
+})
+
 /** The cues of the schedules' sandbox, as `daive happen schedules/<name>` plays them. */
 export const CUES = { teammatePushes, teammateEdits, branchWithout } as const
 
@@ -212,4 +260,5 @@ export default defineSandboxPlugin(SchedulesPlugin, {
       yield* writeSeed(seed)
     }),
   cues: [teammatePushes, teammateEdits, branchWithout],
+  conversations: [PROPOSE_CONVERSATION, PROPOSE_AGAIN_CONVERSATION],
 })

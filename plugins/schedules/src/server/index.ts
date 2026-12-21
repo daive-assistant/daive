@@ -13,6 +13,7 @@ import type { Here } from "../shared/machine.ts"
 import { SchedulesPlugin } from "../shared/plugin.ts"
 import { type ScheduleEntry, ScheduleRpcs } from "../shared/rpcs.ts"
 import { Machine } from "./application/Machine.ts"
+import { ProposeTool } from "./application/ProposeTool.ts"
 import { ScheduleRules } from "./application/ScheduleRules.ts"
 import { entryOf, ScheduleStore } from "./application/ScheduleStore.ts"
 import { localZone } from "./application/zone.ts"
@@ -20,7 +21,7 @@ import { entriesOf, momentOf } from "./domain/entries.ts"
 
 export * from "./domain/entries.ts"
 export * from "./domain/rules.ts"
-export { entryOf, Machine, ScheduleRules, ScheduleStore }
+export { entryOf, Machine, ProposeTool, ScheduleRules, ScheduleStore }
 
 /** What the frequency bound reads of an action: whether it opens Claude; `null` when unknown now. */
 const actionInfoOf = (
@@ -173,7 +174,7 @@ const Handlers = ScheduleRpcs.toLayer(
  * is done while the layer is built, before the core's clock starts.
  */
 export default defineServerPlugin(SchedulesPlugin, {
-  layer: Layer.mergeAll(Handlers, ScheduleRules.follow).pipe(
+  layer: Layer.mergeAll(Handlers, ScheduleRules.follow, ProposeTool).pipe(
     Layer.provideMerge(ScheduleRules.layer),
     Layer.provideMerge(Layer.mergeAll(ScheduleStore.layer, Machine.layer)),
   ),

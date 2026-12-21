@@ -33,3 +33,7 @@ Once live, it asks me before each run, or starts **alone** when I let it. Changi
 A script whose folder was never approved on this machine says **Needs my approval**: its runs started alone would wait for me. **Review and approve** opens the script.
 
 A new session at most 4 times a day, and an action that opens Claude at most every 15 minutes: more would fill my sessions. Scripts have no such bound.
+
+## Let Claude propose one
+
+In any session, Claude can propose a schedule, such as "every friday at 17:00, list what I left unfinished". It does not create it: the proposal shows in the conversation as a card with the schedule as the page reads it, its next times and the week it would have had. **Create** makes the schedule, with the same bounds and the same way to start as one I write. **Open** brings the sentence to the page to change it first; a single time says **Launch at…** and opens the launch dialog instead. Claude is told only that it was shown, never when Daive runs.
