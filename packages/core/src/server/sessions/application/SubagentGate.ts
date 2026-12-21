@@ -7,12 +7,14 @@ import {
   type SessionSpec,
   SessionsMessages,
   type SubagentDraft,
+  type Text,
 } from "@daive/sdk/contracts"
 import { Effect, Predicate, type Semaphore } from "effect"
 import { SUBAGENT_TEXTS } from "../domain/ModelTexts.ts"
 import { calledKeyOf, callInputOf, gateOf } from "../domain/subagents.ts"
 import type { AgentCall, AgentGate, AskOutcome } from "../ports/ClaudeCode.ts"
 import type { OfferedSubagent, SessionSubagents } from "../ports/SessionSubagents.ts"
+import type { OfferedInLetter } from "./SessionInbox.ts"
 
 /** The tool of Claude Code that starts a subagent. */
 export const AGENT_TOOL = "Agent"
@@ -24,6 +26,11 @@ export const AGENT_TOOL = "Agent"
 export interface SubagentPass {
   readonly prompt: string | null
   armed: boolean
+  /**
+   * Given by a letter whose offer starts alone: what it uses up once it starts (`aloneUsed`), and
+   * the label of the event that lets it, as its row says it.
+   */
+  readonly alone?: { readonly uses: ReadonlyArray<string>; readonly event: Text }
 }
 
 /** What a process of the session was opened with: the keys Claude Code knows, those it shadows. */
@@ -39,6 +46,8 @@ export interface GatedSession {
   readonly process: GatedProcess | null
   /** The passes, by key. */
   readonly passes: Map<string, SubagentPass>
+  /** What the letters of the turn under way offered, by key: the latest of each. */
+  readonly offers: Map<string, OfferedInLetter>
   /** The calls of `Agent` the gate let through or asked about, by their `tool_use` id: their key. */
   readonly gated: Map<string, string>
   /** One call judged at a time: a pass serves one. */
@@ -71,13 +80,19 @@ const infoOf = ({ look: _look, ...info }: OfferedSubagent) => info
  * The one door my actions as subagents go through (`SubagentGate`): every call of `Agent` Claude
  * makes in a session, before Claude Code decides. A call of a key Daive gave the process is
  * refused from a subagent and when it is no longer offered, let through on a pass, and asked of me
- * otherwise, on a card that shows the task Claude gives it. What it is told is read on its target
- * at the call, never in its definition. `markOutside` marks the session once an input of trust
- * `outside` was rendered.
+ * otherwise, on a card that shows the task Claude gives it, and the event of the letter that
+ * offered it. What it is told is read on its target at the call, never in its definition.
+ * `markOutside` marks the session once an input of trust `outside` was rendered; `startedAlone`
+ * keeps what a letter's pass used up, and says it started alone.
  */
 export const makeSubagentGate = <S extends GatedSession>(
   subagents: SessionSubagents["Service"],
   markOutside: (one: S) => Effect.Effect<void>,
+  startedAlone: (
+    one: S,
+    info: OfferedSubagent,
+    alone: NonNullable<SubagentPass["alone"]>,
+  ) => Effect.Effect<void>,
 ) => {
   /** What `key` is offered as now in `one`, `null` once it is not. */
   const offeredNow = (one: S, key: string) =>
@@ -93,7 +108,10 @@ export const makeSubagentGate = <S extends GatedSession>(
       if (info === null) return yield* goneOf(key)
       const brief = yield* subagents.brief(one.session, one.spec, key)
       if (brief.outside) yield* markOutside(one)
-      return callInputOf(key, info.where, brief.text, asked, input, brief.foreground)
+      return {
+        info,
+        input: callInputOf(key, info.where, brief.text, asked, input, brief.foreground),
+      }
     })
 
   /** The gate's answer on `call` in `one`, its hook's. Whatever fails refuses the call. */
@@ -125,13 +143,15 @@ export const makeSubagentGate = <S extends GatedSession>(
               // Consumed before it is used: a second call of the same key asks.
               const pass = one.passes.get(key)
               one.passes.delete(key)
-              const input = yield* rendered(
+              const { info, input } = yield* rendered(
                 one,
                 key,
                 pass?.prompt ?? textOf(call.input.prompt),
                 call.input,
               )
               one.gated.set(call.toolUse, key)
+              // An event let it start alone: once per target until I write.
+              if (pass?.alone !== undefined) yield* startedAlone(one, info, pass.alone)
               return { _tag: "Allow", input } as const
             }
           }
@@ -149,12 +169,14 @@ export const makeSubagentGate = <S extends GatedSession>(
       const known = now ?? process.subagents.find((it) => it.key === key)
       if (known === undefined) return request
       const input = inputOf(request.input)
+      // The latest letter of this turn that offered it: what its card says it came after.
+      const offer = one.offers.get(key)
       const draft: SubagentDraft = {
         ...infoOf(known),
         says: textOf(input.description),
         asked: textOf(input.prompt),
-        because: null,
-        aloneUsed: false,
+        because: offer === undefined ? null : offer.because,
+        aloneUsed: offer?.aloneUsed ?? false,
         gone: now === null,
       }
       // Never "always": each call is its own card.
@@ -173,7 +195,12 @@ export const makeSubagentGate = <S extends GatedSession>(
     Effect.gen(function* () {
       const draft = request.subagent
       if (draft === undefined) return yield* goneOf("")
-      const input = yield* rendered(one, draft.key, prompt ?? draft.asked, inputOf(request.input))
+      const { input } = yield* rendered(
+        one,
+        draft.key,
+        prompt ?? draft.asked,
+        inputOf(request.input),
+      )
       one.gated.set(request.id, draft.key)
       return { _tag: "AllowWith", input } as const
     })

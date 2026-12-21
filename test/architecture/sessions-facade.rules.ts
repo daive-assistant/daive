@@ -37,6 +37,7 @@ export const FORBIDDEN_NAMES = [
   "AllowAlone",
   "AskFirst",
   "AllowOfferAlone",
+  "AskOfferFirst",
 ] as const
 
 /** The sources of the plugins a project lists: the repository's and those of the examples. */

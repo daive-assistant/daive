@@ -206,7 +206,7 @@ import { PausedTurns } from "./PausedTurns.ts"
 import { guarded } from "./Permissions.ts"
 import { Quota } from "./Quota.ts"
 import { ReceiptChecks } from "./ReceiptChecks.ts"
-import { type Letter, SessionInbox, senderOf } from "./SessionInbox.ts"
+import { type Letter, type OfferedInLetter, SessionInbox, senderOf } from "./SessionInbox.ts"
 import { SessionRequests } from "./SessionRequests.ts"
 import { AGENT_TOOL, makeSubagentGate, type SubagentPass } from "./SubagentGate.ts"
 import { TaskBooks } from "./TaskBooks.ts"
@@ -377,6 +377,8 @@ interface Held {
   readonly letters: Map<string, { readonly letter: Letter; readonly at: number }>
   /** The passes of its subagents, by key (`SubagentGate`). In memory: a restart loses them. */
   readonly passes: Map<string, SubagentPass>
+  /** What the letters of the turn under way offered, by key: the latest of each (its card's). */
+  readonly offers: Map<string, OfferedInLetter>
   /** The calls of `Agent` its gate let through or asked about, by `tool_use` id: their key. */
   readonly gated: Map<string, string>
   /** Its gate judges one call at a time. */
@@ -682,6 +684,7 @@ export const SessionsService = Layer.effectContext(
           lowered: null,
           letters: new Map(),
           passes: new Map(),
+          offers: new Map(),
           gated: new Map(),
           gateLock: yield* Semaphore.make(1),
         }
@@ -800,6 +803,7 @@ export const SessionsService = Layer.effectContext(
         if (waiting.armed && waiting.wait._tag === "Answered") one.waits.delete(id)
       }
       for (const [key, pass] of one.passes) if (pass.armed) one.passes.delete(key)
+      one.offers.clear()
     }
 
     /**
@@ -888,7 +892,47 @@ export const SessionsService = Layer.effectContext(
      * a test of the sessions alone offers none.
      */
     const subagentGate =
-      subagentsPort === null ? null : makeSubagentGate<Held>(subagentsPort, markOutside)
+      subagentsPort === null
+        ? null
+        : makeSubagentGate<Held>(subagentsPort, markOutside, (one, info, alone) =>
+            Effect.gen(function* () {
+              // Once per target until I write: the next letter about it offers it on a card.
+              const used = [...new Set([...(one.session.aloneUsed ?? []), ...alone.uses])]
+              yield* update(one, { aloneUsed: used })
+              yield* append(
+                one,
+                new SessionNotice({
+                  level: "info",
+                  text: SessionsMessages.text("subagentAlone", {
+                    label: info.label,
+                    event: alone.event,
+                  }),
+                }),
+              )
+            }),
+          )
+
+    /**
+     * What the letters `letters` that leave in the turn of `one` offer: each card of the turn says
+     * the event it came after; an offer that starts alone gets a pass for this turn, unless it
+     * already started alone for these events since my last message, or a pass is there already.
+     */
+    const armLetters = (one: Held, letters: ReadonlyArray<Letter>) => {
+      const used = new Set(one.session.aloneUsed ?? [])
+      for (const letter of letters) {
+        for (const offer of letter.offers ?? []) {
+          one.offers.set(offer.key, offer)
+          if (offer.start !== "alone" || one.passes.has(offer.key)) continue
+          const uses = offer.uses.filter((use) => !used.has(use))
+          if (uses.length === 0) continue
+          one.passes.set(offer.key, {
+            prompt: null,
+            armed: true,
+            alone: { uses, event: offer.event },
+          })
+        }
+      }
+    }
 
     /** Its card shows that the subagent of `request` is gone: my yes is refused. */
     const markGone = (one: Held, requestId: string) =>
@@ -2273,9 +2317,10 @@ export const SessionsService = Layer.effectContext(
     const sendWith = (one: Held, text: string, letters: ReadonlyArray<Letter>) =>
       letters.length === 0
         ? openAndSend(one, text)
-        : openAndSend(one, text).pipe(
-            Effect.onExit((exit) => lettersLeft(one, letters, Exit.isSuccess(exit))),
-          )
+        : Effect.suspend(() => {
+            armLetters(one, letters)
+            return openAndSend(one, text)
+          }).pipe(Effect.onExit((exit) => lettersLeft(one, letters, Exit.isSuccess(exit))))
 
     /** Lets through what may start now, each going on by itself. */
     const drain = (due: ReadonlySet<string> = new Set()): Effect.Effect<void> =>
@@ -2327,6 +2372,10 @@ export const SessionsService = Layer.effectContext(
         if (sleep !== null && isSleeping(sleep)) yield* endSleep(one, "wrote")
         if ((one.session.wakesInARow ?? 0) > 0) {
           one.session = new Session({ ...one.session, wakesInARow: 0 })
+        }
+        // What I typed: each offer may start alone again, once per target.
+        if (options?.mine === true && (one.session.aloneUsed ?? []).length > 0) {
+          one.session = new Session({ ...one.session, aloneUsed: [] })
         }
         yield* ownMode(one)
         const at = yield* Clock.currentTimeMillis

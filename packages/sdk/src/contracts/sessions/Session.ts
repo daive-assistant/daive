@@ -537,6 +537,11 @@ export class Session extends Schema.Class<Session>("Session")({
    */
   listenedTo: Schema.optionalKey(EventCursor),
   /**
+   * The offers that started alone since my last message, each `<listen id>@<target kind>:<id>`:
+   * each starts alone once per target until I write again. Absent: none.
+   */
+  aloneUsed: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
    * What Daive owes Claude here and has not given yet (`letters.ts`), one per sender: each leaves
    * in a turn of its own when `alone`, else with my next message. Absent: none. Never kept: a
    * restart drops them, and what posted them posts them again.

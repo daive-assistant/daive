@@ -183,6 +183,7 @@ const CHANGED: { readonly [K in keyof typeof Session.fields]: Partial<Session> }
   },
   wakesInARow: { wakesInARow: 1 },
   listenedTo: { listenedTo: { at: 1, id: "e1" } },
+  aloneUsed: { aloneUsed: ["probe.thing.conflicts>fix@probe.thing:1"] },
   letters: { letters: [{ from: "events", alone: false, text: "<daive-events" }] },
 }
 

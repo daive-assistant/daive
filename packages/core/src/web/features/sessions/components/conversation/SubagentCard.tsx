@@ -7,7 +7,7 @@ import {
 } from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
 import { Button, Textarea } from "@daive/sdk/ui"
-import { StateMark } from "@daive/sdk/web"
+import { eventKindsValueAtom, StateMark } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { Ban, Bot, Circle, Hourglass, Play, TriangleAlert, Undo2 } from "lucide-react"
 import { useContext, useId, useState } from "react"
@@ -49,6 +49,7 @@ export const SubagentCard = ({
   const t = useT(SessionsWebMessages)
   const text = useText()
   const mode = useModeWords()
+  const kinds = useAtomValue(eventKindsValueAtom)
   const taskId = useId()
   const { pending, error, answer } = useAnswer(onAnswer)
   const [task, setTask] = useState(draft.asked)
@@ -58,6 +59,8 @@ export const SubagentCard = ({
   const parked = state === "parked"
   const { where } = draft
   const otherBranch = where.wants !== null && where.branch !== null && where.branch !== where.wants
+  const because = draft.because
+  const eventKind = because === null ? undefined : kinds?.find((one) => one.name === because.name)
   const run = () =>
     answer("run", new Allow(edited ? { prompt: task.slice(0, SUBAGENT_LIMITS.task) } : {}))
   const notNow = () => answer("notNow", new Deny({ reason: reason.trim() }))
@@ -103,6 +106,15 @@ export const SubagentCard = ({
       <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-primary">
         <span className="font-semibold">{label}</span>
         <span className="text-secondary">{t("subagent.on", { target: draft.target.label })}</span>
+        {because === null ? null : (
+          <span className="ml-auto text-tertiary">
+            {t("subagent.because", {
+              event: eventKind === undefined ? because.name : text(eventKind.label),
+              target: because.target,
+              time: because.at,
+            })}
+          </span>
+        )}
       </p>
       {draft.says === "" ? null : (
         <p className="flex min-w-0 items-baseline gap-2 text-secondary">

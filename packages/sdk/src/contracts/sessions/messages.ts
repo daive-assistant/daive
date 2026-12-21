@@ -14,6 +14,13 @@ export const SessionsMessages = defineMessages("core.sessions", {
     dryRunMode: "This session is a dry run: its mode does not change.",
     subagentGone: (p: { key: string }) => `There is no agent ${p.key} for this session any more.`,
     subagentUnread: (p: { key: string }) => `Daive could not read what ${p.key} works on in time.`,
+    /** A subagent an event let start alone, without a card: `label` and `event` are Texts. */
+    subagentAlone: (p: { label: string; event: string }) =>
+      `${p.label} started on its own: “${p.event}” lets it.`,
+    /** My yes to an offer starting alone, on what I no longer see. */
+    offerChanged: "What this offer starts changed while I looked at it: look at it again.",
+    /** My yes to an offer of an agent Daive does not know. */
+    offerUnknown: "Daive does not know the agent this event offers.",
     /** A task of a key of Daive that started without going through its card or a pass. */
     subagentUnstarted: (p: { label: string }) =>
       `Daive stopped ${p.label}: it started without going through Daive.`,

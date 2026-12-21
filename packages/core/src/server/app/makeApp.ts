@@ -45,6 +45,7 @@ import {
 } from "../runs/index.ts"
 import {
   type HeldSessions,
+  OfferApprovals,
   type PathCompletions,
   type PausedTurns,
   type Quota,
@@ -149,6 +150,7 @@ export type CoreServices =
   | SessionCommands
   | SessionTasks
   | SessionSubagents
+  | OfferApprovals
   | Preferences
   | PluginSettingsStore
   | PluginSettingsTabs
@@ -304,6 +306,8 @@ export const makeApp = <E1, E2>(
     Layer.provideMerge(
       FillBusyCheckouts(busy).pipe(
         Layer.provideMerge(SessionsLive),
+        // My yeses to an offer of a subscription starting alone (`offer-approvals.json`).
+        Layer.provideMerge(OfferApprovals.layer),
         Layer.provideMerge(
           Layer.mergeAll(
             SessionNoticesLive,

@@ -1,4 +1,33 @@
+import type { Text } from "@daive/sdk/contracts"
 import { Context, type Effect, type Stream } from "effect"
+
+/** The event a letter tells that offered a subagent: what its card says it came after. */
+export interface OfferedBecause {
+  /** The event's id. */
+  readonly event: string
+  /** Its whole name. */
+  readonly name: string
+  /** Its target, as its plugin says it. */
+  readonly target: string
+  readonly at: number
+}
+
+/**
+ * A subagent a letter offers (`<offer>`): its key, how it starts, and what the session keeps of it
+ * for the turn the letter opens or joins.
+ */
+export interface OfferedInLetter {
+  readonly key: string
+  readonly start: "ask" | "alone"
+  /** Alone: what it uses up once it starts, `<listen id>@<target kind>:<id>` (`aloneUsed`). */
+  readonly uses: ReadonlyArray<string>
+  /** The latest event of the letter that offered it. */
+  readonly because: OfferedBecause
+  /** The label of that event's kind, as the row of a start alone says it. */
+  readonly event: Text
+  /** It would have started alone, but already did for these events since my last message. */
+  readonly aloneUsed: boolean
+}
 
 /**
  * One letter for a session: what Daive owes Claude there (`letters.ts` of the SDK). One per
@@ -13,6 +42,8 @@ export interface Letter {
   readonly outside: boolean
   /** It may start a turn of its own; otherwise it waits for my next message. */
   readonly alone: boolean
+  /** The subagents it offers: an alone one gets a pass for the turn it leaves in. */
+  readonly offers?: ReadonlyArray<OfferedInLetter>
 }
 
 /** The sender of the letter `key`: what comes before its first ":". */
