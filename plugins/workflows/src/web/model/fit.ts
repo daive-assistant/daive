@@ -83,24 +83,25 @@ const fillsOf = (
   return launchable.inputs
     .filter((input) => isRequired(input) && !bound.has(input.name))
     .map((input) => {
-    const needed = input.default === undefined
-    const named = outputs.find(
-      (output) => output.name === input.name && assignable(output.type, input.type),
-    )
-    if (named !== undefined) return { input: input.name, taken: named.name, candidates: [], needed }
-    // By its type alone, only the very type: any text fills a text input, which would offer too much.
-    const typed = outputs.filter((output) => sameType(output.type, input.type))
-    const [one] = typed
-    if (typed.length === 1 && one !== undefined) {
-      return { input: input.name, taken: one.name, candidates: [], needed }
-    }
-    return {
-      input: input.name,
-      taken: null,
-      candidates: typed.map((output) => output.name),
-      needed,
-    }
-  })
+      const needed = input.default === undefined
+      const named = outputs.find(
+        (output) => output.name === input.name && assignable(output.type, input.type),
+      )
+      if (named !== undefined)
+        return { input: input.name, taken: named.name, candidates: [], needed }
+      // By its type alone, only the very type: any text fills a text input, which would offer too much.
+      const typed = outputs.filter((output) => sameType(output.type, input.type))
+      const [one] = typed
+      if (typed.length === 1 && one !== undefined) {
+        return { input: input.name, taken: one.name, candidates: [], needed }
+      }
+      return {
+        input: input.name,
+        taken: null,
+        candidates: typed.map((output) => output.name),
+        needed,
+      }
+    })
 }
 
 /**

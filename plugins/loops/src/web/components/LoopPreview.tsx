@@ -211,8 +211,8 @@ const TryLines = ({
   return (
     <ScrollArea className="max-h-64 rounded-lg border border-default bg-sunken">
       {/* The arrows move from number to number: one tab stop for them all. */}
+      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would add a border and a legend to the output */}
       <div
-        // biome-ignore lint/a11y/useSemanticElements: a fieldset would add a border and a legend to the output
         role="group"
         aria-label={t("try.output")}
         onKeyDown={move}

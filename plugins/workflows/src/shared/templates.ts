@@ -39,7 +39,12 @@ export const THREE_REVIEWERS: WorkflowDocument = {
         {
           label: "Security",
           steps: [
-            { id: "security", kind: "action", action: REVIEW_ACTION, inputs: { focus: "security" } },
+            {
+              id: "security",
+              kind: "action",
+              action: REVIEW_ACTION,
+              inputs: { focus: "security" },
+            },
           ],
         },
         {
