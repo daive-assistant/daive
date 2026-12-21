@@ -7,7 +7,8 @@ sidebar:
 
 A **notification** is what Daive tells you: it shows as a toast, waits in the bell, and may open a page
 when you click it. The core's own are about your sessions (`session.waiting`, `session.finished`,
-`session.failed`); a plugin brings the ones of its own world.
+`session.failed`, and `session.overslept`: a sleep more than a day late, or a message sent "when"
+that expired); a plugin brings the ones of its own world.
 
 One exception to the toast: when the desk (the page `/`) is in front, the core's notifications that
 already have a line there make no toast and stay unread; the line tells it. With the tab hidden,
