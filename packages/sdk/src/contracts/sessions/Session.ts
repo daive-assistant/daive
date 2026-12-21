@@ -168,7 +168,7 @@ export class SessionSpec extends Schema.Class<SessionSpec>("SessionSpec")({
   /**
    * It is offered my actions as subagents (`ActionKind.subagent`): a session I open, one of the
    * core's session action, one of a kind that asks for it (an agent's). Absent: none. Never for a
-   * session nobody is behind.
+   * session nobody is behind, nor for a dry run's.
    */
   subagents: Schema.optionalKey(Schema.Boolean),
 }) {}

@@ -47,7 +47,7 @@ interface Held {
  * planner, the runs and the workspaces, which the sessions do not know. A session is offered the
  * actions of a kind that works as a subagent (`ActionKind.subagent`) whose binding takes what it
  * works on: its run's targets, else its worktree and its workspace. Never its own action, never for
- * a session that has none (`SessionSpec.subagents`) or that nobody is behind.
+ * a session that has none (`SessionSpec.subagents`), that nobody is behind, or of a dry run.
  */
 export const SessionSubagentsLive = Layer.effect(
   SessionSubagents,
@@ -104,7 +104,10 @@ export const SessionSubagentsLive = Layer.effect(
 
     const heldOf = (session: Session, spec: SessionSpec) =>
       Effect.gen(function* () {
-        if (spec.subagents !== true || session.grant.behind === "nobody") return []
+        // None for a session that asked for none, nobody is behind, or of a dry run (`shadow`).
+        if (spec.subagents !== true || session.grant.behind === "nobody" || session.grant.shadow) {
+          return []
+        }
         const snapshot = yield* Stream.runHead(catalog.snapshot)
         if (Option.isNone(snapshot)) return []
         const kinds = new Map<string, ActionKind>()
