@@ -283,6 +283,8 @@ interface Waiting {
   armed: boolean
   /** My own answer, when what Claude Code got of it differs (a subagent's card): what is shown. */
   mine?: PermissionDecision
+  /** The id of the call that asks it live (`canUseTool`'s `toolUseID`), even on a card it revived. */
+  toolUse?: string
 }
 
 /** A session Daive holds, and what it keeps of it in memory. */
@@ -971,7 +973,12 @@ export const SessionsService = Layer.effectContext(
             decision._tag === "Deny"
               ? gate.declined(decision.reason)
               : yield* gate
-                  .allowed(one, request, decision._tag === "Allow" ? decision.prompt : undefined)
+                  .allowed(
+                    one,
+                    request,
+                    waiting.toolUse ?? request.id,
+                    decision._tag === "Allow" ? decision.prompt : undefined,
+                  )
                   .pipe(Effect.catch(gone))
           waiting.mine = decision
           return yield* Deferred.succeed(answer, outcome)
@@ -1033,7 +1040,7 @@ export const SessionsService = Layer.effectContext(
               ? parkAfterMinutes * 60_000
               : Math.min(parkAfterMinutes * 60_000, LAUNCH_PARK_MS)
           const wait = asked(new PermissionRequest({ ...given, id }), now, after)
-          const waiting: Waiting = { wait, answer, armed: false }
+          const waiting: Waiting = { wait, answer, armed: false, toolUse: raw.id }
           one.waits.set(id, waiting)
           const revived = id !== given.id
           if (!revived) yield* append(one, new PermissionAsked({ request: wait.request }))

@@ -108,6 +108,11 @@ export class ScriptedHub {
    * would (a test's): what the net under the gate is for.
    */
   skipsGate = false
+  /**
+   * While set, a call of `Agent` the gate asks about runs on Claude's own input without its card,
+   * as a Claude Code whose `canUseTool` a hook's `ask` never reached would (a test's).
+   */
+  skipsCard = false
   /** What the next sessions opened for an action play, by action, in order, until each is taken. */
   readonly #nextByAction = new Map<string, Array<string>>()
   readonly #waiting = new Map<string, Array<Deferred.Deferred<void>>>()
@@ -556,6 +561,7 @@ export const ScriptedClaudeCode = {
                   case "Deny":
                     return { _tag: "Refused", text: said.reason } as const
                   case "Ask":
+                    if (hub.skipsCard) return { _tag: "Run", input: call.input } as const
                     break
                 }
                 yield* change((session) => ({
