@@ -1,10 +1,13 @@
 import { describe, expect, it } from "@effect/vitest"
-import { catalog, MR } from "./testFixtures.ts"
 import { WorkflowsMessages } from "../messages.ts"
 import { adviceOf, issuesOf } from "./check.ts"
 import type { Step, WorkflowDocument } from "./document.ts"
+import { catalog, MR } from "./testFixtures.ts"
 
-const doc = (steps: ReadonlyArray<Step>, more: Partial<WorkflowDocument> = {}): WorkflowDocument => ({
+const doc = (
+  steps: ReadonlyArray<Step>,
+  more: Partial<WorkflowDocument> = {},
+): WorkflowDocument => ({
   version: 1,
   label: "Test",
   bindings: [{ kind: MR }],
@@ -74,10 +77,9 @@ describe("issuesOf", () => {
 
   it("empty: no step, or a block without steps", () => {
     expect(issues(doc([]))).toEqual([["empty", "steps"]])
-    expect(issues(doc([{ id: "x", kind: "each", of: "{{ review.findings }}", steps: [] }]))).toContainEqual([
-      "empty",
-      "steps.0.steps",
-    ])
+    expect(
+      issues(doc([{ id: "x", kind: "each", of: "{{ review.findings }}", steps: [] }])),
+    ).toContainEqual(["empty", "steps.0.steps"])
   })
 
   it("idTaken: two steps of the same id", () => {
@@ -244,13 +246,15 @@ describe("issuesOf", () => {
         ? { id: "leaf", kind: "ask", question: "Go?" }
         : { id: `r${depth}`, kind: "repeat", until: "turn>1", upTo: 2, steps: [nested(depth - 1)] }
     expect(codes(doc([nested(4)]))).toEqual([])
-    expect(issues(doc([nested(5)]))).toEqual([["tooDeep", "steps.0.steps.0.steps.0.steps.0.steps.0"]])
+    expect(issues(doc([nested(5)]))).toEqual([
+      ["tooDeep", "steps.0.steps.0.steps.0.steps.0.steps.0"],
+    ])
   })
 
   it("cycle: a workflow that calls itself", () => {
-    expect(
-      issues(doc([{ id: "again", kind: "action", action: "workflow:self" }]), "self"),
-    ).toEqual([["cycle", "steps.0.action"]])
+    expect(issues(doc([{ id: "again", kind: "action", action: "workflow:self" }]), "self")).toEqual(
+      [["cycle", "steps.0.action"]],
+    )
   })
 
   it("checks the workflow's outputs at the end", () => {

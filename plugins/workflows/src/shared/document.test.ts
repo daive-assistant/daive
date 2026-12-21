@@ -6,9 +6,9 @@ import {
   printDocument,
   RESERVED_IDS,
   Span,
-  spanMs,
   type Step,
   StepId,
+  spanMs,
   type WorkflowDocument,
 } from "./document.ts"
 
@@ -99,7 +99,9 @@ const drawn = (seed: number): WorkflowDocument => {
           ...common,
           kind: "action",
           action: "agent:review",
-          ...(draw(2) === 0 ? { inputs: { focus: value(0) as never, more: value(0) as never } } : {}),
+          ...(draw(2) === 0
+            ? { inputs: { focus: value(0) as never, more: value(0) as never } }
+            : {}),
         }
       case 1:
         return { ...common, kind: "function", function: "gitlab.get_pipeline", retries: 2 }
@@ -137,7 +139,13 @@ const drawn = (seed: number): WorkflowDocument => {
           ],
         }
       case 6:
-        return { ...common, kind: "each", of: "{{ s0.findings }}", atOnce: 4, steps: steps(depth + 1) }
+        return {
+          ...common,
+          kind: "each",
+          of: "{{ s0.findings }}",
+          atOnce: 4,
+          steps: steps(depth + 1),
+        }
       default:
         return { ...common, kind: "repeat", until: "s0.ok", upTo: 3, steps: steps(depth + 1) }
     }
@@ -204,7 +212,9 @@ describe("printDocument", () => {
   it("reads no text that is not a workflow", () => {
     expect(parseDocument("{")).toBeNull()
     expect(parseDocument('{"version":2,"label":"x","steps":[]}')).toBeNull()
-    expect(parseDocument('{"version":1,"label":"x","steps":[{"id":"Bad","kind":"ask","question":"?"}]}')).toBeNull()
+    expect(
+      parseDocument('{"version":1,"label":"x","steps":[{"id":"Bad","kind":"ask","question":"?"}]}'),
+    ).toBeNull()
   })
 })
 

@@ -11,8 +11,8 @@ import {
   lowestTrust,
   parseSubjectKey,
   type Text,
-  textOf,
   type Trust,
+  textOf,
   type Value,
 } from "@daive/sdk/contracts"
 import {
@@ -163,9 +163,7 @@ const isEmptyValue = (value: Value): boolean =>
  * flattened one level (rule 4), at the lowest trust of those kept.
  */
 export const gathered = (results: ReadonlyArray<Trusted | null>): Trusted => {
-  const kept = results.filter(
-    (one): one is Trusted => one !== null && !isEmptyValue(one.value),
-  )
+  const kept = results.filter((one): one is Trusted => one !== null && !isEmptyValue(one.value))
   return {
     value: kept.flatMap((one) => (Array.isArray(one.value) ? one.value : [one.value])),
     trust: lowestTrust(kept.map((one) => one.trust)),
@@ -244,7 +242,13 @@ const ownValues = (
 ): ReadonlyArray<Omit<Known, "ref"> & { readonly name: string }> => {
   const base = [
     { name: "ok", label: "ok", type: "boolean" as FieldType, sure: true, trust: "own" as Trust },
-    { name: "error", label: "error", type: "text" as FieldType, sure: false, trust: "own" as Trust },
+    {
+      name: "error",
+      label: "error",
+      type: "text" as FieldType,
+      sure: false,
+      trust: "own" as Trust,
+    },
   ]
   switch (step.kind) {
     case "action": {
@@ -435,10 +439,15 @@ export const knownAt = (
     if (block?.kind === "each") {
       const list = loneRef(block.of)
       const found = list === null ? null : knownRef(known, list)
-      const item =
-        found !== null && isListType(found.type) ? (found.type.list as FieldType) : null
+      const item = found !== null && isListType(found.type) ? (found.type.list as FieldType) : null
       if (item !== null) {
-        known.push({ ref: "item", label: "item", type: item, sure: true, trust: found?.trust ?? "own" })
+        known.push({
+          ref: "item",
+          label: "item",
+          type: item,
+          sure: true,
+          trust: found?.trust ?? "own",
+        })
         if (isRecordType(item)) {
           for (const [name, type] of Object.entries(item.record)) {
             known.push({
@@ -469,7 +478,17 @@ export const knownInside = (
   catalog: CatalogSnapshot,
 ): ReadonlyArray<Known> => [
   ...knownAt(document, block.id, catalog),
-  ...(block.kind === "repeat" ? [{ ref: "turn", label: "turn", type: "number" as FieldType, sure: true, trust: "own" as Trust }] : []),
+  ...(block.kind === "repeat"
+    ? [
+        {
+          ref: "turn",
+          label: "turn",
+          type: "number" as FieldType,
+          sure: true,
+          trust: "own" as Trust,
+        },
+      ]
+    : []),
   ...childrenOf(block).flatMap((child) =>
     child.steps.flatMap((one) => exposed(one, PLAIN, document, catalog)),
   ),
@@ -530,7 +549,9 @@ const renameRefs = (given: Given, from: string, to: string): Given => {
   }
   if (Array.isArray(given)) return given.map((one) => renameRefs(one, from, to))
   if (isRecordValue(given)) {
-    return Object.fromEntries(Object.entries(given).map(([key, one]) => [key, renameRefs(one, from, to)]))
+    return Object.fromEntries(
+      Object.entries(given).map(([key, one]) => [key, renameRefs(one, from, to)]),
+    )
   }
   return given
 }
@@ -553,7 +574,11 @@ const renameInputs = (
 ) =>
   inputs === undefined
     ? {}
-    : { inputs: Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, renameRefs(v, from, to)])) }
+    : {
+        inputs: Object.fromEntries(
+          Object.entries(inputs).map(([k, v]) => [k, renameRefs(v, from, to)]),
+        ),
+      }
 
 const renameTarget = (target: string | undefined, from: string, to: string) =>
   target === undefined ? {} : { target: renameRefs(target, from, to) as string }

@@ -1,10 +1,9 @@
 import { literal, parseFilter } from "@daive/sdk/contracts"
 import { describe, expect, it } from "@effect/vitest"
-import { catalog, FINDING, MR } from "./testFixtures.ts"
 import type { WorkflowDocument } from "./document.ts"
 import {
-  EMPTY,
   childTrust,
+  EMPTY,
   gathered,
   grammarOf,
   type Known,
@@ -18,6 +17,7 @@ import {
   valueAt,
   waitGrammarOf,
 } from "./refs.ts"
+import { catalog, FINDING, MR } from "./testFixtures.ts"
 
 const findings = [
   { file: "api.ts", line: 88, title: "Missing null check" },
@@ -100,7 +100,12 @@ describe("the threads", () => {
         { value: "d", trust: "own" },
       ]),
     ).toEqual({ value: ["a", "b", "c", "d"], trust: "team" })
-    expect(lastTurn([{ value: 1, trust: "own" }, { value: 2, trust: "team" }])).toEqual({
+    expect(
+      lastTurn([
+        { value: 1, trust: "own" },
+        { value: 2, trust: "team" },
+      ]),
+    ).toEqual({
       value: 2,
       trust: "team",
     })
@@ -324,9 +329,19 @@ describe("renameStep", () => {
         {
           id: "check",
           kind: "if",
-          cases: [{ when: "review.ok", steps: [{ id: "ask", kind: "ask", question: "{{ review.report }}?" }] }],
+          cases: [
+            {
+              when: "review.ok",
+              steps: [{ id: "ask", kind: "ask", question: "{{ review.report }}?" }],
+            },
+          ],
         },
-        { id: "each", kind: "each", of: "{{ review.findings }}", steps: [{ id: "x", kind: "ask", question: "Q" }] },
+        {
+          id: "each",
+          kind: "each",
+          of: "{{ review.findings }}",
+          steps: [{ id: "x", kind: "ask", question: "Q" }],
+        },
       ],
       { outputs: { report: "{{ review.report }}" } },
     )

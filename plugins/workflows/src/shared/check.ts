@@ -96,18 +96,12 @@ export const issuesOf = (
   if (placed.length > LIMITS.steps) add(text("issue.tooMany", { max: LIMITS.steps }), "steps")
 
   /** What a reference is at the step `id`: known, later, or nothing. */
-  const checkRef = (
-    known: ReadonlyArray<Known>,
-    ref: Ref,
-    at: string,
-  ): Known | null => {
+  const checkRef = (known: ReadonlyArray<Known>, ref: Ref, at: string): Known | null => {
     const found = knownRef(known, ref)
     if (found !== null) return found
     const reached = known.some((one) => one.ref.startsWith(`${ref.head}.`))
     const later =
-      !reached &&
-      ids.has(ref.head) &&
-      !(RESERVED_IDS as ReadonlyArray<string>).includes(ref.head)
+      !reached && ids.has(ref.head) && !(RESERVED_IDS as ReadonlyArray<string>).includes(ref.head)
     add(text(later ? "issue.refLater" : "issue.refUnknown", { ref: ref.text }), at)
     return null
   }
@@ -215,9 +209,7 @@ export const issuesOf = (
         const kind = checkTarget(known, step.target, at)
         const bindings = effectiveBindings(found.action.bindings)
         const binding =
-          kind === null
-            ? undefined
-            : bindings.find((one) => one.kind === kind || one.kind === "*")
+          kind === null ? undefined : bindings.find((one) => one.kind === kind || one.kind === "*")
         if (step.target !== undefined && kind !== null && binding === undefined) {
           add(text("issue.targetKind", { action: step.action, kind }), `${at}.target`)
         }
