@@ -1,6 +1,7 @@
 import {
   isEnded,
   type RunSummary,
+  runReportOf,
   type SessionTask,
   type SessionTaskKind,
 } from "@daive/sdk/contracts"
@@ -78,23 +79,51 @@ export interface ThreadRun {
 }
 
 /**
+ * The end line of each run the conversation reports, by the run's id: the `seq` of the first
+ * message of Daive's whose `runs` letter names it (`runReportOf`). Pure.
+ */
+export const runLinesOf = (items: ReadonlyArray<Item>): ReadonlyMap<string, number> => {
+  const lines = new Map<string, number>()
+  for (const item of items) {
+    if (item.kind !== "user" || item.letters === undefined) continue
+    for (const letter of item.letters) {
+      if (letter.from !== "runs") continue
+      for (const run of runReportOf(letter.text)?.report.runs ?? []) {
+        if (!lines.has(run.id)) lines.set(run.id, item.seq)
+      }
+    }
+  }
+  return lines
+}
+
+/**
  * The runs of `runs` that start a thread of the session `session`: those Claude launched by a
  * call of its own (`core_launch`, whose card I answered), with no parent. A run I launched by hand
- * has no call to leave from. Pure.
+ * has no call to leave from. Each takes its end line from `lines` (`runLinesOf`), when the
+ * conversation has it. Pure.
  */
 export const threadRunsOf = (
   runs: ReadonlyArray<RunSummary>,
   session: string,
+  lines: ReadonlyMap<string, number> = new Map(),
 ): ReadonlyArray<ThreadRun> =>
-  runs.flatMap(
-    (run): ReadonlyArray<ThreadRun> =>
-      run.launchedBy._tag === "Session" &&
-      run.launchedBy.session === session &&
-      run.launchedBy.toolUse !== null &&
-      run.parent === null
-        ? [{ id: runThreadId(run.id), toolUse: run.launchedBy.toolUse, live: !isEnded(run.status) }]
-        : [],
-  )
+  runs.flatMap((run): ReadonlyArray<ThreadRun> => {
+    if (
+      run.launchedBy._tag !== "Session" ||
+      run.launchedBy.session !== session ||
+      run.launchedBy.toolUse === null ||
+      run.parent !== null
+    ) {
+      return []
+    }
+    const line = lines.get(run.id)
+    const thread = {
+      id: runThreadId(run.id),
+      toolUse: run.launchedBy.toolUse,
+      live: !isEnded(run.status),
+    }
+    return [line === undefined ? thread : { ...thread, line }]
+  })
 
 /** A thread before its lane: what the conversation and the tasks tell of it. */
 interface Candidate {
