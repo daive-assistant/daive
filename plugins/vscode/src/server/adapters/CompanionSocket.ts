@@ -27,6 +27,7 @@ import {
   RENDEZVOUS_ID,
   type RendezvousFile,
   rendezvousOf,
+  type SocketName,
   socketOf,
 } from "../domain/rendezvous.ts"
 
@@ -58,6 +59,11 @@ export class CompanionSocket extends Context.Service<
     readonly rendezvous: string
     /** The project this Daive works on, as the rendezvous and the welcome say it. */
     readonly project: string
+    /**
+     * The path of the socket `name` in this Daive's own folder of the rendezvous (`<rdv>/<8 hex>/`),
+     * which `serve` makes: `editor.sock` and `ipc.sock` are code-server's.
+     */
+    readonly socketPath: (name: SocketName) => string
     /** Listens until the scope closes; nothing when the rendezvous is not mine alone. */
     readonly serve: (handler: CompanionHandler) => Effect.Effect<void, never, Scope.Scope>
   }
@@ -69,11 +75,13 @@ export class CompanionSocket extends Context.Service<
       const uid = userInfo().uid
       const rendezvous = rendezvousOf(tmpdir(), uid, context.mode, context.dataDirectory)
       const project = projectNameOf(context.mode, context.authoredDirectory)
+      const id = randomBytes(4).toString("hex")
       return CompanionSocket.of({
         rendezvous,
         project,
+        socketPath: (name) => socketOf(rendezvous, id, name),
         serve: Effect.fn("vscode.CompanionSocket.serve")(function* (handler) {
-          yield* serve({ rendezvous, uid, project, handler })
+          yield* serve({ rendezvous, id, uid, project, handler })
         }),
       })
     }),
@@ -195,12 +203,12 @@ const readLine = (line: string): Read => {
 
 const serve = Effect.fnUntraced(function* (options: {
   readonly rendezvous: string
+  readonly id: string
   readonly uid: number
   readonly project: string
   readonly handler: CompanionHandler
 }) {
-  const { rendezvous, uid, project, handler } = options
-  const id = randomBytes(4).toString("hex")
+  const { rendezvous, id, uid, project, handler } = options
   const folder = join(rendezvous, id)
   const socketPath = socketOf(rendezvous, id, "companion.sock")
   const file = join(rendezvous, `${id}.json`)

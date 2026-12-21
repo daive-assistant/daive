@@ -12,6 +12,7 @@ import {
   VsCode,
 } from "../../shared/index.ts"
 import { type FoundProgram, PROGRAM_NAMES, Programs } from "../ports/Programs.ts"
+import { BesideEditor } from "./BesideEditor.ts"
 import { CompanionPackage } from "./CompanionPackage.ts"
 import { Companions } from "./Companions.ts"
 import { MyEditor } from "./MyEditor.ts"
@@ -55,6 +56,8 @@ export class Editors extends Context.Service<
     readonly watch: Stream.Stream<EditorsState>
     /** Looks for the programs again. */
     readonly check: Effect.Effect<void>
+    /** Stops VS Code beside the conversation. */
+    readonly stopBeside: Effect.Effect<void>
     /** Adds the Daive extension to my editor; only my click calls it. */
     readonly addCompanion: Effect.Effect<void, Refused>
     /** What the windows ask of the page `client`. */
@@ -83,12 +86,12 @@ export class Editors extends Context.Service<
       const settings = yield* PluginSettings
       const context = yield* PluginContext
       const companions = yield* Companions
+      const beside = yield* BesideEditor
       const { hash } = yield* (yield* CompanionPackage).package
+      const scope = yield* Effect.scope
 
       /** The program found by the last look: `undefined` before the first ended. */
       const found = yield* SubscriptionRef.make<FoundProgram | null | undefined>(undefined)
-      /** Until code-server comes (step 4), nothing runs beside the conversation. */
-      const beside: Beside = { _tag: "Missing" }
       const where = yield* SubscriptionRef.make<Where>("auto")
 
       const stateOf = (
@@ -96,8 +99,9 @@ export class Editors extends Context.Service<
         setting: Where,
         windows: ReadonlyArray<EditorWindow>,
         added: string | null,
+        besideNow: Beside,
       ): EditorsState => ({
-        beside,
+        beside: besideNow,
         mine:
           program === null
             ? null
@@ -109,7 +113,7 @@ export class Editors extends Context.Service<
               },
         looked: [...PROGRAMS],
         windows,
-        where: whereOf(setting, beside),
+        where: whereOf(setting, besideNow),
         copied: null,
         rendezvous: context.mode === "production" ? null : companions.rendezvous,
       })
@@ -139,10 +143,11 @@ export class Editors extends Context.Service<
           SubscriptionRef.changes(where),
           companions.windows,
           mine.added,
+          beside.state,
         ).pipe(
           Stream.filter(([program]) => program !== undefined),
-          Stream.map(([program, setting, windows, added]) =>
-            stateOf(program ?? null, setting, windows, added),
+          Stream.map(([program, setting, windows, added, besideNow]) =>
+            stateOf(program ?? null, setting, windows, added, besideNow),
           ),
         ),
         addCompanion: Effect.fn("vscode.Editors.addCompanion")(function* () {
@@ -157,11 +162,22 @@ export class Editors extends Context.Service<
           yield* companions.focused(client)
         }),
         check: Effect.fn("vscode.Editors.check")(function* () {
-          yield* look
+          yield* Effect.all([look, beside.look], { concurrency: 2, discard: true })
+        })(),
+        stopBeside: Effect.fn("vscode.Editors.stopBeside")(function* () {
+          yield* beside.stop
         })(),
         open: Effect.fn("vscode.Editors.open")(function* (folder, at, where) {
           if (where === "beside") {
-            return yield* new Refused({ message: VsCodeMessages.text("refused.besideLater") })
+            const { root, shown } = yield* mine.plan(folder, at)
+            const frame = yield* beside.open(root)
+            // The window beside shows the lines once the page framed it and its extension connected.
+            if (shown !== null) {
+              yield* companions
+                .open(root, shown, true, true)
+                .pipe(Effect.ignore, Effect.forkIn(scope))
+            }
+            return { folder: root, frame }
           }
           const editor = yield* program
           if (editor === null || editor === undefined) {

@@ -1,5 +1,12 @@
-import { conversation, defineCue, defineSandboxPlugin, sourceFile, step } from "@daive/sdk/sandbox"
-import { Effect } from "effect"
+import {
+  conversation,
+  defineCue,
+  defineSandboxPlugin,
+  SandboxControl,
+  sourceFile,
+  step,
+} from "@daive/sdk/sandbox"
+import { Effect, FileSystem, Path } from "effect"
 import { VsCode } from "../shared/index.ts"
 
 /**
@@ -156,15 +163,69 @@ const goOn = defineCue({
   run: () => Effect.void,
 })
 
+/** What the fake code-server writes what it did to, in the sandbox's user home. */
+export const CODE_SERVER_LOG = "code-server.jsonl"
+
+/** Writes `name` in the sandbox's user home: what the fake code-server watches for. */
+const markInUserHome = (name: string, text = "") =>
+  Effect.gen(function* () {
+    const control = yield* SandboxControl
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.writeFileString(path.join(control.userHome, name), text)
+  })
+
+/** code-server beside the conversation ends at once, badly: reopening starts it again. */
+const editorCrashes = defineCue({
+  name: "editor-crashes",
+  description: "VS Code beside the conversation crashes",
+  routes: ["/*"],
+  run: () => markInUserHome(".code-server-crash"),
+})
+
+/** code-server is uninstalled: the one that runs ends, and the next look finds none. */
+const codeServerGone = defineCue({
+  name: "code-server-gone",
+  description: "code-server is uninstalled",
+  routes: ["/*"],
+  run: () => markInUserHome(".code-server-gone"),
+})
+
+/** The real code-server installs of a Mac, in the order the cue `real-code-server` tries them. */
+export const REAL_CODE_SERVERS = ["/opt/homebrew/bin/code-server", "/usr/local/bin/code-server"]
+
 /**
- * Only the sandbox loads this. A fake `code` stands for VS Code's command. `ready` adds the
+ * For the author's own trial alone, never a builder's: the fake code-server runs the first real
+ * one installed in its place (`.daive-real-code-server`). Nothing when none is installed.
+ */
+const realCodeServer = defineCue({
+  name: "real-code-server",
+  description: "VS Code beside the conversation runs the real code-server (the author's trial)",
+  routes: ["/*"],
+  run: () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      for (const program of REAL_CODE_SERVERS) {
+        if (yield* fs.exists(program).pipe(Effect.orElseSucceed(() => false))) {
+          return yield* markInUserHome(".daive-real-code-server", `${program}\n`)
+        }
+      }
+    }),
+})
+
+/**
+ * Only the sandbox loads this. A fake `code` stands for VS Code's command, a fake `code-server`
+ * for VS Code served beside the conversation. `ready` adds the
  * repository `webhooks`, whose `src/webhooks.ts` has 60 lines, with the branch
  * `feat/webhook-signature`, and holds « Sign the outgoing webhooks » in a worktree of its own.
  * `signs-webhooks` says one sentence, edits `src/webhooks.ts` twice (the first writes its lines 41
  * to 43) and the test once, waits for `go-on`, then writes twelve lines above the signed ones.
  */
 export default defineSandboxPlugin(VsCode, {
-  clis: [{ name: "code", program: sourceFile(import.meta.url, "../runtime/fakes/code") }],
+  clis: [
+    { name: "code", program: sourceFile(import.meta.url, "../runtime/fakes/code") },
+    { name: "code-server", program: sourceFile(import.meta.url, "../runtime/fakes/code-server") },
+  ],
   seed: (seed) =>
     Effect.gen(function* () {
       if (seed.profile !== "ready") return
@@ -182,7 +243,7 @@ export default defineSandboxPlugin(VsCode, {
       const workspace = yield* seed.workspaces.add({ path: folder, name: REPO })
       yield* seed.sessions.create({ workspace: workspace.id, title: SESSION_TITLE, isolated: true })
     }),
-  cues: [goOn],
+  cues: [goOn, editorCrashes, codeServerGone, realCodeServer],
   conversations: [
     conversation("signs-webhooks", {
       turns: [

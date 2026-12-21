@@ -1,13 +1,30 @@
-import { useT } from "@daive/sdk/i18n/react"
-import { Button, ErrorState, PreferenceCard, PreferenceRow, Skeleton } from "@daive/sdk/ui"
+import { useT, useText } from "@daive/sdk/i18n/react"
+import {
+  Button,
+  CopyChip,
+  ErrorState,
+  PreferenceCard,
+  PreferenceRow,
+  Skeleton,
+} from "@daive/sdk/ui"
 import { useHost } from "@daive/sdk/web"
 import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { CircleAlert, CircleCheck, CircleSlash, RefreshCw } from "lucide-react"
-import { useContext } from "react"
+import {
+  Circle,
+  CircleAlert,
+  CircleCheck,
+  CircleDot,
+  CircleSlash,
+  LoaderCircle,
+  RefreshCw,
+  Square,
+} from "lucide-react"
+import { type ReactNode, useContext } from "react"
 import { VsCodeMessages } from "../../messages.ts"
 import type { EditorsState } from "../../shared/index.ts"
-import { addCompanion, checkEditorsAtom, editorsAtom } from "../data/editors.ts"
+import { addCompanion, checkEditorsAtom, editorsAtom, stopBesideAtom } from "../data/editors.ts"
+import { INSTALL_LINUX, INSTALL_MAC, UPGRADE } from "./BesideState.tsx"
 
 /** The Daive extension in my editor: added, missing or out of date, with what makes it current. */
 const CompanionLine = ({
@@ -89,6 +106,91 @@ const MineRow = ({ state }: { readonly state: EditorsState }) => {
   )
 }
 
+/** A line of the « Beside » row: its icon (a status is never told by color alone), its words. */
+const Line = ({
+  icon: Icon,
+  tone,
+  children,
+}: {
+  readonly icon: typeof Circle
+  readonly tone: string
+  readonly children: ReactNode
+}) => (
+  <span className="inline-flex flex-wrap items-center gap-1.5">
+    <Icon aria-hidden className={`size-3.5 shrink-0 ${tone}`} />
+    {children}
+  </span>
+)
+
+/** « Beside »: code-server, as it is now, with what stops it or installs it. */
+const BesideRow = ({ state }: { readonly state: EditorsState }) => {
+  const t = useT(VsCodeMessages)
+  const text = useText()
+  const stop = useAtomSet(stopBesideAtom)
+  const { beside } = state
+  const windows = state.windows.filter((window) => window.beside).length
+  const linux = typeof navigator !== "undefined" && /Linux/.test(navigator.userAgent)
+  const description = (() => {
+    switch (beside._tag) {
+      case "Missing":
+        return (
+          <Line icon={Circle} tone="text-tertiary">
+            {t("settings.besideMissing")}
+            <CopyChip value={linux ? INSTALL_LINUX : INSTALL_MAC} label={t("beside.copy")} />
+          </Line>
+        )
+      case "TooOld":
+        return (
+          <Line icon={CircleAlert} tone="text-warning">
+            {t("settings.besideTooOld", { found: beside.found, needed: beside.needed })}
+            <CopyChip value={UPGRADE} label={t("beside.copy")} />
+          </Line>
+        )
+      case "Starting":
+        return (
+          <Line icon={LoaderCircle} tone="animate-spin text-secondary motion-reduce:animate-none">
+            {t("settings.besideStarting")}
+          </Line>
+        )
+      case "Ready":
+        return (
+          <Line icon={CircleDot} tone="text-success">
+            {t("settings.besideRunning", { since: beside.since, windows })}
+          </Line>
+        )
+      case "Stopped":
+        return (
+          <Line icon={Square} tone="text-tertiary">
+            {beside.at === null
+              ? t("settings.besideStopped")
+              : beside.idle
+                ? t("settings.besideIdle", { at: beside.at })
+                : t("settings.besideStoppedAt", { at: beside.at })}
+          </Line>
+        )
+      case "Failed":
+        return (
+          <Line icon={CircleAlert} tone="text-danger">
+            {t("settings.besideFailed")} · {text(beside.message)}
+          </Line>
+        )
+    }
+  })()
+  return (
+    <PreferenceRow
+      title={t("settings.beside")}
+      description={description}
+      control={
+        beside._tag === "Ready" ? (
+          <Button variant="secondary" size="sm" onClick={() => stop({ payload: undefined })}>
+            {t("settings.besideStop")}
+          </Button>
+        ) : undefined
+      }
+    />
+  )
+}
+
 /** Outside production: where this Daive's rendezvous is, for an editor started by hand. */
 const RendezvousRow = ({ rendezvous }: { readonly rendezvous: string }) => {
   const t = useT(VsCodeMessages)
@@ -109,6 +211,7 @@ export const EditorsSettings = () => {
     return (
       <PreferenceCard>
         <MineRow state={editors.value} />
+        <BesideRow state={editors.value} />
         {editors.value.rendezvous === null ? null : (
           <RendezvousRow rendezvous={editors.value.rendezvous} />
         )}

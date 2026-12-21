@@ -1,4 +1,4 @@
-import { defineMessages } from "@daive/sdk/i18n"
+import { defineMessages, type Formatters } from "@daive/sdk/i18n"
 
 /** What the VS Code plugin says in Daive, namespace `vscode`. */
 export const VsCodeMessages = defineMessages("vscode", {
@@ -24,6 +24,38 @@ export const VsCodeMessages = defineMessages("vscode", {
     "beside.missing": "VS Code beside the conversation needs code-server",
     "beside.missingHelp": "It is VS Code served to a browser, free and open source.",
     "beside.openInMine": "Open in my VS Code",
+    "beside.starting": "Starting VS Code",
+    "beside.slow": "The first start takes longer.",
+    "beside.reconnecting": "Reconnecting to VS Code",
+    "beside.tooOld": (p: { found: string; needed: string }) =>
+      `code-server ${p.found} is too old. Daive needs ${p.needed} or later.`,
+    "beside.failed": "VS Code didn't start",
+    "beside.notPrepared": "VS Code's profile beside the conversation couldn't be written.",
+    "beside.stopped": "VS Code stopped",
+    "beside.startAgain": "Start again",
+    "beside.copy": "Copy the command",
+    "beside.frame": (p: { folder: string }) => `VS Code, ${p.folder}`,
+    "side.window": "Open window",
+    "side.fullScreen": "Full screen",
+    "side.back": "Back to the conversation",
+    "side.stop": "Stop VS Code",
+    "side.stopConfirm": "Stop it?",
+    "side.stopUnsaved": (p: { count: number }, f: Formatters) =>
+      `Stop it? ${f.plural(p.count, { one: "1 file is", other: `${f.number(p.count)} files are` })} not saved.`,
+    "full.empty": "Open a folder from a session or the palette",
+    "settings.beside": "Beside",
+    "settings.besideMissing": "code-server is not installed",
+    "settings.besideTooOld": (p: { found: string; needed: string }) =>
+      `code-server ${p.found} is too old. Daive needs ${p.needed} or later.`,
+    "settings.besideStarting": "code-server · Starting",
+    "settings.besideRunning": (p: { since: number; windows: number }, f: Formatters) =>
+      `code-server · Running since ${f.time(p.since)} · ${f.plural(p.windows, { one: "1 window", other: `${f.number(p.windows)} windows` })}`,
+    "settings.besideStopped": "code-server · Stopped",
+    "settings.besideStoppedAt": (p: { at: number }, f: Formatters) => `Stopped at ${f.time(p.at)}.`,
+    "settings.besideIdle": (p: { at: number }, f: Formatters) =>
+      `Stopped at ${f.time(p.at)}, nobody was looking.`,
+    "settings.besideFailed": "code-server didn't start",
+    "settings.besideStop": "Stop",
     "open.failed": "VS Code didn't open",
     "settings.rendezvous": "Rendezvous",
     "companion.added": "Daive extension added",
@@ -66,6 +98,7 @@ export const CompanionMessages = defineMessages("vscode.companion", {
     "command.show": "Daive: Show in the conversation",
     "command.change": "Daive: Show the change",
     "command.ask": "Daive: Ask about these lines",
+    "command.back": "Daive: Back to the conversation",
     openDaiveFirst: "Open Daive in a browser first",
     noSession: "No Daive session works in this folder.",
     linesGone: "These lines are gone. This is the file now.",

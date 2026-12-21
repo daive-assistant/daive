@@ -118,11 +118,15 @@ describe("the sandbox of the VS Code example", () => {
         const client = yield* pluginClient(VsCode)
         const { home } = yield* sandbox.ListSandboxInfo()
 
-        // The fake `code` is the editor found, on the sandbox's own `PATH`.
-        const editors = yield* until(client.WatchEditors(), (state) => state.mine !== null)
+        // The fake `code` is the editor found, on the sandbox's own `PATH`; the fake code-server
+        // too, so that `auto` opens beside the conversation, and my window is asked for by name.
+        const editors = yield* until(
+          client.WatchEditors(),
+          (state) => state.mine !== null && state.beside._tag === "Stopped",
+        )
         assert.deepStrictEqual(
           [editors.mine?.program, editors.mine?.version, editors.where],
-          ["code", "1.151.0", "window"],
+          ["code", "1.151.0", "beside"],
         )
 
         const folder = join(home, "repos", REPO)
@@ -206,9 +210,18 @@ describe("the sandbox of the VS Code example", () => {
           refusals.map((refused) => refused._tag),
           ["Refused", "Refused", "Refused", "Refused", "Refused"],
         )
-        // `beside` waits for code-server, which a later step brings.
-        const beside = yield* Effect.flip(client.OpenEditor({ folder, at: null, where: "beside" }))
-        assert.strictEqual(beside._tag, "Refused")
+        // Beside the conversation, the same refusals, before code-server starts.
+        const besides = yield* Effect.forEach(
+          [
+            { folder: join(home, "nowhere"), at: null },
+            { folder, at: { ...at, file: "../outside.ts" } },
+          ],
+          (payload) => Effect.flip(client.OpenEditor({ ...payload, where: "beside" })),
+        )
+        assert.deepStrictEqual(
+          besides.map((refused) => refused._tag),
+          ["Refused", "Refused"],
+        )
         assert.deepStrictEqual(
           callsOf(home).filter((args) => args.includes("-g") || args.includes(folder)),
           [],

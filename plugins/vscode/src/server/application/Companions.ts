@@ -35,6 +35,8 @@ import { CompanionPackage } from "./CompanionPackage.ts"
 const OPEN_ANSWER_WITHIN = "2 seconds"
 /** How long after `code` an extension may still connect on the folder and be sent the `Open`. */
 const CONNECT_WITHIN = 5_000
+/** The same beside the conversation, where the window connects once the page framed it. */
+const CONNECT_BESIDE_WITHIN = 30_000
 /** How long an ask waits for a page of Daive before the window says to open one. */
 const PAGE_WITHIN = 3_000
 /** How often what waits looks again. */
@@ -85,12 +87,20 @@ export class Companions extends Context.Service<
     readonly rendezvous: string
     /** The connected windows, at once and then at every change. */
     readonly windows: Stream.Stream<ReadonlyArray<EditorWindow>>
+    /** Whether a window beside the conversation is busy (a terminal's command, a debugger), now and at every change. */
+    readonly busy: Stream.Stream<boolean>
     /**
-     * Shows `at` in the window that holds `folder`: at once when one is connected, its answer
-     * awaited 2 s; else in the one that connects within 5 s, unawaited. Refused when the window does
-     * not answer, or could not show it.
+     * Shows `at` in the window that holds `folder`, mine or the one beside the conversation
+     * (`beside`): at once when one is connected, its answer awaited 2 s; else in the one that
+     * connects within 5 s (30 s beside), unawaited. Refused when the window does not answer, or
+     * could not show it.
      */
-    readonly open: (folder: string, at: OpenAt, focus: boolean) => Effect.Effect<void, Refused>
+    readonly open: (
+      folder: string,
+      at: OpenAt,
+      focus: boolean,
+      beside?: boolean,
+    ) => Effect.Effect<void, Refused>
     /** What the windows ask of the page `client`, for as long as it listens. */
     readonly asks: (client: string) => Stream.Stream<EditorAsk>
     /** The page `client` got the focus, or became visible: the next ask is its. */
@@ -341,11 +351,14 @@ export class Companions extends Context.Service<
 
       yield* socket.serve({ message, closed })
 
-      /** The connected windows of mine (not beside) that hold `folder`, the latest first. */
-      const holding = (folder: string) =>
+      /** The connected windows, mine or beside, that hold `folder`, the latest first. */
+      const holding = (folder: string, beside: boolean) =>
         Effect.map(SubscriptionRef.get(windows), (all) =>
           [...all.values()]
-            .filter((window) => !window.beside && folderHolding(window.folders, folder) !== null)
+            .filter(
+              (window) =>
+                window.beside === beside && folderHolding(window.folders, folder) !== null,
+            )
             .toReversed(),
         )
 
@@ -387,15 +400,19 @@ export class Companions extends Context.Service<
           SubscriptionRef.changes(windows),
           sessions.changes.pipe(Stream.mapEffect(placesOf)),
         ).pipe(Stream.map(([all, places]) => windowsOf(all, places))),
-        open: Effect.fn("vscode.Companions.open")(function* (folder, at, focus) {
+        busy: SubscriptionRef.changes(windows).pipe(
+          Stream.map((all) => [...all.values()].some((window) => window.beside && window.busy)),
+          Stream.changes,
+        ),
+        open: Effect.fn("vscode.Companions.open")(function* (folder, at, focus, beside = false) {
           const resolved = yield* real(folder)
-          const now = (yield* holding(resolved))[0]
+          const now = (yield* holding(resolved, beside))[0]
           if (now === undefined) {
-            // `code` opens the window: its extension may connect in a moment.
+            // `code` opens the window, or the page frames it: its extension may connect in a moment.
             yield* Effect.gen(function* () {
-              const deadline = Date.now() + CONNECT_WITHIN
+              const deadline = Date.now() + (beside ? CONNECT_BESIDE_WITHIN : CONNECT_WITHIN)
               while (Date.now() < deadline) {
-                const window = (yield* holding(resolved))[0]
+                const window = (yield* holding(resolved, beside))[0]
                 if (window !== undefined) {
                   yield* Effect.asVoid(sendOpen(window, at, focus))
                   return
