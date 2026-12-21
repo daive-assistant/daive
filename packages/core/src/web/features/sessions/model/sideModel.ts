@@ -249,6 +249,15 @@ export const sideShortcutOf = (
   }
 }
 
+/**
+ * The keys of a side's `closeShortcut` as they are registered now: its own while it is open, none
+ * while it is closed, so the key closes an open side and does nothing otherwise.
+ */
+export const sideCloseKeysOf = (
+  open: boolean,
+  closeShortcut: ReadonlyArray<string> | undefined,
+): ReadonlyArray<string> => (open ? (closeShortcut ?? []) : [])
+
 /** The side's first width, px, when it gives none of its own: the same for every core side. */
 export const SIDE_WIDTH = 580
 

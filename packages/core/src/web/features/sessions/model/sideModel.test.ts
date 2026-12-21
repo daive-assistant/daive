@@ -14,6 +14,7 @@ import {
   SIDE_MAX,
   SIDE_MIN,
   SIDE_WIDTH,
+  sideCloseKeysOf,
   sideOpenOfCall,
   sidePaneOf,
   sideShortcutOf,
@@ -276,6 +277,18 @@ describe("sideShortcutOf", () => {
       ),
     ).toBe("close")
     expect(reported).toHaveLength(1)
+  })
+})
+
+describe("sideCloseKeysOf", () => {
+  it("registers a side's closeShortcut while it is open, so the key closes it", () => {
+    expect(sideCloseKeysOf(true, ["mod+shift+e"])).toEqual(["mod+shift+e"])
+  })
+
+  it("registers no key while the side is closed, nor for a side without one", () => {
+    expect(sideCloseKeysOf(false, ["mod+shift+e"])).toEqual([])
+    expect(sideCloseKeysOf(true, undefined)).toEqual([])
+    expect(sideCloseKeysOf(false, undefined)).toEqual([])
   })
 })
 

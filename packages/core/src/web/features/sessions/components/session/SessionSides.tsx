@@ -13,6 +13,7 @@ import { SessionsWebMessages } from "../../messages.ts"
 import {
   baseNameOf,
   fileSidesOf,
+  sideCloseKeysOf,
   sideOpenOfCall,
   sideShortcutOf,
 } from "../../model/sideModel.ts"
@@ -128,7 +129,7 @@ const SideShortcut = ({
   useShortcut(
     {
       id: `session.side.${side.id}.close`,
-      keys: open ? (side.closeShortcut ?? []) : [],
+      keys: sideCloseKeysOf(open, side.closeShortcut),
       scope: "target",
       group: SessionsWebMessages.text("shortcutsGroup"),
       label: side.closeLabel,
