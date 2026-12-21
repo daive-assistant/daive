@@ -11,6 +11,7 @@ import {
   UserMessage,
 } from "@daive/sdk/contracts"
 import { serverNow, setNowOffset } from "@daive/sdk/ui"
+import { glancingAtom } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { act, type ReactNode } from "react"
@@ -307,5 +308,48 @@ describe("a session's body", () => {
       mounted.container.querySelector('[data-testid="shown"]')?.textContent,
       "s1,s2",
     )
+  })
+})
+
+/** What `glancingAtom` holds: the places shown without being read. */
+const Glanced = () => <output data-testid="glanced">{useAtomValue(glancingAtom).join(",")}</output>
+
+describe("a tile shown without being read", () => {
+  it("is glanced, not shown, with `marksRead: false`, and tells nothing once it is gone", async () => {
+    const fake = makeFakeDaive()
+    await fake.setSessions([session("s1")])
+    await fake.addEntries("s1", answered)
+    const mounted = await mountOn(
+      fake,
+      <>
+        <SessionTile session="s1" actions={null} marksRead={false} />
+        <Shown />
+        <Glanced />
+      </>,
+    )
+    const read = (id: string) =>
+      mounted.container.querySelector(`[data-testid="${id}"]`)?.textContent
+    // Not shown: what arrives about it is never read; glanced: no toast while the window has the focus.
+    assert.strictEqual(read("shown"), "")
+    assert.strictEqual(read("glanced"), "/sessions/s1")
+
+    await mounted.show(
+      <>
+        <SessionTile session="s1" actions={null} />
+        <Shown />
+        <Glanced />
+      </>,
+    )
+    assert.strictEqual(read("shown"), "s1", "opened, it is read as its page is")
+    assert.strictEqual(read("glanced"), "")
+
+    await mounted.show(
+      <>
+        <Shown />
+        <Glanced />
+      </>,
+    )
+    assert.strictEqual(read("shown"), "")
+    assert.strictEqual(read("glanced"), "")
   })
 })

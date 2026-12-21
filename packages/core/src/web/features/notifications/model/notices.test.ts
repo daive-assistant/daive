@@ -5,6 +5,7 @@ import {
   byDay,
   filterNotifications,
   isAbout,
+  isGlanced,
   MAX_NOTICE_TOASTS,
   noticePlan,
   placesShown,
@@ -238,5 +239,41 @@ describe("placesShown", () => {
     expect(plan.toast.map(({ id }) => id)).toEqual(["a"])
     expect(plan.read).toEqual(["b"])
     expect(readOnView([notice("b")], "/wall", true, shown)).toEqual(["b"])
+  })
+})
+
+describe("a place shown without being read (glance)", () => {
+  const glanced = ["/sessions/a"]
+  const plan = (focused: boolean, visible = true) =>
+    noticePlan(new Set(), [notice("a"), notice("b")], "/p/wall", visible, [], undefined, (one) =>
+      isGlanced(one, glanced, focused),
+    )
+
+  it("makes no toast while the window has the focus, and reads nothing", () => {
+    const quiet = plan(true)
+    expect(quiet.toast.map(({ id }) => id)).toEqual(["b"])
+    expect(quiet.read).toEqual([])
+    expect(quiet.seen.has("a")).toBe(true)
+  })
+
+  it("toasts as anywhere else without the focus, and still reads nothing", () => {
+    const loud = plan(false)
+    expect(loud.toast.map(({ id }) => id)).toEqual(["a", "b"])
+    expect(loud.read).toEqual([])
+    const hidden = plan(true, false)
+    expect(hidden.toast.map(({ id }) => id)).toEqual(["a", "b"])
+    expect(hidden.read).toEqual([])
+  })
+
+  it("is about the place or a page under it, only with the focus", () => {
+    expect(isGlanced(notice("a"), glanced, true)).toBe(true)
+    expect(isGlanced(notice("a", { href: "/sessions/a?request=r" }), glanced, true)).toBe(true)
+    expect(isGlanced(notice("a"), glanced, false)).toBe(false)
+    expect(isGlanced(notice("b"), glanced, true)).toBe(false)
+    expect(isGlanced(notice("n", { href: null }), glanced, true)).toBe(false)
+  })
+
+  it("is never read by what a glanced place shows beside the page", () => {
+    expect(readOnView([notice("a")], "/p/wall", true, [])).toEqual([])
   })
 })
