@@ -1,7 +1,8 @@
 /**
  * The platform context: what every other context builds on. The home and its versioned files,
  * the allow-listed child environments, what the server is, `LocalOnly`, the `Redactor` that
- * scrubs secrets out of text, the plugins' doors on `127.0.0.1` (`LoopbackGates`), what a model is told (`MODEL_TEXTS`), the one way a command runs in
+ * scrubs secrets out of text, the plugins' doors on `127.0.0.1` (`LoopbackGates`) and their long
+ * processes (`ServedProcesses`), what a model is told (`MODEL_TEXTS`), the one way a command runs in
  * my own shell (`ShellCommands`), and the checks the real entry runs on its state root before it
  * makes anything.
  */
@@ -91,3 +92,4 @@ export {
   StateRootRefused,
   stateInGit,
 } from "./StateRoot.ts"
+export { SERVED_FILE, ServedProcesses, type ServedProcessesOptions } from "./ServedProcesses.ts"

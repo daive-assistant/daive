@@ -1,0 +1,6 @@
+{
+  "id": "served",
+  "name": "Served",
+  "description": "A test plugin that runs a long process of its own, answering on a Unix socket.",
+  "category": "work"
+}
