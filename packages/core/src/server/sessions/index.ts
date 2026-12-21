@@ -7,6 +7,7 @@
 import { Layer } from "effect"
 import { PathCompletions } from "./application/PathCompletions.ts"
 import { Quota } from "./application/Quota.ts"
+import { ReceiptChecks } from "./application/ReceiptChecks.ts"
 import { SessionCommands } from "./application/SessionCommands.ts"
 import { SessionsService } from "./application/SessionsLive.ts"
 import { SessionTasks } from "./application/SessionTasks.ts"
@@ -117,8 +118,8 @@ export { SessionHandlers } from "./rpc/handlers.ts"
 /**
  * Every service of the context: `HeldSessions` (the sessions, whole: the core's own),
  * `SessionRequests` (a request answered by doing something, a launch card's), the
- * `ToolRegistry`, the `Quota`, the `PathCompletions` of `@`, the `SessionCommands` I run myself
- * and the `SessionTasks` of each session.
+ * `ToolRegistry`, the `Quota`, the `PathCompletions` of `@`, the `SessionCommands` I run myself,
+ * the `ReceiptChecks` (what a folder calls its checks) and the `SessionTasks` of each session.
  * Needs the `ClaudeCode`, `SessionNotices` and `WriteNotes` ports, `Home`, `Redactor`, `Preferences`, `ChildEnv`,
  * the workspaces' `Worktrees` and `GitRunner`, and the platform's file system and
  * `ChildProcessSpawner`.
@@ -133,6 +134,8 @@ export const SessionsLive = Layer.mergeAll(
       Layer.provideMerge(ToolRegistry.layer),
       // The books of the sessions' tasks: the context's own, never handed on from here.
       Layer.provideMerge(TaskBooks.layer),
+      // What a folder calls its checks (`package.json`, my own list): the context's own.
+      Layer.provideMerge(ReceiptChecks.layer),
       // One cached read of the plan's limits, for the header and for a turn that was refused.
       Layer.provideMerge(Quota.layer),
     ),

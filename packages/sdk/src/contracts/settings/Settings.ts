@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect"
 import { type ConditionType, parseFilter } from "../filters/filter.ts"
+import { CheckKind } from "../receipts/Receipt.ts"
 import { PermissionMode } from "../sessions/PermissionMode.ts"
 import { Effort } from "../sessions/Session.ts"
 import { Issue, issueOf } from "../values/Issue.ts"
@@ -257,6 +258,13 @@ export const Preferences = Schema.Struct({
     ),
     /** The processes that may work at once: beyond, a turn waits for a place. */
     atOnce: bounded(SESSIONS_AT_ONCE),
+    /**
+     * What I call a check beyond the vocabulary of the receipt (`./ci.sh`): a command that starts
+     * with `prefix` counts as `checks`. Mine, on this machine; none by default.
+     */
+    checks: Schema.Array(
+      Schema.Struct({ prefix: Schema.String, checks: Schema.Array(CheckKind) }),
+    ).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   }),
   /**
    * What I am told (Settings › Notifications): whether the browser shows notices of its own, and
@@ -296,6 +304,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     effort: null,
     parkAfterMinutes: PARK_AFTER_MINUTES.default,
     atOnce: SESSIONS_AT_ONCE.default,
+    checks: [],
   },
   notifications: DEFAULT_NOTIFICATION_PREFERENCES,
   runs: { keepDays: KEEP_RUNS_DAYS.default, atOnce: RUNS_AT_ONCE.default, paused: false },

@@ -1,6 +1,7 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { MoveTo } from "../queue/rank.ts"
+import { KnownChecks } from "../receipts/checks.ts"
 import { Refused } from "../values/Refused.ts"
 import { WorkspaceId } from "../workspaces/Workspace.ts"
 import { COMMAND_LIMIT, RunningCommand } from "./Command.ts"
@@ -263,6 +264,17 @@ export class SessionRpcs extends RpcGroup.make(
   Rpc.make("ListSessionPaths", {
     payload: { id: Schema.String, query: Schema.String.check(Schema.isMaxLength(1024)) },
     success: Schema.Array(PathCompletion),
+    error: Refused,
+  }),
+  /**
+   * What this project calls its checks, beyond the vocabulary, for the folder of the session `id`:
+   * the scripts of its `package.json` that run tests, type checks, linters or builds, and my own
+   * list (Settings › Sessions). Read only; names and kinds, never a script's text. A file that
+   * cannot be read gives no script.
+   */
+  Rpc.make("ListReceiptChecks", {
+    payload: { id: Schema.String },
+    success: KnownChecks,
     error: Refused,
   }),
   /** The most recent sessions Claude Code keeps on this machine. */
