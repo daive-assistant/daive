@@ -6,6 +6,7 @@ import { Schema } from "effect"
 import { CompanionMessages, VsCodeMessages } from "../src/messages.ts"
 import type { ExtensionContext, VsCodeApi } from "../src/runtime/api.ts"
 import { linesOf, RUNTIME_WORDS, rendezvousFoldersOf, wordOf } from "../src/runtime/client.ts"
+import { FOLLOW_WORDS } from "../src/runtime/follow.ts"
 import { commandLinkOf, lineWordsOf, WHY_WORDS } from "../src/runtime/why.ts"
 import {
   lineOf,
@@ -152,7 +153,7 @@ describe("the words of the extension", () => {
   it("are in the package: every word the runtime and the server have it say", () => {
     const { files } = repositoryPackage()
     const words = JSON.parse(files.get("words.json") ?? "{}") as Record<string, string>
-    for (const key of [...RUNTIME_WORDS, ...WHY_WORDS, ...SAID_WORDS])
+    for (const key of [...RUNTIME_WORDS, ...WHY_WORDS, ...FOLLOW_WORDS, ...SAID_WORDS])
       expect(Object.keys(words)).toContain(key)
     expect(wordOf(words, "openDaiveFirst")).toBe("Open Daive in a browser first")
     const nls = JSON.parse(files.get("package.nls.json") ?? "{}") as Record<string, string>

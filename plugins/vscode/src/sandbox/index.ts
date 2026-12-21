@@ -163,6 +163,52 @@ const goOn = defineCue({
   run: () => Effect.void,
 })
 
+/** The edits of `follows-claude`: one on each file at first, then one after each cue. */
+const MORE_RETRIES = {
+  file: WEBHOOKS_FILE,
+  old: "export const RETRIES = 3",
+  new: "export const RETRIES = 5",
+}
+const TEST_IMPORT = {
+  file: TEST_FILE,
+  old: 'import { wants } from "../src/webhooks.ts"',
+  new: 'import { clock, wants } from "../src/webhooks.ts"',
+}
+const NAMED_FAILED = {
+  file: WEBHOOKS_FILE,
+  old: "  const failed: Array<Receiver> = []",
+  new: "  const failed: Array<Receiver> = [] // the receivers that never answered",
+}
+const SECOND_ASSERT = {
+  file: TEST_FILE,
+  old: '  assert.ok(wants({ url: "http://receiver", secret: "s", types: [] }, "paid"))',
+  new: '  assert.ok(wants({ url: "http://receiver", secret: "s", types: [] }, "paid"))\n  assert.ok(wants({ url: "http://receiver", secret: "s", types: ["paid"] }, "paid"))',
+}
+const NAMED_ENTRY = {
+  file: WEBHOOKS_FILE,
+  old: "export default deliver",
+  new: "export default deliver // the one entry of the webhooks",
+}
+
+const whilePaused = defineCue({
+  name: "edit-while-paused",
+  description: "Claude edits a file while I am typing in the editor",
+  routes: ["/*"],
+  run: () => Effect.void,
+})
+const afterResume = defineCue({
+  name: "edit-after-resume",
+  description: "Claude edits a file after I follow it again",
+  routes: ["/*"],
+  run: () => Effect.void,
+})
+const whileUnsaved = defineCue({
+  name: "edit-while-unsaved",
+  description: "Claude edits a file where I have text I have not saved",
+  routes: ["/*"],
+  run: () => Effect.void,
+})
+
 /** What the fake code-server writes what it did to, in the sandbox's user home. */
 export const CODE_SERVER_LOG = "code-server.jsonl"
 
@@ -220,6 +266,8 @@ const realCodeServer = defineCue({
  * `feat/webhook-signature`, and holds « Sign the outgoing webhooks » in a worktree of its own.
  * `signs-webhooks` says one sentence, edits `src/webhooks.ts` twice (the first writes its lines 41
  * to 43) and the test once, waits for `go-on`, then writes twelve lines above the signed ones.
+ * `follows-claude` edits a file and another, then one edit after each of three cues: the editor
+ * beside follows, stops at my key, follows again, and leaves the file I have not saved alone.
  */
 export default defineSandboxPlugin(VsCode, {
   clis: [
@@ -243,7 +291,15 @@ export default defineSandboxPlugin(VsCode, {
       const workspace = yield* seed.workspaces.add({ path: folder, name: REPO })
       yield* seed.sessions.create({ workspace: workspace.id, title: SESSION_TITLE, isolated: true })
     }),
-  cues: [goOn, editorCrashes, codeServerGone, realCodeServer],
+  cues: [
+    goOn,
+    whilePaused,
+    afterResume,
+    whileUnsaved,
+    editorCrashes,
+    codeServerGone,
+    realCodeServer,
+  ],
   conversations: [
     conversation("signs-webhooks", {
       turns: [
@@ -257,6 +313,23 @@ export default defineSandboxPlugin(VsCode, {
           step.waitCue(goOn),
           step.edit(VERIFY),
           step.say("The receivers can check the signature now."),
+        ],
+      ],
+    }),
+    // The editor beside follows these: a file, then another; then what I do to the editor.
+    conversation("follows-claude", {
+      turns: [
+        [
+          step.say("I raise the retries, and test the clock."),
+          step.edit(MORE_RETRIES),
+          step.edit(TEST_IMPORT),
+          step.waitCue(whilePaused),
+          step.edit(NAMED_FAILED),
+          step.waitCue(afterResume),
+          step.edit(SECOND_ASSERT),
+          step.waitCue(whileUnsaved),
+          step.edit(NAMED_ENTRY),
+          step.say("The webhooks are done."),
         ],
       ],
     }),

@@ -111,6 +111,10 @@ export const CompanionMessages = defineMessages("vscode.companion", {
     "why.change": "Show the change",
     "why.ask": "Ask about these lines",
     "why.before": (p: { file: string; turn: string }) => `${p.file} before turn ${p.turn}`,
+    "follow.on": "Following Claude",
+    "follow.off": "Follow Claude",
+    "follow.changed": (p: { file: string }) => `Claude changed ${p.file} while you were editing it`,
+    "follow.compare": "Compare",
   },
 })
 
