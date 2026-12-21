@@ -4,7 +4,6 @@ import {
   checkValue,
   type EventKind,
   isRequired,
-  listenIdOf,
   literal,
   OUTPUT_LIMITS,
   type OutputSpec,
@@ -24,7 +23,7 @@ import {
   NAME_PATTERN,
   outputsOf,
 } from "../../shared/document.ts"
-import { type OfferableAgent, usableSubscriptions } from "../../shared/issues.ts"
+import { listenOf, type OfferableAgent, usableSubscriptions } from "../../shared/issues.ts"
 import type { AgentEntry } from "../../shared/rpcs.ts"
 
 /** The plugin's id: its tools are `agents_<name>`, its pages under `/p/agents`. */
@@ -148,14 +147,7 @@ export const listensOf = (
   document: AgentDocument,
   agents: ReadonlyArray<OfferableAgent>,
   kinds: ReadonlyArray<EventKind>,
-): ReadonlyArray<SessionListen> =>
-  usableSubscriptions(document, agents, kinds).map((subscription) => ({
-    id: listenIdOf(subscription.on, subscription.offer ?? null),
-    on: subscription.on,
-    where: subscription.where ?? "",
-    say: subscription.say,
-    offer: subscription.offer === undefined ? null : { kind: AGENT_KIND, name: subscription.offer },
-  }))
+): ReadonlyArray<SessionListen> => usableSubscriptions(document, agents, kinds).map(listenOf)
 
 /**
  * The session a run of `document` opens: its model, effort, autonomy as a permission mode, turn

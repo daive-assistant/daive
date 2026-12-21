@@ -1,12 +1,13 @@
 import { type EventKind, eventGrammar, type Issue, type TargetKindInfo } from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
 import { Button, Field, IconButton, Input, Select, Skeleton, Textarea } from "@daive/sdk/ui"
+import { OfferAloneSwitch } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { Plus, TriangleAlert, X } from "lucide-react"
 import { AgentMessages } from "../../../messages.ts"
 import { SUBSCRIPTION_LIMITS, type Subscription } from "../../../shared/document.ts"
-import { type OfferableAgent, subscriptionProblems } from "../../../shared/issues.ts"
+import { listenOf, type OfferableAgent, subscriptionProblems } from "../../../shared/issues.ts"
 import { agentsAtom, kindsKey, subscribableEventsAtom } from "../../data/atoms.ts"
 import {
   addSubscription,
@@ -185,10 +186,14 @@ const SubscriptionRow = ({
           invalid={problems.some((issue) => issue.at === `${at}.offer`)}
           onChange={(offer) => change(updateSubscription(draft, index, { offer }), `${at}.offer`)}
         />
-        {subscription.offer === undefined ? null : (
-          <span className="text-small text-secondary">{t("subscription.asks")}</span>
-        )}
       </div>
+      {subscription.offer === undefined || off.length > 0 ? null : (
+        // Whether Claude may start it without a card is mine, kept on this machine: the core's.
+        <OfferAloneSwitch
+          listener={{ kind: "agent", name: draft.document.name }}
+          listen={listenOf(subscription)}
+        />
+      )}
       {off.length === 0 ? null : (
         <div className="flex flex-col gap-1">
           <Issues issues={off} />

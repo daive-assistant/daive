@@ -318,7 +318,6 @@ export const AgentMessages = defineMessages("agents", {
     "subscription.failed": "Daive could not list the events.",
     "subscription.unknownEvent": "An event no plugin tells now",
     "subscription.off": "This event is not listened to.",
-    "subscription.asks": "Claude asks me before it runs it.",
 
     "recommend.hint":
       "On the row of a target at one of these stages, in one of these views or passing one of these filters, a button offers it before the menu. It opens the same launch: nothing starts without me.",
