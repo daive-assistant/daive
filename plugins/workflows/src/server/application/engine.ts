@@ -1,13 +1,13 @@
 import {
   type AskAnswer,
   type AskForm,
+  adoptedRunOf,
   type CatalogSnapshot,
   checkValue,
   effectiveBindings,
   type FilterGrammar,
   type FilterSubject,
   filterMatches,
-  fingerprint,
   isEnded,
   isListType,
   isStepEnded,
@@ -68,6 +68,7 @@ import {
   waitGrammarOf,
 } from "../../shared/refs.ts"
 import { outputsOf } from "../domain/defs.ts"
+import { keepable, printOf } from "../domain/fates.ts"
 
 /**
  * The engine of a workflow: one recursive function, replayed on the run's step journal. `start`,
@@ -109,6 +110,9 @@ class StepStop extends Data.TaggedError("StepStop")<{ readonly message: Text }> 
 /** I said « Stop here » to the budget's question: the run ends. */
 class BudgetStop extends Data.TaggedError("BudgetStop")<Record<never, never>> {}
 
+/** The step `Reuse.until` names is over: the try ends there, as a run that succeeded. */
+class EndHere extends Data.TaggedError("EndHere")<Record<never, never>> {}
+
 /** What a step reads of another: one of its outputs, `ok` or `error`; `null`: nothing. */
 type Reader = (output: string) => Trusted | null
 
@@ -120,6 +124,11 @@ interface Frame {
   readonly turn: number | null
   /** What a step may read of the steps before it, by id. */
   readonly readers: Map<string, Reader>
+  /**
+   * Whether every step before, in this sequence, was kept from the run `Reuse` names: the next
+   * one may be kept too. The first that runs makes it false for what follows.
+   */
+  keeping: boolean
 }
 
 /** The workflow's target as the run began: its reference and its fields with their trust. */
@@ -141,10 +150,18 @@ export interface EngineInput {
   readonly readTarget: (ref: TargetRef) => Effect.Effect<Readonly<Record<string, Trusted>> | null>
   /** Ends at the first event about `ref` dispatched after the time `since`. */
   readonly nextEvent: (ref: TargetRef, since: number) => Effect.Effect<void>
+  /** Another run as it is now (a kept step's, an adopted one); `null` when it cannot be read. */
+  readonly readRun: (id: string) => Effect.Effect<Run | null>
 }
 
-/** How a leaf ended: done with its outputs, or skipped. */
+/** How a leaf ended: done with its outputs, kept from another run, or skipped. */
 type Outcome =
+  | {
+      readonly _tag: "kept"
+      readonly head: RunStepHead
+      readonly inputs: Readonly<Record<string, Trusted>>
+      readonly outputs: Readonly<Record<string, Trusted>>
+    }
   | {
       readonly _tag: "done"
       readonly outputs: Readonly<Record<string, Trusted>>
@@ -188,7 +205,7 @@ const formOf = (title: Text, choices: ReadonlyArray<{ name: string; label: Text 
  */
 export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
   Effect.gen(function* () {
-    const { scope, document, catalog, target, readTarget, nextEvent } = input
+    const { scope, document, catalog, target, readTarget, nextEvent, readRun } = input
     const heads = new Map(yield* scope.steps.all)
     const outputs = new Map<string, Readonly<Record<string, TrustedValue>>>()
     /** Writes a dry run held back: what reads them stops the try. */
@@ -198,7 +215,8 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
     /** The leaves that wait now, by key, with their title. */
     const waiting = new Map<string, string>()
     const budgetLock = yield* Semaphore.make(1)
-    const reuseItems = scope.run.request.reuse?.items ?? null
+    const reuse = scope.run.request.reuse ?? null
+    const reuseItems = reuse?.items ?? null
 
     const put = (head: RunStepHead) =>
       Effect.suspend(() => {
@@ -436,6 +454,135 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
           : Effect.fail(new StepStop({ message: head.error ?? text("step.failed") }))
         : Effect.void
 
+    // ——— What is kept ———
+
+    /**
+     * The heads of the run `Reuse.run` names, read once; and whether its writes left for real (a
+     * dry run's were held: none of them is kept).
+     */
+    const reused = yield* Effect.cached(
+      Effect.gen(function* () {
+        if (reuse?.run == null) return { heads: new Map<string, RunStepHead>(), writes: false }
+        const heads = yield* scope.steps
+          .of(reuse.run)
+          .pipe(Effect.orElseSucceed(() => new Map<string, RunStepHead>()))
+        const run = yield* readRun(reuse.run)
+        return { heads, writes: run !== null && !run.grant.shadow }
+      }),
+    )
+
+    /** What the action of `step` gave in the run `run`, with the trust of each output. */
+    const outputsOfRun = (step: ActionStep, run: Run): Record<string, Trusted> => {
+      const subject = parseSubjectKey(step.action)
+      const action = subject === null ? null : launchableIn(catalog, subject)
+      const given: Record<string, Trusted> = {}
+      for (const [name, value] of Object.entries(run.outputs)) {
+        const spec = action?.outputs.find((one) => one.name === name)
+        given[name] = { value, trust: childTrust(spec?.trust ?? "own", run.readOutside) }
+      }
+      return given
+    }
+
+    /** The head of a step kept from `keptFrom`: done, as `from` (the head it stands for) was. */
+    const keptHead = (
+      key: string,
+      step: Step,
+      frame: Frame,
+      print: string,
+      from: RunStepHead | null,
+      run: string | null,
+      keptFrom: string,
+      at: number,
+    ): RunStepHead => ({
+      key,
+      parent: frame.parent,
+      title: literal(step.label ?? step.id),
+      detail: from?.detail ?? null,
+      state: "done",
+      run,
+      startedAt: from?.startedAt ?? at,
+      endedAt: from?.endedAt ?? at,
+      error: null,
+      print,
+      keptFrom,
+      // Paid by the run it was kept from: nothing of this run's budget.
+      costUsd: null,
+      took: null,
+      seen: from?.seen ?? null,
+    })
+
+    /**
+     * The step `key`, kept instead of run: the finished run `Reuse.adopt` names for it, or its head
+     * in the run `Reuse.run` names, done with the same print. A failed step is never kept; a kept
+     * write is not sent again. `null`: it runs.
+     */
+    const keptFor = (key: string, step: Step, frame: Frame, print: string) =>
+      Effect.gen(function* () {
+        if (reuse === null) return null
+        const at = yield* now
+        const adopted = step.kind === "action" ? reuse.adopt[key] : undefined
+        if (adopted !== undefined && step.kind === "action") {
+          const run = yield* readRun(adopted)
+          if (run === null || run.status !== "succeeded") return null
+          return {
+            head: keptHead(key, step, frame, print, null, run.id, run.id, at),
+            outputs: outputsOfRun(step, run),
+          }
+        }
+        if (reuse.run === null || !keepable(step, catalog)) return null
+        const { heads: before, writes } = yield* reused
+        const from = before.get(key)
+        if (from === undefined || from.state !== "done" || from.print !== print) return null
+        const keptFrom = from.keptFrom ?? reuse.run
+        if (step.kind === "function") {
+          if (!writes) return null
+          return {
+            head: {
+              ...keptHead(key, step, frame, print, from, null, keptFrom, at),
+              detail: text("step.alreadySent"),
+            },
+            outputs: {},
+          }
+        }
+        if (step.kind !== "action" || from.run === null) return null
+        const run = yield* readRun(from.run)
+        if (run === null || run.status !== "succeeded") return null
+        return {
+          head: keptHead(key, step, frame, print, from, run.id, keptFrom, at),
+          outputs: outputsOfRun(step, run),
+        }
+      })
+
+    /**
+     * `step`, kept when every step before it in its sequence was and `keptFor` finds it; else it
+     * runs, and so does everything after it in its sequence.
+     */
+    const keepOrRun = (
+      key: string,
+      step: Step,
+      frame: Frame,
+      print: string,
+      inputs: Readonly<Record<string, Trusted>>,
+    ) =>
+      Effect.gen(function* () {
+        const kept = frame.keeping ? yield* keptFor(key, step, frame, print) : null
+        if (kept === null) {
+          frame.keeping = false
+          return null
+        }
+        const outcome: Outcome = { _tag: "kept", head: kept.head, inputs, outputs: kept.outputs }
+        return outcome
+      })
+
+    /** What a step is given, as its print counts it: the values alone, and its target. */
+    const valuesOf = (
+      inputs: Readonly<Record<string, Trusted>>,
+      targets: ReadonlyArray<TargetRef>,
+    ): Value => ({
+      inputs: Object.fromEntries(Object.entries(inputs).map(([name, one]) => [name, one.value])),
+      targets: targets.map((ref) => ({ kind: ref.kind, id: ref.id })),
+    })
+
     // ——— The budget ———
 
     const budget = document.budget ?? DEFAULT_BUDGET
@@ -507,10 +654,12 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         return answer?.choice === "act"
       })
 
-    /** The target a step names, or the workflow's. */
-    const targetOf = (frame: Frame, step: ActionStep | FunctionStep, key: string) =>
+    /** The target a step names (`null`: the workflow's), and what named it. */
+    const targetOf = (frame: Frame, step: ActionStep | FunctionStep) =>
       Effect.gen(function* () {
-        if (step.target === undefined) return { ref: null as TargetRef | null, act: true }
+        if (step.target === undefined) {
+          return { ref: null as TargetRef | null, found: null as Trusted | null }
+        }
         const found = yield* resolveGiven(frame, step.target, step)
         if (!isTargetValue(found.value)) {
           return yield* new StepFailure({
@@ -519,8 +668,12 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
           })
         }
         const ref: TargetRef = { kind: found.value.kind, id: found.value.id }
-        return { ref, act: yield* mayActOn(key, found) }
+        return { ref, found: found as Trusted | null }
       })
+
+    /** Whether the step may act on what named its target (`mayActOn`); `true` for the workflow's. */
+    const actsOn = (key: string, named: { readonly found: Trusted | null }) =>
+      named.found === null ? Effect.succeed(true) : mayActOn(key, named.found)
 
     // ——— Children ———
 
@@ -567,16 +720,7 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
           })
         }
         const inputs = yield* inputsOf(frame, step)
-        const named = yield* targetOf(frame, step, key)
-        const head = yield* begin(
-          key,
-          step,
-          frame,
-          mine,
-          inputs,
-          fingerprint([step.action, action.digest, JSON.stringify(inputs)]),
-        )
-        if (!named.act) return { _tag: "skipped" }
+        const named = yield* targetOf(frame, step)
         const takesTarget =
           target !== null &&
           effectiveBindings(action.bindings).some(
@@ -590,6 +734,13 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
             : takesTarget && target !== null
               ? [{ kind: target.ref.kind, id: target.ref.id }]
               : []
+        const print = printOf(step, catalog, valuesOf(inputs, targets))
+        if (mine === undefined) {
+          const kept = yield* keepOrRun(key, step, frame, print, inputs)
+          if (kept !== null) return kept
+        }
+        const head = yield* begin(key, step, frame, mine, inputs, print)
+        if (!(yield* actsOn(key, named))) return { _tag: "skipped" }
         const launch = (name: string) =>
           Effect.gen(function* () {
             yield* checkBudget
@@ -679,16 +830,18 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
           })
         }
         const inputs = yield* inputsOf(frame, step)
-        const named = yield* targetOf(frame, step, key)
-        const head = yield* begin(
-          key,
+        const named = yield* targetOf(frame, step)
+        const print = printOf(
           step,
-          frame,
-          mine,
-          inputs,
-          fingerprint([step.function, JSON.stringify(inputs)]),
+          catalog,
+          valuesOf(inputs, named.ref === null ? [] : [named.ref]),
         )
-        if (!named.act) return { _tag: "skipped" }
+        if (mine === undefined) {
+          const kept = yield* keepOrRun(key, step, frame, print, inputs)
+          if (kept !== null) return kept
+        }
+        const head = yield* begin(key, step, frame, mine, inputs, print)
+        if (!(yield* actsOn(key, named))) return { _tag: "skipped" }
         const values = Object.fromEntries(
           Object.entries(inputs).map(([name, one]) => [name, one.value]),
         )
@@ -735,7 +888,11 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
       Effect.gen(function* () {
         const question = yield* resolveGiven(frame, step.question, step)
         const show = step.show === undefined ? null : yield* resolveGiven(frame, step.show, step)
-        yield* begin(key, step, frame, mine, {}, fingerprint([step.question, step.show ?? ""]))
+        const print = printOf(step, catalog, {
+          question: question.value,
+          show: show?.value ?? null,
+        })
+        yield* begin(key, step, frame, mine, {}, print)
         const answer: AskAnswer | null = yield* ask(key, {
           title: literal(textOf(question.value)),
           show: show === null ? null : { value: textOf(show.value), trust: show.trust },
@@ -766,12 +923,7 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
       mine: RunStepHead | undefined,
     ): Effect.Effect<Outcome, StepFailure> =>
       Effect.gen(function* () {
-        const print = fingerprint([
-          step.for ?? "",
-          step.until ?? "",
-          step.upTo ?? "",
-          JSON.stringify(step.fresh ?? null),
-        ])
+        const print = printOf(step, catalog, null)
         const begun = yield* begin(key, step, frame, mine, {}, print)
         // Its first time is kept: replayed after a restart, it waits for the same end.
         const head: RunStepHead = { ...begun, state: "waiting" }
@@ -865,8 +1017,10 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
             item: frame.item,
             turn: n,
             readers: new Map(frame.readers),
+            keeping: frame.keeping,
           }
           yield* runSteps(step.steps, turn)
+          frame.keeping = turn.keeping
           // Read from outside, a step of the `repeat` is that of its last turn.
           for (const { step: inner } of allSteps(step.steps)) {
             const reader = turn.readers.get(inner.id)
@@ -916,9 +1070,13 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         const mine = heads.get(key)
         frame.readers.set(step.id, readerOf(key, touched))
         if (mine !== undefined && isStepEnded(mine.state)) {
+          // Replayed: a step this run did itself means the ones after it run.
+          if (mine.keptFrom === null) frame.keeping = false
           yield* loadOutputs(key)
           return yield* afterEnd(step, mine)
         }
+        // Begun in this run, or one that is never kept: what follows runs.
+        if (mine !== undefined || !keepable(step, catalog)) frame.keeping = false
         if (mine?.state === "sending" && !(yield* sentOrAgain(step, key))) {
           outputs.set(key, {})
           yield* end(key, { state: "done", detail: text("step.sentKept") })
@@ -927,6 +1085,14 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         const exit = yield* Effect.exit(leaf(step, frame, key, mine))
         if (Exit.isSuccess(exit)) {
           const outcome = exit.value
+          if (outcome._tag === "kept") {
+            // Its values first: a replay that finds its head done reads them back.
+            outputs.set(key, outcome.outputs)
+            yield* scope.steps.values(key, "inputs", outcome.inputs).pipe(Effect.ignore)
+            yield* scope.steps.values(key, "outputs", outcome.outputs).pipe(Effect.ignore)
+            yield* put(outcome.head)
+            return
+          }
           if (outcome._tag === "skipped") {
             outputs.set(key, {})
             yield* end(key, { state: "skipped" })
@@ -1015,17 +1181,22 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         }
         const steps =
           took === "otherwise" ? (step.otherwise ?? []) : (step.cases[Number(took)]?.steps ?? [])
-        yield* runSteps(steps, { ...frame, parent: key })
+        const inner: Frame = { ...frame, parent: key }
+        yield* runSteps(steps, inner)
+        frame.keeping = inner.keeping
       })
 
     const parallelBody = (step: ParallelStep, frame: Frame, key: string) =>
       Effect.gen(function* () {
-        // Each branch runs to its end; the block fails after, with the first that failed.
+        // Each branch runs to its end, keeping on its own; the block fails after, with the first
+        // that failed.
+        const branches: ReadonlyArray<Frame> = step.branches.map(() => ({ ...frame, parent: key }))
         const ended = yield* Effect.forEach(
           step.branches,
-          (branch) => Effect.result(runSteps(branch.steps, { ...frame, parent: key })),
+          (branch, index) => Effect.result(runSteps(branch.steps, branches[index] as Frame)),
           { concurrency: "unbounded" },
         )
+        frame.keeping = branches.every((one) => one.keeping)
         for (const one of ended) if (Result.isFailure(one)) return yield* Effect.fail(one.failure)
       })
 
@@ -1071,12 +1242,15 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
           item: { value, trust },
           turn: frame.turn,
           readers: new Map(frame.readers),
+          keeping: frame.keeping,
         }))
         const ended = yield* Effect.forEach(
           frames,
           (one) => Effect.result(runSteps(step.steps, one)),
           { concurrency: step.atOnce ?? DEFAULT_AT_ONCE },
         )
+        // Kept whole only when every item was tried, and kept.
+        frame.keeping = items.length === all.length && frames.every((one) => one.keeping)
         // Read from outside, a step of the `each` is the list of its results.
         for (const { step: inner } of allSteps(step.steps)) {
           frame.readers.set(inner.id, (output) =>
@@ -1091,7 +1265,7 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         const mine = heads.get(key)
         frame.readers.set(step.id, readerOf(key, touched))
         const over = mine !== undefined && isStepEnded(mine.state)
-        if (!over) yield* begin(key, step, frame, mine, {}, fingerprint([step.kind, step.id]))
+        if (!over) yield* begin(key, step, frame, mine, {}, printOf(step, catalog, null))
         const body =
           step.kind === "if"
             ? ifBody(step, frame, key, mine)
@@ -1102,20 +1276,33 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
                 : repeatBody(step, frame, key)
         const exit = yield* Effect.exit(body)
         if (Exit.isSuccess(exit)) {
-          if (!over) yield* end(key, { state: "done" })
+          // Its whole content kept: so is the block, from the run that did it.
+          const keptFrom = frame.keeping ? (reuse?.run ?? adoptedRunOf(reuse)) : null
+          if (!over) yield* end(key, { state: "done", keptFrom })
           return
         }
         const error = Option.getOrNull(Exit.findErrorOption(exit))
         if (error === null || error._tag === "BudgetStop") return yield* exit
+        if (error._tag === "EndHere") {
+          if (!over) yield* end(key, { state: "done" })
+          return yield* exit
+        }
         if (!over) yield* end(key, { state: "failed", error: error.message })
         return yield* afterEnd(step, heads.get(key) as RunStepHead)
       })
 
-    const perform = (step: Step, frame: Frame): Effect.Effect<void, StepStop | BudgetStop> => {
+    const perform = (
+      step: Step,
+      frame: Frame,
+    ): Effect.Effect<void, StepStop | BudgetStop | EndHere> => {
       const key = frame.prefix + step.id
-      return (
+      const performed = (
         isBlock(step) ? performBlock(step, frame, key) : performLeaf(step, frame, key)
-      ) as Effect.Effect<void, StepStop | BudgetStop>
+      ) as Effect.Effect<void, StepStop | BudgetStop | EndHere>
+      // `Reuse.until`: the last step to run; the try ends once it is over.
+      return reuse?.until === key
+        ? Effect.andThen(performed, Effect.fail(new EndHere()))
+        : performed
     }
 
     const runSteps = (steps: ReadonlyArray<Step>, frame: Frame) =>
@@ -1150,15 +1337,22 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
 
     // ——— The run ———
 
-    const top: Frame = { prefix: "", parent: null, item: null, turn: null, readers: new Map() }
+    const top: Frame = {
+      prefix: "",
+      parent: null,
+      item: null,
+      turn: null,
+      readers: new Map(),
+      keeping: reuse !== null,
+    }
     const done = yield* Effect.exit(
       Effect.gen(function* () {
         yield* askCut
         yield* runSteps(document.steps, top)
       }),
     )
-    if (Exit.isFailure(done)) {
-      const error = Option.getOrNull(Exit.findErrorOption(done))
+    const error = Exit.isFailure(done) ? Option.getOrNull(Exit.findErrorOption(done)) : null
+    if (Exit.isFailure(done) && error?._tag !== "EndHere") {
       if (error === null) return yield* Effect.die(done.cause)
       return yield* new RunFailed({
         message: error._tag === "BudgetStop" ? text("end.budget") : error.message,

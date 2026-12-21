@@ -1,5 +1,5 @@
 import type { CatalogSnapshot, TargetRef, Trust } from "@daive/sdk/contracts"
-import { type ActionKind, Catalog, Events, RunFailed, type RunScope } from "@daive/sdk/server"
+import { type ActionKind, Catalog, Events, RunFailed, type RunScope, Runs } from "@daive/sdk/server"
 import { Effect, Option, Stream } from "effect"
 import { WorkflowsMessages } from "../../messages.ts"
 import type { Trusted } from "../../shared/refs.ts"
@@ -25,6 +25,7 @@ export const makeWorkflowKind = Effect.gen(function* () {
   const frozen = yield* FrozenCopies
   const catalog = yield* Catalog
   const events = yield* Events
+  const runs = yield* Runs
 
   /** The copy the run runs: the one it froze, or the workflow of now, frozen as it begins. */
   const copyOf = (scope: RunScope) =>
@@ -100,6 +101,7 @@ export const makeWorkflowKind = Effect.gen(function* () {
         target,
         readTarget: (ref) => fieldsOf(ref, snapshot),
         nextEvent,
+        readRun: (id) => runs.get(id).pipe(Effect.orElseSucceed(() => null)),
       })
     })
 

@@ -6,6 +6,7 @@ import {
   type Launchable,
   literal,
   ME_GRANT,
+  type Reuse,
   type Run,
   type RunStepHead,
   type RunStepValues,
@@ -142,6 +143,14 @@ interface WorldOptions {
   readonly followed?: boolean
   /** Something to do at each read of the target, before it answers (moving the clock on). */
   readonly onRead?: Effect.Effect<void>
+  /** What the launch starts again from. */
+  readonly reuse?: Reuse
+  /** The heads of the run `reuse.run` names (`steps.of`). */
+  readonly before?: ReadonlyMap<string, RunStepHead>
+  /** Other runs, as `readRun` reads them: those of an earlier try, an adopted one. */
+  readonly runs?: ReadonlyArray<Run>
+  /** The prefix of its children's ids: `child` by default. */
+  readonly ids?: string
 }
 
 /** A fake core for one run of a workflow: its journal, its children, my answers. */
@@ -189,6 +198,14 @@ const world = (options: WorldOptions = {}) => {
     { kind: "workflow", name: "w" },
     {
       targets: { target: [TARGET.ref] },
+      request: {
+        subject: { kind: "workflow", name: "w" },
+        targets: {},
+        inputs: {},
+        workspace: null,
+        seen: "",
+        reuse: options.reuse ?? null,
+      },
       inputs: Object.entries(inputs).map(([name, value]) => ({
         name,
         value,
@@ -255,7 +272,7 @@ const world = (options: WorldOptions = {}) => {
           if (found !== undefined && launch.once === true) {
             return found.timeline[0] ?? runOf(found.id, launch.subject)
           }
-          const id = `child-${children.length + 1}`
+          const id = `${options.ids ?? "child"}-${children.length + 1}`
           const child: Child = {
             id,
             step: launch.step,
@@ -289,7 +306,7 @@ const world = (options: WorldOptions = {}) => {
       put: (head) => write({ key: head.key, head }),
       values: (key, side, values) => write({ key, side, values }),
       read: (key) => Effect.sync(() => valuesOf(key)),
-      of: () => Effect.succeed(new Map()),
+      of: () => Effect.succeed(new Map(options.before ?? [])),
     },
   }
   const readTarget = () =>
@@ -301,8 +318,15 @@ const world = (options: WorldOptions = {}) => {
         Object.entries(fields).map(([name, value]) => [name, { value, trust: "own" as const }]),
       )
     })
+  /** A run as it is now: a child of this one (where its timeline got to), or another. */
+  const readRun = (id: string) =>
+    Effect.sync(
+      () =>
+        childById(id)?.timeline.at(-1) ?? (options.runs ?? []).find((one) => one.id === id) ?? null,
+    )
   return {
     scope,
+    readRun,
     lines,
     children,
     asked,
@@ -330,12 +354,13 @@ const doc = (
   ...more,
 })
 
-const run = (w: World, document: WorkflowDocument) =>
+const run = (w: World, document: WorkflowDocument, snapshot: CatalogSnapshot = catalog) =>
   Effect.exit(
     runEngine({
       scope: w.scope,
       document,
-      catalog,
+      catalog: snapshot,
+      readRun: w.readRun,
       target: TARGET,
       readTarget: w.readTarget,
       // An event about the target comes at once: the wait reads it again without a nap.
@@ -837,6 +862,227 @@ describe("the engine", () => {
         state: "failed",
         error: { key: "workflows.step.notFollowed", params: { target: "team/api!42" } },
       })
+    }),
+  )
+})
+
+// ——— What is kept from one try to the next ———
+
+/** The run of the first try, as the second reads it: `wf1`. */
+const FIRST = "wf1"
+
+/** The second try, started again from `first` (`Reuse.run`), its children named apart. */
+const after = (first: World, reuse: Partial<Reuse> = {}, more: WorldOptions = {}) =>
+  world({
+    reuse: { run: FIRST, adopt: {}, until: null, items: null, ...reuse },
+    before: first.heads(),
+    runs: [
+      runOf(FIRST, { kind: "workflow", name: "w" }, { status: "succeeded" }),
+      ...first.children.flatMap((one) => one.timeline.at(-1) ?? []),
+    ],
+    ids: "again",
+    ...more,
+  })
+
+const echo = (id: string, inputs: Record<string, string> = {}): Step => ({
+  id,
+  kind: "action",
+  action: "agent:echo",
+  inputs,
+})
+
+const TWO = doc([echo("review", { from: "start" }), echo("fix", { from: "{{ review.out }}" })])
+
+describe("the engine, started again from a try", () => {
+  it.effect("keeps the steps before the one that changed: they get no new child", () =>
+    Effect.gen(function* () {
+      const first = world()
+      expect(Exit.isSuccess(yield* run(first, TWO))).toBe(true)
+      const second = after(first)
+      const changed = doc([
+        echo("review", { from: "start" }),
+        echo("fix", { from: "{{ review.out }}", focus: "tests" }),
+      ])
+      expect(Exit.isSuccess(yield* run(second, changed))).toBe(true)
+      expect(second.children.map((one) => one.step)).toEqual(["fix"])
+      expect(second.heads().get("review")).toMatchObject({
+        state: "done",
+        keptFrom: FIRST,
+        run: "child-1",
+        costUsd: null,
+      })
+      expect(second.heads().get("fix")?.keptFrom).toBeNull()
+      // The kept step gives what its run gave.
+      expect(second.children[0]?.launch.inputs.from?.value).toBe('echo({"from":"start"})')
+    }),
+  )
+
+  it.effect("the action changed: its step runs again, and so does what follows", () =>
+    Effect.gen(function* () {
+      const first = world()
+      expect(Exit.isSuccess(yield* run(first, TWO))).toBe(true)
+      const second = after(first)
+      const changedAgent: CatalogSnapshot = {
+        ...catalog,
+        launchables: [...sharedCatalog.launchables, { ...ECHO, digest: "echo#2" }],
+      }
+      expect(Exit.isSuccess(yield* run(second, TWO, changedAgent))).toBe(true)
+      expect(second.children.map((one) => one.step)).toEqual(["review", "fix"])
+    }),
+  )
+
+  it.effect("the same workflow again keeps everything, and a chain of tries keeps the first", () =>
+    Effect.gen(function* () {
+      const first = world()
+      expect(Exit.isSuccess(yield* run(first, TWO))).toBe(true)
+      const second = after(first)
+      expect(Exit.isSuccess(yield* run(second, TWO))).toBe(true)
+      expect(second.children).toHaveLength(0)
+      const third = world({
+        reuse: { run: "wf2", adopt: {}, until: null, items: null },
+        before: second.heads(),
+        runs: first.children.flatMap((one) => one.timeline.at(-1) ?? []),
+        ids: "third",
+      })
+      expect(Exit.isSuccess(yield* run(third, TWO))).toBe(true)
+      expect(third.children).toHaveLength(0)
+      expect(third.heads().get("fix")?.keptFrom).toBe(FIRST)
+    }),
+  )
+
+  it.effect("a step that failed is never kept", () =>
+    Effect.gen(function* () {
+      const first = world({
+        timeline: (id, launch) =>
+          launch.step === "fix"
+            ? [runOf(id, launch.subject, { status: "failed" })]
+            : [succeeded(id, launch)],
+      })
+      expect(Exit.isFailure(yield* run(first, TWO))).toBe(true)
+      const second = after(first)
+      expect(Exit.isSuccess(yield* run(second, TWO))).toBe(true)
+      expect(second.children.map((one) => one.step)).toEqual(["fix"])
+    }),
+  )
+
+  it.effect("a kept write is not sent again; one a dry run held is", () =>
+    Effect.gen(function* () {
+      const posting = doc([
+        echo("review", { from: "start" }),
+        { id: "post", kind: "function", function: "gitlab.post_review" },
+      ])
+      const first = world()
+      expect(Exit.isSuccess(yield* run(first, posting))).toBe(true)
+      expect(first.calls).toHaveLength(1)
+      const second = after(first)
+      expect(Exit.isSuccess(yield* run(second, posting))).toBe(true)
+      expect(second.calls).toHaveLength(0)
+      expect(second.heads().get("post")).toMatchObject({
+        state: "done",
+        keptFrom: FIRST,
+        detail: { key: "workflows.step.alreadySent" },
+      })
+      const dry = after(
+        first,
+        {},
+        {
+          runs: [
+            runOf(
+              FIRST,
+              { kind: "workflow", name: "w" },
+              {
+                status: "succeeded",
+                grant: { ...ME_GRANT, shadow: true },
+              },
+            ),
+            ...first.children.flatMap((one) => one.timeline.at(-1) ?? []),
+          ],
+        },
+      )
+      expect(Exit.isSuccess(yield* run(dry, posting))).toBe(true)
+      expect(dry.calls).toHaveLength(1)
+    }),
+  )
+
+  it.effect("ends the try at the step `until` names", () =>
+    Effect.gen(function* () {
+      const w = world({ reuse: { run: null, adopt: {}, until: "review", items: null } })
+      expect(Exit.isSuccess(yield* run(w, TWO))).toBe(true)
+      expect(w.children.map((one) => one.step)).toEqual(["review"])
+      expect(w.heads().has("fix")).toBe(false)
+    }),
+  )
+
+  it.effect("an adopted run stands for its step: nothing is launched for it", () =>
+    Effect.gen(function* () {
+      const adopted = runOf(
+        "done-review",
+        { kind: "agent", name: "echo" },
+        {
+          status: "succeeded",
+          outputs: { out: "4 findings" },
+        },
+      )
+      const w = world({
+        reuse: { run: null, adopt: { review: adopted.id }, until: null, items: null },
+        runs: [adopted],
+      })
+      expect(Exit.isSuccess(yield* run(w, TWO))).toBe(true)
+      expect(w.children.map((one) => one.step)).toEqual(["fix"])
+      expect(w.children[0]?.launch.inputs.from?.value).toBe("4 findings")
+      expect(w.heads().get("review")).toMatchObject({ keptFrom: adopted.id, run: adopted.id })
+    }),
+  )
+
+  it.effect("each branch of a parallel keeps its own; the block is kept when all of it is", () =>
+    Effect.gen(function* () {
+      const fan = (tests: string) =>
+        doc([
+          {
+            id: "reviews",
+            kind: "parallel",
+            branches: [
+              { label: "Security", steps: [echo("security", { look: "security" })] },
+              { label: "Tests", steps: [echo("tests", { look: tests })] },
+            ],
+          },
+          echo("sum", { all: "{{ security.out }}" }),
+        ])
+      const first = world()
+      expect(Exit.isSuccess(yield* run(first, fan("tests")))).toBe(true)
+      const same = after(first)
+      expect(Exit.isSuccess(yield* run(same, fan("tests")))).toBe(true)
+      expect(same.children).toHaveLength(0)
+      expect(same.heads().get("reviews")?.keptFrom).toBe(FIRST)
+      const changed = after(first)
+      expect(Exit.isSuccess(yield* run(changed, fan("coverage")))).toBe(true)
+      expect(changed.children.map((one) => one.step).sort()).toEqual(["sum", "tests"])
+      expect(changed.heads().get("reviews")?.keptFrom).toBeNull()
+    }),
+  )
+
+  it.effect("`items` tries the first items of an each only", () =>
+    Effect.gen(function* () {
+      const w = world({
+        inputs: { list: ["a", "b", "c"] },
+        reuse: { run: null, adopt: {}, until: null, items: 1 },
+      })
+      const exit = yield* run(
+        w,
+        doc(
+          [
+            {
+              id: "each",
+              kind: "each",
+              of: "{{ input.list }}",
+              steps: [echo("say", { it: "{{ item }}" })],
+            },
+          ],
+          { inputs: [input("list", { list: "string" })] },
+        ),
+      )
+      expect(Exit.isSuccess(exit)).toBe(true)
+      expect(w.children.map((one) => one.step)).toEqual(["each[0].say"])
     }),
   )
 })

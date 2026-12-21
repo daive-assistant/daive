@@ -9,6 +9,7 @@ import {
   isEnded,
   NO_CHOICES,
   plan,
+  type Reuse,
   type Run,
   type RunStepHead,
   subjectKey,
@@ -83,8 +84,11 @@ const mergeRequestRead = Effect.gen(function* () {
   )
 })
 
-/** Launches the workflow `name` on `team/api!42`, as the launch dialog does: its run's id. */
-export const launch = (name: string) =>
+/**
+ * Launches the workflow `name` on `team/api!42`, as the launch dialog does (with `reuse`, as the
+ * bench does): its run's id.
+ */
+export const launch = (name: string, reuse?: Reuse) =>
   Effect.gen(function* () {
     const core = yield* coreClient
     const snapshot = yield* offered(name)
@@ -102,7 +106,8 @@ export const launch = (name: string) =>
       choices: NO_CHOICES,
     })
     if (planned.request === null) return yield* Effect.die(JSON.stringify(planned.needs))
-    return (yield* core.Launch({ request: planned.request })).run.id
+    const request = reuse === undefined ? planned.request : { ...planned.request, reuse }
+    return (yield* core.Launch({ request })).run.id
   })
 
 /** The run `id` once `test` holds. */

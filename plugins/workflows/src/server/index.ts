@@ -5,15 +5,18 @@ import { WorkflowsMessages } from "../messages.ts"
 import { WorkflowsPlugin } from "../shared/plugin.ts"
 import { WorkflowRpcs } from "../shared/rpcs.ts"
 import { FrozenCopies } from "./application/FrozenCopies.ts"
+import { Traces } from "./application/Traces.ts"
 import { WorkflowFiles } from "./application/WorkflowFiles.ts"
 import { registerWorkflowKind } from "./application/workflowKind.ts"
 import { WORKFLOW_KIND } from "./domain/defs.ts"
 
 export { runEngine } from "./application/engine.ts"
 export { FrozenCopies } from "./application/FrozenCopies.ts"
+export { NO_TRACE, Traces } from "./application/Traces.ts"
 export { WorkflowFiles } from "./application/WorkflowFiles.ts"
 export { makeWorkflowKind } from "./application/workflowKind.ts"
 export * from "./domain/defs.ts"
+export * from "./domain/fates.ts"
 
 /** The workflows' RPCs: a hand over to the files and the frozen copies. */
 const Handlers = WorkflowRpcs.toLayer(
@@ -64,12 +67,13 @@ const Kind = Layer.effectDiscard(registerWorkflowKind)
 
 /**
  * The server side of the workflows: the files of the project's workflows
- * (`<project>/workflows/`), the `workflow` kind of action that runs them, and the frozen copy of
- * each run's workflow in its data.
+ * (`<project>/workflows/`), the `workflow` kind of action that runs them, the frozen copy of
+ * each run's workflow and the trace of each bench's last try in its data.
  */
 export default defineServerPlugin(WorkflowsPlugin, {
   layer: Layer.mergeAll(Handlers, Kind).pipe(
     Layer.provideMerge(FrozenCopies.layer),
+    Layer.provideMerge(Traces.layer),
     Layer.provideMerge(WorkflowFiles.layer),
   ),
 })
