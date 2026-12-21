@@ -31,7 +31,13 @@ import {
   threadsOf,
   ticksOf,
 } from "../model/threads.ts"
-import { conversationAtom, draftAtom, type HeldTasks, sessionTasksAtom } from "./sessions.ts"
+import {
+  conversationAtom,
+  draftAtom,
+  type HeldTasks,
+  sessionSubagentsAtom,
+  sessionTasksAtom,
+} from "./sessions.ts"
 
 /**
  * The work of a session as the page draws it: its tasks as the conversation and the line « Now »
@@ -74,6 +80,43 @@ export const liveTasksAtom = Atom.family((id: string) =>
 )
 
 const NO_CALLS: ReadonlySet<string> = new Set()
+
+const NO_LABELS: Readonly<Record<string, Text>> = {}
+
+/**
+ * The labels of my agents the session `id` is offered as subagents, by their key (what a task of
+ * `kind: "agent"` has as its `detail`): the name of their thread. Read once a task of an agent
+ * exists, and left empty when the list cannot be read. The same object while it holds the same.
+ */
+export const agentLabelsAtom = Atom.family((id: string) =>
+  Atom.make((get): Readonly<Record<string, Text>> => {
+    const tasks = heldTasksOf(get(sessionTasksAtom(id)))?.tasks ?? NO_TASKS
+    if (![...tasks.values()].some((task) => task.kind === "agent" && task.detail !== null)) {
+      return NO_LABELS
+    }
+    const offered = get(sessionSubagentsAtom(id))
+    if (!AsyncResult.isSuccess(offered) || offered.value.length === 0) return NO_LABELS
+    return kept(
+      get.self<Readonly<Record<string, Text>>>(),
+      Object.fromEntries(offered.value.map((one) => [one.key, one.label])),
+    )
+  }),
+)
+
+/**
+ * What names `task`: the label of my agent when it is one the session was offered, found by its
+ * key, otherwise the label Claude gave it.
+ */
+export const taskNameOf = (
+  task: Pick<SessionTask, "kind" | "detail" | "label">,
+  labels: Readonly<Record<string, Text>>,
+): Text => {
+  const mine =
+    task.kind === "agent" && task.detail !== null && Object.hasOwn(labels, task.detail)
+      ? labels[task.detail]
+      : undefined
+  return mine ?? { literal: task.label }
+}
 
 /**
  * The calls of the session `id` that started a task it knows: they stand alone in every density,

@@ -162,7 +162,7 @@ export const makeFakeDaive = (): FakeDaive => {
 }
 
 /** The host a page needs from the app, doing nothing: its components draw nothing. */
-const quietHost: AppHost = {
+export const quietHost: AppHost = {
   ActionsMenu: () => null,
   NextStepButton: () => null,
   TargetChip: () => null,
