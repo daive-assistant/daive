@@ -116,6 +116,11 @@ export const ComponentsMessages = defineMessages("components", {
     diffEmpty: "No difference.",
     diffFolded: (p: { n: number }, f: Formatters) =>
       f.plural(p.n, { one: `${p.n} unchanged line`, other: `${p.n} unchanged lines` }),
+    /** The `+` of a line of a diff one can comment. */
+    diffComment: (p: { line: number }) => `Comment on line ${p.line}`,
+    diffLinesShown: (p: { shown: number; total: number }, f: Formatters) =>
+      `${f.number(p.shown)} of ${f.number(p.total)} lines shown`,
+    diffShowAll: "Show all",
     diffStats: (p: { added: number; removed: number }, f: Formatters) =>
       `${f.plural(p.added, { one: `${p.added} line added`, other: `${p.added} lines added` })}, ${p.removed} removed`,
     paletteTitle: "Command palette",

@@ -188,3 +188,58 @@ export const splitRows = (lines: ReadonlyArray<DiffLine>): ReadonlyArray<SplitRo
   }
   return rows
 }
+
+/** The side of a line a note is on: `new` (the file now) or `old` (a removed line). */
+export type DiffSide = "old" | "new"
+
+/**
+ * Where a line of a diff is, as a note names it: a removed line by its old number, any other by its
+ * new one; `null` when the diff has no numbers.
+ */
+export const diffLineAt = (
+  line: DiffLine,
+): { readonly side: DiffSide; readonly line: number } | null => {
+  if (line.kind === "removed")
+    return line.oldLine === null ? null : { side: "old", line: line.oldLine }
+  return line.newLine === null ? null : { side: "new", line: line.newLine }
+}
+
+/** The key of a line in a diff's `below`: `new:12`, `old:10`; `null` without numbers. */
+export const diffLineKey = (line: DiffLine): string | null => {
+  const at = diffLineAt(line)
+  return at === null ? null : `${at.side}:${at.line}`
+}
+
+/** How many lines the hunks hold. */
+export const diffLineCount = (hunks: ReadonlyArray<DiffHunk>): number =>
+  hunks.reduce((total, hunk) => total + hunk.lines.length, 0)
+
+/**
+ * The first `max` lines of the hunks, and as many more as reach the last line whose key `keep`
+ * holds (a note drawn under it is never cut away). The hunks as they are when they hold no more.
+ */
+export const cutHunks = (
+  hunks: ReadonlyArray<DiffHunk>,
+  max: number,
+  keep: ReadonlySet<string> = new Set(),
+): ReadonlyArray<DiffHunk> => {
+  let last = -1
+  let index = 0
+  for (const hunk of hunks) {
+    for (const line of hunk.lines) {
+      const key = diffLineKey(line)
+      if (key !== null && keep.has(key)) last = index
+      index++
+    }
+  }
+  const limit = Math.max(max, last + 1)
+  if (index <= limit) return hunks
+  const cut: Array<DiffHunk> = []
+  let left = limit
+  for (const hunk of hunks) {
+    if (left <= 0) break
+    cut.push(hunk.lines.length <= left ? hunk : { ...hunk, lines: hunk.lines.slice(0, left) })
+    left -= hunk.lines.length
+  }
+  return cut
+}
