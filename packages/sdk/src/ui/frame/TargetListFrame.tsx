@@ -311,6 +311,10 @@ export interface ActivityBadgeViewProps {
   readonly tone: Tone
   /** "2 sessions", "Waiting for my answer". */
   readonly label: string
+  /** What it says, as an icon in the tone, in place of the dot. */
+  readonly icon?: LucideIcon | undefined
+  /** A longer sentence, shown on hover (why a run is held). */
+  readonly title?: string | undefined
   readonly onClick?: (() => void) | undefined
   readonly className?: string | undefined
 }
@@ -319,20 +323,31 @@ export interface ActivityBadgeViewProps {
  * What Daive does on a row's target: drawn by the core in each row's activity slot,
  * never by a plugin. A dot and its words. The look only: the SDK's `ActivityBadge` gives it its data.
  */
-export const ActivityBadgeView = ({ tone, label, onClick, className }: ActivityBadgeViewProps) => {
+export const ActivityBadgeView = ({
+  tone,
+  label,
+  icon: Icon,
+  title,
+  onClick,
+  className,
+}: ActivityBadgeViewProps) => {
   const body = (
     <>
-      <span aria-hidden className="relative inline-flex size-1.5 shrink-0">
-        {tone === "working" ? (
-          <span
-            className={cx(
-              "absolute inset-0 rounded-full opacity-60 motion-safe:animate-ping",
-              TONE_DOT_BG[tone],
-            )}
-          />
-        ) : null}
-        <span className={cx("relative size-1.5 rounded-full", TONE_DOT_BG[tone])} />
-      </span>
+      {Icon !== undefined ? (
+        <Icon aria-hidden className={cx("size-3 shrink-0", TONE_DOT_TEXT[tone])} />
+      ) : (
+        <span aria-hidden className="relative inline-flex size-1.5 shrink-0">
+          {tone === "working" ? (
+            <span
+              className={cx(
+                "absolute inset-0 rounded-full opacity-60 motion-safe:animate-ping",
+                TONE_DOT_BG[tone],
+              )}
+            />
+          ) : null}
+          <span className={cx("relative size-1.5 rounded-full", TONE_DOT_BG[tone])} />
+        </span>
+      )}
       <span className="truncate">{label}</span>
     </>
   )
@@ -341,10 +356,13 @@ export const ActivityBadgeView = ({ tone, label, onClick, className }: ActivityB
     className,
   )
   return onClick === undefined ? (
-    <span className={look}>{body}</span>
+    <span className={look} title={title}>
+      {body}
+    </span>
   ) : (
     <button
       type="button"
+      title={title}
       onClick={onClick}
       className={cx(look, "hover:text-primary hover:ring-strong", focusRing)}
     >
