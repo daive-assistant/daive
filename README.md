@@ -38,18 +38,18 @@ Daive is opened through the link its command prints at start (its address follow
 
 ## A project of my own
 
-The packages are on npm, in an early version: what they offer may change from one release to the next. Ask for it by its tag, `alpha`. A project is a folder and a git repository of its own:
+The packages are on npm, in an early version: what they offer may change from one release to the next. A project is a folder and a git repository of its own:
 
 ```bash
 mkdir my-project && cd my-project && git init && pnpm init
 ```
 
 ```bash
-pnpm add @daive/core@alpha @daive/plugin-agents@alpha @daive/plugin-gitlab@alpha @daive/plugin-scripts@alpha
+pnpm add @daive/core @daive/plugin-agents @daive/plugin-gitlab @daive/plugin-scripts
 ```
 
 ```bash
-pnpm add --save-dev @daive/sandbox@alpha
+pnpm add --save-dev @daive/sandbox
 ```
 
 Then write a `daive.config.ts` that lists the plugins (the one of [`examples/team`](examples/team/daive.config.ts) is a start) and a `.gitignore` with `node_modules/`, `.daive/`, `.daive-dev.json` and `.daive-sandbox.json`: Daive refuses to start while git would commit its state.

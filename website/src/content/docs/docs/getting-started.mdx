@@ -6,7 +6,7 @@ description: How to install daive in a project of yours, and how to try it from 
 import { Steps } from "@astrojs/starlight/components"
 
 You need macOS or Linux (Windows is not supported), Node 22.18 or later and pnpm. daive is on npm in
-an early version, under the tag `alpha`: what it offers may change from one release to the next.
+an early version: what it offers may change from one release to the next.
 
 ## A project of your own
 
@@ -19,8 +19,8 @@ A project is a folder of yours, in a git repository of its own.
    ```sh
    mkdir my-project && cd my-project
    git init && pnpm init
-   pnpm add @daive/core@alpha @daive/plugin-agents@alpha @daive/plugin-gitlab@alpha @daive/plugin-scripts@alpha
-   pnpm add --save-dev @daive/sandbox@alpha
+   pnpm add @daive/core @daive/plugin-agents @daive/plugin-gitlab @daive/plugin-scripts
+   pnpm add --save-dev @daive/sandbox
    ```
 
 2. Add a [`daive.config.ts`](/daive/docs/concepts/projects/) that lists the plugins.
