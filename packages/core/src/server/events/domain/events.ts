@@ -33,6 +33,10 @@ export const dayOf = (at: number): string =>
 /** The day of a file's name, or `null` for a file that is not a day's. */
 export const dayOfFile = (name: string): string | null => FILE.exec(name)?.[1] ?? null
 
+/** The first moment of the day `day` (`yyyymmdd`, UTC), the name of a day's file. */
+export const startOfFileDay = (day: string): number =>
+  Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8)))
+
 /** The first day still kept at `now`: the files before it go. */
 export const firstKeptDay = (now: number): string => dayOf(now - EVENT_LIMITS.keptDays * DAY_MS)
 

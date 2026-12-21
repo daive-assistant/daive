@@ -48,6 +48,7 @@ import {
   nextEventAt,
   refusalOf,
   scrubValue,
+  startOfFileDay,
   withEvent,
 } from "../domain/events.ts"
 import { EventKinds } from "./EventKinds.ts"
@@ -119,6 +120,17 @@ export class Events extends Context.Service<
      * is not kept, or never was.
      */
     readonly get: (id: string) => Effect.Effect<DaiveEvent | undefined>
+    /**
+     * Every event named one of `names` dispatched from `from` on, oldest first, read from the
+     * files of the days kept (the memory holds only the newest `HELD_MAX`): a line of another
+     * name is passed over before it is decoded. `keptFrom`: where the days kept on this machine
+     * start (the first moment of the oldest day's file, now when there is none), later than
+     * `from` when fewer days are kept than asked.
+     */
+    readonly since: (
+      from: number,
+      names: ReadonlyArray<string>,
+    ) => Effect.Effect<{ readonly events: ReadonlyArray<DaiveEvent>; readonly keptFrom: number }>
   }
 >()("@daive/core/server/events/Events") {
   static readonly layer = Layer.effect(
@@ -278,7 +290,37 @@ export class Events extends Context.Service<
           }),
         )
 
-      return Events.of({ dispatch, view, watch, follow, get })
+      const since = Effect.fn("events.Events.since")(function* (
+        from: number,
+        names: ReadonlyArray<string>,
+      ) {
+        const now = yield* Clock.currentTimeMillis
+        const all = yield* days
+        const oldest = all[0]
+        const keptFrom = oldest === undefined ? now : startOfFileDay(oldest)
+        const wanted = new Set(names)
+        // The name as a line writes it: a line that has none of them is not decoded.
+        const marks = names.map((name) => `"name":${JSON.stringify(name)}`)
+        const found: Array<DaiveEvent> = []
+        if (wanted.size === 0) return { events: found, keptFrom }
+        const first = dayOf(from)
+        for (const day of all) {
+          if (day < first) continue
+          const bytes = yield* Effect.orElseSucceed(fs.readFile(fileOf(day)), () => undefined)
+          if (bytes === undefined) continue
+          for (const line of decoder.decode(bytes).split("\n")) {
+            if (!marks.some((mark) => line.includes(mark))) continue
+            const event = decodeLine(line)
+            if (event._tag === "None") continue
+            const one = event.value
+            if (wanted.has(one.name) && one.at >= from && isKept(one, now)) found.push(one)
+          }
+        }
+        found.sort((a, b) => a.at - b.at)
+        return { events: found, keptFrom }
+      })
+
+      return Events.of({ dispatch, view, watch, follow, get, since })
     }),
   )
 }

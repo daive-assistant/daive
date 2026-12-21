@@ -1,6 +1,8 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
+import { LaunchRefused } from "../launch/Launch.ts"
 import { Refused } from "../values/Refused.ts"
+import { Backtest } from "./Backtest.ts"
 import { DryRuns } from "./DryRuns.ts"
 import { AutomationsView, Rule, RuleSpec } from "./Rule.ts"
 
@@ -77,5 +79,21 @@ export class TriggerRpcs extends RpcGroup.make(
   Rpc.make("DryRunRule", {
     payload: { owner: Schema.String, rule: Schema.String },
     error: Refused,
+  }),
+  /**
+   * What the rule `spec`, as I write it, would have done on the events kept of the last
+   * `BACKTEST_DAYS` days ("Last 7 days"): nothing is launched, nothing is saved.
+   */
+  Rpc.make("ListBacktest", { payload: { spec: RuleSpec }, success: Backtest, error: Refused }),
+  /**
+   * A dry run of the rule `rule` of `owner` on the event `event`, kept still ("Dry run on this"):
+   * launched as mine (`LaunchedBy.Rule.released`), never as one of its own; no firing is kept.
+   * Refused with why (the rule or the event gone, its kind that cannot run dry, a plan that needs
+   * me).
+   */
+  Rpc.make("DryRunOn", {
+    payload: { owner: Schema.String, rule: Schema.String, event: Schema.String },
+    success: Schema.Struct({ run: Schema.String }),
+    error: LaunchRefused,
   }),
 ) {}

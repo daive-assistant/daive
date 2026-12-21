@@ -14,6 +14,7 @@ import {
   RuleSpec,
   ruleKeyOf,
   ruleMatches,
+  wouldMatch,
 } from "./Rule.ts"
 import { TriggerRpcs } from "./TriggerRpcs.ts"
 
@@ -104,6 +105,13 @@ describe("ruleMatches", () => {
     // A run's own event is news: only the write read back from the service is not.
     assert.isTrue(ruleMatches(rule(), event({ scope: { run: "r1", root: "r1" } })))
   })
+
+  it("would match, as a rule I write, whether it is enabled and whenever it was saved", () => {
+    assert.isTrue(wouldMatch(rule({ enabled: false, since: 500 }), event({ at: 100 })))
+    assert.isFalse(wouldMatch(rule(), event({ scope: { byDaive: true } })))
+    assert.isFalse(wouldMatch(rule(), event({ scope: { shadow: true } })))
+    assert.isFalse(wouldMatch(rule({ where: { pipeline: "success" } }), event()))
+  })
 })
 
 describe("rules and firings", () => {
@@ -163,6 +171,8 @@ describe("rules and firings", () => {
         "ListDryRuns",
         "SeenDryRuns",
         "DryRunRule",
+        "ListBacktest",
+        "DryRunOn",
       ],
     )
   })

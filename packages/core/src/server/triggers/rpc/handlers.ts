@@ -24,6 +24,10 @@ export const TriggerHandlers = TriggerRpcs.toLayer(
       ListDryRuns: ({ owner, rule }) => engine.dryRuns(owner, rule),
       SeenDryRuns: ({ owner, rule, upTo }) => rules.seen(owner, rule, upTo),
       DryRunRule: ({ owner, rule }) => engine.dryRunAgain(owner, rule),
+      // What a rule I write would have done: read, nothing launched.
+      ListBacktest: ({ spec }) => engine.backtest(spec),
+      DryRunOn: ({ owner, rule, event }) =>
+        engine.dryRunOn(owner, rule, event).pipe(Effect.map((run) => ({ run: run.id }))),
     })
   }),
 )
