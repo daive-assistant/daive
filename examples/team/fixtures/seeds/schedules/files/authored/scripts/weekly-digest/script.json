@@ -1,0 +1,31 @@
+{
+  "$schema": "../.types/script.schema.json",
+  "version": 1,
+  "title": "Weekly digest",
+  "description": "Sums up what the team shipped over a period, for me to read.",
+  "inputs": [
+    {
+      "name": "since",
+      "type": "string",
+      "label": {
+        "literal": "Since"
+      },
+      "help": {
+        "literal": "How far back to look: 7 days."
+      },
+      "required": false
+    }
+  ],
+  "outputs": [
+    {
+      "name": "digest",
+      "type": "text",
+      "label": {
+        "literal": "Digest"
+      },
+      "description": "What the team shipped since then."
+    }
+  ],
+  "bindings": [],
+  "effects": "read"
+}

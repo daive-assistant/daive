@@ -52,6 +52,7 @@ import {
 import {
   AUTHORED_SEED_FILE,
   GREET_CLI,
+  KEPT_FILE,
   VISITORS_FILE,
 } from "../fixtures/project/plugins/greeter/src/sandbox/index.ts"
 import { AUTHORED_FILE } from "../fixtures/project/plugins/greeter/src/server/index.ts"
@@ -353,6 +354,7 @@ describe("the sandbox", () => {
           cues.map((cue) => [cue.id, cue.takesArgs]),
           [
             ["greeter/visitor", true],
+            ["greeter/keep", true],
             ["greeter/broken", false],
             ["core/clock", true],
           ],
@@ -382,6 +384,28 @@ describe("the sandbox", () => {
           (failed.message as { readonly key?: string }).key,
           "core.sandbox.cueFailed",
         )
+      }).pipe(Effect.provide(sandbox()), Effect.scoped)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("gives a cue the folders of its plugin, the very paths its seed was given", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      yield* Effect.gen(function* () {
+        const client = yield* sandboxClient
+        const { home } = yield* client.ListSandboxInfo()
+        yield* client.Happen({ cue: "greeter/keep", args: { text: "pulled" } })
+        const authored = join(home, AUTHORED_FOLDER, "greeter")
+        assert.strictEqual(yield* fs.readFileString(join(authored, KEPT_FILE)), "authored:pulled")
+        // Beside what its seed wrote there.
+        assert.include(yield* fs.readDirectory(authored), AUTHORED_SEED_FILE)
+        assert.strictEqual(
+          yield* fs.readFileString(join(home, "data", "greeter", KEPT_FILE)),
+          "data:pulled",
+        )
+        // A cue that takes its arguments alone keeps working.
+        yield* client.Happen({ cue: "visitor", args: { name: "Grace" } })
+        assert.deepStrictEqual(yield* visitorsOf(home), ["Grace"])
       }).pipe(Effect.provide(sandbox()), Effect.scoped)
     }).pipe(Effect.provide(NodeServices.layer)),
   )

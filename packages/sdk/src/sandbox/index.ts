@@ -273,7 +273,25 @@ export interface Cue<A = unknown> {
    * for all): the Devtools show it first on them.
    */
   readonly routes?: ReadonlyArray<string>
-  readonly run: (args: A) => Effect.Effect<void, unknown, SandboxEnv>
+  /**
+   * What it does. `cue` is given second: where its plugin keeps its files. A cue that needs
+   * neither takes `args` alone.
+   */
+  readonly run: (args: A, cue: CueContext) => Effect.Effect<void, unknown, SandboxEnv>
+}
+
+/**
+ * The folders of the plugin a cue belongs to, the very paths `SeedContext` gives its seed: what a
+ * cue that imitates a colleague's `git pull` writes in (a file the person writes with the plugin).
+ */
+export interface CueContext {
+  /**
+   * The plugin's folder for what the person writes with it (`PluginContext.authoredDirectory`),
+   * under the sandbox's home. Not created: the cue makes it when it writes there.
+   */
+  readonly authoredDirectory: string
+  /** The plugin's own data folder (`PluginContext.dataDirectory`). */
+  readonly dataDirectory: string
 }
 
 /** `cue`, checked. */

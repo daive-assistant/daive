@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "scripts": {
+    "review-and-tell": {
+      "digest": "394f05b8c0d51c5d557cd364ed1bfbc9719d89852ad2dfda343b9f2652358634",
+      "files": [
+        {
+          "path": "script.json",
+          "hash": "768ac4921b35e2b7f052c4b60149fca92fd8a9b01511042f7dcc9581b4a1f6c7"
+        },
+        {
+          "path": "script.ts",
+          "hash": "0b43bf1d9bdeb9f6afb6a91803e6c75ca0f6a1bda3708dbfd92c6d8828515fa5"
+        }
+      ],
+      "at": 1796288400000
+    },
+    "summarize": {
+      "digest": "ae5416139c45778c43d7d42b1c71544a58ff6c8352efb971de202a2de9af0f97",
+      "files": [
+        {
+          "path": "script.json",
+          "hash": "cf2ccfd8bccf0b5a038320a31a024b4a3277a78d17b8424f783bc726dddd38c7"
+        },
+        {
+          "path": "script.ts",
+          "hash": "6686584e6a80d3337b333b4bacfa290e0ae18a79f30a0d69506ae4af299ff4e0"
+        }
+      ],
+      "at": 1796288400000
+    },
+    "list-targets": {
+      "digest": "c86bc9f33391ab802ad8965da6d39aa69f3d86b2560758f066c8f7e3b3070ad7",
+      "files": [
+        {
+          "path": "script.json",
+          "hash": "98b0c7722b98b370a6d2496143a69e6dbb8fe219be91b3374c149f667da05318"
+        },
+        {
+          "path": "script.ts",
+          "hash": "8980639d1b1a137af0ca1c92dfd59384733de86560bcdbf6f01dfe6f9f8d39e6"
+        }
+      ],
+      "at": 1796288400000
+    },
+    "ready-for-review": {
+      "digest": "22651e3c2c5bfa6da13fca70d7b623c1919f9f0a9f95d31c283a4b2763efd1f7",
+      "files": [
+        {
+          "path": "script.json",
+          "hash": "0a895c630c6e19706988979a82965302437b1c5fc15ff1961cff45cc140d243a"
+        },
+        {
+          "path": "script.ts",
+          "hash": "a1f5d0088a4eda23cfc5576a42380cef46c25b259983c5e8d55969073f6a5876"
+        }
+      ],
+      "at": 1796288400000
+    }
+  }
+}

@@ -1,0 +1,14 @@
+# What a schedule of the team may name that `ready` does not hold: the script « Weekly digest »,
+# whose folder was never approved here (its runs wait for me when started alone), and the agent
+# « Tidy the changelog », which works on a workspace with no target. Both are copied from `files/`
+# into the home before any service reads its folders, under `authored/scripts/` and
+# `authored/agents/`; no cue writes them and nothing approves them.
+#
+# Scripts reads its folders, and so `approvals.json`, once the files are in place and before the
+# seed of `ready` writes its own: `files/data/scripts/approvals.json` is that file for the four
+# scripts of `ready` (what `plugins/scripts/src/sandbox` writes), so that they stay approved.
+# `plugins/scripts/test/schedulesSeed.test.ts` fails when it no longer matches them.
+#
+# Tried with `daive sandbox --seed schedules` in `examples/team`.
+version: 1
+base: ready
