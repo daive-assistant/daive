@@ -43,6 +43,13 @@ import {
   useState,
 } from "react"
 import { LaunchCard } from "../../../catalog/index.ts"
+import {
+  PlanBlocks,
+  PlanChanges,
+  ReviewsWebMessages,
+  sendPlanReviewAtom,
+  usePlanReview,
+} from "../../../reviews/index.ts"
 import { LaunchedRuns } from "../../../runs/index.ts"
 import {
   readOutsideAtom,
@@ -553,7 +560,14 @@ const QuestionCard = ({
   )
 }
 
-/** Claude proposes a plan (`ExitPlanMode`). */
+/** How long "Approve and drop N notes?" waits for a second press. */
+const DROP_WINDOW_MS = 6000
+
+/**
+ * Claude proposes a plan (`ExitPlanMode`). A note goes on a block of it; "Keep planning" with notes
+ * sends them all in the `Deny` (`SendPlanReview`), the reason box with them. Approving with notes
+ * asks first: they are dropped. On the next plan of the session, what changed since my notes.
+ */
 const PlanCard = ({
   request,
   state,
@@ -568,12 +582,42 @@ const PlanCard = ({
   readonly id: string
 }) => {
   const t = useT(SessionsWebMessages)
+  const tr = useT(ReviewsWebMessages)
+  const session = useContext(ConversationSession)
   const { pending, error, answer } = useAnswer(onAnswer)
   const [feedback, setFeedback] = useState("")
   const plan = planPartsOf(planTextOf(request.input))
+  const notes = usePlanReview(session, request.id)
+  const count = notes.review?.notes.length ?? 0
+  const sendPlan = useAtomSet(sendPlanReviewAtom, { mode: "promiseExit" })
+  const [sending, setSending] = useState(false)
+  const [planError, setPlanError] = useState<Text | null>(null)
+  const [dropAsked, setDropAsked] = useState(false)
+  useEffect(() => {
+    if (!dropAsked) return
+    const timer = setTimeout(() => setDropAsked(false), DROP_WINDOW_MS)
+    return () => clearTimeout(timer)
+  }, [dropAsked])
   const approve = async () => {
+    if (count > 0 && !dropAsked) {
+      setDropAsked(true)
+      return
+    }
     await answer("approve", new Allow())
     onApproved()
+  }
+  const keepPlanning = async () => {
+    if (count === 0) {
+      await answer("deny", new Deny({ reason: feedback.trim() }))
+      return
+    }
+    setSending(true)
+    const failure = failureTextOf(
+      await sendPlan({ payload: { session, request: request.id, reply: feedback.trim() } }),
+    )
+    setSending(false)
+    setPlanError(failure)
+    notes.refresh()
   }
   return (
     <Frame
@@ -583,12 +627,12 @@ const PlanCard = ({
       label={t("planTitle")}
       subtitle={plan.title === "" ? undefined : plan.title}
       meta={<Meta request={request} state={state} />}
-      error={error}
-      onPrimary={pending === null ? () => void approve() : null}
+      error={error ?? planError}
+      onPrimary={pending === null && !sending ? () => void approve() : null}
       actions={
         <>
           <Button
-            variant="success-solid"
+            variant={dropAsked ? "danger-solid" : "success-solid"}
             size="sm"
             icon={Check}
             shortcut="Mod+Enter"
@@ -596,37 +640,50 @@ const PlanCard = ({
             pending={pending === "approve"}
             onClick={() => void approve()}
           >
-            {t("approvePlan")}
+            {dropAsked ? tr("approveAndDrop", { count }) : t("approvePlan")}
           </Button>
           <form
             className="flex min-w-48 flex-1 items-start gap-2"
             onSubmit={(event) => {
               event.preventDefault()
-              void answer("deny", new Deny({ reason: feedback.trim() }))
+              void keepPlanning()
             }}
           >
             <ReasonField
               label={t("planFeedback")}
               value={feedback}
               onChange={setFeedback}
-              onSend={() => void answer("deny", new Deny({ reason: feedback.trim() }))}
+              onSend={() => void keepPlanning()}
             />
             <Button
               type="submit"
               size="sm"
               variant="secondary"
               icon={PencilLine}
-              pending={pending === "deny"}
+              pending={pending === "deny" || sending}
             >
-              {t("keepPlanning")}
+              {count === 0 ? t("keepPlanning") : tr("keepPlanningWith", { count })}
             </Button>
           </form>
         </>
       }
     >
       {state === "parked" ? <ParkedNote /> : null}
+      {notes.review?.previous == null ? null : (
+        <PlanChanges previous={notes.review.previous} body={plan.body} />
+      )}
       <div className="rounded-lg border border-subtle bg-surface px-3 py-2">
-        <Markdown source={plan.body} variant="conversation" fold={{ maxHeight: 480 }} />
+        {notes.review === null ? (
+          <Markdown source={plan.body} variant="conversation" fold={{ maxHeight: 480 }} />
+        ) : (
+          <PlanBlocks
+            session={session}
+            request={request.id}
+            body={plan.body}
+            review={notes.review}
+            onChanged={notes.refresh}
+          />
+        )}
       </div>
     </Frame>
   )

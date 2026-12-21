@@ -5,6 +5,7 @@ import { demo } from "./demo.ts"
 import { echo } from "./echo.ts"
 import { editAndTest } from "./editAndTest.ts"
 import { longTurn } from "./longTurn.ts"
+import { planTwice } from "./planTwice.ts"
 import { checkPiped, editAfterCheck, lintAfterEdit, subagentAfter } from "./receipts.ts"
 import { reviewLoop } from "./reviewLoop.ts"
 import { workUnderWay } from "./workUnderWay.ts"
@@ -16,6 +17,7 @@ export { demo } from "./demo.ts"
 export { echo, HANG_CUE } from "./echo.ts"
 export { editAndTest } from "./editAndTest.ts"
 export { longTurn } from "./longTurn.ts"
+export { FIRST_PLAN, planTwice, SECOND_PLAN } from "./planTwice.ts"
 export { checkPiped, editAfterCheck, lintAfterEdit, subagentAfter } from "./receipts.ts"
 export { reviewLoop } from "./reviewLoop.ts"
 export {
@@ -37,7 +39,8 @@ export { writing } from "./writing.ts"
  * `writing` writes a long answer, for the measures of the Devtools and the bench;
  * `edit-after-check`, `check-piped`, `lint-after-edit` and `subagent-after` show what a receipt says;
  * `work-under-way` runs tasks of every kind, in the background and in the foreground;
- * `review-loop` writes, then answers a review of three notes.
+ * `review-loop` writes, then answers a review of three notes; `plan-twice` proposes a plan, and
+ * another once kept planning.
  */
 export const CORE_CONVERSATIONS: ReadonlyArray<AnyConversation> = [
   echo,
@@ -53,4 +56,5 @@ export const CORE_CONVERSATIONS: ReadonlyArray<AnyConversation> = [
   subagentAfter,
   workUnderWay,
   reviewLoop,
+  planTwice,
 ]

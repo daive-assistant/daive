@@ -212,30 +212,8 @@ export const answersOf = (
   return answers
 }
 
-/** The plan of an `ExitPlanMode` call. */
-export const planTextOf = (input: unknown): string => {
-  const plan = recordOf(input).plan
-  return typeof plan === "string" ? plan : ""
-}
-
-/**
- * A plan as its card shows it: its first heading lifted to the card's header ("Plan" alone,
- * which the card already says, dropped), the rest as the body; a plan without one, whole.
- */
-export const planPartsOf = (plan: string): { readonly title: string; readonly body: string } => {
-  const lines = plan.split("\n")
-  const at = lines.findIndex((line) => line.trim() !== "")
-  const heading = at === -1 ? null : /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(lines[at] ?? "")
-  if (heading === null) return { title: "", body: plan }
-  const title = (heading[1] ?? "").trim()
-  return {
-    title: /^plan\s*:?$/i.test(title) ? "" : title.replace(/^plan\s*:\s*/i, ""),
-    body: lines
-      .slice(at + 1)
-      .join("\n")
-      .replace(/^\s*\n/, ""),
-  }
-}
+/** A plan's text and its parts, cut the same way on the server, where my notes on it are placed. */
+export { planPartsOf, planTextOf } from "@daive/sdk/contracts"
 
 /** The first request that waits for the person in `session`, the one a key answers. */
 export const firstWaiting = (session: Pick<Session, "pending">): PermissionRequest | null =>

@@ -2,8 +2,12 @@ import { sep } from "node:path"
 import {
   type Annotation,
   type CheckoutDiff,
+  Deny,
   linesOfText,
   numberNotes,
+  PLAN_REVIEW_LENGTH_LIMIT,
+  type PlanReview,
+  planTextOf,
   REVIEW_LENGTH_LIMIT,
   REVIEW_NOTES_LIMIT,
   Refused,
@@ -23,6 +27,16 @@ import { Clock, Context, Effect, FileSystem, Layer, Semaphore, Stream } from "ef
 import { HeldSessions } from "../../sessions/index.ts"
 import { GitReads, GitSnapshots } from "../../workspaces/index.ts"
 import { type FileRead, fromOf, isPlainRelative, placeOf, refusalOfNote } from "../domain/notes.ts"
+import {
+  blockRankOf,
+  blocksOfRequest,
+  placedOnPlan,
+  planNotesOf,
+  previousPlanOf,
+  waitingPlanOf,
+  withoutPlanNote,
+  withPlanNote,
+} from "../domain/plans.ts"
 import {
   nextRoundNumber,
   type ReviewFile,
@@ -78,6 +92,14 @@ export class Reviews extends Context.Service<
     readonly restore: (session: string, round: string) => Effect.Effect<void, Refused>
     /** Marks `tree`, what the page showed, as my last look at `session`'s changes. */
     readonly markSeen: (session: string, tree: string) => Effect.Effect<void, Refused>
+    /** My notes on the plan `request` waits on, placed on its blocks, and my last round on another. */
+    readonly readPlan: (session: string, request: string) => Effect.Effect<PlanReview, Refused>
+    /** Answers the plan `request` with `Deny`, its reason my notes and `reply`; never allows it. */
+    readonly sendPlan: (
+      session: string,
+      request: string,
+      reply: string,
+    ) => Effect.Effect<ReviewRound, Refused>
   }
 >()("@daive/core/server/reviews/Reviews") {
   static readonly layer = Layer.effect(
@@ -283,7 +305,9 @@ export class Reviews extends Context.Service<
         const changes = yield* changesOf(id, root, content, base)
         const reader = yield* readerOf(root)
         const draft = yield* placed(content.draft.notes, reader)
-        const rounds = yield* Effect.forEach(content.rounds.toReversed(), (round) =>
+        // A round on a plan is told on the plan's card, not in the Changes tab.
+        const onChanges = content.rounds.filter((round) => round.kind === "changes")
+        const rounds = yield* Effect.forEach(onChanges.toReversed(), (round) =>
           Effect.gen(function* () {
             const delivery = deliveryOf(round, session)
             const now: Record<
@@ -331,15 +355,128 @@ export class Reviews extends Context.Service<
         }
       })
 
+      /** The plan `request` of `session` while it waits; refused once it no longer does. */
+      const waitingPlan = (session: Session, request: string) => {
+        const plan = waitingPlanOf(session.pending, request)
+        return plan === null ? refused(ReviewsMessages.text("planGone")) : Effect.succeed(plan)
+      }
+
+      /** A note on a block of the plan that waits: no checkout needed, a session without one has plans. */
+      const savePlanNote = (id: string, session: Session, note: Annotation) =>
+        Effect.gen(function* () {
+          if (note.anchor._tag !== "Block") return
+          if (note.suggestion !== null) {
+            return yield* refused(ReviewsMessages.text("suggestionNewOnly"))
+          }
+          yield* waitingPlan(session, note.anchor.request)
+          const file = yield* store.fileOf(id)
+          const request = note.anchor.request
+          yield* lockOf(id).withPermits(1)(
+            Effect.gen(function* () {
+              const notes = planNotesOf(yield* file.read, request)
+              const isNew = !notes.some((one) => one.id === note.id)
+              if (isNew && notes.length >= REVIEW_NOTES_LIMIT) {
+                return yield* refused(
+                  ReviewsMessages.text("tooManyNotes", { count: notes.length + 1 }),
+                )
+              }
+              yield* file.update((content) => withPlanNote(content, note))
+            }),
+          )
+        })
+
+      const readPlan = Effect.fn("reviews.Reviews.readPlan")(function* (
+        id: string,
+        request: string,
+      ) {
+        const session = yield* held(id)
+        const content = yield* (yield* store.fileOf(id)).read
+        const plan = waitingPlanOf(session.pending, request)
+        return {
+          notes:
+            plan === null
+              ? []
+              : placedOnPlan(planNotesOf(content, request), blocksOfRequest(plan)).map(
+                  ({ note, place }) => ({ note, place }),
+                ),
+          previous: previousPlanOf(content, request),
+        } satisfies PlanReview
+      })
+
+      const sendPlan = Effect.fn("reviews.Reviews.sendPlan")(function* (
+        id: string,
+        request: string,
+        reply: string,
+      ) {
+        return yield* lockOf(id).withPermits(1)(
+          Effect.gen(function* () {
+            const session = yield* held(id)
+            const plan = yield* waitingPlan(session, request)
+            const file = yield* store.fileOf(id)
+            const content = yield* file.read
+            const notes = planNotesOf(content, request)
+            if (notes.length === 0) return yield* refused(ReviewsMessages.text("nothingToSend"))
+            if (notes.length > REVIEW_NOTES_LIMIT) {
+              return yield* refused(ReviewsMessages.text("tooManyNotes", { count: notes.length }))
+            }
+            // In the order of the plan's blocks; a note whose block is gone comes last.
+            const placed = placedOnPlan(notes, blocksOfRequest(plan))
+              .map((one, index) => ({ ...one, index }))
+              .toSorted((a, b) => blockRankOf(a.place) - blockRankOf(b.place) || a.index - b.index)
+              .map((one, index) => ({ n: index + 1, note: one.note, place: one.place }))
+            const roundId = roundIdOf(crypto.getRandomValues(new Uint8Array(10)))
+            const number = nextRoundNumber(content)
+            const summary = reply.trim()
+            const text = reviewMessageOf({
+              id: roundId,
+              round: number,
+              summary,
+              notes: placed,
+              kind: "plan",
+            })
+            if (text.length > PLAN_REVIEW_LENGTH_LIMIT) {
+              return yield* refused(ReviewsMessages.text("planTooLong", { length: text.length }))
+            }
+            // The answer first: refused, nothing is written and the notes stay on the plan.
+            yield* sessions.answer(id, request, new Deny({ reason: text }))
+            const at = yield* Clock.currentTimeMillis
+            const round = new ReviewRound({
+              id: roundId,
+              number,
+              kind: "plan",
+              summary,
+              notes: placed.map(
+                (one): ReviewNote => ({
+                  n: one.n,
+                  note: one.note,
+                  from: one.place._tag === "Gone" ? null : one.note.anchor,
+                  claim: null,
+                  settled: null,
+                }),
+              ),
+              sentAt: at,
+              deliveredAt: at,
+              answeredAt: null,
+              restoredAt: null,
+              tree: null,
+              plan: planTextOf(plan.input),
+            })
+            yield* file.update((before) => ({ ...withRound(before, round), plan: null }))
+            return round
+          }),
+        )
+      })
+
       const saveNote = Effect.fn("reviews.Reviews.saveNote")(function* (
         id: string,
         note: Annotation,
       ) {
         const session = yield* held(id)
+        if (note.anchor._tag === "Block") return yield* savePlanNote(id, session, note)
         const refusal = refusalOfNote(note)
         if (refusal !== null) return yield* refused(refusal)
         const root = yield* rootOf(session)
-        if (note.anchor._tag !== "Block" && !(yield* insideCheckout(root, note.anchor.path))) {
+        if (!(yield* insideCheckout(root, note.anchor.path))) {
           return yield* refused(ReviewsMessages.text("outsideFolder"))
         }
         const file = yield* store.fileOf(id)
@@ -597,7 +734,7 @@ export class Reviews extends Context.Service<
         markSeen,
         saveNote,
         removeNote: Effect.fn("reviews.Reviews.removeNote")(function* (id: string, note: string) {
-          yield* changeDraft(id, (content) => withoutNote(content, note))
+          yield* changeDraft(id, (content) => withoutPlanNote(withoutNote(content, note), note))
         }),
         saveSummary: Effect.fn("reviews.Reviews.saveSummary")(function* (id: string, text: string) {
           yield* changeDraft(id, (content) => ({
@@ -610,6 +747,8 @@ export class Reviews extends Context.Service<
         }),
         send,
         restore,
+        readPlan,
+        sendPlan,
       })
     }),
   )
