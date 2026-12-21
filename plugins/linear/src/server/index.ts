@@ -8,6 +8,7 @@ import { probe } from "./application/check.ts"
 import { makeFolders } from "./application/folders.ts"
 import { makeIssues } from "./application/issues.ts"
 import { registerKind } from "./application/kind.ts"
+import { registerOperations } from "./application/operations.ts"
 import { readConnection } from "./application/settings.ts"
 import { makePace, makeSync } from "./application/sync.ts"
 import { issueViewOf, makeFollowing, makeViews } from "./application/views.ts"
@@ -19,8 +20,8 @@ const refusedOf = (failed: WriteFailed) => new Refused({ message: failed.message
 /**
  * The plugin's parts, built once: the client of Linear's GraphQL API and the pace its limits set,
  * the connection and its "Test connection", my views and the Linear views they follow, the copy in
- * the store, the page of an issue, the issue kind of the catalog, the one door of the writes, and
- * the RPCs the page reads and writes through.
+ * the store, the page of an issue, the issue kind of the catalog and its five operations, the one
+ * door of the writes, and the RPCs the page reads and writes through.
  */
 const Live = Layer.unwrap(
   Effect.gen(function* () {
@@ -40,6 +41,7 @@ const Live = Layer.unwrap(
     const issues = yield* makeIssues({ graphql, connection, pace, sync, folders })
     const writer = yield* makeWriter({ graphql, connection, sync, readOnlyTeams })
     yield* registerKind({ sync, folders, issues, views, following })
+    yield* registerOperations({ sync, issues, writer, following })
     return LinearRpcs.toLayer(
       Effect.succeed({
         WatchLinear: () => sync.state,

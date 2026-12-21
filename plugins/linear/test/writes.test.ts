@@ -165,8 +165,11 @@ const madeOutsideOf = (source: Source): ReadonlyArray<string> => {
   return found
 }
 
-/** The write functions, by the module that makes them, with how many each makes: none until the operations. */
-const WRITERS: Readonly<Record<string, number>> = {}
+/**
+ * The write functions, by the module that makes them, with how many each makes: `post_comment`,
+ * `update_issue`, `create_issue`, each calling the writer once.
+ */
+const WRITERS: Readonly<Record<string, number>> = { "application/operations.ts": 3 }
 
 describe("the plugin's writes to Linear", () => {
   it("are judged on the code: no comment or sentence counts, every way of naming does", () => {
@@ -247,7 +250,7 @@ describe("the plugin's writes to Linear", () => {
     expect(occurrences(SOURCES, /\beffect:\s*"write"/, "code")).toEqual({
       "application/writes.ts": 1,
     })
-    expect(occurrences(SOURCES, /\bwriteFunction\s*\(/, "code")).toEqual(WRITERS)
+    expect(occurrences(SOURCES, /\bwriteFunction\s*(<[^>(]*>)?\s*\(/, "code")).toEqual(WRITERS)
     const helper = codeAt("application/writes.ts")
     expect(helper).toMatch(
       /preview: \(issue, input\) =>\s*Effect\.gen\(function\* \(\) \{\s*yield\* allowed\b/,

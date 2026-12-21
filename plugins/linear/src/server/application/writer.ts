@@ -3,9 +3,16 @@ import type { Text } from "@daive/sdk/contracts"
 import { type Connection, PluginSettings, type RemoteError, Store } from "@daive/sdk/server"
 import { Data, Effect, Schema, type Scope, Semaphore, Stream, SubscriptionRef } from "effect"
 import { LinearMessages as M } from "../../messages.ts"
-import { type ChangeResult, type IssueChange, type NewIssue, parseKey } from "../../shared/index.ts"
+import { type ChangeResult, type NewIssue, parseKey } from "../../shared/index.ts"
 import type { GraphQLClient, LinearConnection } from "../adapters/graphql.ts"
-import { appliedOf, type LinearWrite, movedOf, requestOf, writesOf } from "../domain/writes.ts"
+import {
+  appliedOf,
+  type LinearWrite,
+  movedOf,
+  requestOf,
+  type WriteChange,
+  writesOf,
+} from "../domain/writes.ts"
 import { readSettings } from "./settings.ts"
 import { type Sync, teamsOfRows } from "./sync.ts"
 
@@ -33,8 +40,11 @@ export class WriteFailed extends Data.TaggedError("WriteFailed")<{
 }> {}
 
 export interface Writer {
-  /** One change, through the gate: never fails, its end is its result. */
-  readonly apply: (change: IssueChange) => Effect.Effect<ChangeResult>
+  /**
+   * One change, through the gate: never fails, its end is its result. Mine (`IssueChange`), or
+   * Claude's, which may replace the description too.
+   */
+  readonly apply: (change: WriteChange) => Effect.Effect<ChangeResult>
   /** A comment on the issue `id`, its text as it is given. */
   readonly comment: (input: {
     readonly id: string
@@ -220,7 +230,7 @@ export const makeWriter = (input: {
           ),
         )
 
-    const applyLocked = (change: IssueChange) =>
+    const applyLocked = (change: WriteChange) =>
       Effect.gen(function* () {
         const held = yield* sync.byId(change.id)
         const c = yield* gate(held?.team.key ?? "")
@@ -250,7 +260,7 @@ export const makeWriter = (input: {
         ),
       )
 
-    const apply = Effect.fn("linear.Writer.apply")(function* (change: IssueChange) {
+    const apply = Effect.fn("linear.Writer.apply")(function* (change: WriteChange) {
       const ended = yield* locked(change.id, applyLocked(change))
       if (ended.outcome === "done" || ended.outcome === "unknown") yield* readAgain
       return ended

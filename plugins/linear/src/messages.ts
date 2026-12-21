@@ -258,6 +258,7 @@ export const LinearMessages = defineMessages("linear", {
       p.now === ""
         ? "Changed in Linear meanwhile: now without labels"
         : `Changed in Linear meanwhile: now ${p.now}`,
+    "write.moved.description": "Changed in Linear meanwhile: the description was edited",
     "write.unknown": "Not known: Linear did not answer",
     "write.limited": "Linear asks to slow down. Nothing was sent.",
     "write.failed": "Linear refused the change.",
@@ -323,6 +324,39 @@ export const LinearMessages = defineMessages("linear", {
     "list.newIssue": "New issue",
     "palette.newIssue": "New Linear issue",
     cancel: "Cancel",
+
+    "operation.read": "Read an issue",
+    "operation.read.output": "Issue",
+    "operation.search": "Search issues",
+    "operation.search.filter": "Filter",
+    "operation.search.limit": "At most",
+    "operation.search.issues": "Issues",
+    "operation.search.total": "Matching",
+    "operation.search.tooMany": (p: { max: number }, f: Formatters) =>
+      `Ask for ${f.number(p.max)} issues at most.`,
+    "operation.search.invalid": "The filter cannot be read.",
+    "operation.comment": "Comment on an issue",
+    "operation.comment.body": "Comment",
+    "operation.comment.allow": "Comment",
+    "operation.update": "Update an issue",
+    "operation.update.addLabels": "Labels to add",
+    "operation.update.removeLabels": "Labels to remove",
+    "operation.update.allow": "Update",
+    "operation.update.nothing": "Nothing to change.",
+    "operation.update.htmlBlock":
+      "The new description adds a line inside an HTML block. Nothing was sent.",
+    "operation.update.unknownState": (p: { value: string; team: string }) =>
+      `Linear has no state ${p.value} in ${p.team}.`,
+    "operation.update.unknownAssignee": (p: { value: string; team: string }) =>
+      `${p.value} is not a member of ${p.team}.`,
+    "operation.update.unknownPriority": (p: { value: string }) => `${p.value} is not a priority.`,
+    "operation.update.unknownLabel": (p: { value: string; team: string }) =>
+      `Linear has no label ${p.value} in ${p.team}.`,
+    "operation.create": "Create an issue",
+    "operation.create.issue": "Issue",
+    "operation.create.allow": "Create",
+    "operation.moved": (p: { key: string }) =>
+      `${p.key} changed in Linear meanwhile. Nothing was sent.`,
 
     "cue.many": "Linear gets 1,200 issues more, half in each team.",
     "cue.rateLimited":

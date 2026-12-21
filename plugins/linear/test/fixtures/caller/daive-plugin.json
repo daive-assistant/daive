@@ -1,0 +1,7 @@
+{
+  "id": "caller",
+  "name": "Caller",
+  "description": "A test plugin that calls a function of another plugin, asking me or approved beforehand, and says what came back.",
+  "category": "work",
+  "actionKinds": ["caller"]
+}

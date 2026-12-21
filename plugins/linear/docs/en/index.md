@@ -107,6 +107,10 @@ Every write goes through one door, one issue at a time. Before sending, Daive re
 
 What Daive may send is a closed list: `issueUpdate` (state, assignee, priority, labels, description), `commentCreate`, `issueCreate` (team, title, description, parent) and `attachmentLinkURL`. Nothing deletes, archives or moves an issue to another team. My text leaves as I wrote it; Claude's is made inert first: no `@mention`, and no address of someone's profile left a link.
 
+## For Claude and for scripts
+
+Claude, in a session, can read an issue (`read_issue`), search the copy (`search_issues`), comment (`post_comment`), change an issue (`update_issue`) and create one (`create_issue`). The code I write calls the last four through `daive:linear`, and reads the copy itself through its `store`. Each write asks me first on a card of exactly what leaves, unless a script I approved declares it, and holds to the rules above. See [Operations and functions](functions.md).
+
 ## Linear's limits
 
 Linear allows a key 2,500 requests and 3,000,000 points an hour. Every query of the plugin costs less than 8,000 points; a page of 50 whole issues, about 5,700. When less than a fifth of the hour is left, the plugin stops reading until Linear's hour starts again, and the list says when: "Linear asks to slow down. Reading again at 14:40." The comments of an open page wait too, and say so.
