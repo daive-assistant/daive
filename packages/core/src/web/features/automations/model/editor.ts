@@ -4,14 +4,12 @@
 
 import {
   aloneSightOf,
-  bindingFor,
   DEFAULT_LATE,
   type EventKind,
-  effectiveBindings,
-  type InputSpec,
-  isTextType,
   type Launchable,
+  launchableOf,
   type OnSchedule,
+  offeredLaunchables,
   RULE_ID_PATTERN,
   type Rule,
   type RuleMode,
@@ -21,11 +19,8 @@ import {
   type RuleView,
   type Subject,
   seenOf,
-  subjectKey,
   type Text,
-  targetFills,
   type Value,
-  WORKSPACE_KIND,
   whenIssue,
 } from "@daive/sdk/contracts"
 import { AutomationsWebMessages } from "../messages.ts"
@@ -322,133 +317,20 @@ export const watchesUntargeted = (entities: ReadonlyArray<string | null>): boole
 
 // ——— The action ———
 
-/** The kind of target a launch of the rule is on, for an event on `entity` (none: a workspace). */
-const targetKindOf = (entity: string | null): string => entity ?? WORKSPACE_KIND
-
-/** Whether `launchable` plugs onto the target of an event on `entity` (none: a workspace). */
-const plugsOnto = (launchable: Launchable, entity: string | null): boolean => {
-  const kind = targetKindOf(entity)
-  return effectiveBindings(launchable.bindings).some(
-    (binding) => binding.kind === kind || binding.kind === "*",
-  )
-}
-
-/**
- * The actions it may launch: those that plug onto the target of each of its events (the event's
- * entity, or a workspace for an event on none). Every action while no event is picked. Pure.
- */
-export const offeredLaunchables = (
-  launchables: ReadonlyArray<Launchable>,
-  entities: ReadonlyArray<string | null>,
-): ReadonlyArray<Launchable> =>
-  launchables.filter((launchable) => entities.every((entity) => plugsOnto(launchable, entity)))
-
-/** The action `subject` names in the catalog, if it is there. Pure. */
-export const launchableOf = (
-  launchables: ReadonlyArray<Launchable>,
-  subject: Subject,
-): Launchable | undefined => {
-  const key = subjectKey(subject)
-  return launchables.find((one) => subjectKey(one.subject) === key)
-}
-
-/** The action picked: its fixed inputs that it no longer declares dropped. Pure. */
-export const withSubject = (
-  editing: Editing,
-  subject: Subject,
-  launchable: Launchable | undefined,
-): Editing => ({
-  ...editing,
-  subject,
-  inputs:
-    launchable === undefined
-      ? {}
-      : Object.fromEntries(
-          Object.entries(editing.inputs).filter(([name]) =>
-            launchable.inputs.some((input) => input.name === name),
-          ),
-        ),
-})
-
-// ——— Inputs ———
-
-/** A value an input can be fixed to here: a text, a number, yes or no, a choice. */
-export type FixedControl =
-  | { readonly _tag: "Text"; readonly multiline: boolean }
-  | { readonly _tag: "Number" }
-  | { readonly _tag: "Boolean" }
-  | { readonly _tag: "Choice"; readonly choices: ReadonlyArray<string> }
-
-/** The control that fixes `input`, or `null` for one only a launch can fill (a list, a file). */
-export const fixedControlOf = (input: InputSpec): FixedControl | null => {
-  const type = input.type
-  if (isTextType(type)) {
-    return {
-      _tag: "Text",
-      multiline: input.multiline === true || type === "text" || type === "markdown",
-    }
-  }
-  if (type === "date") return { _tag: "Text", multiline: false }
-  if (type === "number") return { _tag: "Number" }
-  if (type === "boolean") return { _tag: "Boolean" }
-  if (typeof type === "object" && "choice" in type) return { _tag: "Choice", choices: type.choice }
-  return null
-}
-
-/** The value an input starts with once I fix it: its default when it fits, else an empty one. */
-export const startValueOf = (input: InputSpec, control: FixedControl): Value => {
-  const fallback = input.default
-  switch (control._tag) {
-    case "Text":
-      return typeof fallback === "string" ? fallback : ""
-    case "Number":
-      return typeof fallback === "number" ? fallback : 0
-    case "Boolean":
-      return typeof fallback === "boolean" ? fallback : true
-    case "Choice":
-      return typeof fallback === "string" && control.choices.includes(fallback)
-        ? fallback
-        : (control.choices[0] ?? "")
-  }
-}
-
-/** The input `name` fixed to `value`. Pure. */
-export const withInput = (editing: Editing, name: string, value: Value): Editing => ({
-  ...editing,
-  inputs: { ...editing.inputs, [name]: value },
-})
-
-/** The input `name` no longer fixed: it comes from the target or its default again. Pure. */
-export const withoutInput = (editing: Editing, name: string): Editing => ({
-  ...editing,
-  inputs: Object.fromEntries(Object.entries(editing.inputs).filter(([one]) => one !== name)),
-})
-
-/**
- * Where an input's value comes from at a firing, when I do not fix it: the target (the action's
- * binding names a source for it, or it takes the target itself), its default, or nothing it
- * declares (the launch then fills it as the dialog would, or the firing waits for me).
- */
-export type InputOrigin = "fixed" | "target" | "default" | "open"
-
-/** Where `input` takes its value at a firing of a rule whose events happen to `entities`. Pure. */
-export const inputOriginOf = (
-  input: InputSpec,
-  launchable: Launchable,
-  entities: ReadonlyArray<string | null>,
-  inputs: Readonly<Record<string, Value>>,
-): InputOrigin => {
-  if (input.name in inputs) return "fixed"
-  const fromTarget =
-    entities.length > 0 &&
-    entities.every((entity) => {
-      const kind = targetKindOf(entity)
-      const binding = bindingFor(launchable, kind)
-      return binding?.inputs?.[input.name] !== undefined || targetFills(kind, input)
-    })
-  if (fromTarget) return "target"
-  return input.default === undefined ? "open" : "default"
-}
+// What the action field picks and fixes is shared with the plugins that pick an action
+// (`ActionField` of `@daive/sdk/web`); the editor holds it in its own `Editing`, which has its shape.
+export {
+  type FixedControl,
+  fixedControlOf,
+  type InputOrigin,
+  inputOriginOf,
+  launchableOf,
+  offeredLaunchables,
+  startValueOf,
+  withInput,
+  withoutInput,
+  withSubject,
+} from "@daive/sdk/contracts"
 
 // ——— Issues ———
 

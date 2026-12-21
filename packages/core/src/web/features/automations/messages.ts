@@ -196,31 +196,6 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "events.since":
       "It only fires on what happens once it is saved: nothing that already happened launches it.",
 
-    "action.label": "Action",
-    "action.help": "Only the actions that can be launched on what its events happen to.",
-    "action.helpNoEvent": "Pick its events first: the actions offered depend on them.",
-    "action.pick": "Pick an action",
-    "action.loading": "Loading the actions",
-    "action.failed": "I could not read the actions Daive knows.",
-    "action.noneOffered": "No action can be launched on what these events happen to.",
-    "action.goneReason": "This action is not known to Daive now",
-    "action.notOfferedReason": "This action cannot be launched on what these events happen to",
-    "action.hasIssues":
-      "This action has problems to fix: until they are, each launch waits for my go-ahead.",
-
-    "inputs.title": "Inputs",
-    "inputs.help":
-      "Each comes from the target or its default, as in the launch dialog, unless I fix its value here.",
-    "inputs.none": "This action takes no input.",
-    "inputs.fixed": "Fixed here",
-    "inputs.fromTarget": "From the target",
-    "inputs.fromDefault": "Its default",
-    "inputs.open": "Given at launch, or the launch waits for me",
-    "inputs.notFixable": "Given at launch",
-    "inputs.fix": (p: { input: string }) => `Fix the value of ${p.input}`,
-    "inputs.fixLabel": "Fixed",
-    "inputs.valueOf": (p: { input: string }) => `Value of ${p.input}`,
-
     "where.label": "Workspace",
     "where.hint":
       "Without one, such an event waits for my go-ahead, unless it happens in a run: then it runs in that run's workspace.",

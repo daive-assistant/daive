@@ -48,6 +48,7 @@ import { WorkspacesMessages } from "./workspaces/messages.ts"
 import { WorkspaceRpcs } from "./workspaces/WorkspaceRpcs.ts"
 
 export * from "./actions/Action.ts"
+export * from "./actions/actionInputs.ts"
 export * from "./actions/bindings.ts"
 export * from "./actions/DrawnOutput.ts"
 export * from "./actions/issues.ts"
