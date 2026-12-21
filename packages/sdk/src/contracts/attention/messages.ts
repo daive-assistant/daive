@@ -26,6 +26,9 @@ export const AttentionMessages = defineMessages("core.attention", {
     /** Claude answered a review I sent: how many of its open notes have lines that moved. */
     "why.reviewAnswered": (p: { changed: number; open: number }, f: Formatters) =>
       `Claude answered my review: ${p.changed} of ${f.plural(p.open, { one: `${p.open} note`, other: `${p.open} notes` })} changed`,
+    /** Two of my sessions change the same lines in two worktrees. */
+    "why.collision": "The longer they go on, the bigger the merge.",
+    "why.collisionTold": "I told both, and it is still there.",
     /** A result ready whose receipt flags it: what Daive saw, after what it says. */
     "why.sessionFinishedStale": "Its answer is ready · edited after the last check",
     "why.sessionFinishedFailed": "Its answer is ready · a check failed",
@@ -34,6 +37,10 @@ export const AttentionMessages = defineMessages("core.attention", {
     /** A run: its action, and the targets it was launched on. */
     "title.run": (p: { action: string; targets: string }) =>
       p.targets === "" ? p.action : `${p.action} on ${p.targets}`,
+    "title.collision": "Same lines in two worktrees",
+    /** The two sessions of a collision, and where: its first file, and how many more clash. */
+    "context.collision": (p: { a: string; b: string; path: string; more: number }, f: Formatters) =>
+      `${p.a} ⇄ ${p.b} · ${p.path}${p.more > 0 ? ` (+${f.plural(p.more, { one: `${p.more} file`, other: `${p.more} files` })})` : ""}`,
     /** Where a session works: its workspace, and its branch when it has a worktree. */
     "context.where": (p: { workspace: string; branch: string }) =>
       p.branch === "" ? p.workspace : `${p.workspace} · ${p.branch}`,

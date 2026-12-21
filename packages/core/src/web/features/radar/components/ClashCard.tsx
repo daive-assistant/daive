@@ -637,11 +637,15 @@ export const ClashCard = ({
   session,
   openFile,
   takeFocus = false,
+  onClose,
 }: {
   readonly id: string
-  readonly session: string
+  /** The session whose side is `own`: the first side's lead when none is given (the desk's). */
+  readonly session?: string | undefined
   readonly openFile?: ((open: SideOpen) => void) | undefined
   readonly takeFocus?: boolean | undefined
+  /** Closes the card where it is not in a popover: the desk's line. */
+  readonly onClose?: (() => void) | undefined
 }) => {
   const t = useT(RadarWebMessages)
   const collision = useAtomValue(collisionAtom(id))
@@ -657,16 +661,22 @@ export const ClashCard = ({
       ) : collision === null ? (
         <div className="flex items-center justify-between gap-3 px-4 py-3">
           <p className="text-body text-primary">{t("gone")}</p>
-          <PopoverClose asChild>
-            <Button size="sm" variant="secondary">
+          {onClose === undefined ? (
+            <PopoverClose asChild>
+              <Button size="sm" variant="secondary">
+                {t("close")}
+              </Button>
+            </PopoverClose>
+          ) : (
+            <Button size="sm" variant="secondary" onClick={onClose}>
               {t("close")}
             </Button>
-          </PopoverClose>
+          )}
         </div>
       ) : (
         <CardBody
           collision={collision}
-          session={session}
+          session={session ?? collision.a.sessions[0] ?? ""}
           openFile={openFile}
           takeFocus={takeFocus}
         />

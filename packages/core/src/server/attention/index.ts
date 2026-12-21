@@ -18,6 +18,7 @@ export {
 export {
   type AnsweredReviewInput,
   type AttentionInputsValue,
+  collisionLineId,
   type DoneOf,
   doneOf,
   type Fact,
