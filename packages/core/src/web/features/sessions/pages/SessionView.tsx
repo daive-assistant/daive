@@ -45,12 +45,16 @@ import { sessionTabRoute } from "../model/sessionsModel.ts"
 import {
   availableSidesOf,
   fileSidesOf,
+  firstSideWidthOf,
   OPEN_SIDES_KEY,
   OVERVIEW_SIDE,
   openSideOf,
   parseOpenSides,
   runOfSide,
   runSideOf,
+  SIDE_MAX,
+  SIDE_MIN,
+  sidePaneOf,
   sidesOf,
   splitsFor,
   taskOfSide,
@@ -84,9 +88,6 @@ const FLASH_MS = 1200
 /** Whether `turn` holds the entry `seq`. */
 const holdsSeq = (turn: Turn, seq: number) =>
   turn.message?.seq === seq || turn.answer.some((item) => item.seq === seq)
-
-/** The side's first width, px: the same for every side, the person's own is kept. */
-const SIDE_WIDTH = 580
 
 /**
  * Below this width of the page's split, px, an open side covers the conversation, which stays
@@ -154,6 +155,11 @@ export const SessionView = ({
   const targetSide = targetSides.find((one) => one.id === sideId) ?? null
   const splitOpen =
     overview || sideTask !== null || sideRun !== null || side !== null || targetSide !== null
+  // A plugin's side has a width of its own, kept for it alone, the first one its `width` of the
+  // split; the core's sides share theirs.
+  const split = useRef<HTMLDivElement | null>(null)
+  const sidePane = sidePaneOf(side?.value.id ?? null)
+  const sideWidth = firstSideWidthOf(side?.value.width, split.current?.clientWidth ?? null)
   // Where the focus was when a side opened: it goes back there when the side closes.
   const focusBefore = useRef<HTMLElement | null>(null)
   const splitNow = useRef(splitOpen)
@@ -510,7 +516,7 @@ export const SessionView = ({
                 {t("dryRunSession")}
               </Banner>
             ) : null}
-            <div className="relative flex min-h-0 flex-1 bg-raised">
+            <div ref={split} className="relative flex min-h-0 flex-1 bg-raised">
               {/* Always split: the conversation is never remounted when a side comes or goes. */}
               <SplitPane
                 id="session.side"
@@ -519,11 +525,11 @@ export const SessionView = ({
                 panes={[
                   { id: "main", min: 400, default: "fill", children: beside },
                   {
-                    id: "side",
+                    id: sidePane,
                     ...(sideTitle === undefined ? {} : { label: sideTitle }),
-                    min: 360,
-                    max: 1200,
-                    default: SIDE_WIDTH,
+                    min: SIDE_MIN,
+                    max: SIDE_MAX,
+                    default: sideWidth,
                     collapsed: splitOpen ? undefined : 0,
                     children: overview ? (
                       <OverviewSide

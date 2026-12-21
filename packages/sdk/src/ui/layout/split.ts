@@ -36,6 +36,16 @@ export const initialSizes = (
   return sizes
 }
 
+/**
+ * The sizes of the fixed panes now, and those kept of panes not shown: a pane that comes into the
+ * split (a pane whose id changed: one width per thing it shows) takes the size kept for its id, else
+ * its default. The other kept sizes stay, for when their pane comes back.
+ */
+export const sizesOf = (
+  panes: ReadonlyArray<PaneRule>,
+  sizes: Readonly<Record<string, number>>,
+): Readonly<Record<string, number>> => ({ ...sizes, ...initialSizes(panes, sizes) })
+
 const clamp = (value: number, min: number, max: number | undefined) =>
   Math.max(min, Math.min(max ?? Number.POSITIVE_INFINITY, value))
 

@@ -6,6 +6,7 @@ import {
   initialSizes,
   type PaneRule,
   resizePane,
+  sizesOf,
 } from "./split.ts"
 
 const PANES: ReadonlyArray<PaneRule> = [
@@ -80,5 +81,26 @@ describe("split", () => {
     ]
     expect(fittedSizes(panes, { a: 300, b: 300 }, { b: 0 }, 600)).toEqual({ a: 200, b: 0 })
     expect(fittedSizes(panes, { a: 300, b: 300 }, {}, 800)).toEqual({ a: 300, b: 100 })
+  })
+})
+
+describe("sizesOf", () => {
+  it("gives a pane that comes in the size kept for its id, else its default, and keeps the others", () => {
+    const one: ReadonlyArray<PaneRule> = [
+      { id: "main", min: 400, default: "fill" },
+      { id: "side:a", min: 360, max: 1200, default: 580 },
+    ]
+    const two: ReadonlyArray<PaneRule> = [
+      { id: "main", min: 400, default: "fill" },
+      { id: "side:b", min: 360, max: 1200, default: 700 },
+    ]
+    expect(sizesOf(one, {})).toEqual({ "side:a": 580 })
+    const kept = { "side:a": 640 }
+    expect(sizesOf(two, kept)).toEqual({ "side:a": 640, "side:b": 700 })
+    expect(sizesOf(one, { "side:a": 640, "side:b": 900 })).toEqual({
+      "side:a": 640,
+      "side:b": 900,
+    })
+    expect(sizesOf(one, { "side:a": 9_000 })).toEqual({ "side:a": 1200 })
   })
 })
