@@ -209,6 +209,33 @@ export const LinearMessages = defineMessages("linear", {
     "issue.folder.found": (p: { name: string }) => p.name,
     "issue.folder.pick": "Chosen when it starts",
     "issue.folder.none": "No folder is open in Daive.",
+    "issue.folder.rule": (p: { filter: string }) => `from “${p.filter}”`,
+    "issue.folder.change": "Change",
+    "issue.folder.changeTitle": (p: { key: string }) => `Where ${p.key} starts`,
+    "issue.folder.folder": "Folder",
+    "issue.folder.once": "Only this time",
+    "issue.folder.project": (p: { project: string }) => `Always for project ${p.project}`,
+    "issue.folder.team": (p: { team: string }) => `Always for team ${p.team}`,
+    "issue.folder.noOrigin": "This folder has no origin: it cannot be a rule's.",
+    "issue.folder.saved": (p: { filter: string }) => `Issues of “${p.filter}” start there now`,
+    "issue.startsFrom": (p: { key: string; state: string; branch: string }) =>
+      `Blocked by ${p.key}${p.state === "" ? "" : ` (${p.state})`}. Starts from ${p.branch}, the branch ${p.key} works on.`,
+    "issue.startsFromDefault": (p: { key: string; state: string }) =>
+      `Blocked by ${p.key}${p.state === "" ? "" : ` (${p.state})`}. Starts from the default branch: ${p.key} has no branch here.`,
+    "start.label": "Start",
+    "start.stillBefore": (p: { key: string; state: string }) =>
+      `${p.key} is still ${p.state} in Linear`,
+    "start.move": (p: { state: string }) => `Move to ${p.state}`,
+    "start.moved": (p: { key: string; state: string }) => `${p.key} moved to ${p.state}`,
+    "folder.nowhere": (p: { repository: string }) =>
+      `This issue goes to ${p.repository}, which is not open in Daive.`,
+    "folder.refused.filter": "A folder rule needs a filter that reads.",
+    "folder.refused.repository": "A folder rule names a repository: a host and a path.",
+    "folder.refused.write": (p: { file: string }) =>
+      `${p.file} cannot be written. Fix it in the repository.`,
+    "field.baseBranch": "Base branch",
+    "field.comments": "Comments",
+    "hint.baseBranch": "The branch of the open issue that blocks it, else the default branch.",
     "issue.cycle": (p: { number: number }) => `Cycle ${p.number}`,
     "issue.nobody": "Unassigned",
     "issue.openInLinear": "Open in Linear",
@@ -238,7 +265,10 @@ export const LinearMessages = defineMessages("linear", {
     "write.tooMany": (p: { max: number }, f: Formatters) =>
       `Change ${f.number(p.max)} issues at most at once.`,
     "write.done": (p: { count: number }, f: Formatters) =>
-      f.plural(p.count, { one: "Changed in Linear", other: `${f.number(p.count)} issues changed in Linear` }),
+      f.plural(p.count, {
+        one: "Changed in Linear",
+        other: `${f.number(p.count)} issues changed in Linear`,
+      }),
     "write.partly": (p: { done: number; all: number }, f: Formatters) =>
       `${f.number(p.done)} of ${f.number(p.all)} issues changed in Linear`,
     "write.none": "Nothing changed in Linear",
@@ -247,11 +277,17 @@ export const LinearMessages = defineMessages("linear", {
     "write.undoFailed": "Not undone: Linear changed meanwhile",
 
     "picker.state": (p: { count: number }, f: Formatters) =>
-      f.plural(p.count, { one: "Change the state", other: `Change the state of ${f.number(p.count)} issues` }),
+      f.plural(p.count, {
+        one: "Change the state",
+        other: `Change the state of ${f.number(p.count)} issues`,
+      }),
     "picker.assignee": (p: { count: number }, f: Formatters) =>
       f.plural(p.count, { one: "Assign", other: `Assign ${f.number(p.count)} issues` }),
     "picker.priority": (p: { count: number }, f: Formatters) =>
-      f.plural(p.count, { one: "Set the priority", other: `Set the priority of ${f.number(p.count)} issues` }),
+      f.plural(p.count, {
+        one: "Set the priority",
+        other: `Set the priority of ${f.number(p.count)} issues`,
+      }),
     "picker.labels": "Labels",
     "picker.search": "Type to search",
     "picker.loading": "Reading what the team offers",
@@ -286,7 +322,7 @@ export const LinearMessages = defineMessages("linear", {
     "shortcut.newIssue": "New issue",
     "list.newIssue": "New issue",
     "palette.newIssue": "New Linear issue",
-    "cancel": "Cancel",
+    cancel: "Cancel",
 
     "cue.many": "Linear gets 1,200 issues more, half in each team.",
     "cue.rateLimited":

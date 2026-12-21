@@ -15,7 +15,14 @@ export const WRITE_MUTATIONS = {
   issueUpdate: {
     query:
       "mutation issueUpdate($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }",
-    fields: ["stateId", "assigneeId", "priority", "addedLabelIds", "removedLabelIds", "description"],
+    fields: [
+      "stateId",
+      "assigneeId",
+      "priority",
+      "addedLabelIds",
+      "removedLabelIds",
+      "description",
+    ],
   },
   commentCreate: {
     query:
@@ -175,7 +182,8 @@ export const writesOf = (change: IssueChange, now: Issue): ReadonlyArray<LinearW
 }
 
 /** Whether `now` says what the change sets: read again after a write Linear did not answer. */
-export const appliedOf = (change: IssueChange, now: Issue): boolean => writesOf(change, now).length === 0
+export const appliedOf = (change: IssueChange, now: Issue): boolean =>
+  writesOf(change, now).length === 0
 
 /** Whether a change sets anything at all. */
 export const setsSomething = (change: IssueChange): boolean => {

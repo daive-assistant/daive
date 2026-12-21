@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import type { Issue, IssueState } from "../../shared/index.ts"
-import { changeOf, doneChanges, inverseOf } from "./changes.ts"
+import { changeOf, doneChanges, inverseOf, startChangeOf } from "./changes.ts"
 
 const TODO: IssueState = { id: "eng-todo", name: "Todo", type: "unstarted" }
 const PROGRESS: IssueState = { id: "eng-progress", name: "In Progress", type: "started" }
@@ -60,5 +60,20 @@ describe("the changes of my gestures", () => {
         ],
       ),
     ).toEqual([b])
+  })
+})
+
+describe("the change a start makes", () => {
+  it("sends what I had in front of me, and me only when nobody has it", () => {
+    expect(startChangeOf(issue, { to: PROGRESS, assignMe: true }, "user-ada")).toEqual({
+      id: "i-41",
+      expect: { state: "eng-todo", assignee: null },
+      set: { state: "eng-progress", assignee: "user-ada" },
+    })
+    expect(startChangeOf(issue, { to: PROGRESS, assignMe: false }, "user-ada")).toEqual({
+      id: "i-41",
+      expect: { state: "eng-todo" },
+      set: { state: "eng-progress" },
+    })
   })
 })

@@ -157,7 +157,10 @@ export const NewIssueDialog = ({
                 id={ids.id}
                 value={team}
                 onChange={setTeam}
-                options={teams.map((one) => ({ value: one.key, label: `${one.key} · ${one.name}` }))}
+                options={teams.map((one) => ({
+                  value: one.key,
+                  label: `${one.key} · ${one.name}`,
+                }))}
               />
             )}
           </Field>

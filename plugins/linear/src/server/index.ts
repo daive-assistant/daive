@@ -1,10 +1,11 @@
-import { defineServerPlugin, makeConnection } from "@daive/sdk/server"
 import { Refused } from "@daive/sdk/contracts"
+import { defineServerPlugin, makeConnection } from "@daive/sdk/server"
 import { Effect, Layer, SubscriptionRef } from "effect"
 import { LinearMessages as M } from "../messages.ts"
 import { CHANGES_AT_MOST, LinearPlugin, LinearRpcs } from "../shared/index.ts"
 import { makeGraphQL } from "./adapters/graphql.ts"
 import { probe } from "./application/check.ts"
+import { makeFolders } from "./application/folders.ts"
 import { makeIssues } from "./application/issues.ts"
 import { registerKind } from "./application/kind.ts"
 import { readConnection } from "./application/settings.ts"
@@ -35,9 +36,10 @@ const Live = Layer.unwrap(
     const following = yield* makeFollowing({ graphql, connection, pace, views })
     const readOnlyTeams = yield* SubscriptionRef.make<ReadonlyArray<string>>([])
     const sync = yield* makeSync({ graphql, connection, pace, views, following, readOnlyTeams })
-    const issues = yield* makeIssues({ graphql, connection, pace, sync })
+    const folders = yield* makeFolders({ sync, following })
+    const issues = yield* makeIssues({ graphql, connection, pace, sync, folders })
     const writer = yield* makeWriter({ graphql, connection, sync, readOnlyTeams })
-    yield* registerKind({ sync, views, following })
+    yield* registerKind({ sync, folders, issues, views, following })
     return LinearRpcs.toLayer(
       Effect.succeed({
         WatchLinear: () => sync.state,
@@ -61,6 +63,7 @@ const Live = Layer.unwrap(
             })
           }),
         AddIssueComment: (input) => Effect.mapError(writer.comment(input), refusedOf),
+        SaveFolderRule: (input) => folders.save(input),
         CreateIssue: (input) =>
           writer.create(input).pipe(
             Effect.map(({ key }) => ({ key })),

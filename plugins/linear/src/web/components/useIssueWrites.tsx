@@ -107,7 +107,11 @@ export const useIssueWrites = () => {
 
   /** Sends `changes` of `issues` now, unless writing refuses them first. */
   const apply = useCallback(
-    (issues: ReadonlyArray<Issue>, changes: ReadonlyArray<IssueChange>, said: (count: number) => Text) => {
+    (
+      issues: ReadonlyArray<Issue>,
+      changes: ReadonlyArray<IssueChange>,
+      said: (count: number) => Text,
+    ) => {
       const refused = refusalOf(issues)
       if (refused !== null) {
         tellRefused(refused)

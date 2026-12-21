@@ -1,4 +1,4 @@
-import type { ChangeResult, Issue, IssueChange, IssueState } from "../../shared/index.ts"
+import type { ChangeResult, Issue, IssueChange, IssueState, StartMove } from "../../shared/index.ts"
 
 /**
  * The changes my gestures make (`s`, `i`, `p`, the labels), and the one that undoes them: pure.
@@ -100,5 +100,14 @@ export const inverseOf = (change: IssueChange): IssueChange => {
 export const doneChanges = (
   changes: ReadonlyArray<IssueChange>,
   results: ReadonlyArray<ChangeResult>,
-): ReadonlyArray<IssueChange> =>
-  changes.filter((change, at) => results[at]?.outcome === "done")
+): ReadonlyArray<IssueChange> => changes.filter((change, at) => results[at]?.outcome === "done")
+
+/** The change a start makes: its state, as I had it, to the start state; me when nobody has it. */
+export const startChangeOf = (issue: Issue, move: StartMove, me: string | null): IssueChange => {
+  const assign = move.assignMe && me !== null
+  return {
+    id: issue.id,
+    expect: { state: issue.state.id, ...(assign ? { assignee: null } : {}) },
+    set: { state: move.to.id, ...(assign ? { assignee: me } : {}) },
+  }
+}
