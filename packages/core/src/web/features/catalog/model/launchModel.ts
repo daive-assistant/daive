@@ -25,6 +25,7 @@ import {
   type QueueView,
   type ReadRequest,
   type ReadState,
+  type RunStart,
   rankOf,
   ranksFor,
   readKeyOf,
@@ -94,6 +95,16 @@ export const choicesOf = (
   prefill === undefined
     ? NO_CHOICES
     : { inputs: prefill.inputs ?? {}, workspace: prefill.workspace ?? null }
+
+/**
+ * How "Launch" leaves the queue: the start the caller opened the dialog with (`LaunchPrefill.start`,
+ * "Not before 14:00"), else in its turn (`undefined`: the request carries none). A start the person
+ * asks for ("Start now") is `how`, and wins.
+ */
+export const startOfLaunch = (
+  how: RunStart | undefined,
+  prefilled: RunStart | undefined,
+): RunStart | undefined => how ?? prefilled
 
 /** The reads the plan asks for that nobody started yet. */
 export const readsToStart = (
@@ -365,6 +376,20 @@ export type QueueStart =
   | { readonly _tag: "After"; readonly run: string; readonly folder: string | null }
   | { readonly _tag: "Around"; readonly at: number; readonly position: number }
   | { readonly _tag: "InLine"; readonly position: number }
+  | { readonly _tag: "NotBefore"; readonly at: number }
+
+/**
+ * When a ready launch would start: at the time the dialog was opened with (`NotBefore`, from
+ * `LaunchPrefill.start`, once it is still ahead), else as the queue sees it (`queued`).
+ */
+export const queueStartWith = (
+  prefilled: RunStart | undefined,
+  queued: QueueStart | null,
+  now: number,
+): QueueStart | null =>
+  prefilled?._tag === "NotBefore" && prefilled.at > now
+    ? { _tag: "NotBefore", at: prefilled.at }
+    : queued
 
 /** The id of the run a launch dialog imagines in the queue. */
 const IMAGINED = "launch-dialog:new"

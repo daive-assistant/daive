@@ -40,11 +40,13 @@ import {
   picksWorkspace,
   placementOf,
   queueStartOf,
+  queueStartWith,
   readinessOf,
   readsToStart,
   routeAfterLaunch,
   sessionNamePlaceholder,
   shownNeeds,
+  startOfLaunch,
   typedInputsOf,
   valuesOf,
   workspaceOptions,
@@ -135,6 +137,26 @@ describe("launchModel", () => {
       workspace: null,
     })
     expect(choicesOf({})).toEqual(NO_CHOICES)
+  })
+
+  it("leaves the queue as the dialog was opened to, unless I ask to start now", () => {
+    const notBefore = { _tag: "NotBefore", at: 5_000 } as const
+    expect(startOfLaunch(undefined, undefined)).toBeUndefined()
+    expect(startOfLaunch(undefined, notBefore)).toEqual(notBefore)
+    expect(startOfLaunch({ _tag: "Now", over: false }, notBefore)).toEqual({
+      _tag: "Now",
+      over: false,
+    })
+    expect(queueStartWith(notBefore, { _tag: "Now" }, 1_000)).toEqual({
+      _tag: "NotBefore",
+      at: 5_000,
+    })
+    expect(queueStartWith(notBefore, { _tag: "Now" }, 6_000)).toEqual({ _tag: "Now" })
+    expect(queueStartWith(undefined, null, 1_000)).toBeNull()
+    expect(queueStartWith({ _tag: "InTurn" }, { _tag: "InLine", position: 2 }, 1_000)).toEqual({
+      _tag: "InLine",
+      position: 2,
+    })
   })
 
   it("starts each read once", () => {

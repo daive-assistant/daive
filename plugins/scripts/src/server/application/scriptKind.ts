@@ -310,8 +310,16 @@ export const makeScriptKind = Effect.gen(function* () {
     plural: ScriptMessages.text("kindPlural"),
     editorOf: (def) =>
       testIdOf(def.name) === null ? scriptEditorRoute(def.name) : tests.editorOf(def.name),
-    definitions: checkedScripts(scripts, catalog).pipe(
-      Stream.map((all) => all.map(actionDefOfScript)),
+    // Following the approvals too: a script's folder approved, or changed, says it at once.
+    definitions: checkedScripts(scripts, catalog, approvals.changes).pipe(
+      Stream.mapEffect((all) =>
+        Effect.forEach(all, (script) =>
+          Effect.map(approvals.isApprovedAs(script.name, script.digest), (approved) => {
+            const def = actionDefOfScript(script)
+            return approved ? def : { ...def, waitsAlone: ScriptMessages.text("guard.waitsAlone") }
+          }),
+        ),
+      ),
     ),
     unlisted: tests.unlisted,
     // Its writes through Daive go by the core's doors, which hold them; its own code is not held.

@@ -546,6 +546,101 @@ describe("what a save approves", () => {
   )
 })
 
+describe("what holds a run started alone", () => {
+  /** The launchable of the script `name`, once the catalog says something of it that `when` accepts. */
+  const launchableWhen = (
+    ctx: Ctx,
+    name: string,
+    when: (one: CatalogSnapshot["launchables"][number]) => boolean,
+  ) =>
+    first(ctx.client.WatchCatalog(), (it: CatalogSnapshot) =>
+      it.launchables.some((one) => subjectKey(one.subject) === `script:${name}` && when(one)),
+    ).pipe(
+      Effect.map(
+        (it) =>
+          it.launchables.find((one) => subjectKey(one.subject) === `script:${name}`) as NonNullable<
+            CatalogSnapshot["launchables"][number]
+          >,
+      ),
+    )
+
+  const waits = (ctx: Ctx, name: string) =>
+    launchableWhen(ctx, name, (one) => one.waitsAlone !== undefined)
+  const free = (ctx: Ctx, name: string) =>
+    launchableWhen(ctx, name, (one) => one.waitsAlone === undefined)
+
+  /** A script as a pull leaves it: its folder is there, and I never approved it here. */
+  const pull = (ctx: Ctx, name: string, code: string) => {
+    const dir = join(ctx.home, "authored", "scripts", name)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, "script.json"), JSON.stringify({ ...FILE }))
+    writeFileSync(join(dir, "script.ts"), code)
+  }
+
+  it.live("says it on a script never approved here, until I save it in its editor", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        pull(ctx, "pulled", marking("p"))
+        const listed = yield* waits(ctx, "pulled")
+        assert.strictEqual(keyOf(listed.waitsAlone ?? null), "scripts.guard.waitsAlone")
+
+        // The editor reads it, and saves it as it is: the folder is approved as saved.
+        const source = yield* ctx.scripts.ListScriptSource({ name: "pulled" })
+        const resaved = yield* ctx.scripts.SaveScript({
+          previous: "pulled",
+          name: "pulled",
+          file: source.file,
+          code: source.code,
+          base: source.digest,
+          force: false,
+        })
+        assert.strictEqual(approvals(ctx).pulled?.digest, resaved.digest)
+        const saved = yield* free(ctx, "pulled")
+        assert.isUndefined(saved.waitsAlone)
+        assert.strictEqual(saved.digest, resaved.digest)
+      }),
+    ),
+  )
+
+  it.live("says it again when an approved folder changes on disk", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        yield* save(ctx, "watched", marking("v1"))
+        yield* free(ctx, "watched")
+        writeFileSync(join(ctx.home, "authored", "scripts", "watched", "script.ts"), marking("v2"))
+        const changed = yield* waits(ctx, "watched")
+        assert.strictEqual(keyOf(changed.waitsAlone ?? null), "scripts.guard.waitsAlone")
+      }),
+    ),
+  )
+
+  it.live("loses it when I launch the script myself", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        pull(ctx, "mine", marking("m"))
+        yield* waits(ctx, "mine")
+        yield* succeeded(ctx, yield* launchAsMe(ctx, "mine"))
+        yield* free(ctx, "mine")
+        assert.isDefined(approvals(ctx).mine)
+      }),
+    ),
+  )
+
+  it.live("loses it when I say yes on the card of a run it started", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        pull(ctx, "carded", marking("c"))
+        yield* waits(ctx, "carded")
+        yield* ruleFor(ctx, "carded")
+        const id = yield* fire(ctx, "carded")
+        yield* answer(ctx, id, yield* cardOf(ctx, id), true)
+        yield* succeeded(ctx, id)
+        yield* free(ctx, "carded")
+      }),
+    ),
+  )
+})
+
 describe("a rule that fires alone", () => {
   it.live(
     "starts a script as I approved it; a changed one waits for my yes, and my no ends it",

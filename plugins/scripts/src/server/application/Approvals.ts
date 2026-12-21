@@ -1,6 +1,6 @@
 import { Refused } from "@daive/sdk/contracts"
 import { PluginFiles, Sessions } from "@daive/sdk/server"
-import { Clock, Context, Effect, Layer } from "effect"
+import { Clock, Context, Effect, Layer, type Stream, SubscriptionRef } from "effect"
 import { ScriptMessages } from "../../messages.ts"
 import { approvalOfFolder, type FileFingerprint } from "../../shared/folderDigest.ts"
 import {
@@ -26,6 +26,9 @@ import { digestOfFingerprints, sha256 } from "./folderFiles.ts"
  * the editor): what it writes then, I have not seen. `approve` refuses, whichever gesture of mine
  * asked, and says why.
  *
+ * What reads an approval beside a run (the catalog's `waitsAlone`) follows `changes`: it tells at
+ * once, and again after each approval, since this service is the file's one writer.
+ *
  * A file a newer Daive wrote is never overwritten: nothing is then approved, and nothing is
  * recorded, so that a rule alone asks me each time.
  */
@@ -37,6 +40,16 @@ export class Approvals extends Context.Service<
       name: string,
       fingerprints: ReadonlyArray<FileFingerprint>,
     ) => Effect.Effect<boolean>
+    /**
+     * Whether the script `name` is approved as the folder of digest `digest` (`Scripts`'s own: that of
+     * its fingerprints).
+     */
+    readonly isApprovedAs: (name: string, digest: string) => Effect.Effect<boolean>
+    /**
+     * Tells at once, then after each approval: the approvals changed, read them again. The value is
+     * a count, and says nothing else.
+     */
+    readonly changes: Stream.Stream<number>
     /** What changed in the folder of `name`, read as `fingerprints`, since I approved it. */
     readonly changeOf: (
       name: string,
@@ -70,7 +83,18 @@ export class Approvals extends Context.Service<
         ),
       )
 
+      const revision = yield* SubscriptionRef.make(0)
+
       return Approvals.of({
+        changes: SubscriptionRef.changes(revision),
+        isApprovedAs: Effect.fn("scripts.Approvals.isApprovedAs")(function* (
+          name: string,
+          digest: string,
+        ) {
+          const held = yield* opened
+          if (held === null) return false
+          return isApproved(yield* held.read, name, digest)
+        }),
         isApproved: Effect.fn("scripts.Approvals.isApproved")(function* (
           name: string,
           fingerprints: ReadonlyArray<FileFingerprint>,
@@ -99,6 +123,7 @@ export class Approvals extends Context.Service<
           const at = yield* Clock.currentTimeMillis
           const approval = approvalOfFolder(fingerprints, at, sha256)
           yield* held.update((current) => withApproval(current, name, approval))
+          yield* SubscriptionRef.update(revision, (count) => count + 1)
         }),
       })
     }),

@@ -45,6 +45,7 @@ export const CatalogWebMessages = defineMessages("web.catalog", {
     "queue.startsNow": "Starts now",
     "queue.startsAround": (p: { at: number; position: number }, f: Formatters) =>
       `Starts around ${f.time(p.at)}, ${ordinalOf(p.position)} in line`,
+    "queue.notBefore": (p: { at: number }, f: Formatters) => `Not before ${f.dateTime(p.at)}`,
     "queue.inLine": (p: { position: number }) =>
       `Waits in Up next, ${ordinalOf(p.position)} in line`,
     "queue.after": (p: { action: string; target: string }) =>

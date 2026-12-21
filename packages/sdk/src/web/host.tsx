@@ -6,17 +6,22 @@ import {
   useEffect,
   useMemo,
 } from "react"
-import type { Subject, TargetRef, Text, Value } from "../contracts/index.ts"
+import type { RunStart, Subject, TargetRef, Text, Value } from "../contracts/index.ts"
 import { PluginScopeContext, type ShortcutSpec } from "./plugin.ts"
 
 /**
- * What a launch dialog starts from: values of its inputs by name, and a workspace. A value given
- * here wins over the one a target's field would give; the person can still change it. A whole
- * `LaunchRequest` fits, as "Run again" gives one.
+ * What a launch dialog starts from: values of its inputs by name, a workspace and when the run
+ * leaves the queue. A value given here wins over the one a target's field would give; the person
+ * can still change it. A whole `LaunchRequest` fits, as "Run again" gives one.
  */
 export interface LaunchPrefill {
   readonly inputs?: Readonly<Record<string, Value>>
   readonly workspace?: string | null
+  /**
+   * How the launch leaves the queue, as the dialog's "Launch" sends it (`NotBefore`: "Not before
+   * 14:00", for a sentence that says "once"). Absent: in its turn. "Start now" still wins.
+   */
+  readonly start?: RunStart
 }
 
 /** What `Host.launch` opens the launch dialog with. */
