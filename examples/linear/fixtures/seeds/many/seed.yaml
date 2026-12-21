@@ -1,0 +1,7 @@
+# Many issues: the fake Linear of `ready` holds 1,200 issues more, so that the first copy takes
+# several reads, and a sandbox stopped in the middle of it resumes where it stopped.
+# Tried with `daive sandbox --seed many` in `examples/linear`.
+version: 1
+base: ready
+cues:
+  - cue: linear/many

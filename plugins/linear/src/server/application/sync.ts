@@ -1,0 +1,626 @@
+import {
+  type Batch,
+  type BatchRow,
+  type Connection,
+  type DataSourceHandle,
+  PluginSettings,
+  type ReadContext,
+  type RemoteError,
+  type Row,
+  SourceFailed,
+  Store,
+} from "@daive/sdk/server"
+import { Clock, Effect, Option, Queue, Ref, type Scope, Schema, Stream, SubscriptionRef } from "effect"
+import { LinearMessages as M } from "../../messages.ts"
+import {
+  CURSOR_ID,
+  CursorRow,
+  type Issue,
+  ISSUES_AT_MOST,
+  type IssueItem,
+  type IssuesPage,
+  type LinearState,
+  openBlockersOf,
+  Person,
+  STATE_TYPES,
+  SYNCED_KEY,
+  type SyncedParams,
+  stageOf,
+  Team,
+} from "../../shared/index.ts"
+import type { GraphQLClient, LinearConnection, RateLimits } from "../adapters/graphql.ts"
+import {
+  CHANGES_PAGES,
+  COPY_PAGES,
+  CUT_AT,
+  carriedBlockers,
+  changeWanted,
+  copiedTeamsOf,
+  copyFilterOf,
+  isCopied,
+  MINE_FILTER,
+  type Plan,
+  pauseOf,
+  planOf,
+} from "../domain/copy.ts"
+import { issueOf, issueOfRow, issueRowOf, personOf, teamOf } from "../domain/issue.ts"
+import {
+  ChangesAnswer,
+  copyIssuesQuery,
+  IdsAnswer,
+  IssuesAnswer,
+  IssuesByIdAnswer,
+  issueChangesQuery,
+  issueIdsQuery,
+  issuesByIdQuery,
+  ISSUES_PAGE,
+  LabelsAnswer,
+  type LinearRequest,
+  labelsQuery,
+  MembersAnswer,
+  membersQuery,
+  NotificationsAnswer,
+  notificationsQuery,
+  OrganizationAnswer,
+  organizationQuery,
+  TeamsAnswer,
+  teamsQuery,
+  ViewerAnswer,
+  viewerQuery,
+} from "../domain/queries.ts"
+import { readSettings } from "./settings.ts"
+
+/**
+ * The copy of Linear in the store: the source `synced`, read in phases (`domain/copy.ts`), and what
+ * the RPCs read of it. Between two batches of the copy the next one starts at once: `applied`
+ * leaves a token in a queue, and a fiber of the plugin asks for the read (`applied` may not ask
+ * for a read of its own instance). Under a fifth of Linear's hour left, the regular reads fail
+ * until the reset, and a fiber reads again then.
+ */
+
+/** The pace of Linear's limits: until when the reads wait, kept in memory. */
+export interface Pace {
+  readonly pausedUntil: SubscriptionRef.SubscriptionRef<number | null>
+  /** Told Linear's limits after each answer (`makeGraphQL`). */
+  readonly heard: (limits: RateLimits) => Effect.Effect<void>
+}
+
+export const makePace: Effect.Effect<Pace> = Effect.gen(function* () {
+  const pausedUntil = yield* SubscriptionRef.make<number | null>(null)
+  return {
+    pausedUntil,
+    heard: (limits) =>
+      Effect.flatMap(Clock.currentTimeMillis, (now) => {
+        const until = pauseOf(limits, now)
+        return until === null
+          ? Effect.void
+          : SubscriptionRef.update(pausedUntil, (held) => Math.max(held ?? 0, until))
+      }),
+  }
+})
+
+/** The issue rows of the copy, by id. */
+const issuesOf = (rows: ReadonlyArray<Row>): Map<string, Issue> => {
+  const issues = new Map<string, Issue>()
+  for (const row of rows) {
+    const issue = issueOfRow(row)
+    if (issue !== null) issues.set(issue.id, issue)
+  }
+  return issues
+}
+
+const decodeCursor = Schema.decodeUnknownOption(CursorRow)
+const decodeTeam = Schema.decodeUnknownOption(Team)
+const decodePerson = Schema.decodeUnknownOption(Person)
+
+const cursorOf = (rows: ReadonlyArray<Row>): CursorRow | null => {
+  const row = rows.find((one) => String(one.id) === CURSOR_ID)
+  return row === undefined ? null : Option.getOrNull(decodeCursor(row.data))
+}
+
+const teamsOfRows = (rows: ReadonlyArray<Row>): ReadonlyArray<Team> =>
+  rows.flatMap((row) => Option.toArray(decodeTeam(row.data)))
+
+const iso = (at: number) => new Date(at).toISOString()
+
+/** What the workspace holds besides the issues, read again every 10 minutes. */
+interface Workspace {
+  readonly teams: ReadonlyArray<Team>
+  readonly copied: ReadonlyArray<Team>
+  readonly rows: Readonly<Record<string, ReadonlyArray<BatchRow>>>
+  readonly linearViews: CursorRow["linearViews"]
+}
+
+/** The order of state types in the list, and of priorities: urgent first, none last. */
+const typeRank = (issue: Issue) => STATE_TYPES.indexOf(issue.state.type)
+const priorityRank = (issue: Issue) => (issue.priority === 0 ? 5 : issue.priority)
+
+/** The list's order: by state type, then priority, then the latest change first. */
+export const listOrder = (a: Issue, b: Issue): number =>
+  typeRank(a) - typeRank(b) ||
+  priorityRank(a) - priorityRank(b) ||
+  b.updatedAt.localeCompare(a.updatedAt)
+
+export const itemOf = (issue: Issue): IssueItem => ({
+  issue,
+  stage: stageOf(issue),
+  blockedBy: openBlockersOf(issue),
+})
+
+export interface Sync {
+  readonly source: DataSourceHandle<SyncedParams>
+  readonly state: Stream.Stream<LinearState>
+  readonly issues: (view: string) => Stream.Stream<IssuesPage>
+  /** An issue of the copy, by id. */
+  readonly byId: (id: string) => Effect.Effect<Issue | null>
+  /** An issue of the copy, by key. */
+  readonly byKey: (key: string) => Effect.Effect<Issue | null>
+  /** An issue read from Linear now, by id: `null` when Linear has none it lets me see. */
+  readonly read: (id: string) => Effect.Effect<Issue | null, RemoteError>
+  /** The keys of the teams the copy knows, now. */
+  readonly knownTeams: Effect.Effect<ReadonlyArray<string>>
+}
+
+export const makeSync = (input: {
+  readonly graphql: GraphQLClient<LinearConnection>
+  readonly connection: Connection<LinearConnection>
+  readonly pace: Pace
+}): Effect.Effect<Sync, never, Store | PluginSettings | Scope.Scope> =>
+  Effect.gen(function* () {
+    const { graphql, connection, pace } = input
+    const store = yield* Store
+    const settings = yield* PluginSettings
+    const withSettings = Effect.provideService(PluginSettings, settings)
+    const next = yield* Queue.unbounded<void>()
+    const continues = yield* Ref.make(false)
+
+    const ask = <A, I>(c: LinearConnection, request: LinearRequest, schema: Schema.Codec<A, I>) =>
+      graphql.query(c, request, schema).pipe(Effect.mapError(connection.sourceFailedOf))
+
+    /** Up to `most` pages of a list, from `after`. */
+    const pages = <N, A, I>(
+      c: LinearConnection,
+      make: (after: string | null) => LinearRequest,
+      schema: Schema.Codec<A, I>,
+      list: (answer: A) => {
+        readonly nodes: ReadonlyArray<N>
+        readonly pageInfo: { readonly hasNextPage: boolean; readonly endCursor: string | null }
+      },
+      from: string | null,
+      most: number,
+    ) =>
+      Effect.gen(function* () {
+        const items: Array<N> = []
+        let after = from
+        for (let page = 0; page < most; page++) {
+          const { nodes, pageInfo } = list(yield* ask(c, make(after), schema))
+          items.push(...nodes)
+          if (!pageInfo.hasNextPage || pageInfo.endCursor === null) {
+            return { items, after: null, more: false }
+          }
+          after = pageInfo.endCursor
+        }
+        return { items, after, more: true }
+      })
+
+    /** The teams, their states, the labels, the projects, the views and the people of the copy. */
+    const readWorkspace = (c: LinearConnection, me: Person, named: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        const { teams } = yield* ask(c, teamsQuery, TeamsAnswer)
+        const labels = yield* pages(
+          c,
+          labelsQuery,
+          LabelsAnswer,
+          (answer) => answer.issueLabels,
+          null,
+          4,
+        )
+        const organization = yield* ask(c, organizationQuery, OrganizationAnswer)
+        const memberOf = organization.viewer.teams.nodes.map((team) => team.id)
+        const bare = teams.nodes.map((node) => teamOf(node, []))
+        const copied = copiedTeamsOf(named, bare, memberOf)
+        const people = new Map<string, Person & { readonly isMe: boolean }>([
+          [me.id, { ...me, isMe: true }],
+        ])
+        const members = new Map<string, ReadonlyArray<string>>()
+        for (const team of copied) {
+          const answer = yield* ask(c, membersQuery(team.id), MembersAnswer)
+          members.set(
+            team.id,
+            answer.team.members.nodes.map((user) => user.id),
+          )
+          for (const user of answer.team.members.nodes) {
+            people.set(user.id, { ...personOf(user), isMe: user.isMe })
+          }
+        }
+        const all = teams.nodes.map((node) => teamOf(node, members.get(node.id) ?? []))
+        return {
+          teams: all,
+          copied: all.filter((team) => copied.some((one) => one.id === team.id)),
+          linearViews: organization.customViews.nodes.map((view) => ({
+            id: view.id,
+            name: view.name,
+            team: view.team?.key ?? null,
+          })),
+          rows: {
+            team: all.map((team) => ({ id: team.id, data: team })),
+            label: labels.items.map((label) => ({
+              id: label.id,
+              data: { id: label.id, name: label.name, team: label.team?.id ?? null },
+            })),
+            project: organization.projects.nodes.map((project) => ({
+              id: project.id,
+              data: { id: project.id, name: project.name },
+            })),
+            user: [...people.values()].map((person) => ({ id: person.id, data: person })),
+          },
+        } satisfies Workspace
+      })
+
+    /** Who the key is, and in which workspace. */
+    const readViewer = (c: LinearConnection) =>
+      Effect.map(ask(c, viewerQuery, ViewerAnswer), ({ viewer, organization }) => ({
+        me: personOf({ ...viewer, isMe: true }),
+        organization,
+      }))
+
+    /** Whole issues by id, 50 a request. */
+    const readIssues = (c: LinearConnection, ids: ReadonlyArray<string>, cycles: ReadonlyMap<string, string>) =>
+      Effect.gen(function* () {
+        const read: Array<Issue> = []
+        for (let at = 0; at < ids.length; at += ISSUES_PAGE) {
+          const answer = yield* ask(c, issuesByIdQuery(ids.slice(at, at + ISSUES_PAGE)), IssuesByIdAnswer)
+          for (const node of answer.issues.nodes) {
+            if (node.archivedAt === null) read.push(issueOf(node, cycles))
+          }
+        }
+        return read
+      })
+
+    const cyclesOf = (teams: ReadonlyArray<Team>) =>
+      new Map(teams.flatMap((team) => (team.activeCycle === null ? [] : [[team.id, team.activeCycle.id] as const])))
+
+    const cursorRowOf = (cursor: CursorRow): BatchRow => ({ id: CURSOR_ID, data: cursor })
+
+    /** What the workspace's rows are in a full batch that did not read them again: kept. */
+    const keptWorkspace = (known: (kind: string) => Effect.Effect<ReadonlyArray<Row>>) =>
+      Effect.gen(function* () {
+        const kept: Record<string, ReadonlyArray<BatchRow>> = {}
+        for (const kind of ["team", "label", "project", "user"]) {
+          kept[kind] = (yield* known(kind)).map((row) => ({ id: row.id, kept: true as const }))
+        }
+        return kept
+      })
+
+    /** The first read, or a new start: who I am, the workspace, then my open issues. */
+    const start = (c: LinearConnection, named: ReadonlyArray<string>, now: number) =>
+      Effect.gen(function* () {
+        const { me, organization } = yield* readViewer(c)
+        const workspace = yield* readWorkspace(c, me, named)
+        const mine = yield* pages(
+          c,
+          (after) => copyIssuesQuery(MINE_FILTER, after),
+          IssuesAnswer,
+          (answer) => answer.issues,
+          null,
+          COPY_PAGES,
+        )
+        const cycles = cyclesOf(workspace.teams)
+        const cursor: CursorRow = {
+          organization: organization.id,
+          me: me.id,
+          phase: "copy",
+          after: null,
+          through: iso(now),
+          checkedAt: now,
+          organizationAt: now,
+          cut: false,
+          organizationName: organization.name,
+          organizationKey: organization.urlKey,
+          teams: workspace.copied.map((team) => team.key),
+          linearViews: workspace.linearViews,
+        }
+        return {
+          // Full: a key of another workspace leaves nothing of the one before.
+          full: true,
+          rows: {
+            ...workspace.rows,
+            issue: mine.items.map((node) => issueRowOf(issueOf(node, cycles))),
+            cursor: [cursorRowOf(cursor)],
+          },
+        } satisfies Batch
+      })
+
+    const read = (params: SyncedParams, context: ReadContext) =>
+      Effect.gen(function* () {
+        yield* Ref.set(continues, false)
+        const now = yield* Clock.currentTimeMillis
+        const paused = yield* SubscriptionRef.get(pace.pausedUntil)
+        if (paused !== null && paused > now) {
+          return yield* new SourceFailed({ message: M.text("sync.limited", { at: paused }), transport: true })
+        }
+        const c = yield* connection.current.pipe(
+          Effect.mapError(({ message }) => new SourceFailed({ message, transport: false })),
+        )
+        const cursor = cursorOf(yield* context.known("cursor"))
+        const plan: Plan = planOf(cursor, context.first, now)
+        // Started, the copy goes on at once with its first batch.
+        if (plan._tag === "Start" || cursor === null) {
+          const started = yield* start(c, params.teams, now)
+          yield* Ref.set(continues, true)
+          return started
+        }
+
+        // Every 10 minutes: the same workspace, and its teams, labels and people again.
+        let workspace: Workspace | null = null
+        if (plan.organization) {
+          const viewer = yield* readViewer(c)
+          if (viewer.organization.id !== cursor.organization) {
+            const started = yield* start(c, params.teams, now)
+            yield* Ref.set(continues, true)
+            return started
+          }
+          workspace = yield* readWorkspace(c, viewer.me, params.teams)
+        }
+        const teams = workspace?.teams ?? teamsOfRows(yield* context.known("team"))
+        const copied = workspace?.copied ?? teams.filter((team) => cursor.teams.includes(team.key))
+        const teamIds = new Set(copied.map((team) => team.id))
+        const cycles = cyclesOf(teams)
+        const moved: CursorRow = {
+          ...cursor,
+          ...(workspace === null
+            ? {}
+            : {
+                organizationAt: now,
+                teams: workspace.copied.map((team) => team.key),
+                linearViews: workspace.linearViews,
+              }),
+        }
+        const workspaceRows = workspace?.rows ?? {}
+
+        if (plan._tag === "Copy") {
+          const found = yield* pages(
+            c,
+            (after) => copyIssuesQuery(copyFilterOf([...teamIds], now), after),
+            IssuesAnswer,
+            (answer) => answer.issues,
+            plan.after,
+            COPY_PAGES,
+          )
+          const held = new Set((yield* context.known("issue")).map((row) => String(row.id)))
+          for (const node of found.items) held.add(node.id)
+          const cut = found.more && held.size >= CUT_AT
+          const done = !found.more || cut
+          yield* Ref.set(continues, !done)
+          return {
+            full: false,
+            rows: {
+              ...workspaceRows,
+              issue: found.items.map((node) => issueRowOf(issueOf(node, cycles))),
+              cursor: [
+                cursorRowOf(
+                  done
+                    ? { ...moved, phase: "live", after: null, checkedAt: now, cut }
+                    : { ...moved, after: found.after },
+                ),
+              ],
+            },
+          } satisfies Batch
+        }
+
+        const held = issuesOf(yield* context.known("issue"))
+
+        // Every hour: every issue of the copy listed, what the changes do not say removed.
+        if (plan.check) {
+          const listed = yield* pages(
+            c,
+            (after) => issueIdsQuery(copyFilterOf([...teamIds], now), after),
+            IdsAnswer,
+            (answer) => answer.issues,
+            null,
+            Math.ceil((CUT_AT * 2) / 250),
+          )
+          const kept: Array<BatchRow> = []
+          const wanted: Array<string> = []
+          let count = 0
+          for (const one of listed.items) {
+            const was = held.get(one.id)
+            if (was !== undefined && was.updatedAt === one.updatedAt) kept.push({ id: one.id, kept: true })
+            else if (was !== undefined || !cursor.cut || count < CUT_AT) wanted.push(one.id)
+            else continue
+            count++
+          }
+          const fresh = (yield* readIssues(c, wanted, cycles)).filter((issue) => isCopied(issue, teamIds, now))
+          const carried = carriedBlockers(held, fresh).filter((issue) =>
+            kept.some((one) => one.id === issue.id),
+          )
+          const carriedIds = new Set(carried.map((issue) => issue.id))
+          return {
+            full: true,
+            rows: {
+              ...(workspace === null ? yield* keptWorkspace(context.known) : workspaceRows),
+              issue: [
+                ...kept.filter((one) => !carriedIds.has(String(one.id))),
+                ...[...fresh, ...carried].map(issueRowOf),
+              ],
+              cursor: [cursorRowOf({ ...moved, through: iso(now), checkedAt: now })],
+            },
+          } satisfies Batch
+        }
+
+        const changes = yield* pages(
+          c,
+          (after) => issueChangesQuery(plan.since, after),
+          ChangesAnswer,
+          (answer) => answer.issues,
+          null,
+          CHANGES_PAGES,
+        )
+        // Too many changes (a machine that slept): the copy starts again, emptying nothing.
+        if (changes.more) {
+          yield* Ref.set(continues, true)
+          return {
+            full: false,
+            rows: {
+              ...workspaceRows,
+              cursor: [cursorRowOf({ ...moved, phase: "copy", after: null, through: iso(now) })],
+            },
+          } satisfies Batch
+        }
+        const toRead: Array<string> = []
+        const gone = new Set<string>()
+        for (const change of changes.items) {
+          const wanted = changeWanted(change, { teamIds, me: cursor.me, held: held.get(change.id) })
+          if (wanted === "read") toRead.push(change.id)
+          if (wanted === "gone") gone.add(change.id)
+        }
+        const changed: Array<Issue> = []
+        for (const issue of yield* readIssues(c, [...new Set(toRead)], cycles)) {
+          if (isCopied(issue, teamIds, now)) changed.push(issue)
+          else if (held.has(issue.id)) gone.add(issue.id)
+        }
+        // Read and unread alike: an archived issue is not given by `IssuesById` when gone.
+        for (const id of toRead) {
+          if (held.has(id) && !changed.some((issue) => issue.id === id)) gone.add(id)
+        }
+        const carried = carriedBlockers(held, changed).filter((issue) => !gone.has(issue.id))
+        // Read at each pass; what they say is told from 12.p9 on.
+        yield* ask(c, notificationsQuery, NotificationsAnswer)
+        return {
+          full: false,
+          rows: {
+            ...workspaceRows,
+            issue: [...changed, ...carried].map(issueRowOf),
+            cursor: [cursorRowOf({ ...moved, through: iso(now) })],
+          },
+          gone: { issue: [...gone] },
+        } satisfies Batch
+      })
+
+    const source = yield* store.source<SyncedParams>("synced", {
+      read,
+      // The next batch of the copy, at once: through the queue, never a read asked from here.
+      applied: () =>
+        Effect.flatMap(Ref.get(continues), (more) => (more ? Queue.offer(next, undefined) : Effect.void)),
+    })
+    yield* Stream.fromQueue(next).pipe(
+      Stream.runForEach(() => source.refresh(SYNCED_KEY)),
+      Effect.forkScoped,
+    )
+    // Once Linear's hour starts again, read at once: the first read that works sets the pace again.
+    yield* SubscriptionRef.changes(pace.pausedUntil).pipe(
+      Stream.runForEach((until) =>
+        until === null
+          ? Effect.void
+          : Effect.gen(function* () {
+              const now = yield* Clock.currentTimeMillis
+              yield* Effect.sleep(Math.max(0, until - now))
+              const still = yield* SubscriptionRef.get(pace.pausedUntil)
+              if (still !== until) return
+              yield* SubscriptionRef.set(pace.pausedUntil, null)
+              yield* source.refresh()
+            }),
+      ),
+      Effect.forkScoped,
+    )
+
+    // Opened once a key is there; a key gone keeps the copy (the core closes an instance nobody
+    // opens again after a while). Opening it reads it; a change once it is open reads it again.
+    const opened = yield* Ref.make(false)
+    const follow = Effect.gen(function* () {
+      const c = yield* connection.optional
+      if (c === null) return
+      const { teams, pollEverySeconds } = yield* withSettings(readSettings)
+      const was = yield* Ref.getAndSet(opened, true)
+      yield* source.open(SYNCED_KEY, { teams: [...teams] }, { everyMs: pollEverySeconds * 1000 })
+      if (was) yield* source.refresh(SYNCED_KEY)
+    })
+    yield* follow
+    yield* connection.changes.pipe(Stream.runForEach(() => follow), Effect.forkScoped)
+
+    const state: Stream.Stream<LinearState> = Stream.mergeAll(
+      [
+        Stream.map(store.watch({ kind: "cursor" }), () => undefined),
+        Stream.map(store.watch({ kind: "team" }), () => undefined),
+        Stream.map(SubscriptionRef.changes(pace.pausedUntil), () => undefined),
+        Stream.map(settings.changes, () => undefined),
+        Stream.map(settings.secretsChanges, () => undefined),
+      ],
+      { concurrency: "unbounded" },
+    ).pipe(
+      Stream.debounce("50 millis"),
+      Stream.mapEffect(() =>
+        Effect.gen(function* () {
+          if ((yield* connection.optional) === null) return { _tag: "NotConfigured" } as const
+          const cursor = cursorOf(yield* store.rows({ kind: "cursor" }))
+          const teams = teamsOfRows(yield* store.rows({ kind: "team" }))
+          const me = (yield* store.rows({ kind: "user", where: { isMe: true } }))[0]
+          const { allowWrites } = yield* withSettings(readSettings)
+          const pausedUntil = yield* SubscriptionRef.get(pace.pausedUntil)
+          const person = me === undefined ? null : Option.getOrNull(decodePerson(me.data))
+          return {
+            _tag: "Ready",
+            me:
+              person === null ? null : { id: person.id, name: person.name, handle: person.handle },
+            organization:
+              cursor === null
+                ? null
+                : { id: cursor.organization, name: cursor.organizationName, urlKey: cursor.organizationKey },
+            teams: teams.map((team) => ({ id: team.id, key: team.key, name: team.name })),
+            views: [],
+            linearViews: cursor?.linearViews ?? [],
+            writes: { allowed: allowWrites, readOnlyTeams: [] },
+            sync: {
+              phase: cursor === null ? "mine" : cursor.phase,
+              copied: yield* store.count({ kind: "issue" }),
+              teams: cursor?.teams ?? [],
+              cut: cursor?.cut ?? false,
+            },
+            pausedUntil,
+            behind: 0,
+            drifted: 0,
+          } as const
+        }),
+      ),
+      Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+    )
+
+    const issues = (view: string): Stream.Stream<IssuesPage> =>
+      store.watch(view === "mine" ? { kind: "issue", where: { mine: true } } : { kind: "issue" }).pipe(
+        Stream.map((rows) => {
+          const all = [...issuesOf(rows).values()].toSorted(listOrder)
+          return { items: all.slice(0, ISSUES_AT_MOST).map(itemOf), total: all.length }
+        }),
+      )
+
+    const byId = (id: string) =>
+      Effect.map(store.get("issue", id), (row) => (Option.isSome(row) ? issueOfRow(row.value) : null))
+
+    const byKey = (key: string) =>
+      Effect.map(store.rows({ kind: "issue", where: { key } }), (rows) => {
+        const row = rows[0]
+        return row === undefined ? null : issueOfRow(row)
+      })
+
+    const readOne = (id: string) =>
+      Effect.gen(function* () {
+        const c = yield* connection.optional
+        if (c === null) return null
+        const teams = teamsOfRows(yield* store.rows({ kind: "team" }))
+        const answer = yield* graphql.query(c, issuesByIdQuery([id]), IssuesByIdAnswer)
+        const node = answer.issues.nodes.find((one) => one.id === id && one.archivedAt === null)
+        return node === undefined ? null : issueOf(node, cyclesOf(teams))
+      })
+
+    return {
+      source,
+      state,
+      issues,
+      byId,
+      byKey,
+      read: readOne,
+      knownTeams: Effect.map(store.rows({ kind: "team" }), (rows) =>
+        teamsOfRows(rows).map((team) => team.key),
+      ),
+    }
+  })
