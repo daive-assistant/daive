@@ -148,10 +148,7 @@ const requestForOpen = Effect.gen(function* () {
  */
 const thingActivity = Effect.gen(function* () {
   const client = yield* coreClient
-  return Stream.zipLatest(
-    client.WatchRuns({ limit: 500 }),
-    client.WatchSessions(),
-  ).pipe(
+  return Stream.zipLatest(client.WatchRuns({ limit: 500 }), client.WatchSessions()).pipe(
     Stream.map(
       ([runs, sessions]: readonly [ReadonlyArray<RunSummary>, ReadonlyArray<Session>]) =>
         activityOf(runs, sessions.map(sessionSummaryOf)).get("probe.thing:1") ?? null,

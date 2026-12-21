@@ -31,9 +31,7 @@ export interface IdleLimits {
  * that used it gets the time to connect again once it wakes up.
  */
 export const idleBeat = (count: IdleCount, sight: IdleSight): IdleCount =>
-  sight.open > 0
-    ? IDLE_START
-    : { quiet: sight.busy ? 0 : count.quiet + 1, alone: count.alone + 1 }
+  sight.open > 0 ? IDLE_START : { quiet: sight.busy ? 0 : count.quiet + 1, alone: count.alone + 1 }
 
 /** Whether the count stops the process. */
 export const idleOver = (count: IdleCount, limits: IdleLimits): boolean =>

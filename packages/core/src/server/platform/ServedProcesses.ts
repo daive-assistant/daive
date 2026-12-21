@@ -151,7 +151,10 @@ const stopGroup = (group: number) =>
  * `beat` each (30 seconds), a beat counting as one whatever time passed since the last. Ends when
  * it is time to stop the process.
  */
-export const untilIdle = (idle: ServedIdle, beat: Effect.Effect<void> = Effect.sleep(SERVED_BEAT)) =>
+export const untilIdle = (
+  idle: ServedIdle,
+  beat: Effect.Effect<void> = Effect.sleep(SERVED_BEAT),
+) =>
   Effect.scoped(
     Effect.gen(function* () {
       const open = yield* Ref.make(0)
@@ -354,9 +357,10 @@ export class ServedProcesses extends Context.Service<
                   ? { _tag: reason }
                   : {
                       _tag: "Exited",
-                      code: status._tag === "Some" && status.value._tag === "Exited"
-                        ? Number(status.value.code)
-                        : null,
+                      code:
+                        status._tag === "Some" && status.value._tag === "Exited"
+                          ? Number(status.value.code)
+                          : null,
                       signal:
                         status._tag === "Some" && status.value._tag === "Signaled"
                           ? status.value.signal

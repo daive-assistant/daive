@@ -130,8 +130,7 @@ export const admittedCookies = (
 }
 
 /** Whether a segment of a path is `.` or `..`, written plainly or percent-encoded. */
-const isDotSegment = (segment: string): boolean =>
-  /^(?:\.|%2e){1,2}$/i.test(segment)
+const isDotSegment = (segment: string): boolean => /^(?:\.|%2e){1,2}$/i.test(segment)
 
 /**
  * What the door does with `request`, in this order:
@@ -193,9 +192,7 @@ export const responseHeadersOf = (
   const own = out["content-security-policy"]
   const policy = GATE_HEADERS["content-security-policy"] ?? ""
   out["content-security-policy"] =
-    own === undefined
-      ? policy
-      : [...(typeof own === "object" ? own : [String(own)]), policy]
+    own === undefined ? policy : [...(typeof own === "object" ? own : [String(own)]), policy]
   out["referrer-policy"] = GATE_HEADERS["referrer-policy"] ?? "no-referrer"
   return out
 }
