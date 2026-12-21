@@ -93,22 +93,21 @@ const childrenOf = (run: string) =>
       .sort()
   })
 
-/** The digest of the workflow `name` in the catalog, once it differs from `old`. */
-const digestOf = (name: string, old: string | null) =>
+/**
+ * The digest of the workflow `name` in the catalog, once it differs from `old`; `draft`: `name` is
+ * a bench's draft, an action only I launch.
+ */
+const digestOf = (name: string, old: string | null, draft = false) =>
   Effect.gen(function* () {
     const core = yield* coreClient
+    const key = draft ? `workflow:draft-${name}` : `workflow:${name}`
+    const listOf = (it: CatalogSnapshot) => (draft ? it.unlisted : it.launchables)
     const snapshot = yield* until(core.WatchCatalog(), (it: CatalogSnapshot) =>
-      it.launchables.some(
-        (one) =>
-          subjectKey(one.subject) === `workflow:${name}` &&
-          one.issues.length === 0 &&
-          one.digest !== old,
+      listOf(it).some(
+        (one) => subjectKey(one.subject) === key && one.issues.length === 0 && one.digest !== old,
       ),
     )
-    return (
-      snapshot.launchables.find((one) => subjectKey(one.subject) === `workflow:${name}`)?.digest ??
-      ""
-    )
+    return listOf(snapshot).find((one) => subjectKey(one.subject) === key)?.digest ?? ""
   })
 
 const from = (run: string, more: Partial<Reuse> = {}): Reuse => ({
@@ -188,6 +187,7 @@ describe("the bench's tries", () => {
           // « Run all »: a try of the draft, an action only I launch.
           const first = yield* launch(id, from("", { run: null, items: 1 }), true)
           assert.deepStrictEqual(yield* childrenOf(first), ["gather", "note"])
+          const triedDigest = yield* digestOf(id, null, true)
           const tried = yield* until(
             workflows.WatchBench({ id }),
             (it: BenchState) =>
@@ -208,6 +208,8 @@ describe("the bench's tries", () => {
           if (changed._tag !== "Bench") return assert.fail("no bench")
           assert.deepStrictEqual(changed.fates.gather, { fate: "kept", why: "same" })
           assert.deepStrictEqual(changed.fates.note, { fate: "runs", why: "changed" })
+          // The bench reads the draft's file; the catalog offers it changed a moment later.
+          yield* digestOf(id, triedDigest, true)
           const second = yield* launch(id, from(first, { items: 1 }), true)
           assert.deepStrictEqual(yield* childrenOf(second), ["note"])
         }),
