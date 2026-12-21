@@ -337,7 +337,7 @@ export const AgentMessages = defineMessages("agents", {
     "rehearsal.elsewhere": (p: { kind: string }) => `The last one on any ${p.kind}:`,
     "rehearsal.never": "It has not run yet.",
     "rehearsal.empty": "Nothing like this happened in the last 30 days.",
-    "rehearsal.loading": "Reading the last 30 days…",
+    "rehearsal.loading": "Reading the last 30 days",
     "rehearsal.failed": "Daive could not read the journal.",
     "rehearsal.retry": "Try again",
     "rehearsal.capped": (p: { count: number }) => `Counted on the last ${p.count} of them.`,
