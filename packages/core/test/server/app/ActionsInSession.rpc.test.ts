@@ -3,6 +3,7 @@ import {
   type CatalogSnapshot,
   type Grant,
   hereOf,
+  LaunchMessages,
   type LaunchRequest,
   lettersOf,
   literal,
@@ -25,7 +26,7 @@ import { conversation, step } from "@daive/sdk/sandbox"
 import type { ActionKind, TargetKind } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
-import { Effect, Exit, Fiber, FileSystem, Stream } from "effect"
+import { Cause, Effect, Exit, Fiber, FileSystem, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { LAUNCH_TEXTS, Launcher } from "../../../src/server/runs/index.ts"
 import { SessionInbox } from "../../../src/server/sessions/index.ts"
@@ -534,6 +535,11 @@ describe("Claude launches, I confirm", () => {
           }),
         )
         assert.isTrue(Exit.isFailure(refused))
+        const failure = Exit.isFailure(refused) ? Cause.squash(refused.cause) : null
+        assert.deepInclude(
+          (failure as { readonly needs?: ReadonlyArray<unknown> } | null)?.needs ?? [],
+          { _tag: "Changed" },
+        )
         assert.lengthOf(yield* runsOfCard(card.id), 0)
         const again = yield* client.AnswerLaunch({
           session: id,
@@ -544,6 +550,71 @@ describe("Claude launches, I confirm", () => {
         // One batch: the same group for the three.
         assert.strictEqual(new Set(again.runs.map((run) => run.group)).size, 1)
         assert.isNotNull(again.runs[0]?.group ?? null)
+        yield* Fiber.join(call)
+      }),
+    ),
+  )
+
+  it.live("refuses a launch from a session nobody is behind, or a dry run's, and makes no run", () =>
+    withApp((folder) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const launcher = yield* Launcher
+        for (const grant of [
+          { ...ME_GRANT, behind: "nobody", maxMode: "default", gesture: false },
+          { ...ME_GRANT, shadow: true },
+        ] satisfies ReadonlyArray<Grant>) {
+          const { id } = yield* opened(folder, { grant })
+          const request = { ...(yield* requestFor({ kind: "probe", name: "quick" })), session: id }
+          const refused = yield* Effect.flip(
+            launcher.launchAll(
+              [request],
+              { _tag: "Session", session: id, toolUse: "t-1", by: "claude" },
+              { tell: "wake", outside: false, grant },
+            ),
+          )
+          assert.strictEqual(refused._tag, "LaunchRefused")
+          assert.deepStrictEqual(refused.message, LaunchMessages.text("nobodyBehind"))
+        }
+        assert.lengthOf(yield* first(client.WatchRuns({ limit: 100 })), 0)
+      }),
+    ),
+  )
+
+  it.live("from a session in plan, what Claude launches opens its sessions in plan at most", () =>
+    withApp((folder) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        // `opener:open` opens one session asking for the mode that does the most without me.
+        yield* (yield* Catalog).registerActionKind("probe", {
+          kind: "opener",
+          label: literal("Opener"),
+          definitions: Stream.concat(
+            Stream.make([definition("open", "Opens a session.")]),
+            Stream.never,
+          ),
+          start: (scope) =>
+            Effect.asVoid(Effect.orDie(scope.openSession({ permissionMode: "auto" }))),
+        })
+        const { id } = yield* opened(folder, { grant: ME_GRANT, permissionMode: "plan" })
+        const call = yield* Effect.forkChild(
+          said(id, launchCall({ action: "opener:open", targets: ["thing#1"], why: "Open." })),
+        )
+        const card = yield* cardOf(id)
+        const { runs } = yield* client.AnswerLaunch({
+          session: id,
+          card: card.id,
+          answer: { _tag: "Launch", requests: asWritten(card) },
+        })
+        const done = yield* first(
+          client.WatchRun({ id: runs[0]?.id ?? "" }),
+          (run: Run) => run.status === "succeeded" || run.status === "failed",
+        )
+        assert.strictEqual(done.status, "succeeded")
+        assert.strictEqual(done.grant.maxMode, "plan")
+        const [opens] = done.sessions
+        if (opens === undefined) return yield* Effect.die("no session")
+        assert.strictEqual((yield* (yield* HeldSessions).get(opens)).permissionMode, "plan")
         yield* Fiber.join(call)
       }),
     ),
