@@ -21,6 +21,7 @@ import {
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { act } from "react"
 import { SessionConversation } from "./components/SessionConversation.tsx"
+import { SessionLink } from "./components/SessionLink.tsx"
 import SessionPage from "./pages/SessionPage.tsx"
 import { rendersOf, resetRenders } from "./redrawsCounter.ts"
 import {
@@ -140,6 +141,32 @@ describe("what another session's changes redraw", () => {
       assert.isAbove(renders.get(name) ?? 0, 0)
     })
   }
+
+  it("draws a session's link again only when its own session changes", async () => {
+    const fake = makeFakeDaive()
+    const renders: Renders = new Map()
+    await fake.setSessions([session("s1"), session("s2")])
+    const mounted = await mountOn(
+      fake,
+      <Counted name="link" renders={renders}>
+        <SessionLink session="s1" />
+      </Counted>,
+    )
+    assert.include(mounted.container.textContent, "Session s1")
+    renders.clear()
+
+    for (let change = 1; change <= 50; change++) {
+      await fake.setSessions([session("s1"), session("s2", change)])
+    }
+    assert.strictEqual(renders.get("link") ?? 0, 0)
+
+    await fake.setSessions([
+      new Session({ ...session("s1", 1), title: "Fix the invoice" }),
+      session("s2", 50),
+    ])
+    assert.isAbove(renders.get("link") ?? 0, 0)
+    assert.include(mounted.container.textContent, "Fix the invoice")
+  })
 
   it("keeps a finished paragraph's node while entries arrive and another session moves", async () => {
     const fake = makeFakeDaive()
