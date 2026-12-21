@@ -120,6 +120,16 @@ export const requestOf = (what: LinearWrite): LinearRequest => {
   }
 }
 
+/**
+ * A change the writer makes: mine (`IssueChange`), or Claude's (`update_issue`), which may also
+ * replace the description, written over the one it read (`expect.description`).
+ */
+export interface WriteChange {
+  readonly id: string
+  readonly expect: IssueChange["expect"] & { readonly description?: string }
+  readonly set: IssueChange["set"] & { readonly description?: string }
+}
+
 /** The labels of `issue`, by id, in order. */
 const labelIdsOf = (issue: Issue): ReadonlyArray<string> =>
   issue.labels.map((one) => one.id).toSorted()
@@ -134,7 +144,7 @@ const sameSet = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
  * What moved in Linear since the change was made, said with its value now: `null` when every field
  * the change expected is still as it was.
  */
-export const movedOf = (change: IssueChange, now: Issue): Text | null => {
+export const movedOf = (change: WriteChange, now: Issue): Text | null => {
   const expect = change.expect
   if (expect.state !== undefined && expect.state !== now.state.id) {
     return M.text("write.moved.state", { now: now.state.name })
@@ -150,6 +160,9 @@ export const movedOf = (change: IssueChange, now: Issue): Text | null => {
   if (expect.labels !== undefined && !sameSet(expect.labels, labelIdsOf(now))) {
     return M.text("write.moved.labels", { now: now.labels.map((one) => one.name).join(", ") })
   }
+  if (expect.description !== undefined && expect.description !== now.description) {
+    return M.text("write.moved.description")
+  }
   return null
 }
 
@@ -157,7 +170,7 @@ export const movedOf = (change: IssueChange, now: Issue): Text | null => {
  * The writes a change makes on `now`: an `issueUpdate` of what differs, then the link to attach
  * when Linear lacks it. None when Linear already says what the change sets.
  */
-export const writesOf = (change: IssueChange, now: Issue): ReadonlyArray<LinearWrite> => {
+export const writesOf = (change: WriteChange, now: Issue): ReadonlyArray<LinearWrite> => {
   const set = change.set
   const held = labelIdsOf(now)
   const input: {
@@ -172,6 +185,9 @@ export const writesOf = (change: IssueChange, now: Issue): ReadonlyArray<LinearW
   const removed = (set.removeLabels ?? []).filter((id) => held.includes(id))
   if (added.length > 0) input.addedLabelIds = added
   if (removed.length > 0) input.removedLabelIds = removed
+  if (set.description !== undefined && set.description !== now.description) {
+    input.description = set.description
+  }
   const writes: Array<LinearWrite> = []
   if (Object.keys(input).length > 0) writes.push({ _tag: "UpdateIssue", id: now.id, input })
   const attach = set.attach
@@ -182,11 +198,11 @@ export const writesOf = (change: IssueChange, now: Issue): ReadonlyArray<LinearW
 }
 
 /** Whether `now` says what the change sets: read again after a write Linear did not answer. */
-export const appliedOf = (change: IssueChange, now: Issue): boolean =>
+export const appliedOf = (change: WriteChange, now: Issue): boolean =>
   writesOf(change, now).length === 0
 
 /** Whether a change sets anything at all. */
-export const setsSomething = (change: IssueChange): boolean => {
+export const setsSomething = (change: WriteChange): boolean => {
   const set = change.set
   return (
     set.state !== undefined ||
@@ -194,6 +210,7 @@ export const setsSomething = (change: IssueChange): boolean => {
     set.priority !== undefined ||
     (set.addLabels ?? []).length > 0 ||
     (set.removeLabels ?? []).length > 0 ||
-    set.attach !== undefined
+    set.attach !== undefined ||
+    set.description !== undefined
   )
 }

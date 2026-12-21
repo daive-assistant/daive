@@ -86,6 +86,14 @@ export const writeFunction = <E extends Issue | null>(
   }
 }
 
-/** A write the writer did not make, or whose end is not known, as an operation's failure. */
+/**
+ * A write the writer did not make, or whose end is not known, as an operation's failure: the
+ * model is told never to send it again as it is.
+ */
 export const operationFailedOf = (failed: WriteFailed): OperationFailed =>
-  new OperationFailed({ message: failed.message, reason: failed.reason })
+  new OperationFailed({
+    message: failed.message,
+    reason: failed.reason.includes("Do not retry")
+      ? failed.reason
+      : `${failed.reason} Do not retry.`,
+  })
