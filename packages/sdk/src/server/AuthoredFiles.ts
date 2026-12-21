@@ -27,6 +27,12 @@ import { PluginContext } from "./index.ts"
 /** How often a folder that is not there yet is looked for, and a watcher that stopped started again. */
 const FOLDER_POLL = "1 second"
 
+/**
+ * How often a watched folder is read again all the same: a watcher tells only what changed once it
+ * watches, and may drop a change on a busy machine.
+ */
+const WATCHED_POLL = "5 seconds"
+
 /** What an id may be when the plugin says nothing: a file name that stays in its folder. */
 const DEFAULT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/
 
@@ -215,11 +221,12 @@ export const makeAuthoredFiles = <A, I>(
 
     // A change on disk, by hand or by another program: read the folder again once it settles. The
     // folder may not be there yet, or go (a branch without it): looked for again, then watched
-    // from a fresh read.
+    // from a fresh read. A change made between that read and the watcher's start is told by no
+    // event: the folder is read again once the watcher started, then every `WATCHED_POLL`.
     const watchOnce = Effect.gen(function* () {
       yield* reload
       if (yield* exists) {
-        yield* fs.watch(folder).pipe(
+        yield* Stream.merge(fs.watch(folder), Stream.tick(WATCHED_POLL)).pipe(
           Stream.debounce("150 millis"),
           Stream.runForEach(() => reload),
           Effect.catchCause(() => Effect.void),

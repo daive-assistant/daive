@@ -42,7 +42,8 @@ export const memoryFileSystem = (): FileSystem.FileSystem => {
 
   const told = (path: string) => {
     for (const watcher of watchers) {
-      if (path.startsWith(`${watcher.path}/`)) {
+      // What changes under the folder, and the folder itself when it goes, as a platform's tells.
+      if (path === watcher.path || path.startsWith(`${watcher.path}/`)) {
         Queue.offerUnsafe(watcher.queue, { _tag: "Update", path } as FileSystem.WatchEvent)
       }
     }
@@ -50,27 +51,33 @@ export const memoryFileSystem = (): FileSystem.FileSystem => {
   const under = (folder: string) => (path: string) => path.startsWith(`${folder}/`)
 
   return FileSystem.makeNoop({
-    exists: (path) => Effect.succeed(files.has(path) || dirs.has(path)),
+    // Each looks when it runs, not when it is made: an effect kept and run again sees the disk of now.
+    exists: (path) => Effect.sync(() => files.has(path) || dirs.has(path)),
     stat: (path) =>
-      files.has(path)
-        ? Effect.succeed(info("File"))
-        : dirs.has(path)
-          ? Effect.succeed(info("Directory"))
-          : Effect.fail(notFound("stat", path)),
+      Effect.suspend(() =>
+        files.has(path)
+          ? Effect.succeed(info("File"))
+          : dirs.has(path)
+            ? Effect.succeed(info("Directory"))
+            : Effect.fail(notFound("stat", path)),
+      ),
     readDirectory: (path) =>
-      dirs.has(path)
-        ? Effect.succeed(
-            [...files.keys(), ...dirs]
-              .filter((one) => one !== path && parentOf(one) === path)
-              .map((one) => one.slice(one.lastIndexOf("/") + 1)),
-          )
-        : Effect.fail(notFound("readDirectory", path)),
-    readFileString: (path) => {
-      const text = files.get(path)
-      return text === undefined
-        ? Effect.fail(notFound("readFileString", path))
-        : Effect.succeed(text)
-    },
+      Effect.suspend(() =>
+        dirs.has(path)
+          ? Effect.succeed(
+              [...files.keys(), ...dirs]
+                .filter((one) => one !== path && parentOf(one) === path)
+                .map((one) => one.slice(one.lastIndexOf("/") + 1)),
+            )
+          : Effect.fail(notFound("readDirectory", path)),
+      ),
+    readFileString: (path) =>
+      Effect.suspend(() => {
+        const text = files.get(path)
+        return text === undefined
+          ? Effect.fail(notFound("readFileString", path))
+          : Effect.succeed(text)
+      }),
     writeFileString: (path, data) =>
       Effect.suspend(() => {
         if (!dirs.has(parentOf(path))) return Effect.fail(notFound("writeFileString", path))
