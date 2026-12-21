@@ -21,7 +21,7 @@ import {
 } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { Puzzle } from "lucide-react"
+import { FileCode, Puzzle } from "lucide-react"
 import { useEffect } from "react"
 import { FileNote } from "../components/FileNote.tsx"
 import { PluginForm } from "../components/PluginForm.tsx"
@@ -67,7 +67,8 @@ const Files = ({ tab }: { readonly tab: PluginSettingsState }) => {
 }
 
 /**
- * `#/settings/plugins/:id`: a plugin's tab, generated from the fields it declares: its values
+ * `#/settings/plugins/:id`: a plugin's tab, generated from the fields it declares, under what it
+ * reads of my sessions when its manifest declares it (`reads`): its values
  * with "Save", its secrets each with its own "Save" (stored in the vault, never shown back), the
  * values the project fixes read only, "Test connection"; then its own `settingsSection`, if it
  * brings one.
@@ -133,6 +134,12 @@ const PluginSettingsTab = ({ params }: PageProps) => {
           {t("pluginsPage")}
         </a>
       </nav>
+      {plugin?.manifest.reads?.includes("sessionEdits") === true ? (
+        <p className="flex items-start gap-2 text-small text-secondary">
+          <FileCode aria-hidden className="mt-px size-3.5 shrink-0" />
+          <span className="min-w-0">{t("readsSessionEdits")}</span>
+        </p>
+      ) : null}
       <AsyncContent
         state={loadableOf(settings)}
         skeleton={<FormSkeleton />}

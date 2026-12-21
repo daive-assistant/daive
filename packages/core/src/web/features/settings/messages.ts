@@ -84,6 +84,9 @@ export const SettingsWebMessages = defineMessages("web.settings", {
     pluginReadFailed: "The plugins' settings could not be read",
     pluginsPage: "Plugins page",
     experimental: "Experimental",
+    /** A plugin whose manifest declares `"reads": ["sessionEdits"]`: what it reads of my sessions. */
+    readsSessionEdits:
+      "It reads the code Claude writes in my sessions, and up to 400 characters of the words that led to each edit: never the rest of the conversation.",
     secretsFile: "My secrets are in",
     secretsNote: "Readable by me only, never sent to Claude Code, never shown again.",
     checkNeeds: (p: { fields: string }) => `To fill in before testing: ${p.fields}`,

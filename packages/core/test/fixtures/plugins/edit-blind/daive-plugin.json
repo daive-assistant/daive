@@ -1,0 +1,6 @@
+{
+  "id": "edit-blind",
+  "name": "Edit blind",
+  "description": "A test plugin that asks for the code Claude writes without declaring it.",
+  "category": "work"
+}

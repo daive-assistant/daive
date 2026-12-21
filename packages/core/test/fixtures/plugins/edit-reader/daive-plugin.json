@@ -1,0 +1,7 @@
+{
+  "id": "edit-reader",
+  "name": "Edit reader",
+  "description": "A test plugin that reads the code Claude writes in the sessions, as its manifest declares.",
+  "category": "work",
+  "reads": ["sessionEdits"]
+}
