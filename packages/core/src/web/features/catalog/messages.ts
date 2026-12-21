@@ -28,6 +28,17 @@ export const CatalogWebMessages = defineMessages("web.catalog", {
     readFailed: "This target could not be read.",
     launch: "Launch",
     launching: "Launching",
+    /** `Host.LaunchButton`: what it keeps of a run before, said under it. */
+    "launchButton.keeps": (p: { run: string }) => `Keeps the steps of “${p.run}”`,
+    "launchButton.keepsUnknown": "Keeps the steps of a run before",
+    "launchButton.adopts": (p: { run: string }) => `Starts from “${p.run}”`,
+    "launchButton.adoptsUnknown": "Starts from a run before",
+    "launchButton.items": (p: { n: number }, f: Formatters) =>
+      f.plural(p.n, {
+        one: "First item of each list",
+        other: `First ${f.number(p.n)} items of each list`,
+      }),
+    "launchButton.shortcuts": "Launch",
     dryRun: "Dry run",
     /** The title of "Dry run": what it does, before I press it. */
     dryRunHint:

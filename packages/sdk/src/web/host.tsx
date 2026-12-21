@@ -157,6 +157,16 @@ export interface RunTileProps {
   readonly fills?: boolean | undefined
 }
 
+/** What `Host.LaunchButton` launches, and how it says so. */
+export interface LaunchButtonProps {
+  /** What it launches, as `Host.launch` takes it: with `reuse`, it says what is kept. */
+  readonly input: LaunchInput
+  /** Its words: `Run to here`. */
+  readonly label: Text
+  /** A key combination it answers while it is mounted, shown in it (`mod+enter`). */
+  readonly shortcut?: string
+}
+
 /** What `Host.RunWaits` shows: what one run asks of me. */
 export interface RunWaitsProps {
   /** The run whose waits are drawn: a child's are read on the child. */
@@ -220,6 +230,13 @@ export interface Host {
   readonly RecentRuns: ComponentType<{ readonly kind: string }>
   /** Opens the launch dialog; never launches by itself. */
   readonly launch: (input: LaunchInput) => void
+  /**
+   * The core's launch button, the one a plugin places instead of a « Launch » of its own: it says
+   * on what it launches and what is kept (from `input.reuse`); a click launches at once when the
+   * plan needs nothing of me, and opens the launch dialog otherwise (a value to type, a workspace
+   * to pick, a batch).
+   */
+  readonly LaunchButton: ComponentType<LaunchButtonProps>
   /** A link to a session, by its name. */
   readonly SessionLink: ComponentType<{ readonly session: string }>
   /**
@@ -379,6 +396,12 @@ export const TargetLinks: Host["TargetLinks"] = (props) => {
 /** The last runs of one action kind, and the way to all of them. */
 export const RecentRuns: Host["RecentRuns"] = (props) => {
   const { RecentRuns: Component } = useHost()
+  return <Component {...props} />
+}
+
+/** The core's launch button: launches at once when nothing is missing, else opens the dialog. */
+export const LaunchButton: Host["LaunchButton"] = (props) => {
+  const { LaunchButton: Component } = useHost()
   return <Component {...props} />
 }
 

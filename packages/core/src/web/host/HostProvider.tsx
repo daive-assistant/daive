@@ -4,6 +4,7 @@ import { RegistryContext } from "@effect/atom-react"
 import { type ReactNode, useContext, useMemo } from "react"
 import {
   ActionsMenu,
+  LaunchButton,
   LaunchHost,
   launch,
   NextStepButton,
@@ -46,6 +47,7 @@ const host: Omit<AppHost, "composer"> = {
   ActivityBadge,
   RecentRuns,
   launch,
+  LaunchButton,
   SessionLink,
   SessionConversation,
   SessionTile,

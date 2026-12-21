@@ -37,6 +37,7 @@ const quietHost: AppHost = {
   TargetLinks: () => null,
   RecentRuns: () => null,
   launch: () => undefined,
+  LaunchButton: () => null,
   SessionLink: () => null,
   SessionConversation: () => null,
   SessionTile: () => null,
