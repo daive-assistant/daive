@@ -164,6 +164,14 @@ const RunLine = ({ run, named }: { readonly run: RunSummary; readonly named: boo
             <TextView text={run.label} />
           </span>
         ) : null}
+        {run.now === null ? null : (
+          <span className="min-w-0 truncate text-secondary">
+            <span aria-hidden className="mr-2 text-disabled">
+              ·
+            </span>
+            <TextView text={run.now} />
+          </span>
+        )}
         {target === undefined ? null : (
           <TargetChip target={{ kind: target.kind, id: target.id }} label={target.label} />
         )}

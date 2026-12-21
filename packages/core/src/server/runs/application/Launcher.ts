@@ -886,6 +886,10 @@ export class Launcher extends Context.Service<
                 update(run.id, (current, now) => ({ ...current, page: path, updatedAt: now })),
               )
             : Effect.die(new Error(`not a page of Daive: ${path.slice(0, 80)}`)),
+        now: (text) =>
+          Effect.asVoid(
+            update(run.id, (current, now) => ({ ...current, now: text, updatedAt: now })),
+          ),
         call: (request) => call(run.id, request),
         stores: storesOf(run.id),
         confirm: ({ preview, allow, deny }) =>
@@ -1778,6 +1782,7 @@ export class Launcher extends Context.Service<
             group: null,
             tell: made.tell ?? null,
             checked: null,
+            now: null,
             createdAt: now,
             startedAt: null,
             endedAt: null,

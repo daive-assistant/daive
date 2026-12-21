@@ -117,6 +117,7 @@ const run = (more: Partial<Run> = {}): Run =>
     group: null,
     tell: null,
     checked: null,
+    now: null,
     createdAt: 1,
     startedAt: 1,
     endedAt: null,
@@ -167,6 +168,17 @@ const ids = (container: HTMLElement) =>
   [...container.querySelectorAll<HTMLElement>('[role="treeitem"]')].map((one) => one.dataset.workId)
 
 describe("a run's tile", () => {
+  it("says what the run does now after its title, never in its name", async () => {
+    const container = await mount(
+      fakeDaive(run({ now: literal("Round 7 · 3 failed") }), [node("run:r", null)]),
+    )
+    const article = container.querySelector("article")
+    expect(article?.textContent).toContain("Release the web")
+    expect(article?.textContent).toContain("Round 7 · 3 failed")
+    const name = article?.getAttribute("aria-labelledby")
+    expect(document.getElementById(name ?? "")?.textContent).toBe("Release the web")
+  })
+
   it("opens a run of 200 nodes folded, without the run itself, and goes through it by keyboard", async () => {
     expect(TREE).toHaveLength(200)
     const container = await mount(fakeDaive(run(), TREE))

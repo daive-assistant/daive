@@ -44,6 +44,7 @@ const run = (
   group: null,
   tell: null,
   checked: null,
+  now: null,
   createdAt: options.createdAt ?? 0,
   startedAt: null,
   endedAt: null,

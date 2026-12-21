@@ -175,6 +175,7 @@ const pastRunOf = (
     group: null,
     tell: null,
     checked: null,
+    now: null,
     createdAt: startedAt - 1_000,
     startedAt,
     endedAt,

@@ -91,6 +91,7 @@ const run = (id: string, status: RunStatus, more: Partial<Run> = {}): Run => ({
   group: null,
   tell: null,
   checked: null,
+  now: null,
   createdAt: 1,
   startedAt: 2,
   endedAt: null,

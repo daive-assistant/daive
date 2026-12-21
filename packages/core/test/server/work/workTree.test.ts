@@ -84,6 +84,7 @@ const run = (id: string, status: RunStatus, more: Partial<RunSummary> = {}): Run
   group: null,
   tell: null,
   checked: null,
+  now: null,
   createdAt: 1,
   startedAt: 2,
   endedAt: null,
@@ -162,6 +163,13 @@ describe("workOf", () => {
     assert.strictEqual(nodeOf(nodes, "task:s1/c1").kind, "shell")
     assert.strictEqual(nodeOf(nodes, "run:r1").href, "/runs/r1")
     assert.strictEqual(nodeOf(nodes, "session:s1").href, "/sessions/s1")
+  })
+
+  it("tells what a run does now as its detail", () => {
+    const now = { literal: "Round 7 · 3 failed" }
+    const { nodes } = treeOf({ runs: [run("r1", "running", { now }), run("r2", "running")] })
+    assert.deepStrictEqual(nodeOf(nodes, "run:r1").detail, now)
+    assert.strictEqual(nodeOf(nodes, "run:r2").detail, null)
   })
 
   it("puts a child run under its parent, and a run launched from a session under it", () => {

@@ -38,6 +38,7 @@ const run = (id: string, more: Partial<RunSummary> = {}): RunSummary => ({
   group: null,
   tell: "wake",
   checked: null,
+  now: null,
   createdAt: 1,
   startedAt: 1,
   endedAt: null,

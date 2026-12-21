@@ -76,6 +76,7 @@ const run = (more: Partial<Run> = {}): Run => ({
   tell: null,
   receipt: null,
   checked: { state: "failed", why: null, current: null, repairAsked: false },
+  now: null,
   createdAt: 1,
   startedAt: 1,
   endedAt: 2,

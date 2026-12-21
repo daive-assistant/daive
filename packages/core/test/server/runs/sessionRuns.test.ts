@@ -78,6 +78,7 @@ const runOf = (status: RunStatus, patch: Partial<Run> = {}): Run => ({
   group: null,
   tell: null,
   checked: null,
+  now: null,
   createdAt: 1,
   startedAt: null,
   endedAt: null,

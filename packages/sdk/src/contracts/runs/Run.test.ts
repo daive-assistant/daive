@@ -153,6 +153,7 @@ describe("the run record", () => {
     group: null,
     tell: null,
     checked: null,
+    now: null,
     createdAt: 1,
     startedAt: 2,
     endedAt: null,
@@ -182,6 +183,16 @@ describe("the run record", () => {
     const json = JSON.parse(JSON.stringify(Schema.encodeSync(Run)(run)))
     assert.deepStrictEqual(Schema.decodeUnknownSync(Run)(json), run)
     assert.deepStrictEqual(Schema.decodeUnknownSync(RunSummary)(json), summary)
+  })
+
+  it("keeps the line of what it does now, and reads a file kept before it as none", () => {
+    const now = literal("Round 7 · 3 failed")
+    const json = JSON.parse(JSON.stringify(Schema.encodeSync(Run)({ ...run, now })))
+    assert.deepStrictEqual(Schema.decodeUnknownSync(Run)(json).now, now)
+    assert.deepStrictEqual(Schema.decodeUnknownSync(RunSummary)(json).now, now)
+    const { now: _now, ...before } = json
+    assert.strictEqual(Schema.decodeUnknownSync(Run)(before).now, null)
+    assert.strictEqual(Schema.decodeUnknownSync(RunSummary)(before).now, null)
   })
 
   it("reads a grant it cannot read, or none, as the narrowest, and the rest of it as it is", () => {
