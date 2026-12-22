@@ -6,8 +6,6 @@ A schedule is a file of the project, `schedules/<name>.json`, kept in git: what 
 
 Daive keeps each schedule turned on here as a rule of its automations: the core's clock rings it while Daive runs, and a time Daive could not keep runs once, late, or not at all, as the schedule says. The plugin has no clock of its own.
 
-This plugin is private to the repository for now: it is not published.
-
 ## License
 
 MIT

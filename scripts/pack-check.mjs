@@ -124,6 +124,7 @@ const TARGET_KINDS = {
  */
 const AUTHORED_BY_SEED = {
   "@daive/plugin-agents": "its seed ready writes the template agents as mine",
+  "@daive/plugin-schedules": "its seed ready writes its schedules as mine",
   "@daive/plugin-scripts": "its seed ready writes its scripts as mine, each in its folder",
   "@daive/plugin-workflows": "its seed ready writes two workflows as mine",
 }
