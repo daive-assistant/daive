@@ -150,4 +150,28 @@ describe("adding on a line", () => {
     option?.click()
     expect(added).toEqual([["ask", { source: "c", exit: "next" }]])
   })
+
+  it("opens that menu after the exit the page's shortcut names", async () => {
+    const added: Array<unknown> = []
+    const drawn = (addFrom: FlowCanvasProps["addFrom"]) => (
+      <FlowCanvas
+        mode="edit"
+        nodes={nodes}
+        edges={edges}
+        selected={[]}
+        onSelect={() => {}}
+        palette={[
+          { type: "ask", label: "Ask", description: "", group: "All", icon: Circle, tint: "zinc" },
+        ]}
+        onAdd={(type, _position, from) => added.push([type, from])}
+        addFrom={addFrom}
+      />
+    )
+    const { container, rerender } = await render(drawn(null))
+    expect(container.querySelector("[role=option]")).toBeNull()
+    await rerender(drawn({ from: { source: "b", exit: "next" }, key: 1 }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    container.querySelector<HTMLElement>("[role=option]")?.click()
+    expect(added).toEqual([["ask", { source: "b", exit: "next" }]])
+  })
 })
