@@ -100,6 +100,10 @@ export const admissionOf = ({ behind, gesture, byTool, approved, writes }: Start
   return writes ? { _tag: "ask" } : { _tag: "start", record: true, writes: false }
 }
 
+/** Whether Claude launched one of `runs` (a run and those above it) by calling a tool. */
+export const startedByTool = (runs: ReadonlyArray<{ readonly launchedBy: LaunchedBy }>): boolean =>
+  runs.some(({ launchedBy }) => launchedBy._tag === "Session" && launchedBy.tool !== undefined)
+
 /** The most file names a card or a sentence lists. */
 export const FILES_SHOWN = 12
 
@@ -218,5 +222,37 @@ export const startPreview = (card: StartCard): OperationPreview => {
         value: write.function,
       })),
     ],
+  }
+}
+
+/** The id a confirm card of a step's code names as its operation. */
+export const STEP_OPERATION = "scripts.step"
+
+/** `code` as a Markdown block nothing in it closes. */
+const fenced = (code: string): string => {
+  const longest = Math.max(2, ...[...code.matchAll(/`+/g)].map(([ticks]) => ticks.length))
+  const fence = "`".repeat(longest + 1)
+  return `${fence}ts\n${code}\n${fence}`
+}
+
+/**
+ * The card a run waits on when the code of one of its steps is not as I approved it: the code
+ * itself, whole, and who started it when I did not. Yes approves this code, and runs it.
+ */
+export const stepPreview = (card: {
+  readonly title: string
+  readonly unseen: boolean
+  readonly code: string
+  readonly launchedBy: LaunchedBy
+}): OperationPreview => {
+  const startedBy = startedByOf(card.launchedBy)
+  return {
+    operation: STEP_OPERATION,
+    label: ScriptMessages.text(card.unseen ? "guard.stepUnseen" : "guard.stepChanged", {
+      name: card.title,
+    }),
+    target: null,
+    text: fenced(card.code),
+    facts: startedBy === null ? [] : [startedBy],
   }
 }

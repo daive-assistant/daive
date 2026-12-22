@@ -26,6 +26,7 @@ import { Effect, Exit, Layer, Option, Path, Stream } from "effect"
 import { ScriptMessages } from "../src/messages.ts"
 import { Approvals } from "../src/server/application/Approvals.ts"
 import { EditorFiles } from "../src/server/application/EditorFiles.ts"
+import { returnedLine } from "../src/server/application/execution.ts"
 import { digestOfFingerprints } from "../src/server/application/folderFiles.ts"
 import { ScriptCalls } from "../src/server/application/ScriptCalls.ts"
 import {
@@ -36,7 +37,7 @@ import {
 } from "../src/server/application/ScriptRunner.ts"
 import { Scripts } from "../src/server/application/Scripts.ts"
 import { type ScriptTest, ScriptTests, testDefOf } from "../src/server/application/ScriptTests.ts"
-import { makeScriptKind, returnedLine } from "../src/server/application/scriptKind.ts"
+import { makeScriptKind } from "../src/server/application/scriptKind.ts"
 import {
   APPROVALS_FILE,
   type ApprovalsFile,
