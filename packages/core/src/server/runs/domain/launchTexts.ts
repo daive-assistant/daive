@@ -1,11 +1,4 @@
-import {
-  coreCatalogs,
-  type Issue,
-  issueText,
-  literal,
-  type Need,
-  type Text,
-} from "@daive/sdk/contracts"
+import { coreCatalogs, type Issue, issueText, type Need, type Text } from "@daive/sdk/contracts"
 import { CatalogRegistry } from "@daive/sdk/i18n"
 
 /**
