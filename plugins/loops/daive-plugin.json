@@ -1,7 +1,7 @@
 {
   "id": "loops",
   "name": "Loops",
-  "category": "claude",
+  "category": "automations",
   "description": "Claude starts over until a check I chose says it is done.",
   "actionKinds": ["loop"]
 }

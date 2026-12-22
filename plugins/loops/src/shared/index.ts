@@ -1,3 +1,4 @@
+export * from "./document.ts"
 export * from "./limits.ts"
 export * from "./loop.ts"
 export * from "./plugin.ts"

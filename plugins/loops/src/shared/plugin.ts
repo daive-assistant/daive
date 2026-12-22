@@ -5,7 +5,7 @@ import { LoopRpcs } from "./rpcs.ts"
 /**
  * The loops plugin, declared once, which every side takes by reference. It declares no settings,
  * store, events nor notices: a loop is a run of the core, told by the core's own notices. Its calls
- * are those of a loop's page (`LoopRpcs`); its one tool, `check`, is given only to the session a
+ * are those of its pages and of a loop's panel (`LoopRpcs`); its one tool, `check`, is given only to the session a
  * loop works in, which the model sees as `mcp__daive__loops_check`.
  */
 export const LoopsPlugin = definePlugin("loops", {

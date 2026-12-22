@@ -271,13 +271,13 @@ const EndLine = ({
 }
 
 /**
- * "What will run" of a loop (`ActionLook.Preview`), in the launch dialog and in the card of a
- * launch drafted in a session: `Try it` runs the check once, in the folder the loop would work in,
+ * "What will run" of a loop (`ActionLook.Preview`), in the launch dialog, in the card of a launch
+ * drafted in a session and in the form of a loop: `Try it` runs the check once, in the folder the loop would work in,
  * through the core's `TryCommand`; nothing runs without my gesture, and the command stops with
  * `Stop` or when the box closes. Every number of what it printed is a button: a click or `Enter`
  * writes `Until` (`untilFromClick`), which stays a text I can correct. Below, what the loop will do.
  */
-export const LoopPreview = ({ plan, choose }: ActionPreviewProps) => {
+export const LoopPreview = ({ plan, choose }: Pick<ActionPreviewProps, "plan" | "choose">) => {
   const t = useT(LoopsMessages)
   const f = useFormatters()
   const check = textOf(plan.inputs, "check")
