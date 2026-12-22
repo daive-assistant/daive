@@ -62,6 +62,8 @@ describe("authorSessions", () => {
       assert.deepStrictEqual(answer, { session: "s-new" })
       // No mode: the core gives the one of Settings › Sessions.
       assert.isUndefined(created?.permissionMode)
+      // Nor a model, nor an effort: Claude Code's own.
+      assert.isFalse("model" in (created ?? {}) || "effort" in (created ?? {}))
       assert.deepStrictEqual(created?.disallowedTools, [...PROPOSING_AUTHOR_DISALLOWED])
       assert.strictEqual(created?.instructions, "Write things.")
       assert.deepStrictEqual(created?.origin, { plugin: "demo", kind: "thing", label: "one" })
@@ -78,6 +80,13 @@ describe("authorSessions", () => {
       assert.notInclude(created?.disallowedTools ?? [], "Write")
       const chosen = yield* opened({ ...SPEC, writes: "cwd", permissionMode: "plan" })
       assert.strictEqual(chosen.created?.permissionMode, "plan")
+    }),
+  )
+
+  it.effect("starts its sessions with the model and the effort its plugin says", () =>
+    Effect.gen(function* () {
+      const { created } = yield* opened({ ...SPEC, model: "opus", effort: "high" })
+      assert.deepStrictEqual([created?.model, created?.effort], ["opus", "high"])
     }),
   )
 
