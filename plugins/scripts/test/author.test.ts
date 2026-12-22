@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { coreClient, pluginClient, TestApp } from "@daive/sandbox/testing"
@@ -42,6 +42,8 @@ import type { ScriptFile } from "../src/shared/script.ts"
 vi.setConfig({ testTimeout: 60_000 })
 
 const PLUGIN = fileURLToPath(new URL("..", import.meta.url))
+/** A project that fixes the three settings of the Author. */
+const FIXED = fileURLToPath(new URL("./fixtures/fixed", import.meta.url))
 
 const instructions = [authorInstructions({ draft: "abc123" }), authorInstructions({ script: "x" })]
 
@@ -152,20 +154,37 @@ interface Ctx {
 type Conversations = NonNullable<Parameters<typeof TestApp>[0]>["conversations"]
 
 /**
- * The real app on a temporary home, with Scripts alone and the sandbox entry's conversations, or
- * those given.
+ * The real app on a temporary home, with Scripts alone (or the plugins of `project`) and the
+ * sandbox entry's conversations, or those given. `saved`: my settings of Scripts as a file of the
+ * home already holds them.
  */
 const withApp = <A, E, R>(
   test: (ctx: Ctx) => Effect.Effect<A, E, R>,
   conversations: Conversations = sandbox.conversations ?? [],
+  { project, saved }: { readonly project?: string; readonly saved?: object } = {},
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "K-" }))
     const home = `${root}/home`
+    if (saved !== undefined) {
+      mkdirSync(home, { recursive: true })
+      writeFileSync(
+        join(home, "settings.json"),
+        JSON.stringify({ version: 1, preferences: {}, plugins: { scripts: saved } }),
+      )
+    }
     return yield* Effect.gen(function* () {
       return yield* test({ scripts: yield* scriptsClient, core: yield* coreClient, home })
-    }).pipe(Effect.provide(TestApp({ home, plugins: [PLUGIN], conversations })))
+    }).pipe(
+      Effect.provide(
+        TestApp({
+          home,
+          conversations,
+          ...(project === undefined ? { plugins: [PLUGIN] } : { project }),
+        }),
+      ),
+    )
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 const first = <A, E, R>(stream: Stream.Stream<A, E, R>, when: (value: A) => boolean = () => true) =>
@@ -453,6 +472,125 @@ describe("the scripts' Author, docked beside the editor", () => {
           ],
         },
       ],
+    ),
+  )
+})
+
+/** The model, the effort and the mode of the session `id`, as it opened. */
+const lookOf = (core: Ctx["core"], id: string) =>
+  Effect.map(sessionOf(core, id), (one) => [one.model, one.effort, one.permissionMode])
+
+/** A new draft, and my saved script `counter`: what the Author opens on. */
+const draftAndScript = (scripts: Ctx["scripts"]) =>
+  Effect.gen(function* () {
+    const { id } = yield* scripts.CreateScriptDraft({
+      id: newDraftId(Date.now(), Math.random()),
+      file: FILE,
+      code: CODE,
+      from: null,
+      origin: "claude",
+    })
+    yield* scripts.SaveScript({
+      previous: null,
+      name: "counter",
+      file: FILE,
+      code: CODE,
+      base: null,
+      force: false,
+    })
+    return [
+      { script: null, draft: id, title: "Claude" },
+      { script: "counter", title: "Claude" },
+    ] as const
+  })
+
+const scriptsTab = (core: Ctx["core"]) =>
+  first(core.WatchPluginSettings(), (all) => all.some((one) => one.plugin === "scripts")).pipe(
+    Effect.map((all) => all.find((one) => one.plugin === "scripts")),
+  )
+
+describe("the settings of the scripts' Author", () => {
+  it.live("open its sessions on a draft and on a script alike, my choice in one kept", () =>
+    withApp(({ scripts, core }) =>
+      Effect.gen(function* () {
+        const subjects = yield* draftAndScript(scripts)
+        // Nothing set: Claude Code's model and effort, its edits taken in its folder.
+        const before = yield* scripts.OpenScriptAuthor(subjects[0])
+        assert.deepStrictEqual(yield* lookOf(core, before.session), [null, null, "acceptEdits"])
+
+        yield* core.SetPluginSettings({
+          plugin: "scripts",
+          values: { authorModel: "opus", authorEffort: "high", authorMode: "default" },
+        })
+        for (const subject of subjects) {
+          const { session } = yield* scripts.OpenScriptAuthor({ ...subject, fresh: true })
+          assert.deepStrictEqual(yield* lookOf(core, session), ["opus", "high", "default"])
+          // What I choose in the conversation wins, and stays when it is taken up again.
+          yield* core.SetSessionOptions({ id: session, options: { model: "sonnet", effort: null } })
+          assert.strictEqual((yield* scripts.OpenScriptAuthor(subject)).session, session)
+          assert.deepStrictEqual(yield* lookOf(core, session), ["sonnet", null, "default"])
+        }
+        // A conversation opened before keeps what it had.
+        assert.deepStrictEqual(yield* lookOf(core, before.session), [null, null, "acceptEdits"])
+      }),
+    ),
+  )
+
+  it.live("never give it Auto unless it is my own mode", () =>
+    withApp(({ scripts, core }) =>
+      Effect.gen(function* () {
+        const [draft] = yield* draftAndScript(scripts)
+        yield* core.SetPluginSettings({ plugin: "scripts", values: { authorMode: "auto" } })
+        const held = yield* scripts.OpenScriptAuthor(draft)
+        assert.deepStrictEqual(yield* lookOf(core, held.session), [null, null, "acceptEdits"])
+
+        const preferences = yield* first(core.WatchPreferences())
+        yield* core.SetPreferences({
+          patch: { sessions: { ...preferences.sessions, permissionMode: "auto" } },
+        })
+        const mine = yield* scripts.OpenScriptAuthor({ ...draft, fresh: true })
+        assert.deepStrictEqual(yield* lookOf(core, mine.session), [null, null, "auto"])
+      }),
+    ),
+  )
+
+  it.live("read as their defaults when a saved value is not one of their choices", () =>
+    withApp(
+      ({ scripts, core }) =>
+        Effect.gen(function* () {
+          const [draft] = yield* draftAndScript(scripts)
+          const { session } = yield* scripts.OpenScriptAuthor(draft)
+          // The effort, which is a choice, is read: the file was.
+          assert.deepStrictEqual(yield* lookOf(core, session), [null, "low", "acceptEdits"])
+        }),
+      undefined,
+      {
+        saved: {
+          authorModel: "a-model-gone",
+          authorEffort: "low",
+          authorMode: "bypassPermissions",
+        },
+      },
+    ),
+  )
+
+  it.live("are the project's when its daive.config.ts fixes them", () =>
+    withApp(
+      ({ scripts, core }) =>
+        Effect.gen(function* () {
+          const tab = yield* scriptsTab(core)
+          assert.deepStrictEqual(tab?.fixed.toSorted(), [
+            "authorEffort",
+            "authorMode",
+            "authorModel",
+          ])
+          for (const subject of yield* draftAndScript(scripts)) {
+            const { session } = yield* scripts.OpenScriptAuthor(subject)
+            assert.deepStrictEqual(yield* lookOf(core, session), ["sonnet", "xhigh", "default"])
+          }
+        }),
+      undefined,
+      { project: FIXED, saved: { authorModel: "opus" } },
     ),
   )
 })

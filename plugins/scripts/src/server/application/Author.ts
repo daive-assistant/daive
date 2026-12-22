@@ -9,12 +9,13 @@ import {
   authorSessions,
   Catalog,
   DRAFT_DAIVE_FOLDER,
+  PluginSettings,
   Sessions,
   SessionTools,
 } from "@daive/sdk/server"
 import { Effect, FileSystem, Layer, Path } from "effect"
 import { ScriptMessages } from "../../messages.ts"
-import { ScriptsPlugin } from "../../shared/plugin.ts"
+import { CLAUDE_CODE_CHOICE, ScriptsPlugin } from "../../shared/plugin.ts"
 import {
   SCRIPT_FILE,
   SCRIPT_LIMITS,
@@ -297,7 +298,8 @@ export interface OpenAuthorInput {
  * Opens a session of the Author docked beside the editor, tied to what it shows: the draft or the
  * script, whose folder it writes itself (`writes: "cwd"`): that folder alone, never the scripts'
  * folder nor another script's, which Claude Code asks me before it edits. A folder that holds a
- * link is refused, with the link.
+ * link is refused, with the link. A new one starts with the model, the effort and the mode of
+ * Settings › Plugins › Scripts, as they are then.
  */
 export const makeOpenAuthor = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -305,23 +307,29 @@ export const makeOpenAuthor = Effect.gen(function* () {
   const sessions = yield* Sessions
   const drafts = yield* ScriptDrafts
   const scripts = yield* Scripts
+  const settings = (yield* PluginSettings).read(ScriptsPlugin.settings)
   const writing = (
     subject: { readonly draft: string } | { readonly script: string },
     cwd: string,
   ) =>
-    authorSessions({
-      owner: PLUGIN_ID,
-      kind: AUTHOR_KIND,
-      anyLabel: "scripts",
-      cwd,
-      instructions: () => authorInstructions(subject),
-      tools: AUTHOR_TOOLS.map(toolOf),
-      panel: true,
-      href:
-        "draft" in subject ? scriptDraftRoute(subject.draft) : scriptEditorRoute(subject.script),
-      writes: "cwd",
-      subjectInTitle: false,
-    }).pipe(Effect.provideService(Sessions, sessions))
+    Effect.flatMap(settings, ({ authorModel, authorEffort, authorMode }) =>
+      authorSessions({
+        owner: PLUGIN_ID,
+        kind: AUTHOR_KIND,
+        anyLabel: "scripts",
+        cwd,
+        instructions: () => authorInstructions(subject),
+        tools: AUTHOR_TOOLS.map(toolOf),
+        panel: true,
+        href:
+          "draft" in subject ? scriptDraftRoute(subject.draft) : scriptEditorRoute(subject.script),
+        writes: "cwd",
+        ...(authorModel === CLAUDE_CODE_CHOICE ? {} : { model: authorModel }),
+        ...(authorEffort === CLAUDE_CODE_CHOICE ? {} : { effort: authorEffort }),
+        permissionMode: authorMode,
+        subjectInTitle: false,
+      }),
+    ).pipe(Effect.provideService(Sessions, sessions))
   /** Refused with the first link of the folder, read as `fingerprints`. */
   const noLinkIn = (
     fingerprints: ReadonlyArray<{ readonly path: string; readonly hash: string }>,

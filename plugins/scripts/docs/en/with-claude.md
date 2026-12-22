@@ -34,6 +34,24 @@ Claude works in the folder of the script or the draft, and nowhere else:
 
 Its check reads the folder as Daive does, without running anything: the problems of `script.json`, the writes it declares against the functions of this Daive, the syntax of each TypeScript file as Node runs it (types stripped, so an `enum` is refused), and the modules of Daive it imports that the project does not give. It does not check the types themselves, the packages the script imports, nor what the script does when it runs: that is what **Test** is for.
 
+## Its model, its effort, its mode {#settings}
+
+Three settings, in Settings › Plugins › Scripts, say how a new conversation beside the editor starts, for a new script and for a saved one alike:
+
+| Setting | Name | Values |
+|---|---|---|
+| **Model** | `authorModel` | `default` (Claude Code's own, unless I set it), `opus`, `sonnet`, `haiku`: each alias is the latest model of its family. |
+| **Effort** | `authorEffort` | `default` (Claude Code's own, unless I set it), `low`, `medium`, `high`, `xhigh`, `max`, for the models that take one. |
+| **Permission mode** | `authorMode` | `acceptEdits` (**Accept edits**, unless I set it): Claude edits the script's folder without asking. `default` (**Ask me**): each edit asks me. `auto` (**Auto**): only while **Auto** is also my own mode in Settings › Sessions; otherwise it is **Accept edits**. |
+
+No mode gives Claude a shell or the web, nor approves what it writes. A conversation already open keeps what it has: I change its model and its effort at the top of the conversation, for that one alone, and my choice there wins over the settings.
+
+A project can fix them for everyone in its `daive.config.ts`; Settings then shows them read only:
+
+```ts
+["@daive/plugin-scripts", { authorModel: "opus", authorEffort: "high", authorMode: "default" }]
+```
+
 ## What Claude writes is not approved
 
 What Claude writes is my code once I accept it, run with my rights. Claude is told so, and the guards stay mine:

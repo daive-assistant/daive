@@ -491,6 +491,27 @@ export const ScriptMessages = defineMessages("scripts", {
     "test.labelNew": "Test of a new script",
     "test.gone": "This test’s copy was cleared: test the script again from its editor.",
 
+    // Settings › Plugins › Scripts: how the sessions that write a script with me open.
+    "settings.author": "Writing with Claude",
+    "settings.authorModel": "Model",
+    "settings.authorModel.help":
+      "New conversations beside the editor start with it; I can change it in each one.",
+    "settings.authorEffort": "Effort",
+    "settings.authorEffort.help":
+      "How much Claude thinks before it answers, for the models that take it.",
+    "settings.authorMode": "Permission mode",
+    "settings.authorMode.help":
+      "What Claude may do without asking me while it writes a script. Auto applies only if it is also my mode in Settings › Sessions; otherwise, Accept edits.",
+    "choice.default": "Default",
+    "effort.low": "Low",
+    "effort.medium": "Medium",
+    "effort.high": "High",
+    "effort.xhigh": "Very high",
+    "effort.max": "Max",
+    "mode.default": "Ask me",
+    "mode.acceptEdits": "Accept edits",
+    "mode.auto": "Auto",
+
     // Claude, docked beside the editor: it writes the script's folder, the editor follows.
     "author.create": "Create with Claude",
     "author.failed": "Claude could not start.",
