@@ -11,6 +11,7 @@ import {
 import { NAME_PATTERN } from "../../shared/document.ts"
 import { workspaceOfEntry } from "../../shared/entry.ts"
 import type { ScheduleEntry } from "../../shared/rpcs.ts"
+import { scheduleRoute } from "./routes.ts"
 
 /** What a schedule's rule is made of, besides the entry: the workspaces, and its action as the catalog has it now. */
 export interface RuleContext {
@@ -28,8 +29,8 @@ export interface RulesContext {
 
 export { workspaceOfEntry }
 
-/** The page where a schedule is edited: its rule's `editor`. */
-export const editorOf = (name: string): string => `/p/schedules?name=${name}`
+/** The page of a schedule: its rule's `editor`. */
+export const editorOf = scheduleRoute
 
 /** A rule's moment, its pause kept only when there is one, as the core keeps it. */
 const scheduleOf = (schedule: OnSchedule): OnSchedule => ({

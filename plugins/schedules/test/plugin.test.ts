@@ -194,7 +194,7 @@ describe("the schedules plugin", () => {
             const rule = yield* ruleWhen("merged-yesterday", () => true)
             assert.deepStrictEqual(
               [rule.enabled, rule.standing, rule.workspace, rule.editor],
-              [true, "ask", "api", "/p/schedules?name=merged-yesterday"],
+              [true, "ask", "api", "/p/schedules/s/merged-yesterday"],
             )
             assert.deepStrictEqual(rule.subject, { kind: "session", name: "new" })
             // A second one of the same label takes the next name.
