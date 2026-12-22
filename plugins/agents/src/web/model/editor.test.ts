@@ -37,6 +37,8 @@ import {
   reorderChecks,
   repairsOf,
   SECTIONS,
+  STEP_IDS,
+  STEPS,
   sectionOfPath,
   sectionsShown,
   setButton,
@@ -51,6 +53,7 @@ import {
   setTools,
   setTurns,
   shownIssues,
+  stepOf,
   toggleStage,
   typedCheckName,
   typedInputName,
@@ -460,6 +463,16 @@ describe("the sections of the editor", () => {
     const bound = plugged(draftOfNew(), mergeRequest)
     assert.include(sectionsShown(bound.document, [mergeRequest]), "recommend")
     assert.deepStrictEqual(sectionsShown(bound.document, [mergeRequest]), [...SECTIONS])
+  })
+
+  it("are each in one step, in the same order, so that a problem always has its step", () => {
+    assert.deepStrictEqual(
+      STEP_IDS.flatMap((step): ReadonlyArray<string> => STEPS[step]),
+      [...SECTIONS],
+    )
+    assert.strictEqual(stepOf("identity"), "identity")
+    assert.strictEqual(stepOf(sectionOfPath("inputs.2.name")), "launch")
+    assert.strictEqual(stepOf(sectionOfPath("limits.turns")), "rights")
   })
 
   it("are filled once they hold something", () => {

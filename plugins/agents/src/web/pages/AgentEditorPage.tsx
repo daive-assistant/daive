@@ -1,6 +1,7 @@
 import {
   type CatalogSnapshot,
   type Issue,
+  issueOf,
   issueText,
   pageField,
   Refused,
@@ -10,16 +11,15 @@ import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import {
   Banner,
   Button,
-  EditorLayout,
   ErrorState,
   FormActionBar,
-  FormOutline,
-  FormSection,
   type FormSectionStatus,
   Page,
   PageHeader,
   PageNotFound,
   SkeletonText,
+  useWizard,
+  Wizard,
 } from "@daive/sdk/ui"
 import {
   catalogAtom,
@@ -67,7 +67,7 @@ import { NO_CATALOG } from "../../shared/issues.ts"
 import type { AgentDraftState, AgentEntry } from "../../shared/rpcs.ts"
 import { documentOfTemplate, templateOf } from "../../shared/templates.ts"
 import { type AuthorSubject, useAuthorDock } from "../components/AuthorDock.tsx"
-import { FilePreview, LaunchPreview } from "../components/editor/Aside.tsx"
+import { FilePreview, LaunchPreview, useStepSummaries } from "../components/editor/Aside.tsx"
 import { FileIssues } from "../components/editor/parts.tsx"
 import {
   AutonomySection,
@@ -85,7 +85,13 @@ import {
   ToolsSection,
 } from "../components/editor/Sections.tsx"
 import { SubscriptionsSection } from "../components/editor/Subscriptions.tsx"
-import { SECTION_DESCRIPTIONS, SECTION_DOCS, SECTION_TITLES } from "../components/editor/words.ts"
+import {
+  SECTION_DESCRIPTIONS,
+  SECTION_DOCS,
+  SECTION_TITLES,
+  STEP_DESCRIPTIONS,
+  STEP_TITLES,
+} from "../components/editor/words.ts"
 import {
   agentDraftAtom,
   agentDraftFileAtom,
@@ -117,11 +123,14 @@ import {
   issuesByAnchor,
   REQUIRED,
   type SectionId,
+  STEP_IDS,
+  STEPS,
   sameDocument,
   sectionAnchor,
   sectionOfPath,
   sectionsShown,
   shownIssues,
+  stepOf,
 } from "../model/editor.ts"
 import { draftRoute, editorRoute, listRoute } from "../routes.ts"
 
@@ -150,21 +159,6 @@ const SectionDocs = ({ section }: { readonly section: SectionId }) => {
       ))}
     </ul>
   )
-}
-
-/** Scrolls to the element of `issue` and puts the focus in it. */
-const reveal = (issue: Issue) => {
-  requestAnimationFrame(() => {
-    const element =
-      document.querySelector<HTMLElement>(`[data-field="${anchorOf(issue)}"]`) ??
-      document.getElementById(sectionAnchor(sectionOfPath(issue.at)))
-    if (element === null) return
-    element.scrollIntoView({ block: "center", behavior: "smooth" })
-    const control =
-      element.querySelector<HTMLElement>("textarea, input, select") ??
-      element.querySelector<HTMLElement>("button, [tabindex]")
-    control?.focus({ preventScroll: true })
-  })
 }
 
 /** The breadcrumb back to my agents. */
@@ -242,6 +236,18 @@ const Editor = ({
   const [failure, setFailure] = useState<ReactNode>(null)
   const [pending, setPending] = useState(false)
   const instructionsRef = useRef<HTMLTextAreaElement | null>(null)
+  // Only a draft finds its step again: an agent of mine opens at its first step at each visit.
+  const wizard = useWizard(STEP_IDS, draftFile === undefined ? null : `${PLUGIN_ID}.${stateKey}`)
+  /** Shows the step of `issue`, the focus in its field. */
+  const reveal = (issue: Issue) => {
+    const section = sectionOfPath(issue.at)
+    wizard.reveal(
+      stepOf(section),
+      ...(unread.includes(issue) ? [`#${sectionAnchor(section)} textarea`] : []),
+      `[data-field="${anchorOf(issue)}"]`,
+      `#${sectionAnchor(section)}`,
+    )
+  }
 
   const document = draft.document
   const isNew = draft.previous === null
@@ -251,7 +257,18 @@ const Editor = ({
   const found = editorIssues(draft, catalog, taken)
   const blocking = found.blocking
   const environment = found.environment
+  // A JSON Schema written by hand that does not read is in the way of a save too: it would be left
+  // out. Told once its step is left (it is taken then, when it reads) or a save was tried.
+  const unreadInputs = useUnreadProblem([`${stateKey}:inputs`])
+  const unreadOutputs = useUnreadProblem([`${stateKey}:outputs`])
+  const unread = [
+    ...(unreadInputs === null ? [] : [issueOf(unreadInputs, "inputs")]),
+    ...(unreadOutputs === null ? [] : [issueOf(unreadOutputs, "outputs")]),
+  ]
   const shown = [
+    ...unread.filter(
+      (issue) => state.showAll || stepOf(sectionOfPath(issue.at)) !== wizard.current,
+    ),
     ...shownIssues(blocking, { isNew, showAll: state.showAll, touched: state.touched }),
     ...serverIssues.filter(
       (one) => !blocking.some((own) => own.code === one.code && own.at === one.at),
@@ -335,7 +352,6 @@ const Editor = ({
   const touch = (field: string) => {
     if (!state.touched.includes(field)) setStored({ ...state, touched: [...state.touched, field] })
   }
-  const unread = useUnreadProblem([`${stateKey}:inputs`, `${stateKey}:outputs`])
   const dropUnread = useDropUnread()
   const discard = () => {
     dropUnread(stateKey)
@@ -346,15 +362,11 @@ const Editor = ({
 
   const submit = async () => {
     if (pending) return
-    if (!dirty && !isNew) return
-    if (blocking.length > 0) {
+    if (!dirty && !isNew && unread.length === 0) return
+    const first = firstIssue([...blocking, ...unread])
+    if (first !== null) {
       setStored({ ...state, showAll: true })
-      const first = firstIssue(blocking)
-      if (first !== null) reveal(first)
-      return
-    }
-    if (unread !== null) {
-      setFailure(<TextView text={unread} />)
+      reveal(first)
       return
     }
     setPending(true)
@@ -373,6 +385,7 @@ const Editor = ({
     setPending(false)
     if (Exit.isSuccess(exit)) {
       setStored(null)
+      wizard.forget()
       setSaved(exit.value.name)
       // A draft named goes on in its agent's editor, its conversation beside it.
       if (draftFile !== undefined) navigate(editorRoute(exit.value.name), { replace: true })
@@ -451,12 +464,28 @@ const Editor = ({
         return <LimitsSection {...props} />
     }
   }
-  const outline = sections.map((section) => ({
-    id: sectionAnchor(section),
-    title: t(SECTION_TITLES[section]),
-    status: statusOf(section),
-    required: REQUIRED.has(section),
-  }))
+  const summaries = useStepSummaries(kinds)(document)
+  const steps = STEP_IDS.map((step) => {
+    const mine: ReadonlyArray<SectionId> = STEPS[step]
+    return {
+      id: step,
+      title: t(STEP_TITLES[step]),
+      description: t(STEP_DESCRIPTIONS[step]),
+      summary: summaries[step],
+      sections: sections
+        .filter((section) => mine.includes(section))
+        .map((section) => ({
+          id: sectionAnchor(section),
+          icon: ICONS[section],
+          title: t(SECTION_TITLES[section]),
+          description: t(SECTION_DESCRIPTIONS[section]),
+          optional: !REQUIRED.has(section) && section !== "autonomy",
+          status: statusOf(section),
+          docs: <SectionDocs section={section} />,
+          children: body(section),
+        })),
+    }
+  })
   const title =
     document.label.trim() !== "" ? document.label : isNew ? t("editor.newTitle") : document.name
   const file = `agents/${draft.previous ?? document.name}.json`
@@ -548,52 +577,41 @@ const Editor = ({
             ))}
           </Banner>
         )}
-        <EditorLayout
+        <Wizard
+          {...wizard}
+          steps={steps}
+          intent={isNew ? "create" : "edit"}
           responsive="container"
-          top={<FormOutline variant="chips" sections={outline} />}
           aside={
             <>
-              <FormOutline sections={outline} />
               <LaunchPreview document={document} kinds={kinds} />
               <FilePreview draft={draft} />
             </>
           }
-        >
-          {sections.map((section, index) => (
-            <FormSection
-              key={section}
-              id={sectionAnchor(section)}
-              variant="step"
-              icon={ICONS[section]}
-              step={index + 1}
-              title={t(SECTION_TITLES[section])}
-              description={t(SECTION_DESCRIPTIONS[section])}
-              optional={!REQUIRED.has(section) && section !== "autonomy"}
-              status={statusOf(section)}
-              docs={<SectionDocs section={section} />}
-            >
-              {body(section)}
-            </FormSection>
-          ))}
-          <FormActionBar
-            persistent
-            width="full"
-            dirty={dirty}
-            pending={pending}
-            error={failure}
-            saveWhenClean={isNew}
-            saveLabel={isNew ? t("editor.create") : t("editor.save")}
-            idleHint={isNew ? t("editor.idleHint") : undefined}
-            issueCount={shown.length}
-            onShowIssues={() => {
-              const first = firstIssue(shown)
-              if (first !== null) reveal(first)
-            }}
-            closeHref={hrefOf(listRoute())}
-            onSave={() => void submit()}
-            onDiscard={discard}
-          />
-        </EditorLayout>
+          footer={({ previous, next, acts }) => (
+            <FormActionBar
+              persistent
+              width="full"
+              dirty={dirty || unread.length > 0}
+              pending={pending}
+              error={failure}
+              saveWhenClean={isNew}
+              saveLabel={isNew ? t("editor.create") : t("editor.save")}
+              idleHint={isNew ? t("editor.idleHint") : undefined}
+              issueCount={shown.length}
+              onShowIssues={() => {
+                const first = firstIssue(shown)
+                if (first !== null) reveal(first)
+              }}
+              closeHref={hrefOf(listRoute())}
+              previous={previous}
+              next={next}
+              showSave={acts}
+              onSave={() => void submit()}
+              onDiscard={discard}
+            />
+          )}
+        />
       </div>
     </DockedPage>
   )

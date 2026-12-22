@@ -1,6 +1,10 @@
 # Writing an agent
 
-The editor shows the whole agent on one page, in numbered sections. Beside them, an outline ticks each section that holds something and counts its problems, **At launch** sums up what a launch will ask and where it will run, and the agent's file shows whether it is created, changed or unchanged. A title and instructions are enough: every other section is optional.
+The editor goes step by step: **Identity**, **Launch** (its inputs, its targets, where it is recommended, its folder), **Instructions**, **Result** (its output, its checks), **Session** (what it hears about, its model), **What it may do** and **Review**. The line of steps at the top ticks each one that holds something, says which are to fill in and counts their problems. A click on a step opens it: I can fill them in any order, and nothing I typed is lost between two. A title and instructions are enough: everything else is optional.
+
+**Previous** and **Next**, at the foot, go from one to the other. **Review** says in a line what each step holds, with **Edit** to go back to it, and is where **Create the agent** is. A saved agent opens in the same steps, with **Save** at every one of them. A reload of a draft comes back to the step I was at; a saved agent opens at its first.
+
+Beside the form when there is room, and under the review otherwise, **At launch** sums up what a launch will ask and where it will run, and the agent's file shows whether it is created, changed or unchanged.
 
 ## A draft first {#draft}
 
@@ -104,6 +108,6 @@ An operation no plugin of the project brings is reported without preventing the 
 
 ## Problems {#problems}
 
-Each problem shows under its field. If I save with a problem, the editor takes me to it; the bar at the bottom counts them, and a click goes to the first. A kind of target or an operation that no plugin of the project brings is reported without preventing the save: the agent works once the plugin is listed in the project.
+Each problem shows under its field. If I save with a problem, the editor opens its step and takes me to it; the bar at the bottom counts them, and a click goes to the first. A kind of target or an operation that no plugin of the project brings is reported without preventing the save: the agent works once the plugin is listed in the project.
 
-**At launch**, beside the form, sums up a launch: the inputs to type or filled, the folder, the session and its verdict.
+**At launch** sums up a launch: the inputs to type or filled, the folder, the session and its verdict.
