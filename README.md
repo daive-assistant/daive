@@ -104,13 +104,13 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 
 ## Release
 
-The six packages (`packages/*`, `plugins/*`) share one version, set in their `package.json` and the root's. From `main`, as it is on GitHub:
+The packages (`packages/*`, `plugins/*`) share one version, set in their `package.json` and the root's. From `main`, as it is on GitHub:
 
 ```bash
 pnpm release --dry-run
 ```
 
-runs every check, packs the packages, proves the archives in projects outside the repository, and says what would be published, in which order and under which tag. It publishes nothing. Then, once `npm login` is done,
+runs every check, packs the packages, proves the archives in projects outside the repository, and says what would be published, in which order and under which tag. It publishes nothing. The few test files that fail in the whole run are run again by themselves, twice at most: those that then pass are named at the end, to be repaired; one that keeps failing stops the release. Then, once `npm login` is done,
 
 ```bash
 pnpm release
