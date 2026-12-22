@@ -1,4 +1,11 @@
-import { coreCatalogs, type Issue, issueText, type Need, type Text } from "@daive/sdk/contracts"
+import {
+  coreCatalogs,
+  type Issue,
+  issueText,
+  literal,
+  type Need,
+  type Text,
+} from "@daive/sdk/contracts"
 import { CatalogRegistry } from "@daive/sdk/i18n"
 
 /**
@@ -33,12 +40,24 @@ export const LAUNCH_TEXTS = {
 
 /**
  * `Text` as Claude reads it, in English: a literal as written, a key of the core rendered, and a
- * key of a plugin as the key itself (the core holds no plugin's catalog).
+ * key of a plugin with its parameters, `scripts.end.threw (reason: No such user)` (the core holds
+ * no plugin's catalog, and what went wrong is in the parameters).
  */
 export const englishReader = () => {
   const registry = new CatalogRegistry({ warn: () => undefined })
   for (const catalog of coreCatalogs) registry.register(catalog)
-  const englishOf = (text: Text): string => registry.render(text, "en")
+  const englishOf = (text: Text): string => {
+    if ("literal" in text) return text.literal
+    // Its parameters first: a sentence of the core may hold one of a plugin.
+    const params = Object.entries(text.params ?? {}).map(
+      ([name, value]) => [name, typeof value === "object" ? englishOf(value) : value] as const,
+    )
+    if (registry.hasCatalogsOf({ key: text.key })) {
+      return registry.render({ key: text.key, params: Object.fromEntries(params) }, "en")
+    }
+    const said = params.map(([name, value]) => `${name}: ${value}`)
+    return said.length === 0 ? text.key : `${text.key} (${said.join(", ")})`
+  }
   const issueEnglish = (issue: Issue): string => englishOf(issueText(issue))
   return { englishOf, issueEnglish }
 }
