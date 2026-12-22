@@ -32,9 +32,10 @@ you (a workspace to pick, an input to fill) does not start: the Automations page
 
 With the sandbox of the last page, and its script:
 
-1. On **Automations**, **New automation**: name it, choose **Issue closed** under **When**, and
-   **Note on the issue** under **Launch**. Under how it starts, choose **Asks me first** (a new
-   automation starts as a **Dry run** by default), and create it.
+1. On **Automations**, **New automation** goes step by step: name it and choose **Issue closed**,
+   then **Next**; choose **Note on the issue** under **Launch**, then **Next**; under **How it
+   starts**, choose **Asks me first** (a new automation starts as a **Dry run** by default); on
+   **Review**, create it.
 2. Run `pnpm exec daive happen tracker/close-issue`.
 3. Its run waits in the queue of **Runs**, under what waits for your go-ahead: **Approve** starts it,
    **Remove** drops it. The Automations page says how many wait, with a link to the queue, and its

@@ -342,7 +342,27 @@ export {
 export const SECTIONS = ["identity", "events", "action", "where", "mode"] as const
 export type SectionId = (typeof SECTIONS)[number]
 
-/** The anchor of a section, for its outline. */
+/** The steps the form shows them in, one at a time, in their order; `review` sums up. */
+export const STEPS = {
+  when: ["identity", "events"],
+  launch: ["action", "where"],
+  start: ["mode"],
+  review: [],
+} as const satisfies Record<string, ReadonlyArray<SectionId>>
+export type StepId = keyof typeof STEPS
+
+export const STEP_IDS = [
+  "when",
+  "launch",
+  "start",
+  "review",
+] as const satisfies ReadonlyArray<StepId>
+
+/** The step `section` is in. */
+export const stepOf = (section: SectionId): StepId =>
+  STEP_IDS.find((step) => STEPS[step].some((one) => one === section)) ?? "when"
+
+/** The id of a section's card on the page. */
 export const sectionAnchor = (section: SectionId) => `automation-${section}`
 
 /** An issue of the editor, and the section it shows in. */

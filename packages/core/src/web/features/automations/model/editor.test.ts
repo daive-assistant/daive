@@ -28,11 +28,15 @@ import {
   newRuleId,
   offeredLaunchables,
   replaySpecOf,
+  SECTIONS,
+  STEP_IDS,
+  STEPS,
   saveStartOf,
   specOf,
   specOfRule,
   startOf,
   startValueOf,
+  stepOf,
   watchesUntargeted,
   withEventNames,
   withEventWhere,
@@ -107,6 +111,12 @@ const rule = (more: Partial<Rule> = {}): Rule => ({
 })
 
 describe("the editor of an automation", () => {
+  it("shows every section in one step, and only one", () => {
+    const shown = STEP_IDS.flatMap((step): ReadonlyArray<string> => STEPS[step])
+    expect(shown.toSorted()).toEqual([...SECTIONS].toSorted())
+    for (const section of SECTIONS) expect(STEPS[stepOf(section)]).toContain(section)
+  })
+
   it("starts a new one enabled, as a dry run, with nothing picked", () => {
     expect(newEditing()).toMatchObject({
       enabled: true,
