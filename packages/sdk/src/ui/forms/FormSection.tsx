@@ -6,7 +6,7 @@ import { useT } from "../internal/i18n.tsx"
 import { ComponentsMessages } from "../messages.ts"
 import type { LucideIcon } from "../types.ts"
 
-/** Where a section of an editor stands, for its outline. */
+/** Where a section of an editor stands, on its header and for the step it is in (`Wizard`). */
 export type FormSectionStatus = "done" | "pending" | "empty" | { readonly issues: number }
 
 /** How many issues a status counts (0 unless it has some). */
@@ -25,7 +25,7 @@ export const mergedStatus = (statuses: ReadonlyArray<FormSectionStatus>): FormSe
 }
 
 export interface FormSectionProps {
-  /** The anchor an outline scrolls to. */
+  /** The anchor a problem in it leads to. */
   readonly id: string
   readonly title: ReactNode
   /** One sentence of help under the title. */
@@ -218,7 +218,7 @@ const StepSection = ({
   )
 }
 
-/** The status of a section in words and an icon (outline and section header). */
+/** The status of a section in words and an icon (section header). */
 export const SectionStatus = ({ status }: { readonly status: FormSectionStatus }) => {
   const t = useT(ComponentsMessages)
   if (typeof status === "object") {

@@ -221,17 +221,13 @@ export {
 export {
   EditorLayout,
   type EditorLayoutProps,
-  FormOutline,
-  type FormOutlineProps,
   IssueList,
   type IssueListProps,
-  type OutlineSection,
   PreviewCard,
   type PreviewCardProps,
   Step,
   type StepProps,
   Steps,
-  scrollToSection,
   Tagline,
 } from "./forms/Guided.tsx"
 export { JsonField, type JsonFieldProps, type JsonProblem } from "./forms/JsonField.tsx"

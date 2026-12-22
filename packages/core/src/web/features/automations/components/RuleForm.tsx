@@ -11,10 +11,7 @@ import {
 import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import {
   Banner,
-  EditorLayout,
   Field,
-  FormOutline,
-  FormSection,
   type FormSectionStatus,
   Input,
   PreviewCard,
@@ -24,6 +21,9 @@ import {
   Step,
   Steps,
   Switch,
+  Wizard,
+  type WizardControl,
+  type WizardProps,
 } from "@daive/sdk/ui"
 import { ActionField, LateField, SightView, useEventWords, WhenField } from "@daive/sdk/web"
 import { Clock, FolderGit2, Play, Radio, Sparkles, Tag, TriangleAlert, Zap } from "lucide-react"
@@ -38,6 +38,9 @@ import {
   launchableOf,
   type RuleTrigger,
   type SectionId,
+  STEP_IDS,
+  STEPS,
+  type StepId,
   sectionAnchor,
   specOf,
   watchesUntargeted,
@@ -329,8 +332,12 @@ export interface RuleFormProps {
   readonly workspacesFailed: boolean
   /** What it lacks to be saved, shown once I tried to save. */
   readonly issues: ReadonlyArray<EditorIssue>
-  /** Under the sections: "Save", and what goes with it. */
-  readonly footer: ReactNode
+  /** The step shown. */
+  readonly wizard: WizardControl<StepId>
+  /** A new one is created from the last step; a saved one, saved from any. */
+  readonly intent: WizardProps["intent"]
+  /** Under the step: "Save", and what goes with it. */
+  readonly footer: WizardProps["footer"]
   /**
    * Whether the runs of a kind of action can be dry runs; `null` while the catalog is read. A kind
    * that cannot greys "Dry run" out, saying why, and "Asks me first" is chosen.
@@ -341,9 +348,9 @@ export interface RuleFormProps {
 }
 
 /**
- * The editor of an automation, laid out as every guided editor: numbered sections (Name, When,
- * Launch, Where only when one of its events happens to no target, How it starts), each with its
- * status; their outline and "What will happen" beside them.
+ * The editor of an automation, one step at a time: its name and when, what it launches (and where,
+ * only when one of its events happens to no target), how it starts, then "What will happen", which
+ * is beside the other steps.
  */
 export const RuleForm = ({
   editing,
@@ -356,6 +363,8 @@ export const RuleForm = ({
   workspaces,
   workspacesFailed,
   issues,
+  wizard,
+  intent,
   footer,
   dryRuns,
   backtest,
@@ -515,50 +524,63 @@ export const RuleForm = ({
         )
     }
   }
-  const outline = sections.map((section) => ({
-    id: sectionAnchor(section),
-    title: t(TITLES[section]),
-    status: statusOf(section),
-    required: (section !== "where" || editing.trigger === "schedule") && section !== "mode",
-  }))
-  return (
-    <EditorLayout
-      top={<FormOutline variant="chips" sections={outline} />}
-      aside={
-        <>
-          <FormOutline sections={outline} />
-          <Summary
-            editing={editing}
-            kinds={kinds}
-            launchables={launchables}
-            workspaces={workspaces}
-            untargeted={untargeted}
-          />
-        </>
-      }
-    >
-      {sections.map((section, index) => (
-        <FormSection
-          key={section}
-          id={sectionAnchor(section)}
-          variant="step"
-          icon={ICONS[section]}
-          step={index + 1}
-          title={t(TITLES[section])}
-          description={
+  const summary = (
+    <Summary
+      editing={editing}
+      kinds={kinds}
+      launchables={launchables}
+      workspaces={workspaces}
+      untargeted={untargeted}
+    />
+  )
+  const f = useFormatters()
+  const wordsOf = useEventWords(kinds)
+  const listed = (...parts: ReadonlyArray<string | null | undefined>) =>
+    parts.filter((part) => part != null && part.trim() !== "").join(" · ")
+  const launched =
+    editing.subject === null || launchables === null
+      ? undefined
+      : launchableOf(launchables, editing.subject)
+  const summaries: Readonly<Partial<Record<StepId, string>>> = {
+    when: listed(
+      editing.name,
+      editing.trigger === "schedule"
+        ? text(whenText(editing.schedule.when))
+        : f.list(
+            editing.events.map((event) => wordsOf(event.name)?.label ?? t("event.unknown")),
+            "disjunction",
+          ),
+    ),
+    launch: listed(
+      launched === undefined ? editing.subject?.name : text(launched.label),
+      untargeted ? workspaces?.find((one) => one.id === editing.workspace)?.name : null,
+    ),
+    start: listed(t(`mode.${editing.start}`), editing.enabled ? null : t("summary.disabled")),
+  }
+  const steps = STEP_IDS.map((step) => {
+    const mine: ReadonlyArray<SectionId> = STEPS[step]
+    return {
+      id: step,
+      title: t(`editor.step.${step}`),
+      description: t(`editor.step.${step}Help`),
+      summary: summaries[step],
+      sections: sections
+        .filter((section) => mine.includes(section))
+        .map((section) => ({
+          id: sectionAnchor(section),
+          icon: ICONS[section],
+          title: t(TITLES[section]),
+          description:
             section === "events" && editing.trigger === "schedule"
               ? t("editor.scheduleHelp")
               : section === "where" && editing.trigger === "schedule"
                 ? t("where.scheduleHint")
-                : t(DESCRIPTIONS[section])
-          }
-          optional={section === "where" && editing.trigger === "event"}
-          status={statusOf(section)}
-        >
-          {body(section)}
-        </FormSection>
-      ))}
-      {footer}
-    </EditorLayout>
-  )
+                : t(DESCRIPTIONS[section]),
+          optional: section === "where" && editing.trigger === "event",
+          status: statusOf(section),
+          children: body(section),
+        })),
+    }
+  })
+  return <Wizard {...wizard} steps={steps} intent={intent} aside={summary} footer={footer} />
 }

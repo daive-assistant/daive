@@ -162,7 +162,6 @@ export const ComponentsMessages = defineMessages("components", {
     // v0's look
     seeAll: "See all",
     back: "Back",
-    outline: "Contents",
     toFill: "to fill in",
     steps: "Steps",
     stepOf: (p: { n: number; total: number }) => `Step ${p.n} of ${p.total}`,

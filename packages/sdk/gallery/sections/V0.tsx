@@ -24,7 +24,6 @@ import {
   Field,
   FilterButton,
   FormActionBar,
-  FormOutline,
   FormSection,
   Input,
   IssueList,
@@ -51,7 +50,7 @@ const NOW = Date.now()
 
 /**
  * v0's blocks (2026-12): the overview's figures and section headers, quick filters, people, a
- * row's anatomy, the skeleton of a list, and the guided editor (sections, outline, action bar).
+ * row's anatomy, the skeleton of a list, and the guided editor (sections, action bar).
  */
 export const V0Section = () => {
   const t = useT(MoreGalleryMessages)
@@ -237,42 +236,25 @@ export const V0Section = () => {
           <SectionHeader title={t("guided")} />
           <EditorLayout
             aside={
-              <>
-                <FormOutline
-                  sections={[
-                    {
-                      id: "gallery-identity",
-                      title: t("sectionIdentity"),
-                      status: nameIssues.length > 0 ? { issues: nameIssues.length } : "done",
-                    },
-                    {
-                      id: "gallery-instructions",
-                      title: t("sectionInstructions"),
-                      status: instructions === "" ? "pending" : "done",
-                    },
-                    { id: "gallery-limits", title: t("sectionLimits"), status: "empty" },
-                  ]}
-                />
-                <PreviewCard title={t("atLaunch")} icon={Rocket}>
-                  <Steps>
-                    <Step number={1} title={t("stepInputs")}>
-                      {t("stepInputsBody")}
-                    </Step>
-                    <Step number={2} title={t("stepProject")}>
-                      {t("stepProjectBody")}
-                    </Step>
-                    <Step number={3} title={t("stepScript")} muted>
-                      {t("stepScriptBody")}
-                    </Step>
-                    <Step number={4} title={t("stepClaude")} muted={instructions === ""}>
-                      <span className="flex flex-wrap gap-1">
-                        <Tagline>auto</Tagline>
-                        <Tagline>sonnet</Tagline>
-                      </span>
-                    </Step>
-                  </Steps>
-                </PreviewCard>
-              </>
+              <PreviewCard title={t("atLaunch")} icon={Rocket}>
+                <Steps>
+                  <Step number={1} title={t("stepInputs")}>
+                    {t("stepInputsBody")}
+                  </Step>
+                  <Step number={2} title={t("stepProject")}>
+                    {t("stepProjectBody")}
+                  </Step>
+                  <Step number={3} title={t("stepScript")} muted>
+                    {t("stepScriptBody")}
+                  </Step>
+                  <Step number={4} title={t("stepClaude")} muted={instructions === ""}>
+                    <span className="flex flex-wrap gap-1">
+                      <Tagline>auto</Tagline>
+                      <Tagline>sonnet</Tagline>
+                    </span>
+                  </Step>
+                </Steps>
+              </PreviewCard>
             }
           >
             <FormSection

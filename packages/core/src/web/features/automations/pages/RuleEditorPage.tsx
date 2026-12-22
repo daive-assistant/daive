@@ -7,10 +7,10 @@ import {
   PageHeader,
   PageNotFound,
   SkeletonText,
-  scrollToSection,
   TwoStepButton,
   toast,
   useNow,
+  useWizard,
 } from "@daive/sdk/ui"
 import {
   browserZone,
@@ -41,6 +41,7 @@ import {
 import { AutomationsWebMessages } from "../messages.ts"
 import {
   type Editing,
+  type EditorIssue,
   editingOf,
   editorIssues,
   isDirty,
@@ -48,9 +49,11 @@ import {
   NEW_RULE_ID,
   newEditing,
   newRuleId,
+  STEP_IDS,
   saveStartOf,
   sectionAnchor,
   specOf,
+  stepOf,
 } from "../model/editor.ts"
 import { isMine, ruleNameOf } from "../model/rules.ts"
 
@@ -144,6 +147,11 @@ const Editor = ({
   const [shown, setShown] = useState(false)
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState<ReactNode>(null)
+  // What I type here is not kept through a reload, so neither is the step.
+  const wizard = useWizard(STEP_IDS, null)
+  /** Shows the step of `issue`, the focus in its section. */
+  const reveal = (issue: EditorIssue) =>
+    wizard.reveal(stepOf(issue.section), `#${sectionAnchor(issue.section)}`)
   const dirty = isDirty(editing, initial)
   const now = useNow()
   const issues = editorIssues(editing, {
@@ -169,8 +177,7 @@ const Editor = ({
     setShown(true)
     const first = issues[0]
     if (first !== undefined || editing.subject === null) {
-      if (first !== undefined)
-        requestAnimationFrame(() => scrollToSection(sectionAnchor(first.section)))
+      if (first !== undefined) reveal(first)
       return
     }
     const id = rule?.id ?? newRuleId(editing.name, taken)
@@ -266,8 +273,13 @@ const Editor = ({
         dryRuns={data.dryRuns}
         backtest={<BacktestSection editing={editing} saved={saved} words={words} />}
         issues={issuesShown}
-        footer={
+        wizard={wizard}
+        intent={rule === null ? "create" : "edit"}
+        footer={({ previous, next, acts }) => (
           <FormActionBar
+            previous={previous}
+            next={next}
+            showSave={acts}
             width="full"
             persistent
             saveWhenClean={rule === null}
@@ -284,13 +296,13 @@ const Editor = ({
             issueCount={issuesShown.length === 0 ? undefined : issuesShown.length}
             onShowIssues={() => {
               const first = issuesShown[0]
-              if (first !== undefined) scrollToSection(sectionAnchor(first.section))
+              if (first !== undefined) reveal(first)
             }}
             error={failure ?? undefined}
             closeHref={hrefOf(rule === null ? LIST : ruleHistoryRoute(`${rule.owner}/${rule.id}`))}
             closeLabel={rule === null ? t("editor.close") : t("editor.seeHistory")}
           />
-        }
+        )}
       />
     </Page>
   )
