@@ -1,6 +1,6 @@
 {
   "name": "@daive/plugin-schedules",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "What runs at a time in Daive: every few minutes, every day, every week, written as files of the project.",
   "license": "MIT",
