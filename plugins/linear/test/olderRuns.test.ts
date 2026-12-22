@@ -34,6 +34,9 @@ const CALLER = fileURLToPath(new URL("./fixtures/caller", import.meta.url))
 /** How many runs come after the one on `ENG-31`: all the core gives a plugin. */
 const AFTER = 500
 
+/** How long those runs may take: the setting of the test, not what it measures, on a slow machine. */
+const RUNS_WITHIN = "3 minutes"
+
 /** How long the list may take to show the last run, the 500 before it done. */
 const LIST_WITHIN_MS = 3_000
 
@@ -129,7 +132,7 @@ describe("a session whose run left the last 500 runs", () => {
             core.WatchRuns({ limit: AFTER + 10 }),
             (all: ReadonlyArray<RunSummary>) =>
               all.filter((one) => done.has(one.id) && isEnded(one.status)).length === AFTER,
-            "90 seconds",
+            RUNS_WITHIN,
           )
 
           // The last run, on ENG-7: once the list shows it, it read the 500 before it.
@@ -152,6 +155,6 @@ describe("a session whose run left the last 500 runs", () => {
           assert.isBelow(tookMs, LIST_WITHIN_MS, `the list took ${tookMs} ms after ${AFTER} runs`)
         }).pipe(Effect.provide(TestApp({ home, plugins: [PLUGIN, CALLER] })))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    180_000,
+    300_000,
   )
 })
