@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import type { PermissionMode, Refused } from "../contracts/index.ts"
+import type { Effort, PermissionMode, Refused } from "../contracts/index.ts"
 import { Sessions } from "./Sessions.ts"
 
 /**
@@ -59,6 +59,12 @@ export interface AuthorSpec {
    * replaces `acceptEdits` for one that writes in `cwd`, and my default mode for one that proposes.
    */
   readonly permissionMode?: PermissionMode
+  /**
+   * The model and the effort its sessions start with, when its plugin lets the person choose them
+   * (settings); Claude Code's own without them. The person changes them in the conversation.
+   */
+  readonly model?: string
+  readonly effort?: Effort
   /**
    * `false`: the session's name is the person's words alone, without the subject's key after
    * them (a subject whose key says nothing to the person, a draft's).
@@ -123,6 +129,8 @@ export const authorSessions = (spec: AuthorSpec) =>
             : spec.writes === "cwd"
               ? { permissionMode: "acceptEdits" as const }
               : {}),
+          ...(spec.model === undefined ? {} : { model: spec.model }),
+          ...(spec.effort === undefined ? {} : { effort: spec.effort }),
           instructions:
             typeof spec.instructions === "string" ? spec.instructions : spec.instructions(),
           // Its own tools and no other, not even those every session gets (an operation's read).
