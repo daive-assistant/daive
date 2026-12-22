@@ -121,6 +121,12 @@ export interface FlowCanvasProps {
   /** Each new value shows the whole graph (once Claude built it, card after card). */
   readonly overview?: number | undefined
   readonly className?: string | undefined
+  /**
+   * What the page puts at the foot of the canvas (a bar of buttons), beside the zoom buttons: in
+   * the room the palette and the minimap leave, or on a line above the zoom buttons once that is
+   * too narrow. Its own container (`@container`), so that it says less as it narrows.
+   */
+  readonly foot?: ReactNode
   /** Drawn over the canvas (xyflow `Panel`s). */
   readonly children?: ReactNode
 }
@@ -132,10 +138,17 @@ const PLUS_REACH = 44
 const DELETE_KEYS = ["Delete", "Backspace"]
 /** The width the palette takes on the left of the canvas, margins included. */
 const PALETTE_WIDTH = 256 + 12
+/** With less room than this beside the palette, it opens over the canvas as a menu does. */
+const BESIDE_PALETTE = 140
 /** From this width, the palette of an empty graph shows unfolded unless I folded it. */
 const ROOMY_CANVAS = 960
-/** Under this width, the minimap would cover the cards it is there to find: it does not show. */
+/**
+ * With less room than this beside the palette, the minimap would cover the cards it is there to
+ * find: it does not show.
+ */
 const MINIMAP_CANVAS = 768
+/** The width the minimap takes on the right of the canvas, margins included. */
+const MINIMAP_WIDTH = 200 + 15 + 12
 /** The room kept between a card brought into view and the edges of the canvas. */
 const MARGIN = 24
 /** The zoom below which the cards are hard to read: brought into view, cards come back above it. */
@@ -189,6 +202,7 @@ function Flow({
   flashed = null,
   overview = 0,
   className,
+  foot,
   children,
 }: FlowCanvasProps) {
   const t = useT(ComponentsMessages)
@@ -205,12 +219,23 @@ function Flow({
   const [menu, setMenu] = useState<Menu | null>(null)
   const [connecting, setConnecting] = useState(false)
   const [paletteChoice, setPaletteChoice] = useState<boolean | null>(null)
+  const [paletteOver, setPaletteOver] = useState(false)
   const [width, setWidth] = useState(0)
   const [openedEmpty] = useState(() => nodes.every((node) => !node.hasInput))
-  const paletteShown = paletteChoice ?? (openedEmpty && width >= ROOMY_CANVAS)
+  // Too narrow for both: the palette is folded (unfolded again with the room), and one I open is
+  // there until I pick in it.
+  const narrow = width > 0 && width < PALETTE_WIDTH + BESIDE_PALETTE
+  const paletteShown = narrow
+    ? paletteOver
+    : (paletteChoice ?? (openedEmpty && width >= ROOMY_CANVAS))
+  const showPalette = (show: boolean) => (narrow ? setPaletteOver(show) : setPaletteChoice(show))
   const [ready, setReady] = useState(false)
   const withPalette = edit && palette.length > 0
-  const covered = withPalette && paletteShown ? PALETTE_WIDTH : 0
+  const covered = withPalette && paletteShown && !narrow ? PALETTE_WIDTH : 0
+  const minimap = width === 0 || width - covered >= MINIMAP_CANVAS
+  useEffect(() => {
+    if (!narrow) setPaletteOver(false)
+  }, [narrow])
   const adds = withPalette && onAdd !== undefined
   const chosen = useMemo(() => new Set(selected), [selected])
 
@@ -684,18 +709,30 @@ function Flow({
             (paletteShown ? (
               <FlowPalette
                 items={palette}
-                onPick={addInView}
-                onHide={() => setPaletteChoice(false)}
+                onPick={(type) => {
+                  addInView(type)
+                  setPaletteOver(false)
+                }}
+                onHide={() => showPalette(false)}
                 searchRef={paletteSearch}
               />
             ) : (
-              <FlowPaletteButton onShow={() => setPaletteChoice(true)} />
+              <FlowPaletteButton onShow={() => showPalette(true)} />
             ))}
-          <Controls
-            left={covered + 12}
-            fit={() => showWhole(300)}
-            {...(edit && onTidyUp !== undefined ? { tidyUp } : {})}
-          />
+          {/* Its lines go up from the bottom, so their start is the bottom too. */}
+          <div
+            style={{ left: covered + 12, right: foot != null && minimap ? MINIMAP_WIDTH : 12 }}
+            hidden={narrow && paletteShown}
+            className="pointer-events-none absolute bottom-3 z-10 flex flex-wrap-reverse items-start gap-x-3 gap-y-2"
+          >
+            <Controls
+              fit={() => showWhole(300)}
+              {...(edit && onTidyUp !== undefined ? { tidyUp } : {})}
+            />
+            {foot == null ? null : (
+              <div className="@container min-w-0 flex-[1_1_15rem]">{foot}</div>
+            )}
+          </div>
           <ReactFlow
             aria-label={label ?? t("flowCanvas")}
             className={cx(!ready && "opacity-0")}
@@ -748,7 +785,7 @@ function Flow({
               size={1.5}
               color="var(--flow-dots)"
             />
-            {(width === 0 || width >= MINIMAP_CANVAS) && (
+            {minimap && (
               <MiniMap<CardNode>
                 pannable
                 zoomable
@@ -920,22 +957,11 @@ function Frames({
   )
 }
 
-function Controls({
-  left,
-  fit,
-  tidyUp,
-}: {
-  readonly left: number
-  readonly fit: () => void
-  readonly tidyUp?: () => void
-}) {
+function Controls({ fit, tidyUp }: { readonly fit: () => void; readonly tidyUp?: () => void }) {
   const t = useT(ComponentsMessages)
   const flow = useReactFlow()
   return (
-    <div
-      style={{ left }}
-      className="absolute bottom-3 z-10 flex items-center gap-0.5 rounded-xl border border-default bg-raised p-1 shadow-sm"
-    >
+    <div className="pointer-events-auto flex shrink-0 items-center gap-0.5 rounded-xl border border-default bg-raised p-1 shadow-sm">
       <ControlButton
         icon={ZoomOut}
         label={t("flowZoomOut")}
