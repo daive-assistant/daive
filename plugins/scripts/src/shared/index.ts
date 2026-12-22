@@ -1,6 +1,7 @@
 export * from "../messages.ts"
 export * from "./declarations.ts"
 export * from "./issues.ts"
+export * from "./myScript.ts"
 export * from "./output.ts"
 export * from "./plugin.ts"
 export * from "./rpcs.ts"

@@ -119,6 +119,7 @@ const contextAt = (root: string) => ({
   directory: root,
   dataDirectory: `${root}/data`,
   authoredDirectory: `${root}/project/scripts`,
+  claudeDirectory: null,
   mode: "test" as const,
 })
 

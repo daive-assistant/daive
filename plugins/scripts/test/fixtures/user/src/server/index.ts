@@ -1,9 +1,10 @@
-import { defineServerPlugin } from "@daive/sdk/server"
-import { Context, Effect, Option } from "effect"
+import { defineServerPlugin, SessionTools } from "@daive/sdk/server"
+import { Context, Effect, Option, Scope } from "effect"
+import { MyScripts } from "../../../../../src/server/index.ts"
 import { User } from "../shared/plugin.ts"
 import { UserRpcs } from "../shared/rpcs.ts"
 
-/** The keys of the services Scripts keeps to itself: nothing of it is imported. */
+/** The keys of the services Scripts keeps to itself: none of them is imported. */
 const SCRIPTS_SERVICES = [
   "Approvals",
   "Asks",
@@ -32,7 +33,36 @@ const Handlers = UserRpcs.toLayer(
     })
     const service = (name: string) =>
       reached.find(([key]) => key === `@daive/plugin-scripts/${name}`)?.[1]
+    const mine = yield* MyScripts
+    const tools = yield* SessionTools
+    const layer = yield* Effect.scope
     return UserRpcs.of({
+      WatchMine: () => mine.changes,
+      Promote: ({ script }) =>
+        Effect.gen(function* () {
+          const found = (yield* mine.list).find((one) => one.name === script)
+          if (found === undefined) return yield* Effect.die(`no script ${script}`)
+          yield* tools
+            .registerMade(
+              {
+                name: script.replaceAll("-", "_"),
+                description: found.description,
+                inputs: found.inputs,
+              },
+              {
+                everywhere: true,
+                label: found.label,
+                handler: (inputs, call) =>
+                  call.launch === undefined
+                    ? Effect.fail({ message: "This session launches nothing." })
+                    : Effect.map(
+                        call.launch({ subject: { kind: "script", name: script }, inputs }),
+                        (end) => end.forModel,
+                      ),
+              },
+            )
+            .pipe(Scope.provide(layer))
+        }),
       Reached: () =>
         Effect.gen(function* () {
           const approvals = service("Approvals")
@@ -52,7 +82,10 @@ const Handlers = UserRpcs.toLayer(
   }),
 )
 
-/** A plugin that uses Scripts: what Scripts gives it is all its layer can reach. */
+/**
+ * A plugin that uses Scripts: what Scripts gives it is all its layer can reach. It reads my scripts,
+ * and makes one a tool of Claude, as MCP Tools does.
+ */
 export default defineServerPlugin(User, {
   layer: Handlers,
 })
