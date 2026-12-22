@@ -610,7 +610,7 @@ export const SkillsPage = () => {
         errorTitle={t("list.errorTitle")}
       >
         {(state) => (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-5">
             <DraftsSection
               drafts={draftList}
               loading={AsyncResult.isInitial(drafts)}

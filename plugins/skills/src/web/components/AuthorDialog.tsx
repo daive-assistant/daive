@@ -151,7 +151,8 @@ export const AuthorDialog = ({
         >
           {(ids) => (
             <Input
-              {...ids}
+              id={ids.id}
+              aria-describedby={ids.describedBy}
               className="font-mono"
               value={name}
               maxLength={64}
@@ -170,7 +171,8 @@ export const AuthorDialog = ({
         >
           {(ids) => (
             <Textarea
-              {...ids}
+              id={ids.id}
+              aria-describedby={ids.describedBy}
               value={description}
               autosize={{ minRows: 4, maxRows: 12 }}
               placeholder={t("author.descriptionPlaceholder")}
@@ -226,7 +228,7 @@ export const AuthorDialog = ({
         <div className="flex flex-col gap-2">
           <span className="text-small font-medium text-primary">{t("author.message")}</span>
           <div
-            className="rounded-md border border-border bg-sunken px-3 py-2"
+            className="rounded-md border border-default bg-sunken px-3 py-2"
             data-testid="author-message"
           >
             <PromptBlock source={message} placeholders={[]} />

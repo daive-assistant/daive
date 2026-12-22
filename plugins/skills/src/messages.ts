@@ -6,6 +6,7 @@ export const SkillsMessages = defineMessages("skills", {
     nav: "Skills",
     "page.title": "Skills",
     "page.description": "My Claude Code skills, my workspaces' and my plugins'.",
+    "issue.nameMissing": "Give this skill a name.",
     "issue.nameRefused":
       "Claude Code refuses this name (an invisible or forbidden character, < or >, extra blanks): it does not load this skill.",
     "issue.reserved": (p: { name: string }) =>
@@ -121,7 +122,7 @@ export const SkillsMessages = defineMessages("skills", {
     "refused.noPlace":
       "I can't find this skills folder: the workspace is no longer available, or Claude Code has no folder.",
     "refused.invalid": "Claude Code would refuse this skill: I don't save it.",
-    "refused.changed": "This file changed since I opened it. I read it again before saving.",
+    "refused.changed": "This file changed since I opened it: I reload it before I save.",
     "refused.write": (p: { reason: string }) => `I couldn't write the file: ${p.reason}`,
     "refused.delete": (p: { reason: string }) => `I couldn't delete this skill: ${p.reason}`,
     "refused.path": (p: { path: string }) =>
@@ -223,7 +224,7 @@ export const SkillsMessages = defineMessages("skills", {
     "field.pathsHelp": "Patterns like src/**/*.ts. Without one, the skill applies everywhere.",
     "field.hooks": "Hooks",
     "field.hooksHelp":
-      "In YAML, by event. They start only once the skill runs, and a lock of my organization can make them inert.",
+      "In YAML, by event. They start only once the skill runs, and my organization's settings can turn them off.",
     "field.metadata": "Metadata",
     "field.metadataKey": "Key",
     "field.metadataValue": "Value",
@@ -315,7 +316,7 @@ export const SkillsMessages = defineMessages("skills", {
     "composer.label": "Skills",
     "composer.hint": "/ for skills",
     "agent.make": "Make it an agent",
-    "agent.title": "Run this skill as an agent",
+    "agent.title": "Make this skill an agent",
     "agent.intro": (p: { command: string }) =>
       `I create an agent that runs /${p.command}. I can then set it up in Agents.`,
     "agent.section": "The agent",
@@ -343,7 +344,8 @@ export const SkillsMessages = defineMessages("skills", {
       `This skill exists only in ${p.workspace}: launched in another workspace, the agent will not find it.`,
     "agent.fenced":
       "A value taken from text someone else wrote arrives on lines of its own, which the skill receives as they are.",
-    "agent.copy": "The agent is a copy: changing the skill later does not change it.",
+    "agent.copy":
+      "It runs the skill as it is on that day. Its name, inputs, model and effort are copied now: changing them in the skill later does not change the agent.",
     "agent.create": "Create the agent",
     "agent.quotedHelp": "No straight double quote, which would split the value.",
     "refused.notAgent":

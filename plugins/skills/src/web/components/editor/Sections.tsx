@@ -161,16 +161,19 @@ export const InvocationSection = ({ state, set, issues }: SectionProps) => {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-2">
-        <SegmentedControl
-          aria-label={t("field.invocation")}
-          value={invocation}
-          onChange={(next) => set({ ...state, fields: { ...fields, ...invocationFields(next) } })}
-          options={STATES.map((one) => ({
-            value: one,
-            label: t(`invocation.${one}.label`),
-            icon: INVOCATION_ICONS[one],
-          }))}
-        />
+        {/* Beside the dock on a narrow window, the four choices scroll in their own line. */}
+        <div className="max-w-full overflow-x-auto pb-1">
+          <SegmentedControl
+            aria-label={t("field.invocation")}
+            value={invocation}
+            onChange={(next) => set({ ...state, fields: { ...fields, ...invocationFields(next) } })}
+            options={STATES.map((one) => ({
+              value: one,
+              label: t(`invocation.${one}.label`),
+              icon: INVOCATION_ICONS[one],
+            }))}
+          />
+        </div>
         <p className="text-small text-secondary">{t(`invocation.${invocation}.effect`)}</p>
       </div>
       <Anchor field="argumentHint">
