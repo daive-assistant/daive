@@ -149,7 +149,11 @@ export const WorkflowCard = ({
     )
   }
   return (
-    <Card padding="none" className="h-full" data-workflow={name}>
+    <Card
+      padding="none"
+      className="h-full [&>div]:flex [&>div]:flex-1 [&>div]:flex-col"
+      data-workflow={name}
+    >
       <a
         href={hrefOf(editRouteOf(entry))}
         className="flex flex-1 flex-col gap-3 p-4 transition-colors duration-fast hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"

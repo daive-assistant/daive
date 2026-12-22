@@ -161,7 +161,8 @@ export interface EditorProps {
   readonly catalog: CatalogSnapshot
   /** The draft is made; `actual`: its id, another one when a draft was open already. */
   readonly onMade: (actual: string) => void
-  readonly onDiscarded: () => void
+  /** The draft is about to go, kept or thrown away here, and the page with it; `false`: it stays. */
+  readonly onLeaving: (leaving: boolean) => void
 }
 
 /**
@@ -177,7 +178,7 @@ export const Editor = ({
   claude,
   catalog,
   onMade,
-  onDiscarded,
+  onLeaving,
 }: EditorProps) => {
   const t = useT(WorkflowsMessages)
   const text = useText()
@@ -538,7 +539,10 @@ export const Editor = ({
       setKeeping(true)
       return
     }
+    onLeaving(true)
     const exit = await keep({ payload: { id, name, label: present.label, ask: [] } })
+    if (Exit.isSuccess(exit)) navigate(workflowRoute(name), { replace: true })
+    else onLeaving(false)
     host.toast(
       Exit.isFailure(exit)
         ? { tone: "danger", title: WorkflowsMessages.text("bench.keepFailed") }
@@ -546,9 +550,12 @@ export const Editor = ({
     )
   }
   const throwAway = async () => {
+    onLeaving(true)
     const exit = await discard({ payload: { id } })
-    if (Exit.isFailure(exit)) return
-    onDiscarded()
+    if (Exit.isFailure(exit)) {
+      onLeaving(false)
+      return
+    }
     navigate(name === null ? listRoute() : workflowRoute(name))
   }
   const copyIt = async () => {
@@ -1106,7 +1113,12 @@ export const Editor = ({
         triedOn={target === undefined ? null : targetLabel}
         lastCostUsd={AsyncResult.isSuccess(run) ? (run.value.usage?.costUsd ?? null) : null}
         before={autosave.flush}
-        onKept={() => setKeeping(false)}
+        onLeaving={onLeaving}
+        onKept={(kept) => {
+          setKeeping(false)
+          navigate(workflowRoute(kept.name), { replace: true })
+          host.toast({ tone: "success", title: WorkflowsMessages.text("editor.kept") })
+        }}
       />
       <RunPicker open={picking} onOpenChange={setPicking} />
       <ConfirmDialog
