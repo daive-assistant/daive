@@ -268,7 +268,8 @@ function Flow({
       const node = nodes.find((candidate) => candidate.id === id)
       const at = positions[id]
       const box = wrapper.current?.getBoundingClientRect()
-      if (node === undefined || at === undefined || box === undefined) return
+      // A canvas with no size yet has nowhere to move to.
+      if (node === undefined || at === undefined || box === undefined || box.width === 0) return
       const viewport = flow.getViewport()
       const zoom = Math.max(viewport.zoom, READABLE)
       const scale = zoom / viewport.zoom
