@@ -227,6 +227,9 @@ export const ScheduleMessages = defineMessages("schedules", {
 
     // Claude's proposal, as a card in the conversation
     "tool.proposeSchedule": "Proposes a schedule",
+    "tool.findActions": "Looks for what a schedule can run",
+    "tool.findWorkspaces": "Reads my workspaces",
+    "tool.checkSchedule": "Checks the draft",
     "proposal.title": (p: { label: string }) => `Schedule: ${p.label}`,
     "proposal.unreadable": "This proposal could not be read.",
     "proposal.when": "When",

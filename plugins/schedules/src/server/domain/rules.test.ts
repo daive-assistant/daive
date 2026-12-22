@@ -86,7 +86,7 @@ describe("the rule of a schedule", () => {
       subject: { kind: "script", name: "weekly-digest" },
       inputs: { since: "7 days" },
       workspace: "api",
-      editor: "/p/schedules?name=weekly-digest",
+      editor: "/p/schedules/s/weekly-digest",
     })
   })
 

@@ -33,8 +33,9 @@ export const ProposeScheduleInput = Schema.Struct({
 export type ProposeScheduleInput = typeof ProposeScheduleInput.Type
 
 /**
- * The schedules plugin, declared once: its RPCs and its one tool, which every side and the tests
- * take by reference. It declares no events, store, notices nor settings: what it keeps are files
+ * The schedules plugin, declared once: its RPCs and its tools, which every side and the tests take
+ * by reference. `propose_schedule` is offered to every session of mine; the three others, which
+ * only read, to the author of a draft alone. It declares no events, store, notices nor settings: what it keeps are files
  * and the core's rules.
  */
 export const SchedulesPlugin = definePlugin("schedules", {
@@ -44,6 +45,25 @@ export const SchedulesPlugin = definePlugin("schedules", {
       description:
         "Proposes a schedule to the person: something that runs at a time (every weekday at 9, every 15 minutes, tomorrow at 14:00). It creates nothing; the person sees it as a card, with its next times and what it would have done last week, and creates it or opens it. Name what runs (`action`: an agent or a script of this project) or give the task of a new session (`message`).",
       parameters: ProposeScheduleInput,
+    }),
+    find_actions: tool({
+      description:
+        "Lists what a schedule may run in this project: agents, scripts, workflows. For each, its `action` (what to write in the file), its label, its description and its inputs.",
+      parameters: Schema.Struct({
+        query: Schema.optionalKey(
+          Schema.String.annotate({ description: "Words of its name, label or description." }),
+        ),
+      }),
+    }),
+    find_workspaces: tool({
+      description:
+        "Lists the workspaces of this Daive, each as a schedule names it: write one as it is in `workspace`.",
+      parameters: Schema.Struct({}),
+    }),
+    check_schedule: tool({
+      description:
+        "Checks the draft you write: whether it reads as a schedule, the problems Daive sees, its moment in words and its next times. No problem means that the person can create it.",
+      parameters: Schema.Struct({}),
     }),
   },
 })
