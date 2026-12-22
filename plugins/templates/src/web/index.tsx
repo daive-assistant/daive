@@ -2,12 +2,16 @@ import { daiveToolName, defineWebPlugin } from "@daive/sdk/web"
 import { LayoutTemplate } from "lucide-react"
 import { TemplatesMessages } from "../messages.ts"
 import { TemplatesPlugin } from "../shared/plugin.ts"
+import { FormWaitCard } from "./components/FormWaitCard.tsx"
 import { RenderCard } from "./components/RenderCard.tsx"
 import { PLUGIN_ID, templatesBadgeAtom } from "./data/atoms.ts"
 import { DraftPage, TemplatePage } from "./pages/EditorPage.tsx"
 import { TemplatesPage } from "./pages/TemplatesPage.tsx"
 
 export default defineWebPlugin(TemplatesPlugin, {
+  actionLooks: {
+    template: { icon: LayoutTemplate, tint: "violet", WaitCard: FormWaitCard },
+  },
   pages: [
     { path: "/", component: TemplatesPage, title: TemplatesMessages.text("page.title") },
     {

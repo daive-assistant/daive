@@ -6,6 +6,7 @@ import {
   Button,
   Disclosure,
   EmptyState,
+  IssueList,
   SchemaFields,
   Select,
   Skeleton,
@@ -18,9 +19,15 @@ import { ArrowUpRight, Eye, Save, TriangleAlert } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { TemplatesMessages } from "../../messages.ts"
 import type { CompiledCode } from "../../shared/frame.ts"
-import { inputsOf, scriptInputs } from "../../shared/issues.ts"
+import { inputsOf, outputsOf, scriptInputs } from "../../shared/issues.ts"
 import type { Problem } from "../../shared/rpcs.ts"
-import { samplesOf, type TemplateFile, type Values } from "../../shared/template.ts"
+import {
+  type FormAnswer,
+  formErrorText,
+  samplesOf,
+  type TemplateFile,
+  type Values,
+} from "../../shared/template.ts"
 import { previewAtom } from "../data/atoms.ts"
 import { defaultsOf, firstSample } from "../model/description.ts"
 import { TemplateFrame } from "./TemplateFrame.tsx"
@@ -162,6 +169,7 @@ export const Preview = ({
   const text = useText()
   const fields = useMemo(() => inputFieldsOf(file?.inputs ?? []), [file])
   const { shown, code } = preview
+  const [gave, setGave] = useState<FormAnswer | null>(null)
   const issues = Object.fromEntries(shown.issues.map((one) => [one.at ?? "", text(issueText(one))]))
   return (
     <section
@@ -209,6 +217,7 @@ export const Preview = ({
             inputs={shown.inputs}
             data={shown.data}
             fit="fill"
+            onAnswer={(answer) => setGave(answer)}
           />
         ) : preview.failure !== null ? (
           <div className="p-4">
@@ -236,6 +245,25 @@ export const Preview = ({
         )}
       </div>
       <div className="flex max-h-[45%] shrink-0 flex-col gap-3 overflow-y-auto border-t border-subtle bg-raised px-4 py-3">
+        {gave === null ? null : (
+          <div role="status" className="flex flex-col gap-1">
+            <p className="text-small font-medium text-primary">
+              {t(gave._tag === "Success" ? "preview.gave" : "preview.gaveError")}
+            </p>
+            <pre className="max-h-48 overflow-auto rounded-lg bg-sunken p-2 font-mono text-mono-sm break-words whitespace-pre-wrap text-primary">
+              {gave._tag === "Success"
+                ? JSON.stringify(gave.outputs, null, 2)
+                : formErrorText(gave.error)}
+            </pre>
+            {gave._tag !== "Success" || file === null ? null : (
+              <IssueList
+                issues={outputsOf(file.outputs ?? [], gave.outputs).issues.map((one) =>
+                  text(issueText(one)),
+                )}
+              />
+            )}
+          </div>
+        )}
         {script === null || file === null ? null : (
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

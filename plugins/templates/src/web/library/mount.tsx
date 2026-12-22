@@ -1,10 +1,21 @@
 import { Component, type ComponentType, type ReactNode, StrictMode, useEffect } from "react"
-import { bootOf, messageOf, type Show, showOf, type Told, type Values } from "./show.ts"
+import {
+  bootOf,
+  type FormError,
+  formErrorOf,
+  messageOf,
+  type Show,
+  showOf,
+  type Told,
+  type Values,
+} from "./show.ts"
 
-/** What a view gets: the inputs of its `template.json`, and its data. */
+/** What a view gets: the inputs of its `template.json`, its data, and how a form ends. */
 export interface TemplateProps {
   readonly inputs: Values
   readonly data: Values
+  readonly onSuccess: (outputs?: Values) => void
+  readonly onError: (error: string | FormError) => void
 }
 
 const reasonOf = (error: unknown): string =>
@@ -46,7 +57,14 @@ const Shown = ({
 }) => {
   // It shows: whatever was told of what it showed before no longer holds.
   useEffect(() => tell({ type: "failed", message: null }), [tell, show])
-  return <View inputs={show.inputs} data={show.data} />
+  return (
+    <View
+      inputs={show.inputs}
+      data={show.data}
+      onSuccess={(outputs) => tell({ type: "success", outputs: outputs ?? {} })}
+      onError={(error) => tell({ type: "error", error: formErrorOf(error) })}
+    />
+  )
 }
 
 /** What a page without a network needs none of: a policy does not hold them in every browser. */

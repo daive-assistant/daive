@@ -6,7 +6,7 @@ export const TemplatesMessages = defineMessages("templates", {
     nav: "Templates",
     "page.title": "Templates",
     "page.description":
-      "Rich views I write in React with Claude: they take inputs, read what my scripts give, and show in a conversation or in an HTML file.",
+      "Views and forms I write in React with Claude: they take inputs, read what my scripts give, and show in a conversation, in a workflow or in an HTML file.",
     "page.error": "My templates could not be read",
     "page.examples": "Start from an example",
 
@@ -27,6 +27,9 @@ export const TemplatesMessages = defineMessages("templates", {
     "example.report.detail": "A summary, the findings by severity, what is next",
     "example.stat": "Numbers at a glance",
     "example.stat.detail": "A few numbers side by side, and how they compare",
+
+    "example.form": "Form",
+    "example.form.detail": "A few fields a workflow shows, and reads once I fill them in",
 
     "draft.fromExample": (p: { name: string }) => `From the example ${p.name}`,
     "draft.fromTemplate": (p: { name: string }) => `A copy of ${p.name}`,
@@ -53,6 +56,7 @@ export const TemplatesMessages = defineMessages("templates", {
     "card.fromClaude": "Data given by Claude",
     "card.inputs": (p: { count: number }) =>
       p.count === 0 ? "No input" : p.count === 1 ? "1 input" : `${p.count} inputs`,
+    "card.form": "Form",
     "card.compiledAt": "Compiled",
     "card.edit": "Edit",
     "card.editWithClaude": "Edit with Claude",
@@ -139,6 +143,10 @@ export const TemplatesMessages = defineMessages("templates", {
     "settings.inputs": "Inputs",
     "settings.inputsNone": "It takes no input.",
     "settings.inputsHelp": "Written in template.json, where Claude can change them too.",
+    "settings.outputs": "Outputs",
+    "settings.outputsNone": "None: it is a page, which only shows.",
+    "settings.outputsHelp":
+      "With outputs it is a form: a workflow shows it, waits for my answer, and reads what it gives.",
     "settings.openFile": "Open template.json",
     "settings.unreadable": "template.json cannot be read: fix its text first.",
 
@@ -158,6 +166,8 @@ export const TemplatesMessages = defineMessages("templates", {
     "preview.running": "The script is running",
     "preview.runFailed": "The script did not end well: the preview still shows what it had.",
     "preview.openRun": "Open the run",
+    "preview.gave": "The form gave",
+    "preview.gaveError": "The form ended on an error",
     "preview.inputs": "Inputs",
     "preview.noInputs": "This template takes no input.",
     "preview.compiling": "Compiling",
@@ -199,6 +209,21 @@ export const TemplatesMessages = defineMessages("templates", {
     "dock.placeholder": "What should this view show?",
     "dock.failed": "The conversation could not be opened",
 
+    kind: "Form or page",
+    kindPlural: "Forms and pages",
+    "form.fill": (p: { title: string }) => `Fill in ${p.title}`,
+    "form.read": (p: { title: string }) => `Read ${p.title}`,
+    "form.continue": "Continue",
+    "form.sending": "Sending my answer",
+    "form.sent": "My answer is sent",
+    "form.notMine": "The view answered by itself: click its button again",
+    "form.issues": "What the form gave is refused",
+    "form.loading": "Reading the view",
+
+    "run.dataFailed": (p: { script: string }) => `The script ${p.script} did not give its data`,
+    "run.dataTooLarge": "Its data is too large to show: 2 MB at most",
+    "run.notCompiled": (p: { reason: string }) => `Its code does not compile: ${p.reason}`,
+
     "issue.noFile": "template.json is missing",
     "issue.unreadable": (p: { reason: string }) => `template.json cannot be read: ${p.reason}`,
     "issue.noView": "src/index.tsx is missing: it is the view",
@@ -209,6 +234,12 @@ export const TemplatesMessages = defineMessages("templates", {
     "issue.inputTwice": (p: { name: string }) => `Two inputs are named ${p.name}`,
     "issue.inputType": (p: { name: string }) =>
       `The input ${p.name} has a type a template cannot take`,
+    "issue.outputTwice": (p: { name: string }) => `Two outputs are named ${p.name}`,
+    "issue.outputType": (p: { name: string }) =>
+      `The output ${p.name} has a type a form cannot give`,
+    "issue.outputUnknown": (p: { name: string }) =>
+      `The form gave ${p.name}, which is not one of its outputs`,
+    "issue.notCompiled": "Its code does not compile",
     "issue.mappingUnknown": (p: { from: string }) => `The template has no input named ${p.from}`,
     "issue.scriptUnknown": (p: { name: string }) => `No script is named ${p.name} in this project`,
     "issue.scriptIssues": (p: { name: string }) => `The script ${p.name} has problems of its own`,
@@ -228,6 +259,9 @@ export const TemplatesMessages = defineMessages("templates", {
     "refused.writeFailed": (p: { reason: string }) => `The file could not be written: ${p.reason}`,
     "refused.compiler": (p: { reason: string }) => `The compiler could not run: ${p.reason}`,
     "refused.render": "This view is no longer kept",
+    "refused.notWaiting": "This form is no longer waiting for an answer",
+    "refused.outputs": "The form gave outputs that are not those it declares",
+    "refused.outputsTooLarge": "The form gave too much: 256 KB at most",
     "refused.issues": "The template has problems to fix first",
     "refused.authorBusy": "Claude is writing this template: wait for the end of its turn",
   },

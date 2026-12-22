@@ -1,8 +1,8 @@
 import { MyScript } from "@daive/plugin-scripts/shared"
-import { DraftFile, DraftSummary, Issue, Refused } from "@daive/sdk/contracts"
+import { DraftFile, DraftSummary, Issue, OutputSpec, Refused } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
-import { TemplateInfo, TemplateName, Values } from "./template.ts"
+import { FormAnswer, TemplateInfo, TemplateName, Values } from "./template.ts"
 
 /** What the editor shows: a draft, or a template of mine. */
 export const Subject = Schema.Union([
@@ -64,6 +64,8 @@ export const Render = Schema.Struct({
   compiledAt: Schema.Number,
   /** How its code stands to the template's of now. */
   now: Schema.Literals(["same", "changed", "gone"]),
+  /** What it gives back when it is a form; `null`: it only shows. */
+  outputs: Schema.NullOr(Schema.Array(OutputSpec)),
   code: Code,
 })
 export type Render = typeof Render.Type
@@ -130,6 +132,20 @@ export class TemplatesRpcs extends RpcGroup.make(
   Rpc.make("ListRender", {
     payload: { id: Schema.String },
     success: Render,
+    error: Refused,
+  }),
+  /** What the run `run` of a form or a page shows, while it waits for me. */
+  Rpc.make("ListFormRender", {
+    payload: { run: Schema.String },
+    success: Render,
+    error: Refused,
+  }),
+  /**
+   * My answer to the run `run` of a form or a page: its outputs, checked (refused with an issue per
+   * wrong one, the form still waiting), or its error, which fails the run.
+   */
+  Rpc.make("AnswerForm", {
+    payload: { run: Schema.String, answer: FormAnswer },
     error: Refused,
   }),
   /** The author docked beside the editor, or the one held already. */

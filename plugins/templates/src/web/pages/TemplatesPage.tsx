@@ -38,7 +38,7 @@ import {
 import { useState } from "react"
 import { TemplatesMessages } from "../../messages.ts"
 import { EXAMPLES } from "../../shared/examples.ts"
-import { type TemplateInfo, titleOf } from "../../shared/template.ts"
+import { isForm, type TemplateInfo, titleOf } from "../../shared/template.ts"
 import { useDraftsBeingWritten } from "../components/Author.tsx"
 import {
   CreateDialog,
@@ -142,7 +142,7 @@ const TemplateCard = ({
               )}
               <span className="truncate">
                 {file?.data === undefined
-                  ? t("card.fromClaude")
+                  ? t(file !== null && isForm(file) ? "card.form" : "card.fromClaude")
                   : t("card.fromScript", { script: file.data.script })}
               </span>
             </li>

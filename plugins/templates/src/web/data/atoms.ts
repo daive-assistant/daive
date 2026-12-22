@@ -59,5 +59,11 @@ export const previewAtom = Atom.family((key: string) => {
   return TemplatesClient.query("ListPreview", { subject: subjectOf(subject.join(" ")), digest })
 })
 
+/** What a run of a form or a page shows, and my answer to it. */
+export const formRenderAtom = Atom.family((run: string) =>
+  TemplatesClient.query("ListFormRender", { run }),
+)
+export const answerFormAtom = TemplatesClient.mutation("AnswerForm")
+
 /** The view of a call of `render`. */
 export const renderAtom = Atom.family((id: string) => TemplatesClient.query("ListRender", { id }))

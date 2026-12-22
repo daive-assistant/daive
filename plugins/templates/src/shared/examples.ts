@@ -324,6 +324,109 @@ const BOARD: TemplateFiles = folderOf(
   },
 )
 
+const FORM: TemplateFiles = folderOf(
+  {
+    version: TEMPLATE_FILE_VERSION,
+    label: "Deploy options",
+    description: "Asks where to deploy and with which options, for a workflow.",
+    inputs: [
+      {
+        name: "environment",
+        type: "string",
+        label: literal("Environment"),
+        required: false,
+      },
+      {
+        name: "options",
+        type: { list: "string" },
+        label: literal("Options already on"),
+        required: false,
+        default: [],
+      },
+    ],
+    outputs: [
+      {
+        name: "environment",
+        type: "string",
+        label: literal("Environment"),
+        description: "Where to deploy.",
+      },
+      {
+        name: "options",
+        type: { list: "string" },
+        label: literal("Options"),
+        description: "The options that are on.",
+      },
+    ],
+  },
+  `import { Button, Card, CheckField, Page, type TemplateProps, TextField } from "@daive/templates"
+import { useState } from "react"
+
+const OPTIONS = [
+  { name: "fixtures", label: "Load the fixtures", help: "Slower to start." },
+  { name: "tracking", label: "Turn the tracking on", help: "Events go to the test project." },
+]
+
+interface Values {
+  environment: string
+  options: string[]
+}
+
+export default function DeployOptions({
+  inputs,
+  onSuccess,
+  onError,
+}: TemplateProps<Partial<Values>, {}, Values>) {
+  const [environment, setEnvironment] = useState(inputs.environment ?? "")
+  const [options, setOptions] = useState(inputs.options ?? [])
+  const [tried, setTried] = useState(false)
+  const missing = environment.trim() === ""
+  const send = () => {
+    setTried(true)
+    if (!missing) onSuccess({ environment: environment.trim(), options })
+  }
+  return (
+    <Page title="Deploy options" description="What this deployment starts with.">
+      <Card>
+        <div className="flex flex-col gap-4">
+          <TextField
+            label="Environment"
+            value={environment}
+            onChange={setEnvironment}
+            placeholder="review-42"
+            error={tried && missing ? "Say where to deploy" : undefined}
+          />
+          {OPTIONS.map((one) => (
+            <CheckField
+              key={one.name}
+              label={one.label}
+              help={one.help}
+              checked={options.includes(one.name)}
+              onChange={(on) =>
+                setOptions(on ? [...options, one.name] : options.filter((it) => it !== one.name))
+              }
+            />
+          ))}
+        </div>
+      </Card>
+      <div className="flex justify-end gap-2">
+        <Button onClick={() => onError({ code: "given-up", message: "No deployment this time" })}>
+          Do not deploy
+        </Button>
+        <Button primary onClick={send}>
+          Deploy
+        </Button>
+      </div>
+    </Page>
+  )
+}
+`,
+  {
+    filled: { inputs: { environment: "review-42", options: ["fixtures"] }, data: {} },
+    empty: { inputs: {}, data: {} },
+  },
+)
+
 /** The examples a new template may start from. */
 export const EXAMPLES = [
   {
@@ -344,6 +447,12 @@ export const EXAMPLES = [
     detail: TemplatesMessages.text("example.stat.detail"),
     files: STAT,
   },
+  {
+    id: "form",
+    label: TemplatesMessages.text("example.form"),
+    detail: TemplatesMessages.text("example.form.detail"),
+    files: FORM,
+  },
 ] as const
 
 export type ExampleId = (typeof EXAMPLES)[number]["id"]
@@ -352,6 +461,7 @@ const FILES: Readonly<Record<ExampleId, TemplateFiles>> = {
   board: BOARD,
   report: REPORT,
   stat: STAT,
+  form: FORM,
 }
 
 /** The files of the example `id`. */

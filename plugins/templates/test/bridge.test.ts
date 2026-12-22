@@ -7,7 +7,7 @@ import {
   frameMessageOf,
   ShowMessage,
 } from "../src/shared/bridge.ts"
-import { bootOf, messageOf, showOf } from "../src/web/library/show.ts"
+import { bootOf, formErrorOf, messageOf, showOf } from "../src/web/library/show.ts"
 
 describe("what a frame says", () => {
   it("is read when it is one of its messages, as its side writes them", () => {
@@ -16,6 +16,8 @@ describe("what a frame says", () => {
       { type: "height", height: 12.5 },
       { type: "failed", message: "Broken" },
       { type: "failed", message: null },
+      { type: "success", outputs: { environment: "review-7", options: ["fixtures"] } },
+      { type: "error", error: { message: "No", code: "given-up", details: [1] } },
     ] as const) {
       assert.deepStrictEqual(frameMessageOf(messageOf(told)), { daive: BRIDGE, ...told })
     }
@@ -23,8 +25,17 @@ describe("what a frame says", () => {
     assert.strictEqual(long?.type === "failed" ? long.message?.length : 0, 2_000)
   })
 
+  it("reads a form's error however its view tells it", () => {
+    assert.deepStrictEqual(formErrorOf("No branch"), { message: "No branch" })
+    assert.deepStrictEqual(formErrorOf(new Error("No branch")), { message: "No branch" })
+    assert.deepStrictEqual(formErrorOf({}), { message: "The form gave no reason." })
+  })
+
   it("is dropped when it is anything else", () => {
     for (const value of [
+      { daive: BRIDGE, type: "success", outputs: [] },
+      { daive: BRIDGE, type: "error", error: { message: "" } },
+      { daive: BRIDGE, type: "error", error: "No" },
       null,
       "ready",
       { type: "ready" },
