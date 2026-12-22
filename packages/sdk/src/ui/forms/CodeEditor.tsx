@@ -128,7 +128,7 @@ export const CodeEditor = ({
     >
       {header}
       <div
-        className="relative grid font-mono text-[13px] leading-6"
+        className="relative grid grid-cols-1 font-mono text-[13px] leading-6"
         style={{ minHeight: `${minLines * 1.5 + 1.25}rem` }}
       >
         <pre
@@ -152,7 +152,7 @@ export const CodeEditor = ({
           aria-invalid={invalid || undefined}
           aria-describedby={aria["aria-describedby"]}
           aria-label={aria["aria-label"]}
-          className="col-start-1 row-start-1 resize-none overflow-hidden bg-transparent px-3.5 py-2.5 font-mono break-words whitespace-pre-wrap text-transparent caret-accent outline-hidden [overflow-wrap:anywhere] selection:bg-focus/25 placeholder:text-tertiary"
+          className="col-start-1 row-start-1 w-full min-w-0 resize-none overflow-hidden bg-transparent px-3.5 py-2.5 font-mono break-words whitespace-pre-wrap text-transparent caret-accent outline-hidden [overflow-wrap:anywhere] selection:bg-focus/25 placeholder:text-tertiary"
         />
       </div>
     </div>
