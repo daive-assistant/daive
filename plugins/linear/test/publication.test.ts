@@ -166,10 +166,10 @@ const SYNCED = dataSourceId("linear", "synced", "all")
  * What a change of a copy of 5,000 may take, from the read I ask to the core's publication of it:
  * the read, the store's write, the plugin's own reactions and the core publishing the 5,000 again,
  * on one event loop. Measured at about 1.7 s on a laptop (and 0.3 s for a copy of 60), above the
- * 100 ms « Risques » names for the publication: the bound keeps a regression out, the figure is
- * logged.
+ * 100 ms « Risques » names for the publication, and at 2 to 6.7 s on a CI runner, for the same
+ * code: the bound holds on both and keeps a large regression out, the figure is logged.
  */
-const PUBLISHED_WITHIN_MS = 5_000
+const PUBLISHED_WITHIN_MS = 15_000
 
 /**
  * The world of `many` grown to `CUT_AT` issues of my teams: its 1,200 issues again, numbered on,
