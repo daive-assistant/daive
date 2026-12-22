@@ -29,6 +29,9 @@
     "typecheck": "tsc --noEmit",
     "prepack": "node ../../scripts/build-packages.mjs ."
   },
+  "dependencies": {
+    "yaml": "catalog:"
+  },
   "peerDependencies": {
     "@daive/plugin-agents": "workspace:*",
     "@daive/sdk": "workspace:*",
