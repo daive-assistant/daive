@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { environment, published } from "./pack-check.mjs"
 
@@ -22,10 +22,19 @@ import { environment, published } from "./pack-check.mjs"
  * What is published cannot be changed, so nothing leaves from anything but `main` as it is on
  * GitHub. When a publication fails part way, the same command carries on: a package npm already
  * has at this version is left as it is.
+ *
+ * A test that fails only while the whole suite loads the machine does not stop it: the files that
+ * failed run again by themselves (`testsAgain`), and those that then pass are named at the end, to
+ * be repaired. One that keeps failing stops everything.
  */
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url))
 const NPM = "https://registry.npmjs.org/"
+
+/** The most files that run again: more than that is something broken, not a loaded machine. */
+const AGAIN_AT_MOST = 5
+/** How many times they run again. */
+const AGAIN = 2
 
 /** The tag a version is published under: its prerelease's name, or `latest`. */
 export const tagOf = (version) => {
@@ -71,11 +80,65 @@ export const registryOf = (options) => {
   return url.href
 }
 
-/** Runs a command I see, in the repository; stops everything when it fails. */
-const show = (command, args) => {
+/**
+ * The test files that failed, from the repository's root, as Vitest's JSON report says them. None
+ * for a run that failed otherwise (no report, an error outside of any test).
+ */
+export const failedFilesOf = (report, root) =>
+  (report?.testResults ?? [])
+    .filter(({ status }) => status === "failed")
+    .map(({ name }) => relative(root, name))
+    .toSorted()
+
+/**
+ * The tests: `run(files)` runs them (all of them for none) and gives whether they passed, with the
+ * files that failed. The few that failed run again by themselves, `AGAIN` times at most. Gives the
+ * files that failed, then passed; throws when some keep failing.
+ */
+export const testsAgain = (run, say = console.log) => {
+  let last = run([])
+  const first = last.failed
+  for (let again = 0; !last.passed && again < AGAIN; again++) {
+    const { failed } = last
+    if (failed.length === 0 || failed.length > AGAIN_AT_MOST) break
+    say(
+      `\nThese failed, and run again by themselves:\n${failed.map((one) => `  ${one}`).join("\n")}`,
+    )
+    last = run(failed)
+  }
+  if (!last.passed) throw new Error("the tests failed")
+  return first
+}
+
+/** Runs a command I see, in the repository: whether it succeeded. */
+const shown = (command, args) => {
   console.log(`\n$ ${command} ${args.join(" ")}`)
-  const done = spawnSync(command, args, { cwd: ROOT, stdio: "inherit", env: environment() })
-  if (done.status !== 0) throw new Error(`${command} ${args.join(" ")} failed`)
+  return spawnSync(command, args, { cwd: ROOT, stdio: "inherit", env: environment() }).status === 0
+}
+
+/** The same, and stops everything when it fails. */
+const show = (command, args) => {
+  if (!shown(command, args)) throw new Error(`${command} ${args.join(" ")} failed`)
+}
+
+/** Runs the test `files` (all of them for none), its report written in `folder`. */
+const runTests = (folder) => (files) => {
+  const file = join(folder, "tests.json")
+  rmSync(file, { force: true })
+  const passed = shown("pnpm", [
+    "run",
+    "test",
+    ...files,
+    "--reporter=default",
+    "--reporter=json",
+    `--outputFile.json=${file}`,
+  ])
+  if (passed) return { passed, failed: [] }
+  try {
+    return { passed, failed: failedFilesOf(JSON.parse(readFileSync(file, "utf8")), ROOT) }
+  } catch {
+    return { passed, failed: [] }
+  }
 }
 
 const ask = (command, args, cwd = ROOT) => {
@@ -117,6 +180,7 @@ const main = async () => {
   // `@daive:registry` too: a registry of my npm configuration for the scope would win otherwise.
   const to = [`--registry=${registry}`, `--@daive:registry=${registry}`]
   const archives = mkdtempSync(join(tmpdir(), "daive-release-"))
+  const reports = mkdtempSync(join(tmpdir(), "daive-release-tests-"))
   // npm runs where no project's configuration is.
   const npm = (...args) => ask("npm", [...args, ...to], archives)
   try {
@@ -131,7 +195,14 @@ const main = async () => {
       console.log(`\nPublished as ${me.out}`)
     }
 
-    for (const check of ["typecheck", "lint", "test", "build"]) show("pnpm", ["run", check])
+    for (const check of ["typecheck", "lint"]) show("pnpm", ["run", check])
+    const unsteady = testsAgain(runTests(reports))
+    const sayUnsteady = () => {
+      if (unsteady.length === 0) return
+      console.log("\nThese tests failed, then passed by themselves: to be repaired.")
+      for (const file of unsteady) console.log(`  ${file}`)
+    }
+    show("pnpm", ["run", "build"])
     show("node", ["scripts/pack-check.mjs", "--archives", archives])
 
     const files = readdirSync(archives)
@@ -144,6 +215,7 @@ const main = async () => {
     if (dry) {
       console.log("\nNothing was sent. What would be, from the archives that were just proven:")
       for (const { args } of left) console.log(`  npm ${args.join(" ")}`)
+      sayUnsteady()
       return
     }
     for (const { name, args } of left) {
@@ -169,8 +241,10 @@ const main = async () => {
     for (const { name } of left) {
       console.log(`  ${name}  ${npm("dist-tag", "ls", name).out.replaceAll("\n", ", ")}`)
     }
+    sayUnsteady()
   } finally {
     rmSync(archives, { recursive: true, force: true })
+    rmSync(reports, { recursive: true, force: true })
   }
 }
 

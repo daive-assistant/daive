@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { inOrder, registryOf, tagOf } from "./release.mjs"
+import { failedFilesOf, inOrder, registryOf, tagOf, testsAgain } from "./release.mjs"
 
 const one = (name, dependencies = {}, peerDependencies = {}) => ({
   json: { name, dependencies, peerDependencies },
@@ -51,5 +51,62 @@ describe("registryOf: where they go", () => {
       expect(() => registryOf(["--registry", url]), url).toThrow(/of this machine/)
     }
     expect(() => registryOf(["--registry"])).toThrow(/of this machine/)
+  })
+})
+
+describe("failedFilesOf: the files Vitest's report says failed", () => {
+  it("names them from the root, and none without a report", () => {
+    const report = {
+      testResults: [
+        { name: "/repo/plugins/b/test/b.test.ts", status: "failed" },
+        { name: "/repo/packages/a/a.test.ts", status: "failed" },
+        { name: "/repo/packages/a/c.test.ts", status: "passed" },
+      ],
+    }
+    expect(failedFilesOf(report, "/repo")).toEqual([
+      "packages/a/a.test.ts",
+      "plugins/b/test/b.test.ts",
+    ])
+    expect(failedFilesOf(undefined, "/repo")).toEqual([])
+  })
+})
+
+describe("testsAgain: what failed runs again by itself", () => {
+  /** Runs that fail these files, one after the other, then pass; `ran` keeps what each ran. */
+  const runs = (...failures) => {
+    const ran = []
+    const run = (files) => {
+      ran.push(files)
+      const failed = failures.shift()
+      return failed === undefined ? { passed: true, failed: [] } : { passed: false, failed }
+    }
+    return { ran, run }
+  }
+  const quiet = () => {}
+
+  it("runs once what passes", () => {
+    const { ran, run } = runs()
+    expect(testsAgain(run, quiet)).toEqual([])
+    expect(ran).toEqual([[]])
+  })
+
+  it("runs again only what failed, and names it once it passes", () => {
+    const { ran, run } = runs(["a.test.ts", "b.test.ts"], ["b.test.ts"])
+    expect(testsAgain(run, quiet)).toEqual(["a.test.ts", "b.test.ts"])
+    expect(ran).toEqual([[], ["a.test.ts", "b.test.ts"], ["b.test.ts"]])
+  })
+
+  it("stops for a test that keeps failing", () => {
+    const { ran, run } = runs(["a.test.ts"], ["a.test.ts"], ["a.test.ts"])
+    expect(() => testsAgain(run, quiet)).toThrow(/the tests failed/)
+    expect(ran).toHaveLength(3)
+  })
+
+  it("runs nothing again when many failed, or when no test did", () => {
+    for (const failed of [["1", "2", "3", "4", "5", "6"], []]) {
+      const { ran, run } = runs(failed)
+      expect(() => testsAgain(run, quiet)).toThrow(/the tests failed/)
+      expect(ran).toHaveLength(1)
+    }
   })
 })
