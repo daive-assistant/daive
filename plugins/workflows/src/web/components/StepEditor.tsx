@@ -29,8 +29,8 @@ import {
   Select,
 } from "@daive/sdk/ui"
 import { ConditionsField, type FilterWords } from "@daive/sdk/web"
-import { ArrowDownToLine, LifeBuoy, Plus, Trash2 } from "lucide-react"
-import { type ReactNode, useMemo, useState } from "react"
+import { ArrowDownToLine, LifeBuoy, ListChecks, Plus, TextCursorInput, Trash2 } from "lucide-react"
+import { type ReactNode, useMemo, useRef, useState } from "react"
 import { WorkflowsMessages } from "../../messages.ts"
 import type { Step, WorkflowDocument } from "../../shared/document.ts"
 import { inputSpecsOf } from "../../shared/keep.ts"
@@ -45,10 +45,13 @@ import {
   targetKindOf,
   waitGrammarOf,
 } from "../../shared/refs.ts"
-import { addChoice, labelChoice } from "../model/edit.ts"
+import { addChoice, updateStep } from "../model/edit.ts"
+import { answerReaders, labelAnswer } from "../model/fields.ts"
 import { targetGivenOf } from "../model/given.ts"
 import { titleOf } from "../model/graph.ts"
 import { useCardLook } from "./canvasNodes.ts"
+import { StillRead } from "./FieldRows.tsx"
+import { type Change, FieldsEditor } from "./FieldsEditor.tsx"
 import { GivenField, TextWithValues } from "./GivenField.tsx"
 
 /** A condition's text as a tree for the editor; an empty tree for a text it cannot read. */
@@ -128,6 +131,8 @@ export interface StepEditorProps {
   readonly step: Step
   readonly catalog: CatalogSnapshot
   readonly onChange: (step: Step) => void
+  /** A change that reaches beyond the step: what reads a field or an answer renamed here. */
+  readonly onEdit: Change
   /** What each of its inputs was on the last try; `null` before one. */
   readonly last: Readonly<Record<string, TrustedValue>> | null
   /** What a reference read on the last try, for what a condition is worth now. */
@@ -184,6 +189,7 @@ export const StepEditor = ({
   step,
   catalog,
   onChange,
+  onEdit,
   last,
   read,
   issues,
@@ -259,16 +265,12 @@ export const StepEditor = ({
       case "ask":
         return (
           <>
-            <Field label={t("bench.question")}>
-              {(ids) => (
-                <Input
-                  id={ids.id}
-                  aria-describedby={ids.describedBy}
-                  value={step.question}
-                  onChange={(event) => set({ question: event.target.value })}
-                />
-              )}
-            </Field>
+            <TextWithValues
+              label={t("bench.question")}
+              value={step.question}
+              known={known}
+              onChange={(question) => set({ question })}
+            />
             <TextWithValues
               label={t("bench.show")}
               value={step.show ?? ""}
@@ -277,13 +279,6 @@ export const StepEditor = ({
               onChange={(value) => {
                 const { show: _show, ...rest } = step
                 onChange(value === "" ? rest : { ...rest, show: value })
-              }}
-            />
-            <Answers
-              choices={step.choices ?? []}
-              onChange={(choices) => {
-                const { choices: _choices, ...rest } = step
-                onChange(choices.length === 0 ? rest : { ...rest, choices })
               }}
             />
           </>
@@ -515,6 +510,28 @@ export const StepEditor = ({
         {body}
         <IssueList issues={issues.map((issue, index) => <TextView key={index} text={issue} />)} />
       </Part>
+      {step.kind === "ask" ? (
+        <>
+          <Part
+            id="step-form"
+            icon={TextCursorInput}
+            step={2}
+            title={t("editor.form")}
+            description={t("editor.formHelp")}
+          >
+            <FieldsEditor document={document} form={step.id} onChange={onEdit} />
+          </Part>
+          <Part
+            id="step-answers"
+            icon={ListChecks}
+            step={3}
+            title={t("editor.answers")}
+            description={t("editor.answersHelp")}
+          >
+            <Answers document={document} step={step} onEdit={onEdit} />
+          </Part>
+        </>
+      ) : null}
       {calls ? (
         <Part id="step-gets" icon={ArrowDownToLine} step={2} title={t("editor.gets")}>
           {takes.kind === null ? null : (
@@ -612,53 +629,89 @@ export const StepEditor = ({
 
 /** The answers of a question, each a button of its card; none: « Go on » alone. */
 const Answers = ({
-  choices,
-  onChange,
+  document,
+  step,
+  onEdit,
 }: {
-  readonly choices: NonNullable<Extract<Step, { kind: "ask" }>["choices"]>
-  readonly onChange: (choices: NonNullable<Extract<Step, { kind: "ask" }>["choices"]>) => void
+  readonly document: WorkflowDocument
+  readonly step: Extract<Step, { kind: "ask" }>
+  readonly onEdit: Change
 }) => {
   const t = useT(WorkflowsMessages)
+  const [removing, setRemoving] = useState<number | null>(null)
+  const add = useRef<HTMLSpanElement | null>(null)
+  const choices = step.choices ?? []
   const next =
     choices.length === 0
       ? t("editor.answerYes")
       : choices.length === 1
         ? t("editor.answerNo")
         : t("editor.answer", { index: choices.length + 1 })
+  const set = (change: (now: typeof choices) => typeof choices) =>
+    onEdit((now) =>
+      updateStep(now, step.id, (one) => {
+        if (one.kind !== "ask") return one
+        const { choices: before = [], ...rest } = one
+        const after = change(before)
+        return after.length === 0 ? rest : { ...rest, choices: after }
+      }),
+    )
+  const remove = (index: number) => {
+    setRemoving(null)
+    set((now) => now.filter((_, at) => at !== index))
+    add.current?.querySelector("button")?.focus()
+  }
   return (
-    <fieldset className="flex min-w-0 flex-col gap-2">
-      <legend className="mb-1.5 text-body font-medium text-primary">{t("editor.answers")}</legend>
+    <div className="flex min-w-0 flex-col gap-2">
       {choices.length === 0 ? (
         <p className="text-small text-secondary">{t("editor.noAnswers")}</p>
       ) : (
-        choices.map((one, index) => (
-          <div key={index} className="flex items-center gap-1">
-            <Input
-              className="min-w-0 flex-1"
-              aria-label={t("editor.answer", { index: index + 1 })}
-              value={one.label}
-              onChange={(event) => onChange(labelChoice(choices, index, event.target.value))}
-            />
-            <IconButton
-              icon={Trash2}
-              size="sm"
-              label={t("editor.removeAnswer")}
-              onClick={() => onChange(choices.filter((_, at) => at !== index))}
-            />
-          </div>
-        ))
+        choices.map((one, index) => {
+          const readers = answerReaders(document, step.id, one.name)
+          return (
+            <div key={index} className="flex flex-col gap-2">
+              <div className="flex items-center gap-1">
+                <Input
+                  className="min-w-0 flex-1"
+                  aria-label={t("editor.answer", { index: index + 1 })}
+                  value={one.label}
+                  onChange={(event) => {
+                    const label = event.target.value
+                    onEdit(
+                      (now) => labelAnswer(now, step.id, index, label),
+                      `answer:${step.id}:${index}`,
+                    )
+                  }}
+                />
+                <IconButton
+                  icon={Trash2}
+                  size="sm"
+                  label={t("editor.removeAnswer")}
+                  onClick={() => (readers.steps.length > 0 ? setRemoving(index) : remove(index))}
+                />
+              </div>
+              {removing === index && readers.steps.length > 0 ? (
+                <StillRead
+                  readers={readers}
+                  onKeep={() => setRemoving(null)}
+                  onRemove={() => remove(index)}
+                />
+              ) : null}
+            </div>
+          )
+        })
       )}
-      <span>
+      <span ref={add}>
         <Button
           variant="ghost"
           size="sm"
           icon={Plus}
-          onClick={() => onChange(addChoice(choices, next))}
+          onClick={() => set((now) => addChoice(now, next))}
         >
           {t("editor.addAnswer")}
         </Button>
       </span>
-    </fieldset>
+    </div>
   )
 }
 
