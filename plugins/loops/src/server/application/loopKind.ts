@@ -37,6 +37,7 @@ import {
   SubscriptionRef,
 } from "effect"
 import { LoopsMessages } from "../../messages.ts"
+import { LOOP_MODES, UNNAMED } from "../../shared/document.ts"
 import { LOOP_LIMITS } from "../../shared/limits.ts"
 import {
   activeMs,
@@ -75,23 +76,24 @@ import {
   ROUND_RESULT,
   roundWordsOf,
 } from "../domain/roundText.ts"
+import { defOf, LoopFiles } from "./LoopFiles.ts"
 import { type CheckAnswer, LoopRuns, type Order, type Waiting } from "./LoopRuns.ts"
 
-/** The kind of action this plugin brings, global and singular: a loop's subject is `loop:new`. */
+/**
+ * The kind of action this plugin brings, global and singular: a loop's subject is `loop:new`, or
+ * `loop:<name>` for one I keep.
+ */
 export const LOOP_KIND = "loop"
 
 const t = LoopsMessages.text
-
-/** The modes a loop's session offers, as the core's `session:new` lists them. */
-const MODES: ReadonlyArray<PermissionMode> = ["default", "acceptEdits", "plan", "auto"]
 
 const isMode = Schema.is(PermissionMode)
 
 const input = (spec: InputSpec): InputSpec => spec
 
-/** The one action of the kind: Claude starts over until a check I chose says it is done. */
+/** A loop I do not keep: Claude starts over until a check I chose says it is done. */
 export const LOOP_DEF: ActionDef = {
-  name: "new",
+  name: UNNAMED,
   label: t("label"),
   description: t("description"),
   inputs: [
@@ -153,12 +155,12 @@ export const LOOP_DEF: ActionDef = {
     }),
     input({
       name: "mode",
-      type: { choice: [...MODES] },
+      type: { choice: [...LOOP_MODES] },
       label: t("input.mode"),
       required: false,
       default: "acceptEdits",
       choiceLabels: Object.fromEntries(
-        MODES.map((mode) => [mode, SessionKindMessages.text(`input.mode.${mode}`)]),
+        LOOP_MODES.map((mode) => [mode, SessionKindMessages.text(`input.mode.${mode}`)]),
       ),
       more: true,
     }),
@@ -271,9 +273,10 @@ const LATE_MS = 60_000
 /** How the body was entered: a launch, a restart that found it waiting, or my Resume. */
 type Entry = "start" | "reattach" | "resume"
 
-/** The `loop` kind: `definitions` is its one action; `start`, `reattach` and `resume` all `drive`. */
+/** The `loop` kind: `definitions`, a new loop then those I keep; `start`, `reattach` and `resume` all `drive`. */
 export const makeLoopKind = Effect.gen(function* () {
   const loops = yield* LoopRuns
+  const files = yield* LoopFiles
   const sessions = yield* Sessions
   const fs = yield* FileSystem.FileSystem
 
@@ -1003,7 +1006,13 @@ export const makeLoopKind = Effect.gen(function* () {
     kind: LOOP_KIND,
     label: t("kind"),
     plural: t("kindPlural"),
-    definitions: Stream.succeed([LOOP_DEF]).pipe(Stream.concat(Stream.never)),
+    editorOf: (def) => (def.name === UNNAMED ? null : `/p/loops/l/${def.name}`),
+    definitions: files.entries.pipe(
+      Stream.map((entries) => [
+        LOOP_DEF,
+        ...entries.flatMap((entry) => defOf(LOOP_DEF, entry) ?? []),
+      ]),
+    ),
     start: (scope) => drive(scope, "start"),
     reattach: (scope) => drive(scope, "reattach"),
     resume: (scope) => drive(scope, "resume"),

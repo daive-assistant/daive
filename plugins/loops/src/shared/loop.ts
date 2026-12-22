@@ -175,29 +175,32 @@ export const LOOP_INPUTS = {
   dollars: { min: 0.1, max: 1_000, default: 10 },
 } as const
 
-const rawInput = (inputs: ReadonlyArray<ResolvedInput>, name: string) =>
+/** An input as `planOf` reads it: of a run, of a launch being drafted, or of a file. */
+export type LoopInput = Pick<ResolvedInput, "name" | "value">
+
+const rawInput = (inputs: ReadonlyArray<LoopInput>, name: string) =>
   inputs.find((input) => input.name === name)?.value ?? null
 
 /** A text input, trimmed; `null` when empty. */
-const textInput = (inputs: ReadonlyArray<ResolvedInput>, name: string): string | null => {
+const textInput = (inputs: ReadonlyArray<LoopInput>, name: string): string | null => {
   const value = rawInput(inputs, name)
   const text = typeof value === "string" ? value.trim() : ""
   return text === "" ? null : text
 }
 
 /** A number input; `null` when empty, `NaN` when it is not a number. */
-const numberInput = (inputs: ReadonlyArray<ResolvedInput>, name: string): number | null => {
+const numberInput = (inputs: ReadonlyArray<LoopInput>, name: string): number | null => {
   const value = rawInput(inputs, name)
   if (value === null || (typeof value === "string" && value.trim() === "")) return null
   return typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN
 }
 
 /**
- * The inputs of `loop:new`, read and checked: the form says the same before the launch, the body
+ * The inputs of a loop, read and checked: the form says the same before the launch, the body
  * before any effect. `every` from 1 to 1 440, `rounds` from 1 to 500, `hours` from 0.1 to 168,
  * `dollars` from 0.1 to 1 000, `until` readable and only with `check`.
  */
-export const planOf = (inputs: ReadonlyArray<ResolvedInput>): LoopPlan | ReadonlyArray<Issue> => {
+export const planOf = (inputs: ReadonlyArray<LoopInput>): LoopPlan | ReadonlyArray<Issue> => {
   const issues: Array<Issue> = []
   const goal = textInput(inputs, "goal")
   if (goal === null) issues.push(issueOf(LoopsMessages.text("issue.goal"), "goal"))
