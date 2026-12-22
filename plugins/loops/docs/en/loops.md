@@ -41,6 +41,7 @@ A loop at work is a run: its own page is its run's page, where the pulse shows e
 
 - The folder is not in the file, since it is a path of my machine: I choose it when I launch the loop.
 - A file that does not read, or that could not run, is listed with why. It is never launched, and never written over.
+- **Works in** keeps the loop to one or more of my workspaces (`workspaces` in its file, each by its repository or its name). It is then offered and launched there only. All of them without it.
 - If the file changed while I was typing, the form says so: I take the file's version, or keep mine.
 - Renaming a loop changes its label. Its file and its action keep their name.
 - In the launch dialog, a value I clear goes back to the one of the file. To drop the check, I change the loop itself.

@@ -1,4 +1,9 @@
-import { type LaunchPlan, SessionKindMessages, type Workspace } from "@daive/sdk/contracts"
+import {
+  type LaunchPlan,
+  SessionKindMessages,
+  type Workspace,
+  workspacesFor,
+} from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import {
   Button,
@@ -10,7 +15,7 @@ import {
   Switch,
   Textarea,
 } from "@daive/sdk/ui"
-import { hrefOf } from "@daive/sdk/web"
+import { hrefOf, WorkspacesField } from "@daive/sdk/web"
 import { Eye, FolderPlus, Hash, SquareCheckBig } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { LoopsMessages } from "../../messages.ts"
@@ -22,6 +27,7 @@ import {
   type FormIssue,
   type LoopForm,
   numberTyped,
+  startIn,
 } from "../model/form.ts"
 import { LoopPreview } from "./LoopPreview.tsx"
 
@@ -213,6 +219,18 @@ export const WhereFields = ({
   const text = useText()
   return (
     <>
+      {named ? (
+        <WorkspacesField
+          value={form.workspaces}
+          onChange={(only) =>
+            change((now) => ({
+              ...now,
+              workspaces: only,
+              workspace: startIn(now.workspace, { workspaces: only }, workspaces),
+            }))
+          }
+        />
+      ) : null}
       <At field="workspace">
         {workspaces.length === 0 ? (
           <InlineNotice tone="warning">
@@ -238,7 +256,10 @@ export const WhereFields = ({
                 placeholder={t("field.workspace.placeholder")}
                 value={form.workspace}
                 onChange={(workspace) => change((now) => ({ ...now, workspace }))}
-                options={workspaces.map((one) => ({ value: one.id, label: one.name }))}
+                options={workspacesFor(named ? form : {}, workspaces).map((one) => ({
+                  value: one.id,
+                  label: one.name,
+                }))}
               />
             )}
           </Field>

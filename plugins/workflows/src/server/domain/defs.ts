@@ -229,6 +229,7 @@ export const defsOf = (
       outputs: outputsOf(document, catalog),
       bindings: document.bindings ?? [],
       ...(document.placement === undefined ? {} : { placement: document.placement }),
+      ...(document.workspaces === undefined ? {} : { workspaces: document.workspaces }),
       effects: effectsOf(document, catalog),
       ...(document.shared === true ? {} : { exclusive: true }),
       issues,

@@ -60,6 +60,7 @@ export const defOf = (unnamed: ActionDef, entry: LoopEntry): ActionDef | null =>
       const value = values[spec.name] ?? null
       return value === null ? spec : { ...spec, default: value }
     }),
+    ...(document.workspaces === undefined ? {} : { workspaces: document.workspaces }),
   }
 }
 

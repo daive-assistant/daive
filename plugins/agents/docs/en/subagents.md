@@ -4,7 +4,7 @@ One of my agents can work inside a conversation, as a **subagent** of the sessio
 
 ## Which agents, in which session
 
-A session is offered the agents bound to what it works on: the merge request of its run, or its workspace or worktree when I opened it by hand. An agent is offered when every input it requires has a source there, since nobody types inputs for a subagent; the [editor](editor.md#targets) says so under **Targets**.
+A session is offered the agents bound to what it works on: the merge request of its run, or its workspace or worktree when I opened it by hand. An agent is offered when every input it requires has a source there, since nobody types inputs for a subagent; the [editor](editor.md#targets) says so under **Targets**. An agent kept to some workspaces is offered in their sessions only.
 
 - A session opened by a script, by the author of an agent or with nobody behind it is offered none.
 - Scripts and workflows are never subagents: they are runs, and Claude cannot launch an agent as a run either. It runs an agent only as a subagent.

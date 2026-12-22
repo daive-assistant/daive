@@ -1,3 +1,4 @@
+import type { Workspace } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import {
   chosen,
@@ -9,6 +10,7 @@ import {
   type LoopForm,
   numberTyped,
   sameLoop,
+  startIn,
   suggestedLabel,
 } from "./form.ts"
 
@@ -106,5 +108,24 @@ describe("suggestedLabel", () => {
     assert.strictEqual(suggestedLabel("Make the tests pass. Fix the code."), "Make the tests pass")
     assert.strictEqual(suggestedLabel("Get v1.2 out\nthen rest"), "Get v1.2 out")
     assert.strictEqual(suggestedLabel(""), "")
+  })
+})
+
+describe("a loop kept to some workspaces", () => {
+  const all = ["api", "web"].map((id) => ({ id, name: id, remote: null }) as unknown as Workspace)
+  const only = (name: string) => ({ workspaces: [{ repo: null, name }] })
+
+  it("keeps them in its file, and is another loop without them", () => {
+    const kept = { ...TESTS, ...only("web") }
+    assert.deepStrictEqual(documentOf(kept).workspaces, kept.workspaces)
+    assert.isTrue(sameLoop(formOfDocument(documentOf(kept), null), kept))
+    assert.isFalse(sameLoop(kept, TESTS))
+    assert.notProperty(documentOf(TESTS), "workspaces")
+  })
+
+  it("starts where I was, else in the only one it works in", () => {
+    assert.strictEqual(startIn("api", {}, all), "api")
+    assert.strictEqual(startIn("api", only("web"), all), "web")
+    assert.isNull(startIn("api", only("gone"), all))
   })
 })

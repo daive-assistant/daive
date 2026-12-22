@@ -14,7 +14,13 @@ export * from "./access.ts"
 export * from "./actionInputs.ts"
 export * from "./attention.ts"
 export * from "./automations.ts"
-export * from "./BindingsEditor.tsx"
+export {
+  BindingsEditor,
+  type BindingsEditorProps,
+  RecommendedStages,
+  type RecommendedStagesProps,
+  useTargetKindIcon,
+} from "./BindingsEditor.tsx"
 export * from "./ButtonLookField.tsx"
 export * from "./CustomFilters.tsx"
 export * from "./catalog.ts"
@@ -75,6 +81,7 @@ export * from "./TargetListFrame.tsx"
 export * from "./targetList.ts"
 export * from "./usePageContext.tsx"
 export * from "./WorkRow.tsx"
+export { WorkspacesField, type WorkspacesFieldProps } from "./WorkspacesField.tsx"
 export * from "./WorkTree.tsx"
 export * from "./watch.ts"
 export * from "./work.ts"

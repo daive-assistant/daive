@@ -2,7 +2,14 @@
  * The form of a loop, pure: what I typed, what it gives (the inputs of a launch, the file of a loop
  * I keep), and what is missing or wrong. No React.
  */
-import { issueText, type Text, type Value } from "@daive/sdk/contracts"
+import {
+  issueText,
+  type Text,
+  type Value,
+  type Workspace,
+  type WorkspaceHint,
+  workspacesFor,
+} from "@daive/sdk/contracts"
 import { LoopsMessages } from "../../messages.ts"
 import {
   DOCUMENT_VERSION,
@@ -31,6 +38,8 @@ export interface LoopForm {
   readonly isolated: boolean
   /** Where it starts: this machine's, never in the file. */
   readonly workspace: string | null
+  /** The only workspaces a loop I keep works in, in its file; none: every one. */
+  readonly workspaces: ReadonlyArray<WorkspaceHint>
 }
 
 export const EMPTY_FORM: LoopForm = {
@@ -46,6 +55,7 @@ export const EMPTY_FORM: LoopForm = {
   mode: "acceptEdits",
   isolated: false,
   workspace: null,
+  workspaces: [],
 }
 
 /** The file the form gives: an emptied bound is its default. */
@@ -63,6 +73,7 @@ export const documentOf = (form: LoopForm): LoopDocument => {
     dollars: form.dollars ?? LOOP_INPUTS.dollars.default,
     mode: form.mode,
     isolated: form.isolated,
+    ...(form.workspaces.length === 0 ? {} : { workspaces: form.workspaces }),
   }
 }
 
@@ -87,6 +98,7 @@ export const formOfDocument = (document: LoopDocument, workspace: string | null)
   mode: document.mode,
   isolated: document.isolated,
   workspace,
+  workspaces: document.workspaces ?? [],
 })
 
 const isMode = (value: unknown): value is LoopDocument["mode"] =>
@@ -120,13 +132,28 @@ export const formOfInputs = (
     mode: isMode(mode) ? mode : EMPTY_FORM.mode,
     isolated: inputOf("isolated") === true,
     workspace,
+    workspaces: [],
   }
+}
+
+/** Where `loop` starts: `workspace` while it works there, else the only one it works in, if one. */
+export const startIn = (
+  workspace: string | null,
+  loop: { readonly workspaces?: ReadonlyArray<WorkspaceHint> | undefined },
+  all: ReadonlyArray<Workspace>,
+): string | null => {
+  const allowed = workspacesFor(loop, all)
+  if (allowed.some((one) => one.id === workspace)) return workspace
+  return allowed.length === 1 ? (allowed[0]?.id ?? null) : null
 }
 
 /** Whether the two forms hold the same loop, wherever each starts. */
 export const sameLoop = (a: LoopForm, b: LoopForm): boolean =>
   (Object.keys(a) as ReadonlyArray<keyof LoopForm>).every(
-    (field) => field === "workspace" || a[field] === b[field],
+    (field) =>
+      field === "workspace" ||
+      a[field] === b[field] ||
+      (field === "workspaces" && JSON.stringify(a[field]) === JSON.stringify(b[field])),
   )
 
 /** The fields a problem is about. */
