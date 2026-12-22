@@ -68,15 +68,19 @@ export const shop = Effect.gen(function* () {
  * Launches a loop on the shop, as the launch dialog does, with `inputs`: its run's id. With
  * `from`, my launch from that session's composer (`Here` is its folder).
  */
-export const launch = (inputs: Readonly<Record<string, Value>>, from?: Session) =>
+export const launch = (
+  inputs: Readonly<Record<string, Value>>,
+  from?: Session,
+  /** The loop launched: the unnamed one, or one I keep. */
+  name: string = SUBJECT.name,
+) =>
   Effect.gen(function* () {
     const core = yield* coreClient
+    const wanted = subjectKey({ ...SUBJECT, name })
     const snapshot = yield* until(core.WatchCatalog(), (it: CatalogSnapshot) =>
-      it.launchables.some((one) => subjectKey(one.subject) === subjectKey(SUBJECT)),
+      it.launchables.some((one) => subjectKey(one.subject) === wanted),
     )
-    const launchable = snapshot.launchables.find(
-      (one) => subjectKey(one.subject) === subjectKey(SUBJECT),
-    )
+    const launchable = snapshot.launchables.find((one) => subjectKey(one.subject) === wanted)
     if (launchable === undefined) return yield* Effect.die("a loop is not launchable")
     const workspace = yield* shop
     const targets = yield* core.ListTargets({ refs: [{ kind: WORKSPACE_KIND, id: workspace.id }] })

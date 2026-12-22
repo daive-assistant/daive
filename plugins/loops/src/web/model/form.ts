@@ -4,7 +4,13 @@
  */
 import { issueText, type Text, type Value } from "@daive/sdk/contracts"
 import { LoopsMessages } from "../../messages.ts"
-import { DOCUMENT_VERSION, inputsOf, LOOP_MODES, type LoopDocument } from "../../shared/document.ts"
+import {
+  DOCUMENT_VERSION,
+  inputsOf,
+  LABEL_AT_MOST,
+  LOOP_MODES,
+  type LoopDocument,
+} from "../../shared/document.ts"
 import { isPlan, LOOP_INPUTS, type LoopInput, planOf } from "../../shared/loop.ts"
 
 /** How it is done: the check succeeds, a number of its output is reached, or never (a watch). */
@@ -185,6 +191,10 @@ export const formIssues = (
   ]
   return [...missing, ...wrong].toSorted((a, b) => order.indexOf(a.field) - order.indexOf(b.field))
 }
+
+/** The name a loop is offered to be kept under: the first sentence of its goal. */
+export const suggestedLabel = (goal: string): string =>
+  (goal.trim().split(/[.!?](?:\s|$)|\n/)[0] ?? "").slice(0, LABEL_AT_MOST).trim()
 
 /** The number I typed: `null` while empty, `NaN` for what is not one (its bound then says so). */
 export const numberTyped = (text: string): number | null =>

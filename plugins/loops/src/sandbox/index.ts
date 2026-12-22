@@ -7,7 +7,8 @@ import {
   type Step,
   step,
 } from "@daive/sdk/sandbox"
-import { Effect } from "effect"
+import { Effect, FileSystem, Path } from "effect"
+import { DOCUMENT_VERSION, type LoopDocument } from "../shared/document.ts"
 import { LoopsPlugin } from "../shared/plugin.ts"
 
 /** The repository and workspace the `ready` seed adds: a shop whose tests fail. */
@@ -22,6 +23,23 @@ export const FAILING_AT_START = 14
 /** The check a loop of the sandbox is launched with, and its goal. */
 export const CHECK = "sh check.sh"
 export const UNTIL = "# failed = 0"
+
+/** The loop I keep in the sandbox, `loops/unit-tests.json`, and its action. */
+export const KEPT = "unit-tests"
+export const KEPT_ACTION = `loop:${KEPT}`
+export const KEPT_LOOP: LoopDocument = {
+  version: DOCUMENT_VERSION,
+  label: "Unit tests",
+  goal: "Make the unit tests pass. Fix the code, never the tests.",
+  check: CHECK,
+  until: UNTIL,
+  every: null,
+  rounds: 12,
+  hours: 2,
+  dollars: 5,
+  mode: "acceptEdits",
+  isolated: false,
+}
 
 /** `n` failing tests, one per line. */
 export const failingOf = (n: number): string =>
@@ -51,6 +69,25 @@ const roundTo = (n: number, did: string, learned = ""): ReadonlyArray<Step> => [
   step.result({ data: { did, learned, outcome: "progress" } }),
 ]
 
+/** A loop's rounds: 11, 11, 6, then stuck at 3 (its last turn, again and again). */
+const DOWN_TO_THREE: ReadonlyArray<ReadonlyArray<Step>> = [
+  roundTo(11, "Fixed the cart total.", "The cart rounds prices once, at the end."),
+  roundTo(11, "Looked at the checkout tests.", "The checkout tests share a clock."),
+  roundTo(6, "Fixed the checkout clock."),
+  roundTo(3, "Kept the query string in the redirect."),
+  roundTo(3, "Mocked the clock in session.test.ts."),
+  roundTo(3, "Ran the suite file by file."),
+  roundTo(3, "Read the three failing tests again."),
+]
+
+/** What a new tack does: another way, and the last three pass. */
+const ANOTHER_WAY: ReadonlyArray<ReadonlyArray<Step>> = [
+  [
+    step.say("The three last rounds all assumed the clock was the cause. It is the cache."),
+    ...roundTo(0, "Cleared the cache between tests.", "The cache outlived each test."),
+  ],
+]
+
 /** How long Claude sleeps in `loop-sleeps`, in minutes: it waits for the shop's pipeline. */
 export const SLEEP_MINUTES = 30
 
@@ -69,7 +106,10 @@ const OUTSIDER_READ: ToolRef<Record<string, never>> = { _tag: "ToolRef", fullNam
 /** What Claude asks of `/loop 5m …` in the sandbox: a loop, with the shop's check. */
 export const SLASH_LOOP_GOAL = "Make the unit tests pass."
 
-/** Only the sandbox loads this: a shop whose tests fail, and the rounds of a scripted Claude. */
+/**
+ * Only the sandbox loads this: a shop whose tests fail, a loop I keep that fixes them, and the
+ * rounds of a scripted Claude.
+ */
 export default defineSandboxPlugin(LoopsPlugin, {
   seed: (seed) =>
     Effect.gen(function* () {
@@ -83,31 +123,29 @@ export default defineSandboxPlugin(LoopsPlugin, {
         },
       })
       yield* seed.workspaces.add({ path: shop, name: SHOP })
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      yield* fs.makeDirectory(seed.authoredDirectory, { recursive: true })
+      yield* fs.writeFileString(
+        path.join(seed.authoredDirectory, `${KEPT}.json`),
+        `${JSON.stringify(KEPT_LOOP, null, 2)}\n`,
+      )
     }),
   cues: [roundEnds],
   conversations: [
-    // Every loop's session: 11, 11, 6, then stuck at 3 (its last turn, again and again).
+    // The session of a loop, then the one its new tack opens: from the form, and as the one I keep.
     conversation("loop", {
       plays: { action: "loop:new" },
-      turns: [
-        roundTo(11, "Fixed the cart total.", "The cart rounds prices once, at the end."),
-        roundTo(11, "Looked at the checkout tests.", "The checkout tests share a clock."),
-        roundTo(6, "Fixed the checkout clock."),
-        roundTo(3, "Kept the query string in the redirect."),
-        roundTo(3, "Mocked the clock in session.test.ts."),
-        roundTo(3, "Ran the suite file by file."),
-        roundTo(3, "Read the three failing tests again."),
-      ],
+      turns: DOWN_TO_THREE,
     }),
-    // The session a new tack opens: another way, and the last three pass.
     conversation("loop-new-tack", {
       plays: { action: "loop:new", firstMessage: "New tack." },
-      turns: [
-        [
-          step.say("The three last rounds all assumed the clock was the cause. It is the cache."),
-          ...roundTo(0, "Cleared the cache between tests.", "The cache outlived each test."),
-        ],
-      ],
+      turns: ANOTHER_WAY,
+    }),
+    conversation("kept-loop", { plays: { action: KEPT_ACTION }, turns: DOWN_TO_THREE }),
+    conversation("kept-loop-new-tack", {
+      plays: { action: KEPT_ACTION, firstMessage: "New tack." },
+      turns: ANOTHER_WAY,
     }),
     // Chosen by a cue (`playConversation("loop-stuck", { action: "loop:new" })`): stays at 3.
     conversation("loop-stuck", {

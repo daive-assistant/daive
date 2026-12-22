@@ -9,6 +9,7 @@ import {
   type LoopForm,
   numberTyped,
   sameLoop,
+  suggestedLabel,
 } from "./form.ts"
 
 const TESTS: LoopForm = {
@@ -97,5 +98,13 @@ describe("numberTyped", () => {
     assert.strictEqual(numberTyped("0."), 0)
     const form = { ...TESTS, hours: numberTyped("many") }
     assert.deepStrictEqual(fields(form), ["hours"])
+  })
+})
+
+describe("suggestedLabel", () => {
+  it("is the first sentence of the goal", () => {
+    assert.strictEqual(suggestedLabel("Make the tests pass. Fix the code."), "Make the tests pass")
+    assert.strictEqual(suggestedLabel("Get v1.2 out\nthen rest"), "Get v1.2 out")
+    assert.strictEqual(suggestedLabel(""), "")
   })
 })

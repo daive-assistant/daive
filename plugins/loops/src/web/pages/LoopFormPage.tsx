@@ -58,7 +58,7 @@ import {
   Trash2,
   TriangleAlert,
 } from "lucide-react"
-import { type ReactNode, useMemo, useRef, useState } from "react"
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { LoopsMessages } from "../../messages.ts"
 import { LABEL_AT_MOST, UNNAMED } from "../../shared/document.ts"
 import { LOOP_LIMITS } from "../../shared/limits.ts"
@@ -94,8 +94,9 @@ import {
   type LoopForm,
   launchInputsOf,
   sameLoop,
+  suggestedLabel,
 } from "../model/form.ts"
-import { titleOf, usualWorkspace } from "../model/list.ts"
+import { usualWorkspace } from "../model/list.ts"
 import { valueText } from "../model/pulse.ts"
 import { listRoute, loopRoute } from "../routes.ts"
 
@@ -324,6 +325,8 @@ const LoopEditor = ({
   }
 
   const toStart = formIssues(form, { start: true, keep: kept })
+  // Changed and not saved, only a save is offered: what the start alone needs is not said yet.
+  const toFill = kept && dirty ? formIssues(form, { start: false, keep: true }) : toStart
   // What is missing is said once I tried; what is written wrong, at once.
   const shown = toStart.filter(
     (issue) =>
@@ -403,6 +406,14 @@ const LoopEditor = ({
     setFailure(await write(form.label))
     setPending(null)
   }
+
+  // What I typed lives in this page's memory: closing or reloading the tab would lose it.
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [dirty])
 
   const acts = useRef({ start, saveIt })
   acts.current = { start, saveIt }
@@ -533,12 +544,12 @@ const LoopEditor = ({
           <StartBar
             kept={kept}
             dirty={dirty}
-            missing={toStart.length}
+            missing={toFill.length}
             failure={failure}
             pending={pending}
             onShowMissing={() => {
-              setTried("start")
-              const [first] = toStart
+              setTried(kept && dirty ? "keep" : "start")
+              const [first] = toFill
               if (first !== undefined) reveal(first.field)
             }}
             onDiscard={() => {
@@ -555,9 +566,7 @@ const LoopEditor = ({
         <KeepDialog
           open
           onOpenChange={setKeeping}
-          suggested={titleOf(form.goal)
-            .replace(/[.!]+$/, "")
-            .slice(0, LABEL_AT_MOST)}
+          suggested={suggestedLabel(form.goal)}
           onKeep={write}
         />
       ) : null}
