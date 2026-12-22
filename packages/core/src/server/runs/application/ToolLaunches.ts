@@ -143,11 +143,11 @@ export class ToolLaunches extends Context.Service<
           }
         })
 
-      /** Stops the run `id`, unless it is over. */
+      /** Stops the run `id`, unless it is over, or already ending by its kind's `cancel`. */
       const stopped = (id: string) =>
         Effect.gen(function* () {
           const run = yield* store.get(id)
-          if (!isOver(run)) yield* launcher.stop(id)
+          if (!isOver(run) && !run.abandoning) yield* launcher.stop(id)
         }).pipe(Effect.ignore)
 
       /** What the call reads of the run `run`, over or stopped for being `late`. */

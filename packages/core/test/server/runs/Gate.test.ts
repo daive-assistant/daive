@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 import {
   type ActionDef,
   admit,
@@ -17,7 +19,13 @@ import { Deferred, Effect, Option, Stream, SubscriptionRef } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { gateStateOf } from "../../../src/server/runs/domain/gate.ts"
 import { holdOf } from "../../../src/server/runs/domain/runRecord.ts"
-import { Gate, Launcher, REPLAN_AFTER_MS, RunStore } from "../../../src/server/runs/index.ts"
+import {
+  Gate,
+  Launcher,
+  REPLAN_AFTER_MS,
+  RUNS_FOLDER,
+  RunStore,
+} from "../../../src/server/runs/index.ts"
 import { Quota } from "../../../src/server/sessions/index.ts"
 import { Preferences } from "../../../src/server/settings/index.ts"
 import { eventually, keyOf } from "../../helpers.ts"
@@ -390,6 +398,36 @@ describe("the queue's gate", () => {
           yield* (yield* Launcher).stop(cut.id)
           yield* release(reads.id)
           yield* waitStatus(waits.id, "running")
+        }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+      })
+    }),
+  )
+
+  it.live("ends with its call, cut by a restart, a run a session's tool left in the queue", () =>
+    withApp((home, workspaces) => {
+      const world = tracker()
+      const { body } = releases()
+      return Effect.gen(function* () {
+        const waits = yield* Effect.gen(function* () {
+          yield* registerAcme(world, body)
+          yield* queue({ paused: true })
+          const run = (yield* mine(workspaces, "work", "1")).run as Run
+          return yield* onDisk(home, run.id, (it) => it.hold !== null)
+        }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+        const file = join(home, RUNS_FOLDER, `${waits.id}.json`)
+        const kept = JSON.parse(readFileSync(file, "utf8"))
+        const launchedBy = {
+          _tag: "Session",
+          session: "s-1",
+          toolUse: "call-1",
+          by: "claude",
+          tool: "acme.tool",
+        }
+        writeFileSync(file, JSON.stringify({ ...kept, run: { ...kept.run, launchedBy } }))
+
+        yield* Effect.gen(function* () {
+          const run = yield* (yield* RunStore).get(waits.id)
+          assert.deepStrictEqual([run.status, run.launchedBy], ["interrupted", launchedBy])
         }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
       })
     }),
