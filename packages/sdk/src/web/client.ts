@@ -51,6 +51,16 @@ export const reconnecting = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
   Stream.retry(stream, untilReconnected)
 
 /**
+ * Opens each WebSocket with the token the page holds at that moment: once the link of a new run was
+ * opened in this tab, the client that connects again is let in, with no reload.
+ *
+ * @internal
+ */
+export const layerAccessWebSocket = Layer.succeed(Socket.WebSocketConstructor)(
+  (url) => new globalThis.WebSocket(url, accessProtocols()),
+)
+
+/**
  * The WebSocket at `path` on the page's own origin, in JSON, as the server serves it
  * (`RpcServer.layerHttp` with `protocol: "websocket"` and `RpcSerialization.layerJson`), offering
  * the run's access token (`accessProtocols`) each time it connects. In development, Vite proxies
@@ -63,12 +73,11 @@ const socketProtocol = (path: string) =>
         Effect.sync(() =>
           Socket.layerWebSocket(
             `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}${path}`,
-            { protocols: accessProtocols() },
           ),
         ),
       ),
     ),
-    Layer.provide([Socket.layerWebSocketConstructorGlobal, RpcSerialization.layerJson]),
+    Layer.provide([layerAccessWebSocket, RpcSerialization.layerJson]),
   )
 
 /**

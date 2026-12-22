@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { Effect } from "effect"
+import { Socket } from "effect/socket"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ACCESS_TOKEN_PROTOCOL_PREFIX } from "../contracts/index.ts"
 import { accessProtocols, adoptAccessLink, onAccessChange } from "./access.ts"
+import { layerAccessWebSocket } from "./client.ts"
 
 const TOKEN = "kH3v0B9rT8pQ2wXy5zA1cD4eF6gH7iJ8kL9mN0oP1qR"
 
@@ -64,5 +67,30 @@ describe("the access link", () => {
     await openHash(`#access=${TOKEN}`)
     expect(changes).toBe(0)
     expect(held()).toBeUndefined()
+  })
+
+  it("is what the next connection offers, of a client already made", async () => {
+    const offered: Array<ReadonlyArray<string>> = []
+    vi.stubGlobal(
+      "WebSocket",
+      class {
+        constructor(_url: string, protocols: ReadonlyArray<string>) {
+          offered.push(protocols)
+        }
+      },
+    )
+    try {
+      const open = await Effect.runPromise(
+        Effect.provide(Effect.service(Socket.WebSocketConstructor), layerAccessWebSocket),
+      )
+      open("ws://127.0.0.1/rpc")
+      window.history.replaceState(null, "", `/#access=${TOKEN}`)
+      adoptAccessLink()
+      open("ws://127.0.0.1/rpc")
+      expect(offered[0]).not.toContain(`${ACCESS_TOKEN_PROTOCOL_PREFIX}${TOKEN}`)
+      expect(offered[1]).toContain(`${ACCESS_TOKEN_PROTOCOL_PREFIX}${TOKEN}`)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
