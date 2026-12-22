@@ -23,8 +23,6 @@ import {
   WORKSPACE_KIND,
   type Workspace,
 } from "@daive/sdk/contracts"
-import type { ToolRef } from "@daive/sdk/plugin"
-import { conversation, step } from "@daive/sdk/sandbox"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem, Option, Redacted, Stream } from "effect"
@@ -67,17 +65,10 @@ const CONVERSATIONS = [
     plays: { action: "script:passer" },
     turns: [[{ _tag: "Say" as const, text: "An answer." }]],
   },
-  conversation("call-poster", {
-    turns: [
-      [
-        step.callDaive(
-          { _tag: "ToolRef", fullName: "user_poster" } as ToolRef<{ readonly word: string }>,
-          { word: "hello" },
-        ),
-        step.say("Done."),
-      ],
-    ],
-  }),
+  {
+    id: "call-poster",
+    turns: [[{ _tag: "CallDaive" as const, tool: "user_poster", input: { word: "hello" } }]],
+  },
 ]
 
 /** A script launched on a workspace: one free input, one free output, `said`. */
