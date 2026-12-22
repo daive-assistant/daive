@@ -367,9 +367,12 @@ export const SdkWebMessages = defineMessages("core.sdk", {
       `${f.plural(p.count, { one: "1 dry run", other: `${f.number(p.count)} dry runs` })} to look at. What happens meanwhile is skipped.`,
     "dryRuns.seen": "Seen",
     "dryRuns.seenDone": (p: { event: string }) => `Seen. It starts again at the next “${p.event}”.`,
+    // What the clock rings names no event.
+    "dryRuns.seenDoneTime": "Seen. It starts again at its next time.",
     "dryRuns.seenFailed": "Could not mark them seen: Daive did not answer.",
     "dryRuns.empty": (p: { event: string }) =>
       `No dry run yet. It starts at the next “${p.event}”.`,
+    "dryRuns.emptyTime": "No dry run yet. It starts at its next time.",
     "dryRuns.lastWeek": "See what it would have done last week",
     "dryRuns.loading": "Reading its dry runs",
     "dryRuns.error": "Could not read its dry runs.",
