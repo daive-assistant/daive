@@ -70,6 +70,8 @@ const behaviourOf = (
         inputs,
         timeoutSeconds: declared.timeout,
       })
+      // Before it can fail: what it says of its failure was written outside too.
+      if (declared.outside && call.markOutside !== undefined) yield* call.markOutside
       const answer = answerOf(given, end)
       return end.status === "succeeded" ? answer : yield* failed(JSON.stringify(answer))
     })

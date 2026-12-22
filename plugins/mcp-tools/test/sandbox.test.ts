@@ -1,6 +1,6 @@
 import { join } from "node:path"
-import { coreClient, sandboxClient } from "@daive/sandbox/testing"
-import { Allow, Deny } from "@daive/sdk/contracts"
+import { coreClient, sandboxClient, until } from "@daive/sandbox/testing"
+import { Allow, Deny, type Run } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem } from "effect"
@@ -146,7 +146,7 @@ describe("MCP Tools in the sandbox", () => {
     ),
   )
 
-  it.live("a script changed since I approved it asks at each call, then runs as I said yes", () =>
+  it.live("a script changed since I approved it waits for my yes, which approves it", () =>
     onSandbox(
       Effect.gen(function* () {
         yield* seeded
@@ -157,13 +157,22 @@ describe("MCP Tools in the sandbox", () => {
 
         const id = yield* openSession
         yield* callTool(id, LIST_TARGETS)
-        const asked = yield* askedBy(id)
-        yield* answer(id, asked.id, new Allow({ always: false }))
+        // The run's own card, of what changed: the tool has none, since it only reads.
+        const core = yield* coreClient
+        const cardOf = (run: Pick<Run, "waits">) =>
+          run.waits.find((wait) => wait._tag === "Confirm")
+        const asking = (yield* until(core.WatchRuns({ limit: 50 }), (runs) =>
+          runs.some((run) => cardOf(run) !== undefined),
+        )).find((run) => cardOf(run) !== undefined)
+        yield* core.AnswerWait({
+          run: asking?.id ?? "",
+          wait: (asking === undefined ? undefined : cardOf(asking))?.id ?? "",
+          answer: { _tag: "Confirm", allow: true },
+        })
         assert.isFalse((yield* answered(id)).isError)
         const [run] = yield* runsOf(id)
         yield* runWhen(run?.id ?? "", (one) => one.status === "succeeded")
-        // My yes was for that call: it approves nothing.
-        assert.isFalse((yield* toolWhen(LIST_TARGETS)).script?.approved)
+        yield* toolWhen(LIST_TARGETS, (one) => one.script?.approved === true)
       }).pipe(Effect.provide(NodeServices.layer)),
     ),
   )

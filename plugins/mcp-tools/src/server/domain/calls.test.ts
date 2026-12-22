@@ -57,9 +57,9 @@ describe("what the sessions are given", () => {
     expect(givenOf(entry({ document: null }))).toBeNull()
   })
 
-  it("asks at each call when it acts outside, says so, or its script is not as I approved it", () => {
+  it("asks at each call when it acts outside, or its script writes", () => {
     expect(given(entry()).asks).toBe(false)
-    expect(given(entry({}, { approved: false }))).toMatchObject({ asks: true, writes: false })
+    expect(given(entry({}, { approved: false }))).toMatchObject({ asks: false, writes: false })
     // Whatever the tool says: these writes leave without a card of their own.
     const writes = [{ function: "gitlab.post_comment", label: literal("Comment") }]
     expect(given(entry({}, { writes }))).toMatchObject({ asks: true, writes: true })
@@ -76,12 +76,11 @@ describe("what the sessions are given", () => {
 })
 
 describe("a call", () => {
-  it("runs nothing when its script changed since and I have not approved it, or is gone", () => {
+  it("runs nothing when its script changed since, approved or not, or is gone", () => {
     const tool = given(entry())
     expect(stillSame(tool, SCRIPT)).toBeNull()
-    expect(stillSame(tool, { ...SCRIPT, digest: "b" })).toBeNull()
+    expect(stillSame(tool, { ...SCRIPT, digest: "b" })).toBe(CHANGED_SINCE)
     expect(stillSame(tool, { ...SCRIPT, digest: "b", approved: false })).toBe(CHANGED_SINCE)
-    // The one my card showed as not approved, unchanged: my yes was for it.
     expect(stillSame(given(entry({}, { approved: false })), { ...SCRIPT, approved: false })).toBe(
       null,
     )
@@ -101,12 +100,12 @@ describe("a call", () => {
     })
   })
 
-  it("shows on its card what Claude gives, that the script changed, and what it may write", () => {
+  it("shows on its card what Claude gives and what the script may write", () => {
     const parameters = [{ name: "word", type: "string" as const, label: literal("Word") }]
     const values = (tool: ToolEntry) =>
       previewOf(given(tool), { word: "hi" }).facts.map((fact) => fact.value)
     expect(values(entry({ parameters }))).toEqual(["hi"])
-    expect(values(entry({ parameters }, { approved: false }))).toEqual(["ship", "hi"])
+    expect(values(entry({ parameters }, { approved: false }))).toEqual(["hi"])
     const writes = [{ function: "x.post", label: literal("Post") }]
     expect(values(entry({ parameters }, { writes }))).toEqual(["hi", "x.post"])
   })

@@ -37,8 +37,8 @@ export const givenOf = (entry: ToolEntry): GivenTool | null => {
     script,
     made: { name: entry.name, description: document.description, inputs: entry.parameters },
     writes,
-    // A script I did not approve as it is would start as a step of my session: I say yes first.
-    asks: writes || declared.confirm || !script.approved,
+    // A script that is not as I approved it asks by itself, before it starts (Scripts' admission).
+    asks: writes || declared.confirm,
   }
 }
 
@@ -56,19 +56,20 @@ export const keyOf = ({ document, script, made, writes, asks }: GivenTool): stri
 
 /** What the model reads when it calls a tool whose script changed under it. */
 export const CHANGED_SINCE =
-  "The script behind this tool changed and the person has not approved it yet. Nothing ran. " +
-  "Tell them: they can read the change in Daive, under Scripts, then you can call this tool again."
+  "The script behind this tool changed since it was given to you. Nothing ran. " +
+  "Read what this tool does again, then call it again."
 
 /** What the model reads when the tool is no longer there. */
 export const GONE = "This tool is no longer available. Nothing ran."
 
 /**
  * Whether a call goes on, its script read again as `now`: one that changed since the tool was
- * given (its folder has another digest) and that I have not approved runs nothing. Pure.
+ * given (its folder has another digest) runs nothing, even approved since: what a card showed me was
+ * the other one. Pure.
  */
 export const stillSame = (given: GivenTool, now: MyScript | undefined): string | null => {
   if (now === undefined) return GONE
-  return now.digest !== given.script.digest && !now.approved ? CHANGED_SINCE : null
+  return now.digest !== given.script.digest ? CHANGED_SINCE : null
 }
 
 /** A call's arguments: the reference of the target it names, and what the script takes. Pure. */
@@ -94,9 +95,6 @@ export const previewOf = (given: GivenTool, args: MadeToolArgs): OperationPrevie
   target: null,
   text: null,
   facts: [
-    ...(given.script.approved
-      ? []
-      : [{ label: ToolsMessages.text("card.unapproved"), value: given.script.name }]),
     ...given.made.inputs.flatMap((input) => {
       const value = args[input.name]
       return value === undefined || value === null
