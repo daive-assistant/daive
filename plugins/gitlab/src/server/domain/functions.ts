@@ -63,18 +63,28 @@ export const usernamesInputOf = (value: Value): UsernamesInput => {
 /** A discussion's id as GitLab gives it: letters and digits. */
 export const isDiscussionId = (id: string): boolean => /^[A-Za-z0-9]{1,64}$/.test(id)
 
-/** The job `wanted` names among the jobs of a pipeline, or why none can be played. */
+/** The statuses of a job `play_job` starts. */
+export const PLAYABLE: ReadonlyArray<string> = ["manual"]
+
+/** The statuses of a job `retry_job` runs again: one that is over. */
+export const RETRYABLE: ReadonlyArray<string> = ["success", "failed", "canceled"]
+
+/** The job `wanted` names among the jobs of a pipeline, or why none is taken. */
 export type JobFound =
   | { readonly _tag: "Job"; readonly job: PipelineJob }
   | { readonly _tag: "Unknown" }
   | { readonly _tag: "Several"; readonly jobs: ReadonlyArray<PipelineJob> }
-  | { readonly _tag: "NotManual"; readonly job: PipelineJob }
+  | { readonly _tag: "WrongStatus"; readonly job: PipelineJob }
 
 /**
  * The job `wanted` names: by its id when it is a number, else by its name, which must name one
- * job alone. Only a manual job can be played.
+ * job alone. With `statuses`, a job in another one is not taken.
  */
-export const jobOf = (jobs: ReadonlyArray<PipelineJob>, wanted: string): JobFound => {
+export const jobOf = (
+  jobs: ReadonlyArray<PipelineJob>,
+  wanted: string,
+  statuses: ReadonlyArray<string> | null = null,
+): JobFound => {
   const text = wanted.trim()
   const found = /^[0-9]+$/.test(text)
     ? jobs.filter((one) => one.id === Number(text))
@@ -82,7 +92,9 @@ export const jobOf = (jobs: ReadonlyArray<PipelineJob>, wanted: string): JobFoun
   const [job, ...more] = found
   if (job === undefined) return { _tag: "Unknown" }
   if (more.length > 0) return { _tag: "Several", jobs: found }
-  return job.status === "manual" ? { _tag: "Job", job } : { _tag: "NotManual", job }
+  return statuses === null || statuses.includes(job.status)
+    ? { _tag: "Job", job }
+    : { _tag: "WrongStatus", job }
 }
 
 /**

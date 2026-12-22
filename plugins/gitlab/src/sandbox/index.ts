@@ -18,6 +18,7 @@ import {
   CONFORMANCE_CUES,
   CUE_REFERENCE,
   changed,
+  childPipelineEnds,
   commitsPushed,
   conflicts,
   down,
@@ -181,6 +182,16 @@ export default defineSandboxPlugin(GitLabPlugin, {
       description: GitLabMessages.text("cue.pipelineRuns"),
       args: Schema.Struct({ reference: Reference }),
       run: (args) => change((held, now) => pipelineRuns(held, now, args)),
+    }),
+    defineCue({
+      name: "child-pipeline-ends",
+      routes: ROUTES,
+      description: GitLabMessages.text("cue.childPipelineEnds"),
+      args: Schema.Struct({
+        reference: Reference,
+        status: Schema.optional(Schema.Literals(["success", "failed"])),
+      }),
+      run: (args) => change((held, now) => childPipelineEnds(held, now, args)),
     }),
     defineCue({
       name: "approved",

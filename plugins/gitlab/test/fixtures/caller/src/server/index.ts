@@ -51,7 +51,10 @@ const body = (scope: RunScope) =>
     const result = yield* scope
       .call({
         function: inputOf(scope, "function"),
-        target: { kind: "gitlab.merge_request", id: inputOf(scope, "target") },
+        // `none`: a function that takes no target.
+        ...(inputOf(scope, "target") === "none"
+          ? {}
+          : { target: { kind: "gitlab.merge_request", id: inputOf(scope, "target") } }),
         inputs: inputs === "" ? {} : (JSON.parse(inputs) as Record<string, Value>),
         ...(scope.run.subject.name === "approved" ? { approved: true } : {}),
       })

@@ -406,6 +406,10 @@ export const PipelineJob = Schema.Struct({
   allowFailure: Schema.Boolean,
   /** Started by a trigger: a child pipeline. */
   trigger: Schema.Boolean,
+  /** The pipeline a trigger job started; its project `null`: the same one. */
+  child: Schema.optionalKey(
+    Schema.Struct({ id: Schema.Number, project: Schema.NullOr(Schema.Number) }),
+  ),
   duration: Schema.NullOr(Schema.Number),
   queuedDuration: Schema.NullOr(Schema.Number),
   url: Schema.NullOr(Schema.String),

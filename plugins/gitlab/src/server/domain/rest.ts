@@ -140,7 +140,7 @@ export type RestCreated = typeof RestCreated.Type
 /** What a write whose answer Daive does not read gives: an object. */
 export const RestWritten = Schema.Struct({})
 
-/** What `POST /projects/:id/jobs/:job/play` answers: the job, started. */
+/** What `POST /projects/:id/jobs/:job/play` answers: the job, started; `…/retry`: the new one. */
 export const RestPlayedJob = Schema.Struct({
   id: Schema.Number,
   status: Schema.String,
@@ -282,7 +282,7 @@ export const RestToken = Schema.Struct({
 })
 export type RestToken = typeof RestToken.Type
 
-/** `GET /projects/:id/pipelines/:pipeline/jobs`. */
+/** `GET /projects/:id/pipelines/:pipeline/jobs`, and `…/bridges`: its trigger jobs. */
 export const RestJobs = Schema.Array(
   Schema.Struct({
     id: Schema.optionalKey(Schema.Number),
@@ -294,6 +294,15 @@ export const RestJobs = Schema.Array(
     duration: Schema.optionalKey(Schema.NullOr(Schema.Number)),
     queued_duration: Schema.optionalKey(Schema.NullOr(Schema.Number)),
     failure_reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    /** On a trigger job alone: the pipeline it started, `null` until it did. */
+    downstream_pipeline: Schema.optionalKey(
+      Schema.NullOr(
+        Schema.Struct({
+          id: Schema.Number,
+          project_id: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+        }),
+      ),
+    ),
   }),
 )
 export type RestJobs = typeof RestJobs.Type
@@ -575,7 +584,15 @@ export const pipelineOf = (
       stage: job.stage,
       status: job.status,
       allowFailure: job.allow_failure ?? false,
-      trigger: false,
+      trigger: job.downstream_pipeline !== undefined,
+      ...(job.downstream_pipeline == null
+        ? {}
+        : {
+            child: {
+              id: job.downstream_pipeline.id,
+              project: job.downstream_pipeline.project_id ?? null,
+            },
+          }),
       duration: job.duration ?? null,
       queuedDuration: job.queued_duration ?? null,
       url: job.web_url ?? null,

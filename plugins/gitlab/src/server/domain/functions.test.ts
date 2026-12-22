@@ -5,6 +5,7 @@ import {
   isDiscussionId,
   jobOf,
   labelsInputOf,
+  PLAYABLE,
   usernamesInputOf,
 } from "./functions.ts"
 import { inertOf } from "./inert.ts"
@@ -87,14 +88,14 @@ describe("jobOf: a manual job of the head pipeline", () => {
   ]
 
   it("finds one by its name, or by its id", () => {
-    expect(jobOf(jobs, "deploy-review")).toEqual({ _tag: "Job", job: jobs[2] })
-    expect(jobOf(jobs, " 4 ")).toEqual({ _tag: "Job", job: jobs[3] })
+    expect(jobOf(jobs, "deploy-review", PLAYABLE)).toEqual({ _tag: "Job", job: jobs[2] })
+    expect(jobOf(jobs, " 4 ", PLAYABLE)).toEqual({ _tag: "Job", job: jobs[3] })
   })
 
   it("refuses a name that matches several, one that is not manual, one it lacks", () => {
-    expect(jobOf(jobs, "smoke")).toEqual({ _tag: "Several", jobs: [jobs[1], jobs[3]] })
-    expect(jobOf(jobs, "build")).toEqual({ _tag: "NotManual", job: jobs[0] })
-    expect(jobOf(jobs, "2")).toEqual({ _tag: "NotManual", job: jobs[1] })
+    expect(jobOf(jobs, "smoke", PLAYABLE)).toEqual({ _tag: "Several", jobs: [jobs[1], jobs[3]] })
+    expect(jobOf(jobs, "build", PLAYABLE)).toEqual({ _tag: "WrongStatus", job: jobs[0] })
+    expect(jobOf(jobs, "2", PLAYABLE)).toEqual({ _tag: "WrongStatus", job: jobs[1] })
     expect(jobOf(jobs, "release")).toEqual({ _tag: "Unknown" })
     expect(jobOf(jobs, "99")).toEqual({ _tag: "Unknown" })
     expect(jobOf([], "deploy-review")).toEqual({ _tag: "Unknown" })

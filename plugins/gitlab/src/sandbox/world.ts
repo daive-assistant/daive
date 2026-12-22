@@ -186,6 +186,8 @@ export const initialWorld = (now: number): FakeWorld => {
         job(6202, "smoke", "test", "success"),
         job(6203, "deploy-review", "deploy", "manual"),
         job(6204, "smoke", "deploy", "manual"),
+        // It starts a pipeline of its own.
+        job(6205, "review-app", "deploy", "manual", { child: null }),
       ],
       approvedBy: ["alice"],
       changes: 7,

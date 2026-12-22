@@ -452,7 +452,7 @@ const launch = (
   definition: "asked" | "approved",
   name: string,
   inputs: Readonly<Record<string, unknown>>,
-  target: TargetRef,
+  target: TargetRef | null,
 ) =>
   Effect.gen(function* () {
     const { core } = ctx
@@ -471,7 +471,11 @@ const launch = (
       workspaces,
       reads: {},
       choices: {
-        inputs: { function: `gitlab.${name}`, target: target.id, inputs: JSON.stringify(inputs) },
+        inputs: {
+          function: `gitlab.${name}`,
+          target: target?.id ?? "none",
+          inputs: JSON.stringify(inputs),
+        },
         workspace: null,
       },
     })
@@ -505,7 +509,7 @@ const call = (
   ctx: Caller,
   name: string,
   inputs: Readonly<Record<string, unknown>> = {},
-  target: TargetRef = MR_42,
+  target: TargetRef | null = MR_42,
 ) => Effect.flatMap(launch(ctx, "approved", name, inputs, target), (id) => resultOf(ctx, id))
 
 /** The key of the sentence a call failed with; `null` when it did not. */
@@ -525,9 +529,16 @@ const WRITES = [
   "post_review",
   "remove_labels",
   "resolve_discussion",
+  "retry_job",
   "update_description",
 ]
-const READS = ["get_merge_request", "get_pipeline", "list_discussions"]
+const READS = [
+  "find_merge_request",
+  "get_child_pipeline",
+  "get_merge_request",
+  "get_pipeline",
+  "list_discussions",
+]
 
 describe("the functions of the merge request kind, called by an action", () => {
   it.live("are listed: each write asks every time it is not approved, each read never", () =>
@@ -613,6 +624,7 @@ describe("the functions of the merge request kind, called by an action", () => {
             [6202, "smoke", "test", "success"],
             [6203, "deploy-review", "deploy", "manual"],
             [6204, "smoke", "deploy", "manual"],
+            [6205, "review-app", "deploy", "manual"],
           ],
         )
         assert.deepStrictEqual(
@@ -643,6 +655,7 @@ describe("the functions of the merge request kind, called by an action", () => {
           ["resolve_discussion", { discussion: "d7003" }, MR_41],
           ["update_description", { description: "New." }, MR_42],
           ["play_job", { job: "deploy-review" }, MR_38],
+          ["retry_job", { job: "build" }, MR_38],
           ["approve", {}, MR_42],
         ]
         for (const [name, inputs, target] of calls) {
@@ -920,6 +933,87 @@ describe("the functions of the merge request kind, called by an action", () => {
           ctx.fake.writes.map((one) => one.body),
           [{}, {}, { sha }],
         )
+      }),
+    ),
+  )
+
+  it.live("start a trigger job, follow the pipeline it started, and run it again", () =>
+    withCaller(true, (ctx) =>
+      Effect.gen(function* () {
+        const child = () => call(ctx, "get_child_pipeline", { job: "review-app" }, MR_38)
+        assert.deepStrictEqual((yield* child()).outputs, {
+          job_status: "manual",
+          status: null,
+          url: null,
+          jobs: null,
+        })
+        assert.strictEqual(
+          failedWith(yield* call(ctx, "get_child_pipeline", { job: "build" }, MR_38)),
+          "gitlab.job.notTrigger",
+        )
+        // Not over yet: there is nothing to run again.
+        assert.strictEqual(
+          failedWith(yield* call(ctx, "retry_job", { job: "review-app" }, MR_38)),
+          "gitlab.job.notOver",
+        )
+        const played = yield* call(ctx, "play_job", { job: "review-app" }, MR_38)
+        assert.deepInclude(played.outputs, { id: 6205, status: "running" })
+        const running = (yield* child()).outputs
+        assert.deepInclude(running, { job_status: "running", status: "running" })
+        assert.deepStrictEqual(
+          ((running?.jobs ?? []) as ReadonlyArray<{ readonly name: string }>).map(
+            (one) => one.name,
+          ),
+          ["deploy"],
+        )
+
+        // It ends: it can run again, as a new job with a new pipeline.
+        yield* ctx.fake.change((world) => ({
+          ...world,
+          mergeRequests: world.mergeRequests.map((one) => ({
+            ...one,
+            jobs: one.jobs.map((job) =>
+              job.child == null
+                ? job
+                : { ...job, status: "success", child: { ...job.child, status: "success" } },
+            ),
+          })),
+        }))
+        const over = (yield* child()).outputs
+        assert.deepInclude(over, { job_status: "success", status: "success" })
+        const again = yield* call(ctx, "retry_job", { job: "review-app" }, MR_38)
+        assert.notStrictEqual(again.outputs?.id, 6205)
+        assert.match(String(again.outputs?.url), new RegExp(`/-/jobs/${again.outputs?.id}$`))
+        const next = (yield* child()).outputs
+        assert.deepInclude(next, { job_status: "running", status: "running" })
+        assert.notStrictEqual(next?.url, over?.url)
+        assert.deepStrictEqual(kindsOf(ctx.fake), ["job.play", "job.retry"])
+      }),
+    ),
+  )
+
+  it.live("find the open merge request of a branch, as a target", () =>
+    withCaller(false, (ctx) =>
+      Effect.gen(function* () {
+        const find = (inputs: Readonly<Record<string, unknown>>) =>
+          call(ctx, "find_merge_request", { project: "team/api", ...inputs }, null)
+        assert.deepStrictEqual((yield* find({ source_branch: "rate-limit" })).outputs, {
+          merge_request: { ...MR_38, label: "team/api!38" },
+        })
+        assert.strictEqual(failedWith(yield* find({ source_branch: "nope" })), "gitlab.find.none")
+        // A second one from the same branch: which one is said by where it goes.
+        yield* ctx.fake.change((world) => ({
+          ...world,
+          mergeRequests: world.mergeRequests.map((one) =>
+            one.id === 1041 ? { ...one, sourceBranch: "rate-limit", targetBranch: "next" } : one,
+          ),
+        }))
+        assert.strictEqual(
+          failedWith(yield* find({ source_branch: "rate-limit" })),
+          "gitlab.find.several",
+        )
+        const into = yield* find({ source_branch: "rate-limit", target_branch: "next" })
+        assert.deepInclude(into.outputs?.merge_request, MR_41)
       }),
     ),
   )

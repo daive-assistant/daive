@@ -35,7 +35,7 @@ import { type MergeRequestRow, mergeRequestRowOf } from "../domain/rows.ts"
 import { type StageSettings, stageInfos, stagesOf, VIEWS, viewOf } from "../domain/stages.ts"
 import { diffRefsValueOf, threadValuesOf } from "../domain/values.ts"
 import { workspaceFor } from "../domain/workspace.ts"
-import { functionsOf, readFailedOf } from "./functions.ts"
+import { findMergeRequest, functionsOf, readFailedOf } from "./functions.ts"
 import { GitLab } from "./gitlab.ts"
 import { draftReview, postReview } from "./review.ts"
 import { readSettings } from "./settings.ts"
@@ -463,6 +463,7 @@ export const registerKind = (input: {
     yield* catalog.registerOperation(readMergeRequest(gitlab))
     yield* catalog.registerOperation(review)
     // What the code I write may call: the review too, and the functions (`get_merge_request` reads).
+    yield* catalog.registerFunction(findMergeRequest(gitlab))
     for (const fn of [
       review,
       draftReview(gitlab, writesAllowed),

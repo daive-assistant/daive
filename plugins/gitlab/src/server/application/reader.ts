@@ -334,6 +334,23 @@ export const makeReader = (rest: GitLabRest) => {
     )
   }
 
+  /** The iids of the open merge requests of a project from a branch (`into` one, if given), the most recently updated first. */
+  const fromBranch = (
+    connection: Connection,
+    project: string,
+    branch: string,
+    into: string | null,
+  ) =>
+    rest
+      .get(connection, `/projects/${projectSegment(project)}/merge_requests`, RestMergeRequests, {
+        state: "opened",
+        scope: "all",
+        order_by: "updated_at",
+        source_branch: branch,
+        ...(into === null ? {} : { target_branch: into }),
+      })
+      .pipe(Effect.map((found) => found.map((one) => one.iid)))
+
   /** What became of a merge request that left the lists. */
   const stateOf = (connection: Connection, project: string, iid: number) =>
     rest.get(connection, mergeRequestPath(project, iid), RestMergeRequestSchema).pipe(
@@ -359,7 +376,7 @@ export const makeReader = (rest: GitLabRest) => {
       ? Effect.succeed(pipelineOf(null, null))
       : Effect.gen(function* () {
           const base = `/projects/${projectId}/pipelines/${pipelineId}`
-          const [head, jobs] = yield* Effect.all(
+          const [head, own, triggers] = yield* Effect.all(
             [
               rest.get(connection, base, RestPipeline),
               rest.pages(connection, `${base}/jobs`, RestJobs, { include_retried: "false" }).pipe(
@@ -369,9 +386,24 @@ export const makeReader = (rest: GitLabRest) => {
                   () => Effect.succeed(null),
                 ),
               ),
+              // Its trigger jobs, which `/jobs` leaves out (`/trigger_jobs` since GitLab 19.2, which
+              // still answers this one).
+              rest.pages(connection, `${base}/bridges`, RestJobs).pipe(
+                Effect.catchIf(
+                  (error) => error.reason === "forbidden" || error.reason === "missing",
+                  () => Effect.succeed({ items: [], truncated: false }),
+                ),
+              ),
             ],
-            { concurrency: 2 },
+            { concurrency: 3 },
           )
+          const jobs =
+            own === null
+              ? null
+              : {
+                  items: [...own.items, ...triggers.items],
+                  truncated: own.truncated || triggers.truncated,
+                }
           const origin = originOf(connection.url)
           const read = pipelineOf(head, jobs)
           return {
@@ -484,6 +516,7 @@ export const makeReader = (rest: GitLabRest) => {
     version,
     token,
     synced,
+    fromBranch,
     readFull,
     readAll,
     stateOf,

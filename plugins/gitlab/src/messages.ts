@@ -200,6 +200,14 @@ export const GitLabMessages = defineMessages("gitlab", {
     "function.resolveDiscussion": "Resolve a thread",
     "function.resolved": "Resolved",
     "function.updateDescription": "Change the description",
+    "function.findMergeRequest": "Find a merge request",
+    "function.project.help": "Its path on GitLab, e.g. team/api.",
+    "find.none": (p: { branch: string; project: string }) =>
+      `${p.project} has no open merge request from ${p.branch}.`,
+    "find.several": (p: { branch: string; project: string }) =>
+      `${p.project} has several open merge requests from ${p.branch}: I say into which branch.`,
+    "function.getChildPipeline": "Read a child pipeline",
+    "function.retryJob": "Run a job again",
     "function.playJob": "Start a manual job",
     "function.job": "Job",
     "function.job.help": "Its name, or its id.",
@@ -254,6 +262,7 @@ export const GitLabMessages = defineMessages("gitlab", {
     "description.fact.removed": "Lines removed",
 
     "job.allow": "Start",
+    "job.allowRetry": "Run again",
     "job.noPipeline": "This merge request has no pipeline: nothing was started.",
     "job.pipelineMoved":
       "The head pipeline is not the one Daive read: a push started another. Nothing was started.",
@@ -264,6 +273,9 @@ export const GitLabMessages = defineMessages("gitlab", {
       `Several jobs of the pipeline are named “${p.job}”: nothing was started. I name one by its id.`,
     "job.notManual": (p: { job: string }) =>
       `The job “${p.job}” is not a manual job: nothing was started.`,
+    "job.notOver": (p: { job: string }) =>
+      `The job “${p.job}” is not over: it cannot run again yet.`,
+    "job.notTrigger": (p: { job: string }) => `The job “${p.job}” starts no pipeline.`,
     "job.refused": (p: { job: string }) => `GitLab refuses to start the job “${p.job}”.`,
     "job.fact.job": "Job",
     "job.fact.stage": "Stage",
@@ -647,6 +659,8 @@ export const GitLabMessages = defineMessages("gitlab", {
     "cue.pipelinePasses": (p: { reference: string }) =>
       `The pipeline of ${p.reference} is green again.`,
     "cue.pipelineRuns": "A new pipeline starts on the merge request given.",
+    "cue.childPipelineEnds":
+      "The pipelines the trigger jobs of a merge request started end, green unless told otherwise",
     "cue.approved": "Someone approves the merge request given.",
     "cue.conflicts": (p: { reference: string }) =>
       `${p.reference} now conflicts with its target branch.`,

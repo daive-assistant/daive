@@ -1,14 +1,29 @@
-import { type RemoteFailed, VALUE_LIMITS, type Value } from "@daive/sdk/contracts"
+import {
+  type FieldType,
+  type InputSpec,
+  type OutputSpec,
+  type RemoteFailed,
+  VALUE_LIMITS,
+  type Value,
+} from "@daive/sdk/contracts"
 import { OperationFailed, type OperationSpec, type RemoteError } from "@daive/sdk/server"
 import { Effect } from "effect"
 import { GitLabMessages } from "../../messages.ts"
-import { type Discussion, PIPELINE_STATUSES } from "../../shared/model.ts"
+import {
+  type Discussion,
+  MERGE_REQUEST_KIND,
+  type MergeRequestPipeline,
+  PIPELINE_STATUSES,
+  type PipelineJob,
+} from "../../shared/model.ts"
 import { referenceOf } from "../../shared/reference.ts"
 import {
   descriptionUpdateOf,
   isDiscussionId,
   jobOf,
   labelsInputOf,
+  PLAYABLE,
+  RETRYABLE,
   usernamesInputOf,
 } from "../domain/functions.ts"
 import { inertOf } from "../domain/inert.ts"
@@ -25,7 +40,7 @@ import type { GitLab } from "./gitlab.ts"
 import { checkFailedOf, refused, writeFailedOf, writeFunction } from "./writes.ts"
 
 /**
- * The functions GitLab offers the code I write (`daive:gitlab`), each on a merge request: three
+ * The functions GitLab offers the code I write (`daive:gitlab`), each on a merge request (one finds it): five
  * reads, and the writes, all made with `writeFunction` (refused while writes are off, a card of
  * exactly what leaves unless the action was approved beforehand) and sent through the one door,
  * `GitLab.write`. What must hold before a write leaves is checked when its card is drawn and again
@@ -295,13 +310,109 @@ export const listDiscussions = (gitlab: GitLab["Service"]): OperationSpec<MergeR
     ),
 })
 
+/** The jobs of a pipeline, as a function gives them. */
+const JOBS: FieldType = {
+  list: {
+    record: {
+      id: "number",
+      name: "string",
+      stage: "string",
+      status: "string",
+      allow_failure: "boolean",
+      url: "url",
+    },
+    required: ["id", "name", "stage", "status"],
+  },
+}
+
+const jobValuesOf = (found: MergeRequestPipeline) =>
+  found.readable
+    ? found.jobs.slice(0, VALUE_LIMITS.list).map((job) => ({
+        id: job.id,
+        name: job.name,
+        stage: job.stage,
+        status: job.status,
+        allow_failure: job.allowFailure,
+        url: job.url,
+      }))
+    : null
+
+const statusValueOf = ({ pipeline }: MergeRequestPipeline) =>
+  pipeline === null || pipeline.status === "none" ? null : pipeline.status
+
+/** `gitlab.find_merge_request`: the open one from a branch, as a target. */
+export const findMergeRequest = (gitlab: GitLab["Service"]): OperationSpec<null> => ({
+  id: "find_merge_request",
+  kind: "merge_request",
+  targetless: true,
+  label: GitLabMessages.text("function.findMergeRequest"),
+  description:
+    "Find the open merge request of a project from its source branch, read from GitLab now. Gives it as a target, which the other functions take. Fails when there is none, or when the branch has several open ones: `target_branch` then says which.",
+  inputs: [
+    {
+      name: "project",
+      type: "string",
+      label: GitLabMessages.text("field.project"),
+      help: GitLabMessages.text("function.project.help"),
+    },
+    { name: "source_branch", type: "branch", label: GitLabMessages.text("field.sourceBranch") },
+    {
+      name: "target_branch",
+      type: "branch",
+      label: GitLabMessages.text("field.targetBranch"),
+      required: false,
+    },
+  ],
+  outputs: [
+    {
+      name: "merge_request",
+      type: { target: MERGE_REQUEST_KIND },
+      label: GitLabMessages.text("kind.mergeRequest"),
+      description: "The merge request.",
+      trust: "own",
+    },
+  ],
+  effect: "read",
+  trust: "team",
+  run: (_none, input) =>
+    Effect.gen(function* () {
+      const project = textOf(input.project).trim()
+      const branch = textOf(input.source_branch).trim()
+      const into = textOf(input.target_branch).trim()
+      const found = yield* gitlab
+        .fromBranch(project, branch, into === "" ? null : into)
+        .pipe(Effect.mapError(readFailedOf))
+      const [ask, ...more] = found
+      if (ask === undefined) {
+        return yield* refused(
+          GitLabMessages.text("find.none", { branch, project }),
+          `${project} has no open merge request from "${branch}".`,
+        )
+      }
+      if (more.length > 0) {
+        return yield* refused(
+          GitLabMessages.text("find.several", { branch, project }),
+          `Several open merge requests of ${project} are from "${branch}" (${found.map(referenceOf).join(", ")}): give target_branch.`,
+        )
+      }
+      const id = yield* gitlab.idOf(ask).pipe(Effect.mapError(readFailedOf))
+      if (id === null) {
+        return yield* refused(
+          GitLabMessages.text("find.none", { branch, project }),
+          `GitLab lost ${referenceOf(ask)} while it was read.`,
+        )
+      }
+      return { merge_request: { kind: MERGE_REQUEST_KIND, id, label: referenceOf(ask) } }
+    }),
+})
+
 /** `gitlab.get_pipeline`: its head pipeline and its jobs. */
 export const getPipeline = (gitlab: GitLab["Service"]): OperationSpec<MergeRequestRow> => ({
   id: "get_pipeline",
   kind: "merge_request",
   label: GitLabMessages.text("function.getPipeline"),
   description:
-    "Read the head pipeline of a merge request: its status, its link and its jobs (each with its id, name, stage and status: `manual` is one `play_job` can start). `status` is null when it has no pipeline; `jobs` is null when the token may not read them.",
+    "Read the head pipeline of a merge request: its status, its link and its jobs (each with its id, name, stage and status: `manual` is one `play_job` can start), its trigger jobs last (get_child_pipeline reads what one started). `status` is null when it has no pipeline; `jobs` is null when the token may not read them.",
   inputs: [],
   outputs: [
     {
@@ -320,19 +431,7 @@ export const getPipeline = (gitlab: GitLab["Service"]): OperationSpec<MergeReque
     },
     {
       name: "jobs",
-      type: {
-        list: {
-          record: {
-            id: "number",
-            name: "string",
-            stage: "string",
-            status: "string",
-            allow_failure: "boolean",
-            url: "url",
-          },
-          required: ["id", "name", "stage", "status"],
-        },
-      },
+      type: JOBS,
       label: GitLabMessages.text("function.jobs"),
       description:
         "Its jobs, as GitLab orders them: id, name, stage, GitLab's status (`success`, `failed`, `manual`…), whether it may fail, its page.",
@@ -345,26 +444,82 @@ export const getPipeline = (gitlab: GitLab["Service"]): OperationSpec<MergeReque
   run: (row) =>
     gitlab.pipelineOf(row).pipe(
       Effect.map((found) => ({
-        status:
-          found.pipeline === null
-            ? null
-            : found.pipeline.status === "none"
-              ? null
-              : found.pipeline.status,
+        status: statusValueOf(found),
         url: found.pipeline?.url ?? null,
-        jobs: found.readable
-          ? found.jobs.slice(0, VALUE_LIMITS.list).map((job) => ({
-              id: job.id,
-              name: job.name,
-              stage: job.stage,
-              status: job.status,
-              allow_failure: job.allowFailure,
-              url: job.url,
-            }))
-          : null,
+        jobs: jobValuesOf(found),
       })),
       Effect.mapError(readFailedOf),
     ),
+})
+
+/** `gitlab.get_child_pipeline`: the pipeline one of its trigger jobs started. */
+export const getChildPipeline = (gitlab: GitLab["Service"]): OperationSpec<MergeRequestRow> => ({
+  id: "get_child_pipeline",
+  kind: "merge_request",
+  label: GitLabMessages.text("function.getChildPipeline"),
+  description:
+    "Read the pipeline that a trigger job of the head pipeline started, from GitLab now: call it again to follow it. `job_status` is the trigger job's own status, as GitLab says it; `status`, `url` and `jobs` are the child pipeline's, null until the job has started one.",
+  inputs: [
+    {
+      name: "job",
+      type: "string",
+      label: GitLabMessages.text("function.job"),
+      help: GitLabMessages.text("function.job.help"),
+    },
+  ],
+  outputs: [
+    {
+      name: "job_status",
+      type: "string",
+      label: GitLabMessages.text("function.jobStatus"),
+      description: "The status of the trigger job (`manual`, `running`, `success`, `failed`…).",
+    },
+    {
+      name: "status",
+      type: { choice: [...PIPELINE] },
+      label: GitLabMessages.text("field.pipeline"),
+      description: "The status of the child pipeline; null until there is one.",
+      required: false,
+    },
+    {
+      name: "url",
+      type: "url",
+      label: GitLabMessages.text("field.pipelineUrl"),
+      description: "Its page on GitLab, or null.",
+      required: false,
+    },
+    {
+      name: "jobs",
+      type: JOBS,
+      label: GitLabMessages.text("function.jobs"),
+      description: "Its jobs, as get_pipeline gives them; null until there is one.",
+      required: false,
+      trust: "team",
+    },
+  ],
+  effect: "read",
+  trust: "own",
+  run: (row, input) =>
+    Effect.gen(function* () {
+      const pipeline = yield* gitlab.pipelineNow(row).pipe(Effect.mapError(checkFailedOf))
+      const job = yield* namedJob(pipeline, textOf(input.job).trim())
+      if (!job.trigger) {
+        return yield* refused(
+          GitLabMessages.text("job.notTrigger", { job: job.name }),
+          `Job "${job.name}" starts no pipeline: it is not a trigger job.`,
+        )
+      }
+      if (job.child === undefined) {
+        return { job_status: job.status, status: null, url: null, jobs: null }
+      }
+      const child = yield* gitlab.childPipelineNow(row, job).pipe(Effect.mapError(checkFailedOf))
+      return {
+        job_status: job.status,
+        status: statusValueOf(child),
+        url: child.pipeline?.url ?? null,
+        jobs: jobValuesOf(child),
+      }
+    }),
 })
 
 // ——— The writes ———
@@ -905,18 +1060,59 @@ export const updateDescription = (
     writesAllowed,
   )
 
+/** The job `wanted` names in `pipeline`, in one of `statuses` when given, or why there is none. */
+const namedJob = (
+  pipeline: MergeRequestPipeline,
+  wanted: string,
+  statuses: ReadonlyArray<string> | null = null,
+): Effect.Effect<PipelineJob, OperationFailed> => {
+  const no = (...said: Parameters<typeof refused>) => Effect.fail(refused(...said))
+  if (!pipeline.readable) {
+    return no(
+      GitLabMessages.text("job.unreadable"),
+      "The token may not read the jobs of this pipeline. Nothing was sent.",
+    )
+  }
+  const found = jobOf(pipeline.jobs, wanted, statuses)
+  switch (found._tag) {
+    case "Job":
+      return Effect.succeed(found.job)
+    case "Unknown":
+      return no(
+        GitLabMessages.text("job.unknown", { job: wanted }),
+        `The head pipeline has no job "${wanted}" (by its name or its id). Nothing was sent.`,
+      )
+    case "Several":
+      return no(
+        GitLabMessages.text("job.several", { job: wanted }),
+        `Several jobs of the head pipeline are named "${wanted}" (ids ${found.jobs.map((one) => `${one.id} in ${one.stage}`).join(", ")}): give the id of one. Nothing was sent.`,
+      )
+    case "WrongStatus":
+      return statuses === PLAYABLE
+        ? no(
+            GitLabMessages.text("job.notManual", { job: found.job.name }),
+            `Job "${found.job.name}" is ${found.job.status}, not manual: only a manual job can be played${RETRYABLE.includes(found.job.status) ? "; retry_job runs a finished one again" : ""}. Nothing was sent.`,
+          )
+        : no(
+            GitLabMessages.text("job.notOver", { job: found.job.name }),
+            `Job "${found.job.name}" is ${found.job.status}: only a job that is over can run again${PLAYABLE.includes(found.job.status) ? "; play_job starts a manual one" : ""}. Nothing was sent.`,
+          )
+  }
+}
+
 /**
- * The manual job `input` names in the head pipeline, read now, or why it cannot be played. The
- * head pipeline must be the one Daive read of the merge request (`row`), which its card and its
- * run share: a push between my yes and the run starts another pipeline, whose job I never saw.
+ * The job `input` names in the head pipeline, read now and in one of `statuses`, or why it cannot
+ * be started. The head pipeline must be the one Daive read of the merge request (`row`), which its
+ * card and its run share: a push between my yes and the run starts another pipeline, whose job I
+ * never saw.
  */
-const manualJobOf = (
+const jobToStart = (
   gitlab: GitLab["Service"],
   row: MergeRequestRow,
   input: Readonly<Record<string, Value>>,
+  statuses: ReadonlyArray<string>,
 ) =>
   Effect.gen(function* () {
-    const wanted = textOf(input.job).trim()
     const pipeline = yield* gitlab.pipelineNow(row).pipe(Effect.mapError(checkFailedOf))
     if (pipeline.pipeline === null) {
       return yield* refused(
@@ -930,33 +1126,50 @@ const manualJobOf = (
         `The head pipeline of ${referenceOf(row.mergeRequest)} is #${pipeline.pipeline.id}, not the one Daive read${row.pipelineId === null ? "" : ` (#${row.pipelineId})`}: a push started it since. Nothing was sent. Call again once Daive has read it again (within a minute).`,
       )
     }
-    if (!pipeline.readable) {
-      return yield* refused(
-        GitLabMessages.text("job.unreadable"),
-        "The token may not read the jobs of this pipeline. Nothing was sent.",
-      )
-    }
-    const found = jobOf(pipeline.jobs, wanted)
-    switch (found._tag) {
-      case "Job":
-        return { job: found.job, pipeline: pipeline.pipeline }
-      case "Unknown":
-        return yield* refused(
-          GitLabMessages.text("job.unknown", { job: wanted }),
-          `The head pipeline has no job "${wanted}" (by its name or its id). Nothing was sent.`,
-        )
-      case "Several":
-        return yield* refused(
-          GitLabMessages.text("job.several", { job: wanted }),
-          `Several jobs of the head pipeline are named "${wanted}" (ids ${found.jobs.map((one) => `${one.id} in ${one.stage}`).join(", ")}): give the id of one. Nothing was sent.`,
-        )
-      case "NotManual":
-        return yield* refused(
-          GitLabMessages.text("job.notManual", { job: found.job.name }),
-          `Job "${found.job.name}" is ${found.job.status}, not manual: only a manual job can be played. Nothing was sent.`,
-        )
-    }
+    const job = yield* namedJob(pipeline, textOf(input.job).trim(), statuses)
+    return { job, pipeline: pipeline.pipeline }
   })
+
+/** The card of a job to start. */
+const jobPreview = ({ job, pipeline }: Effect.Success<ReturnType<typeof jobToStart>>) => ({
+  text: null,
+  facts: [
+    fact("job.fact.job", `${job.name} (#${job.id})`),
+    fact("job.fact.stage", job.stage),
+    fact("job.fact.pipeline", `#${pipeline.id}`),
+  ],
+})
+
+const JOB_INPUTS: ReadonlyArray<InputSpec> = [
+  {
+    name: "job",
+    type: "string",
+    label: GitLabMessages.text("function.job"),
+    help: GitLabMessages.text("function.job.help"),
+  },
+]
+
+const JOB_OUTPUTS: ReadonlyArray<OutputSpec> = [
+  {
+    name: "id",
+    type: "number",
+    label: GitLabMessages.text("function.jobId"),
+    description: "The id of the job.",
+  },
+  {
+    name: "status",
+    type: "string",
+    label: GitLabMessages.text("function.jobStatus"),
+    description: "Its status once started, as GitLab says it (`pending`…).",
+  },
+  {
+    name: "url",
+    type: "url",
+    label: GitLabMessages.text("function.jobUrl"),
+    description: "Its page on GitLab, or null.",
+    required: false,
+  },
+]
 
 /** `gitlab.play_job`. */
 export const playJob = (gitlab: GitLab["Service"], writesAllowed: Effect.Effect<boolean>) =>
@@ -965,49 +1178,14 @@ export const playJob = (gitlab: GitLab["Service"], writesAllowed: Effect.Effect<
       id: "play_job",
       label: GitLabMessages.text("function.playJob"),
       description:
-        "Start a manual job of the head pipeline of a merge request, by its name or its id (get_pipeline gives both). The pipeline is the one Daive read (get_pipeline's): when a push has started another since, nothing is sent and it is refused; call again once Daive has read it again. Refused too when it has no pipeline, when the job is not manual, or when its name names several jobs. Gives the job's id, its status and its link. Asks the person first, unless the script was approved with this write.",
-      inputs: [
-        {
-          name: "job",
-          type: "string",
-          label: GitLabMessages.text("function.job"),
-          help: GitLabMessages.text("function.job.help"),
-        },
-      ],
-      outputs: [
-        {
-          name: "id",
-          type: "number",
-          label: GitLabMessages.text("function.jobId"),
-          description: "The id of the job.",
-        },
-        {
-          name: "status",
-          type: "string",
-          label: GitLabMessages.text("function.jobStatus"),
-          description: "Its status once started, as GitLab says it (`pending`…).",
-        },
-        {
-          name: "url",
-          type: "url",
-          label: GitLabMessages.text("function.jobUrl"),
-          description: "Its page on GitLab, or null.",
-          required: false,
-        },
-      ],
-      preview: (row, input) =>
-        Effect.map(manualJobOf(gitlab, row, input), ({ job, pipeline }) => ({
-          text: null,
-          facts: [
-            fact("job.fact.job", `${job.name} (#${job.id})`),
-            fact("job.fact.stage", job.stage),
-            fact("job.fact.pipeline", `#${pipeline.id}`),
-          ],
-        })),
+        "Start a manual job of the head pipeline of a merge request, a trigger job included, by its name or its id (get_pipeline gives both). The pipeline is the one Daive read (get_pipeline's): when a push has started another since, nothing is sent and it is refused; call again once Daive has read it again. Refused too when it has no pipeline, when the job is not manual, or when its name names several jobs. Gives the job's id, its status and its link. Asks the person first, unless the script was approved with this write.",
+      inputs: JOB_INPUTS,
+      outputs: JOB_OUTPUTS,
+      preview: (row, input) => Effect.map(jobToStart(gitlab, row, input, PLAYABLE), jobPreview),
       allow: GitLabMessages.text("job.allow"),
       run: (row, input) =>
         Effect.gen(function* () {
-          const { job } = yield* manualJobOf(gitlab, row, input)
+          const { job } = yield* jobToStart(gitlab, row, input, PLAYABLE)
           const played = yield* gitlab
             .write(row, { _tag: "PlayJob", job: job.id }, RestPlayedJob)
             .pipe(
@@ -1019,6 +1197,39 @@ export const playJob = (gitlab: GitLab["Service"], writesAllowed: Effect.Effect<
               ),
             )
           return { id: played.id, status: played.status, url: job.url }
+        }),
+    },
+    writesAllowed,
+  )
+
+/** `gitlab.retry_job`. */
+export const retryJob = (gitlab: GitLab["Service"], writesAllowed: Effect.Effect<boolean>) =>
+  writeFunction(
+    {
+      id: "retry_job",
+      label: GitLabMessages.text("function.retryJob"),
+      description:
+        "Run a finished job of the head pipeline of a merge request again (it succeeded, failed or was canceled), a trigger job included, by its name or its id. GitLab makes a new job of the same name, and a trigger job starts a new child pipeline. The pipeline is the one Daive read, as for play_job. Refused when the job is not over (play_job starts a manual one), or when its name names several jobs. Gives the new job's id, its status and its link. Asks the person first, unless the script was approved with this write.",
+      inputs: JOB_INPUTS,
+      outputs: JOB_OUTPUTS,
+      preview: (row, input) => Effect.map(jobToStart(gitlab, row, input, RETRYABLE), jobPreview),
+      allow: GitLabMessages.text("job.allowRetry"),
+      run: (row, input) =>
+        Effect.gen(function* () {
+          const { job } = yield* jobToStart(gitlab, row, input, RETRYABLE)
+          const made = yield* gitlab
+            .write(row, { _tag: "RetryJob", job: job.id }, RestPlayedJob)
+            .pipe(
+              Effect.mapError(
+                failedOf("the job may have started again", {
+                  message: GitLabMessages.text("job.refused", { job: job.name }),
+                  reason: "GitLab refused to run the job again.",
+                }),
+              ),
+            )
+          // The new job's page, beside the one it takes the place of.
+          const url = job.url?.replace(new RegExp(`/${job.id}$`), `/${made.id}`) ?? null
+          return { id: made.id, status: made.status, url }
         }),
     },
     writesAllowed,
@@ -1114,6 +1325,7 @@ export const functionsOf = (gitlab: GitLab["Service"], writesAllowed: Effect.Eff
   getMergeRequest(gitlab),
   listDiscussions(gitlab),
   getPipeline(gitlab),
+  getChildPipeline(gitlab),
   addLabels(gitlab, writesAllowed),
   removeLabels(gitlab, writesAllowed),
   addReviewers(gitlab, writesAllowed),
@@ -1121,5 +1333,6 @@ export const functionsOf = (gitlab: GitLab["Service"], writesAllowed: Effect.Eff
   resolveDiscussion(gitlab, writesAllowed),
   updateDescription(gitlab, writesAllowed),
   playJob(gitlab, writesAllowed),
+  retryJob(gitlab, writesAllowed),
   approve(gitlab, writesAllowed),
 ]

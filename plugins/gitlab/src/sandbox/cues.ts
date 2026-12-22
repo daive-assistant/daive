@@ -125,6 +125,35 @@ export const pipelinePasses = (
   }))
 
 /**
+ * Every child pipeline a trigger job of the merge request started ends, `success` unless said
+ * otherwise, its jobs and the trigger job with it.
+ */
+export const childPipelineEnds = (
+  world: FakeWorld,
+  now: number,
+  args: { readonly reference: string; readonly status?: "success" | "failed" | undefined },
+): FakeWorld =>
+  touch(world, now, args.reference, (mr) => {
+    const status = args.status ?? "success"
+    return {
+      ...mr,
+      jobs: mr.jobs.map((one) =>
+        one.child == null || one.child.status !== "running"
+          ? one
+          : {
+              ...one,
+              status,
+              child: {
+                ...one.child,
+                status,
+                jobs: one.child.jobs.map((inner) => ({ ...inner, status })),
+              },
+            },
+      ),
+    }
+  })
+
+/**
  * A new head pipeline that runs: its first stage passed, the first job of the next one runs, the
  * others wait (one stage alone: its first job runs). No event: a running pipeline is not news.
  */

@@ -29,6 +29,7 @@ import {
   type MergeRequestItem,
   MergeRequestPipeline,
   type MergeRequestView,
+  type PipelineJob,
 } from "../../shared/model.ts"
 import { referenceOf } from "../../shared/reference.ts"
 import { SYNCED_KEY } from "../../shared/store.ts"
@@ -112,6 +113,15 @@ export class GitLab extends Context.Service<
      * as its page would). `null` when GitLab knows none, or while it is not configured.
      */
     readonly idOf: (ask: MergeRequestAsk) => Effect.Effect<string | null, RemoteFailed>
+    /**
+     * The references of the open merge requests of `project` from `branch` (`into` one, if
+     * given), read now: a branch may have several, each into another one.
+     */
+    readonly fromBranch: (
+      project: string,
+      branch: string,
+      into: string | null,
+    ) => Effect.Effect<ReadonlyArray<MergeRequestAsk>, RemoteFailed>
     /** Its discussions in GitLab's order: the store's when it holds the merge request, else read now. */
     readonly discussionsOf: (
       mr: MergeRequestRow,
@@ -132,6 +142,11 @@ export class GitLab extends Context.Service<
     /** Its head pipeline and its jobs, read now: what a job is played from. */
     readonly pipelineNow: (
       mr: MergeRequestRow,
+    ) => Effect.Effect<MergeRequestPipeline, RemoteError | RemoteFailed>
+    /** The pipeline `job`, one of its trigger jobs, started, and its jobs, read now. */
+    readonly childPipelineNow: (
+      mr: MergeRequestRow,
+      job: PipelineJob,
     ) => Effect.Effect<MergeRequestPipeline, RemoteError | RemoteFailed>
     /** It, as GitLab says it now: what a write checks just before it leaves. */
     readonly current: (
@@ -452,6 +467,18 @@ export class GitLab extends Context.Service<
           return read
         })
 
+        const fromBranch = Effect.fn("gitlab.GitLab.fromBranch")(function* (
+          project: string,
+          branch: string,
+          into: string | null,
+        ) {
+          const gitlab = yield* connection.current
+          const iids = yield* reader
+            .fromBranch(gitlab, project, branch, into)
+            .pipe(Effect.mapError((error) => connection.failedOf(error, missing)))
+          return iids.map((iid) => ({ project, iid }))
+        })
+
         const discussionsOf = Effect.fn("gitlab.GitLab.discussionsOf")(function* (
           mr: MergeRequestRow,
         ) {
@@ -534,6 +561,18 @@ export class GitLab extends Context.Service<
           // Its head pipeline now: a new push may have started another since its row was read.
           const head = headPipelineIdOf(yield* reader.current(gitlab, mr.project, mr.iid))
           return yield* reader.pipeline(gitlab, mr.project, head)
+        })
+
+        const childPipelineNow = Effect.fn("gitlab.GitLab.childPipelineNow")(function* (
+          mr: MergeRequestRow,
+          job: PipelineJob,
+        ) {
+          const gitlab = yield* connection.current
+          return yield* reader.pipeline(
+            gitlab,
+            job.child?.project ?? mr.project,
+            job.child?.id ?? null,
+          )
         })
 
         const discussion = Effect.fn("gitlab.GitLab.discussion")(function* (
@@ -682,6 +721,7 @@ export class GitLab extends Context.Service<
           matches,
           entity,
           idOf,
+          fromBranch,
           discussionsOf,
           pipelineOf: pipelineOfEntity,
           commitsOf,
@@ -689,6 +729,7 @@ export class GitLab extends Context.Service<
           diffRefs,
           readAgain,
           pipelineNow,
+          childPipelineNow,
           current,
           discussion,
           hasLabel,

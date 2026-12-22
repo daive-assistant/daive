@@ -36,6 +36,23 @@ export const FakeJob = Schema.Struct({
   allowFailure: Schema.Boolean,
   duration: Schema.optionalKey(Schema.Number),
   failureReason: Schema.optionalKey(Schema.String),
+  /** On a trigger job alone: the child pipeline it started, `null` until it did. */
+  child: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        id: Schema.Number,
+        status: Schema.String,
+        jobs: Schema.Array(
+          Schema.Struct({
+            id: Schema.Number,
+            name: Schema.String,
+            stage: Schema.String,
+            status: Schema.String,
+          }),
+        ),
+      }),
+    ),
+  ),
 })
 export type FakeJob = typeof FakeJob.Type
 
