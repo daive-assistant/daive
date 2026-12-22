@@ -10,7 +10,7 @@ import {
   rangesOf,
   Tooltip,
 } from "@daive/sdk/ui"
-import { hrefOf, navigate, useLaunch } from "@daive/sdk/web"
+import { hrefOf, navigate, useActionLinks, useLaunch } from "@daive/sdk/web"
 import {
   Copy,
   Ellipsis,
@@ -105,6 +105,7 @@ export const ScriptRow = ({
   const f = useFormatters()
   const kindLabel = useKindLabel()
   const launch = useLaunch()
+  const links = useActionLinks(SCRIPT_KIND)
   const { file } = script
   const problems = script.issues.length
   const broken = problems > 0
@@ -198,6 +199,12 @@ export const ScriptRow = ({
               icon: Copy,
               onSelect: () => navigate(newRoute({ from: script.name })),
             },
+            ...links.map((link) => ({
+              key: link.id,
+              label: text(link.label),
+              ...(link.icon === undefined ? {} : { icon: link.icon }),
+              href: hrefOf(link.route(script.name)),
+            })),
             { type: "separator", key: "separator" },
             {
               key: "delete",
