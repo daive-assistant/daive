@@ -179,6 +179,19 @@ describe("mergeSlots", () => {
     assert.strictEqual(told.length, 1)
   })
 
+  it("keeps the links of actions in the plugin's namespace", () => {
+    const link = (id: string) => ({ id, kind: "script", label: text(id), route: () => "/" })
+    const { slots, told } = merged([
+      plugin("acme", { actionLinks: [link("acme.promote"), link("zeta.steal")] }),
+      plugin("zeta", { actionLinks: [link("zeta")] }),
+    ])
+    assert.deepStrictEqual(
+      slots.actionLinks.map(({ plugin, value }) => `${plugin}:${value.id}`),
+      ["acme:acme.promote", "zeta:zeta"],
+    )
+    assert.strictEqual(told.length, 1)
+  })
+
   it("keeps the strips of sessions and the actions of runs in the plugin's namespace", () => {
     const { slots, told } = merged([
       plugin("acme", {
