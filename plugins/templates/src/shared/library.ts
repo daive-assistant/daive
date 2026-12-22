@@ -70,8 +70,23 @@ export declare const formatNumber: (value: number, digits?: number) => string
 export declare const formatDate: (value: string | number) => string
 `
 
-/** What the editor knows of React: the part a view uses, so that it needs no package. */
-export const REACT_TYPES = `export type Key = string | number
+/**
+ * What the editor knows of React: the part a view uses, so that it needs no package. With it, the
+ * few globals of a browser a view may use.
+ */
+export const REACT_TYPES = `declare global {
+  const window: any
+  const document: any
+  const navigator: any
+  const console: { log(...values: unknown[]): void; warn(...values: unknown[]): void; error(...values: unknown[]): void }
+  function setTimeout(run: () => void, ms?: number): number
+  function clearTimeout(id: number | undefined): void
+  function setInterval(run: () => void, ms?: number): number
+  function clearInterval(id: number | undefined): void
+  function requestAnimationFrame(run: (at: number) => void): number
+  function cancelAnimationFrame(id: number): void
+}
+export type Key = string | number
 export interface ReactElement { readonly type: unknown; readonly props: unknown; readonly key: string | null }
 export type ReactNode = ReactElement | string | number | bigint | boolean | null | undefined | Iterable<ReactNode>
 export type Dispatch<A> = (value: A) => void
