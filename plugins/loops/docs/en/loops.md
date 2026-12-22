@@ -10,14 +10,15 @@ A loop at work is a run: its own page is its run's page, where the pulse shows e
 
 ## A new loop
 
-**New loop** opens a form with four parts:
+**New loop** opens a form in five steps:
 
 1. **Goal**: what Claude does each round. It sees only this.
 2. **Where**: the folder the rounds work in, in place or in a copy of its own (a worktree), and the permission mode.
-3. **Check**: a number is reached, a command succeeds, or never (a watch). **Try it** runs the command once, in the folder I chose, so that I can see what it prints and click the number that is the goal.
+3. **Check**: a number is reached, a command succeeds, or never (a watch). **Try it** runs the command once, in the folder I chose, so that I can see what it prints and click the number that is the goal. It goes on while I look at another step, and stops when I leave the form; ⌥T, on this step, starts and stops it.
 4. **Bounds**: rounds, hours of work, dollars, and the minutes to rest between two rounds.
+5. **Review**: what each step holds, in a line, with **Edit** to go back to it.
 
-**Start the loop** (⌘↵) starts it and opens its page. The action **Loop** of the launch menu does the same in a dialog.
+The line of steps at the top says which are to fill in, and opens any of them at once. **Start the loop** is on the last step, and ⌘↵ starts from any: it opens the loop's page. In the form of a loop I keep, both buttons are at every step. The action **Loop** of the launch menu does the same in a dialog.
 
 ## The loops I keep
 

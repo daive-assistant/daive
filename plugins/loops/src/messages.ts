@@ -284,6 +284,8 @@ export const LoopsMessages = defineMessages("loops", {
     "form.reload": "Load it again",
     "form.keepMine": "Keep mine",
 
+    "section.review": "Review",
+    "section.review.help": "What it will do, before it starts.",
     "section.goal": "Goal",
     "section.goal.help": "What Claude does each round.",
     "section.check": "Check",
