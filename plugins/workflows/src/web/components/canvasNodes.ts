@@ -1,6 +1,7 @@
+import { parseSubjectKey } from "@daive/sdk/contracts"
 import { useText } from "@daive/sdk/i18n/react"
-import type { FlowEdge, FlowFrame, FlowNode, LucideIcon, Tint } from "@daive/sdk/ui"
-import { catalogAtom, useActionLooks } from "@daive/sdk/web"
+import type { FlowEdge, FlowFrame, FlowNode } from "@daive/sdk/ui"
+import { catalogAtom, type SubjectLook, useSubjectLook } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { useCallback, useMemo } from "react"
@@ -8,26 +9,20 @@ import type { Step } from "../../shared/document.ts"
 import { type Graph, type GraphNode, titleOf } from "../model/graph.ts"
 import { CARD_LOOKS } from "./looks.ts"
 
-export interface CardLook {
-  readonly icon: LucideIcon
-  readonly tint: Tint
-}
+export type CardLook = SubjectLook
 
 /**
- * How a card looks: by its kind; a step that launches an action, as its plugin draws that kind of
- * action (an agent, a script, a workflow).
+ * How a card looks: by its kind; a step that launches an action, as that action looks
+ * everywhere (the icon and color I picked, else its kind's).
  */
 export const useCardLook = (): ((kind: GraphNode["kind"], step?: Step | null) => CardLook) => {
-  const looks = useActionLooks()
-  return useMemo(
-    () => (kind, step) => {
-      const own =
-        step?.kind === "action" ? looks.get(step.action.split(":")[0] ?? "")?.value : undefined
-      return own === undefined
-        ? CARD_LOOKS[kind]
-        : { icon: own.icon, tint: own.tint ?? CARD_LOOKS[kind].tint }
+  const lookOf = useSubjectLook()
+  return useCallback(
+    (kind, step) => {
+      const subject = step?.kind === "action" ? parseSubjectKey(step.action) : null
+      return subject === null ? CARD_LOOKS[kind] : lookOf(subject)
     },
-    [looks],
+    [lookOf],
   )
 }
 

@@ -25,11 +25,12 @@ import {
   runAtom,
   usePath,
   useShortcut,
+  useSubjectLook,
 } from "@daive/sdk/web"
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
-import { Bot, Plus } from "lucide-react"
+import { Plus } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { WorkflowsMessages } from "../../messages.ts"
 import { historyOf } from "../../shared/estimate.ts"
@@ -154,6 +155,7 @@ const FitLine = ({
 }) => {
   const t = useT(WorkflowsMessages)
   const text = useText()
+  const Icon = useSubjectLook()(fit.launchable.subject).icon
   const counted = (name: string) => {
     const one = gave.find((output) => output.name === name)
     return one?.count === undefined
@@ -171,7 +173,7 @@ const FitLine = ({
   ]
   return (
     <span className="flex w-full min-w-0 items-center gap-3">
-      <Bot aria-hidden className="size-4 shrink-0 text-secondary" />
+      <Icon aria-hidden className="size-4 shrink-0 text-secondary" />
       <span className="truncate font-medium text-primary">{text(fit.launchable.label)}</span>
       <span className="min-w-0 flex-1 truncate text-small text-secondary">{parts.join(" · ")}</span>
       {estimate === null ? null : (

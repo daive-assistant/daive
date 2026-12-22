@@ -1,6 +1,6 @@
 # My agents
 
-The **Agents** page lists my agents. For each: its title and what it does, the kinds of target it applies to (**Workspace** when it is launched on a workspace), its model, and its runs: how many, the share Claude declared OK, their median duration and their mean cost. Under the list, the latest runs of every agent.
+The **Agents** page lists my agents. For each: its icon and color (the ones I [picked](editor.md#identity), else the robot), its title and what it does, the kinds of target it applies to (**Workspace** when it is launched on a workspace), its model, and its runs: how many, the share Claude declared OK, their median duration and their mean cost. Under the list, the latest runs of every agent.
 
 Its header offers **Create with Claude**, **Start from a template** and **New agent**.
 

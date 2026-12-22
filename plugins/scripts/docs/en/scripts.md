@@ -49,7 +49,7 @@ This one labels a merge request for review and says in a comment which others of
 | `version` | `1`. |
 | `title` | Optional: what menus show. The name without it. |
 | `description` | One sentence: what it does. Required. |
-| `button` | Optional: a shorter label, an icon and a color for its next-step button. |
+| `button` | Optional: a shorter label, an icon and a color for its next-step button. The icon and the color are also the script's own in the list, the menus and its runs. |
 | `inputs` | What a launch asks for: each a `name`, a `type`, a `label` (`{ "literal": "…" }`), and optionally `help`, `required` (`true` without it) and `default`. Each reaches the script by name, in the first argument of its default export. |
 | `outputs` | What the script returns, read as these: each a `name`, a `type`, a `label` and a `description`, required unless `"required": false`. They become the run's outputs. |
 | `bindings` | The kinds of target it plugs onto, with the value each target gives its inputs. None: it launches on a workspace. |
