@@ -35,7 +35,7 @@ Each kind of row a plugin keeps (`store.merge_request`) lists its fields with th
 | Tab | What it sets |
 |---|---|
 | Identity | The name (its folder's), the title, the description; under **Running**, its effects, its time limit, and **Run it apart** (`isolated`). |
-| Inputs and outputs | What the launch asks for and what the script gives back, each with a type. |
+| Inputs and outputs | What the launch asks for and what the script gives back, each with a [type](scripts.md#types): field by field, or as a JSON Schema. |
 | Launch | The kinds of target it plugs onto, the value each target gives its inputs, the workspaces it works in (all of them, or those I pick), the stages, views or filters at which its button is offered first, and where it runs. |
 | Writes | The functions that write it may call without asking me, once I approved it (`writes` of `script.json`). |
 

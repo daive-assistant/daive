@@ -1,0 +1,89 @@
+---
+title: Types of inputs and outputs
+description: What an input or an output may be, in short words or in JSON Schema, and what Daive reads of JSON Schema.
+sidebar:
+  order: 3
+---
+
+The inputs and outputs of an agent, a script, a workflow or a template, and those a plugin declares
+for its actions, operations and functions, have a type. It is a `FieldType` of
+`@daive/sdk/contracts`, written in a short word or in [JSON Schema](https://json-schema.org).
+
+| Type | Its value | JSON Schema |
+| --- | --- | --- |
+| `"string"` | One line of text. | `{ "type": "string" }` |
+| `"text"`, `"markdown"` | Several lines; the second is shown laid out. | `"format": "multiline"`, `"markdown"` |
+| `"url"`, `"branch"`, `"path"` | An http(s) address, a git branch, a file's path. | `"format": "uri"`, `"branch"`, `"path"` |
+| `"number"` | A number. | `{ "type": "number" }` |
+| | A whole number. | `{ "type": "integer" }` |
+| `"boolean"` | Yes or no. | `{ "type": "boolean" }` |
+| `"date"` | A day, with its time or not. | `"format": "date"` |
+| | A day and its time. | `"format": "date-time"` |
+| `{ "choice": ["small", "large"] }` | One of these texts. | `{ "enum": ["small", "large"] }` |
+| `{ "target": "gitlab.merge_request" }` | A target of this kind; `"*"` for any. | `{ "type": "object", "x-daive-target": "gitlab.merge_request" }` |
+| `{ "list": "string" }` | A list. | `{ "type": "array", "items": { … } }` |
+| `{ "record": { "file": "path" }, "required": ["file"] }` | An object of named fields. | `{ "type": "object", "properties": { … }, "required": ["file"] }` |
+
+An operation's input may also be a `"file"` (`{ "type": "object", "format": "file" }`), given whole.
+
+## Objects and lists
+
+Lists and objects hold each other, 8 levels at most, with 200 fields at most in each input or output. The short words say one level; anything deeper is a JSON Schema, wherever a type goes:
+
+```json
+{
+  "name": "findings",
+  "label": { "literal": "Findings" },
+  "description": "What the review found.",
+  "type": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "properties": {
+        "file": { "type": "string", "format": "path", "description": "Where it is" },
+        "lines": { "type": "array", "items": { "type": "integer" } }
+      },
+      "required": ["file"]
+    }
+  }
+}
+```
+
+Of JSON Schema, Daive reads `type`, `enum` of texts, the `format`s above, `items`, `properties`, `required`, `title`, `description` and `x-daive-target`. Any other word (`$ref`, `anyOf`, `pattern`, `minimum`, `"additionalProperties": false`) is a problem said at its place, never ignored in silence.
+
+`title` and `description` say what a field of an object is, or an item of a list. An input itself has
+its `label`, `help` and `default` beside its type.
+
+## Where a type is used
+
+- **At launch**, the form has a control for each field, and items to add and take away.
+- **Values are checked** where they enter: at launch, in the outputs of a run, in the call of a tool.
+  A problem names its place: `findings.1.file`.
+- **Claude** reads it as the schema of a tool or of the result it gives.
+- **A target** may be written as its reference or its URL by Claude or by a script, itself or inside
+  an object or a list: Daive reads it as the target it names, and says which text names none.
+- **A script** reads it as a TypeScript type.
+- **A workflow** follows it in its references: `{{ input.person.city }}`, or
+  `{{ review.findings.file }}` for that field of each finding. A field its object may leave out is
+  worth a word on the step that needs it; the workflow still runs.
+- **An automation or a schedule** fixes an object or a list field by field, as at launch. A target or
+  a file is given by a launch only: each run waits for it.
+
+## Files already written
+
+The short words stay: a file that uses them reads as before, and Daive writes a JSON Schema only for
+what they cannot say. Nothing is rewritten until you save it.
+
+## Written by hand
+
+What you write as JSON Schema is taken when you leave the text. While it does not read, it stays as
+you wrote it and nothing is saved. When the draft changed in the meantime, by Claude for instance, you
+choose between its version and yours. A name you change keeps what fills it and what reads it when
+exactly one new property says the same as before; otherwise the editor says what goes with it first.
+
+## In a plugin
+
+`SpecsEditor` of `@daive/sdk/web` edits a list of inputs or outputs, field by field or as a JSON
+Schema. `inputFieldsOf` gives the fields of `SchemaFields` (`@daive/sdk/ui`) that fill them.
+`schemaOfType` and `typeOfSchema` (`@daive/sdk/contracts`) go from a type to its schema and back, the
+second with each problem at its place.

@@ -12,7 +12,7 @@ I then fill in what Claude reads:
 
 - its **name for Claude** (`ask_for_review`) and its **label**, which I read on the line of each call;
 - its **description**: when to call it, and what it gives back. This is what makes Claude call it, or not;
-- a sentence for each **parameter**. The parameters are the script's inputs, with their types. Without a sentence of mine, Claude reads the script's own help. When the script works on something, a merge request for instance, its first parameter is `target`: a reference (`team/api!42`) or a URL.
+- a sentence for each **parameter**. The parameters are the script's inputs, with their types: Claude is told the fields of an object and the items of a list, at any depth. Without a sentence of mine, Claude reads the script's own help. When the script works on something, a merge request for instance, its first parameter is `target`: a reference (`team/api!42`) or a URL.
 
 **What Claude sees**, beside the form, shows the exact name, description and JSON schema as I type.
 
