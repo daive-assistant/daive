@@ -55,7 +55,6 @@ export const policyOf = (code: Pick<CompiledCode, "jsHash" | "cssHash">): string
     "worker-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
-    "webrtc 'block'",
   ].join("; ")
 
 /** What a document shows at once, without a page to tell it (an exported file). */

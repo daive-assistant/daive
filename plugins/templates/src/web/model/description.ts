@@ -53,3 +53,15 @@ export const freeName = (base: string, taken: ReadonlySet<string>): string => {
 /** The name offered to a template titled `label`. */
 export const offeredName = (label: string, taken: ReadonlySet<string>): string =>
   freeName(nameOfLabel(label) || "view", taken)
+
+/** The sample a preview opens on: the one that says the most, never the empty state first. */
+export const firstSample = (
+  samples: ReadonlyArray<{ readonly name: string; readonly sample: unknown }>,
+): string | null => {
+  let first: { readonly name: string; readonly size: number } | null = null
+  for (const { name, sample } of samples) {
+    const size = JSON.stringify(sample)?.length ?? 0
+    if (first === null || size > first.size) first = { name, size }
+  }
+  return first?.name ?? null
+}

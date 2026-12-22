@@ -1,7 +1,7 @@
 import { useT } from "@daive/sdk/i18n/react"
 import { Banner } from "@daive/sdk/ui"
 import { TriangleAlert } from "lucide-react"
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { TemplatesMessages } from "../../messages.ts"
 import {
   BRIDGE,
@@ -48,12 +48,17 @@ export const TemplateFrame = ({ code, title, inputs, data, fit }: TemplateFrameP
   const latest = useRef(shown)
   latest.current = shown
 
-  /** The window the code runs in: the one frame inside the frame. */
-  const inside = (): Window | null => frame.current?.contentWindow?.frames[0] ?? null
+  /** The window the code runs in: the one frame inside the frame, once it is there. */
+  const inside = (): Window | null => {
+    const outer = frame.current?.contentWindow
+    // Asked for one it does not have, a window of another origin throws.
+    return outer == null || outer.length === 0 ? null : (outer[0] ?? null)
+  }
   // Its origin is opaque: no other target can name it. What is sent is what it is there to show.
   const send = () => inside()?.postMessage(JSON.parse(latest.current), "*")
 
-  useEffect(() => {
+  // Before the frame says anything: what it says first is not said again.
+  useLayoutEffect(() => {
     const heard = (event: MessageEvent) => {
       if (event.source === null || event.source !== inside()) return
       const message = frameMessageOf(event.data)
