@@ -22,7 +22,7 @@ import { inputsOf, scriptInputs } from "../../shared/issues.ts"
 import type { Problem } from "../../shared/rpcs.ts"
 import { samplesOf, type TemplateFile, type Values } from "../../shared/template.ts"
 import { previewAtom } from "../data/atoms.ts"
-import { defaultsOf } from "../model/description.ts"
+import { defaultsOf, firstSample } from "../model/description.ts"
 import { TemplateFrame } from "./TemplateFrame.tsx"
 
 const NO_SAMPLE = "*"
@@ -58,8 +58,7 @@ export const usePreview = (
   const [typed, setTyped] = useState<Values>({})
   const [run, setRun] = useState<string | null>(null)
   const [given, setGiven] = useState<Values | null>(null)
-  const source =
-    picked === LAST_RUN && given === null ? null : (picked ?? samples[0]?.name ?? NO_SAMPLE)
+  const source = picked ?? firstSample(samples) ?? NO_SAMPLE
   const sample = samples.find((one) => one.name === source)?.sample ?? null
   const specs = file?.inputs ?? []
   const values: Values = { ...defaultsOf(specs), ...sample?.inputs, ...typed }
@@ -76,7 +75,7 @@ export const usePreview = (
     failure: AsyncResult.isFailure(read) ? causeTextOf(read.cause) : null,
     problems: (now?._tag === "Failed" ? now.problems : []) as ReadonlyArray<Problem>,
     samples: samples.map((one) => one.name),
-    source: source ?? NO_SAMPLE,
+    source,
     pick: (name: string) => {
       setPicked(name)
       // Another sample brings its own inputs; my run keeps those I gave it.

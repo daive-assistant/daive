@@ -2,7 +2,7 @@ import { literal } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { scriptInputs } from "../../shared/issues.ts"
 import type { TemplateFile } from "../../shared/template.ts"
-import { describedText, freeName, mappedData, offeredName } from "./description.ts"
+import { describedText, firstSample, freeName, mappedData, offeredName } from "./description.ts"
 
 const FILE: TemplateFile = {
   version: 1,
@@ -60,5 +60,18 @@ describe("offeredName", () => {
     assert.strictEqual(offeredName("Mes numéros !", new Set()), "mes-numeros")
     assert.strictEqual(offeredName("…", new Set(["view"])), "view-2")
     assert.strictEqual(freeName("a", new Set(["a", "a-2"])), "a-3")
+  })
+})
+
+describe("firstSample", () => {
+  it("is the one that says the most", () => {
+    assert.isNull(firstSample([]))
+    assert.strictEqual(
+      firstSample([
+        { name: "empty", sample: { data: {} } },
+        { name: "sprint", sample: { data: { all: [1, 2] } } },
+      ]),
+      "sprint",
+    )
   })
 })

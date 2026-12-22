@@ -327,7 +327,7 @@ const Editor = ({
         <div
           role="tablist"
           aria-label={t("editor.files")}
-          className="flex min-w-0 flex-1 items-stretch overflow-x-auto"
+          className="flex min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none]"
         >
           <button
             type="button"
@@ -375,13 +375,6 @@ const Editor = ({
               }}
             />
           ) : null}
-          <IconButton
-            icon={PanelRight}
-            size="sm"
-            label={t("editor.preview")}
-            pressed={previewOpen}
-            onClick={() => setPreviewOpen((open) => !open)}
-          />
         </div>
       </div>
       {unwritten === null ? null : (
@@ -469,6 +462,15 @@ const Editor = ({
           {info === null ? null : <StateBadge state={info.state} />}
           {writing ? <ClaudeWriting /> : null}
           <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+            {/* Here, not over the code: narrow, the preview covers the code. */}
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={PanelRight}
+              onClick={() => setPreviewOpen((open) => !open)}
+            >
+              {t(previewOpen ? "editor.hidePreview" : "editor.showPreview")}
+            </Button>
             <Button
               variant="ghost"
               size="sm"

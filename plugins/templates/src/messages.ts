@@ -83,10 +83,8 @@ export const TemplatesMessages = defineMessages("templates", {
     "editor.notFoundDescription":
       "No folder has this name in templates/. It may have been deleted or renamed.",
     "editor.errorTitle": "The template could not be read",
-    "editor.gone": "This template is gone from the disk. What I type is no longer written.",
     "editor.save": "Save the template",
     "editor.compile": "Compile",
-    "editor.compileHelp": "Conversations show this version from now on.",
     "editor.compiledToast": (p: { name: string }) => `${p.name} is compiled`,
     "editor.compileFailed": "It did not compile: its problems are listed.",
     "editor.more": "More actions",
@@ -99,6 +97,8 @@ export const TemplatesMessages = defineMessages("templates", {
     "editor.settings": "Settings",
     "editor.code": "Code",
     "editor.preview": "Preview",
+    "editor.showPreview": "Show the preview",
+    "editor.hidePreview": "Hide the preview",
     "editor.files": "Files",
     "editor.addFile": "Add a file",
     "editor.addFileTitle": "Add a file",
@@ -111,19 +111,14 @@ export const TemplatesMessages = defineMessages("templates", {
     "editor.deleteFile": (p: { path: string }) => `Delete ${p.path}`,
     "editor.deleteFileConfirm": "Delete it",
     "editor.codeOf": (p: { path: string }) => `Code of ${p.path}`,
-    "editor.writeFailed": (p: { reason: string }) => `What I typed is not written: ${p.reason}`,
     "editor.retry": "Try again",
     "editor.conflict": (p: { path: string }) => `${p.path} changed on the disk while I was typing.`,
     "editor.takeTheirs": "Take that version",
     "editor.keepMine": "Keep mine",
     "editor.saveShortcut": "Save or compile",
-    "editor.claudeWriting": "Claude is writing",
 
     "problems.title": (p: { count: number }) =>
       p.count === 1 ? "1 problem" : `${p.count} problems`,
-    "problems.none": "No problem",
-    "problems.go": (p: { file: string; line: number }) => `Go to ${p.file}, line ${p.line}`,
-    "problems.open": (p: { file: string }) => `Open ${p.file}`,
     "problems.where": (p: { file: string; line: number }) => `${p.file}, line ${p.line}`,
 
     "settings.label": "Title",
@@ -148,7 +143,6 @@ export const TemplatesMessages = defineMessages("templates", {
     "settings.unreadable": "template.json cannot be read: fix its text first.",
 
     "preview.sample": "Sample",
-    "preview.samples": "Samples",
     "preview.noSample": "No sample",
     "preview.lastRun": "My last run",
     "preview.keep": "Keep as a sample",
@@ -175,7 +169,6 @@ export const TemplatesMessages = defineMessages("templates", {
     "frame.title": (p: { title: string }) => `View: ${p.title}`,
     "frame.failed": "The view stopped on an error",
 
-    "render.unreadable": "This view cannot be shown.",
     "render.notShown": "Nothing was shown.",
     "render.changed": "The template changed since: this view is as Claude showed it.",
     "render.gone": "The template is gone: this view is as Claude showed it.",
