@@ -7,8 +7,10 @@ import {
   type CatalogSnapshot,
   type ConfirmWait,
   type Firing,
+  type Grant,
   isEnded,
   isTextKey,
+  ME_GRANT,
   type Notification,
   plan,
   type Run,
@@ -21,11 +23,14 @@ import {
   WORKSPACE_KIND,
   type Workspace,
 } from "@daive/sdk/contracts"
+import type { ToolRef } from "@daive/sdk/plugin"
+import { conversation, step } from "@daive/sdk/sandbox"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem, Option, Redacted, Stream } from "effect"
 import { digestOfFingerprints } from "../src/server/application/folderFiles.ts"
 import type { ApprovalsFile } from "../src/server/domain/approvals.ts"
+import type { MyScript } from "../src/shared/myScript.ts"
 import { ScriptsPlugin } from "../src/shared/plugin.ts"
 import type { ScriptFile, ScriptInfo } from "../src/shared/script.ts"
 import { Probe } from "./fixtures/probe/src/shared/plugin.ts"
@@ -62,6 +67,17 @@ const CONVERSATIONS = [
     plays: { action: "script:passer" },
     turns: [[{ _tag: "Say" as const, text: "An answer." }]],
   },
+  conversation("call-poster", {
+    turns: [
+      [
+        step.callDaive(
+          { _tag: "ToolRef", fullName: "user_poster" } as ToolRef<{ readonly word: string }>,
+          { word: "hello" },
+        ),
+        step.say("Done."),
+      ],
+    ],
+  }),
 ]
 
 /** A script launched on a workspace: one free input, one free output, `said`. */
@@ -1467,6 +1483,167 @@ describe("a plugin that uses Scripts", () => {
           assert.deepStrictEqual(ran(ctx), [])
           yield* answer(ctx, id, card, false)
           yield* ended(ctx, id)
+          assert.deepStrictEqual(ran(ctx), [])
+        }),
+      [USER],
+    ),
+  )
+})
+
+describe("a script another plugin makes a tool of Claude", () => {
+  const poster = scriptOf(
+    [
+      '    const out = await postNote("note#1", { body: input.word })',
+      '    return { said: "posted " + out.count }',
+    ].join("\n"),
+  )
+  const WRITES = { writes: ["probe.post_note"] }
+
+  /** The script `name`, as the plugin that uses Scripts reads it, once `when`. */
+  const mineWhen = (name: string, when: (script: MyScript) => boolean) =>
+    Effect.gen(function* () {
+      const user = yield* pluginClient(User)
+      const all = yield* first(user.WatchMine(), (scripts: ReadonlyArray<MyScript>) =>
+        scripts.some((one) => one.name === name && when(one)),
+      )
+      return all.find((one) => one.name === name) as MyScript
+    })
+
+  /** A session in the workspace, which calls the tool of `poster`; its id. */
+  const calling = (ctx: Ctx, grant: Grant) =>
+    Effect.gen(function* () {
+      const { id } = yield* (yield* HeldSessions).create({
+        cwd: ctx.folder,
+        workspace: ctx.workspace,
+        grant,
+      })
+      yield* ctx.client.SendToSession({ id, text: "/conversation call-poster" })
+      return id
+    })
+
+  /** What the call of the session `id` was answered. */
+  const answered = (ctx: Ctx, id: string) =>
+    Effect.map(
+      first(
+        ctx.client.WatchSession({ id }).pipe(Stream.map(({ event }) => event)),
+        (event) => event._tag === "ToolResult",
+      ),
+      (event) =>
+        event._tag === "ToolResult"
+          ? { isError: event.isError, text: event.text }
+          : { isError: true, text: "" },
+    )
+
+  /** The run the session `id` launched. */
+  const launchedBy = (ctx: Ctx, id: string) =>
+    Effect.map(
+      first(ctx.client.WatchRuns({ limit: 50 }), (all) =>
+        all.some((one) => one.launchedBy._tag === "Session" && one.launchedBy.session === id),
+      ),
+      (all) =>
+        all.find((one) => one.launchedBy._tag === "Session" && one.launchedBy.session === id)?.id ??
+        "",
+    )
+
+  it.live("is read with what it takes and gives, and whether I approved it as it is", () =>
+    withApp(
+      (ctx) =>
+        Effect.gen(function* () {
+          const saved = yield* save(ctx, "poster", poster, { ...WRITES, title: "Post it" })
+          const mine = yield* mineWhen("poster", (one) => one.approved)
+          assert.deepStrictEqual(mine, {
+            name: "poster",
+            label: { literal: "Post it" },
+            description: FILE.description,
+            inputs: FILE.inputs,
+            outputs: FILE.outputs,
+            bindings: [],
+            effects: "local",
+            writes: [{ function: "probe.post_note", label: { literal: "Post on a note" } }],
+            timeoutSeconds: 60,
+            approved: true,
+            issues: [],
+            digest: saved.digest,
+          })
+
+          writeFileSync(join(ctx.home, "authored", "scripts", "poster", "script.ts"), marking("x"))
+          const changed = yield* mineWhen("poster", (one) => one.digest !== saved.digest)
+          assert.isFalse(changed.approved)
+        }),
+      [USER],
+    ),
+  )
+
+  it.live("makes the writes I approved with its folder without a card, and answers the call", () =>
+    withApp(
+      (ctx) =>
+        Effect.gen(function* () {
+          yield* save(ctx, "poster", poster, WRITES)
+          yield* (yield* pluginClient(User)).Promote({ script: "poster" })
+          const id = yield* calling(ctx, ME_GRANT)
+          const { isError, text } = yield* answered(ctx, id)
+          assert.isFalse(isError, text)
+          assert.deepInclude(JSON.parse(text), {
+            status: "succeeded",
+            outputs: { said: "posted 1" },
+          })
+          assert.deepStrictEqual(yield* ctx.probe.Posted(), [{ note: "1", body: "hello" }])
+        }),
+      [USER],
+    ),
+  )
+
+  it.live("changed since I approved it, asks before its write: promoting it approved nothing", () =>
+    withApp(
+      (ctx) =>
+        Effect.gen(function* () {
+          yield* save(ctx, "poster", poster, WRITES)
+          yield* (yield* pluginClient(User)).Promote({ script: "poster" })
+          writeFileSync(
+            join(ctx.home, "authored", "scripts", "poster", "script.ts"),
+            `${poster}// changed\n`,
+          )
+          yield* mineWhen("poster", (one) => !one.approved)
+
+          const id = yield* calling(ctx, ME_GRANT)
+          const run = yield* launchedBy(ctx, id)
+          const card = yield* cardOf(ctx, run)
+          assert.strictEqual(card.preview.operation, "probe.post_note")
+          assert.deepStrictEqual(yield* ctx.probe.Posted(), [])
+          yield* answer(ctx, run, card, false)
+          const { text } = yield* answered(ctx, id)
+          assert.include(JSON.parse(text).outputs.said, "threw")
+          assert.deepStrictEqual(yield* ctx.probe.Posted(), [])
+          assert.isFalse((yield* mineWhen("poster", () => true)).approved)
+        }),
+      [USER],
+    ),
+  )
+
+  it.live("never approved, does not start in a session nobody is behind before my yes", () =>
+    withApp(
+      (ctx) =>
+        Effect.gen(function* () {
+          const folder = join(ctx.home, "authored", "scripts", "poster")
+          mkdirSync(folder, { recursive: true })
+          writeFileSync(join(folder, "script.json"), JSON.stringify(FILE))
+          writeFileSync(join(folder, "script.ts"), marking("started"))
+          yield* mineWhen("poster", () => true)
+          yield* (yield* pluginClient(User)).Promote({ script: "poster" })
+
+          const id = yield* calling(ctx, {
+            ...ME_GRANT,
+            behind: "nobody",
+            maxMode: "default",
+            gesture: false,
+          })
+          const run = yield* launchedBy(ctx, id)
+          const card = yield* cardOf(ctx, run)
+          assert.strictEqual(card.preview.operation, "scripts.start")
+          assert.deepStrictEqual(ran(ctx), [])
+          yield* answer(ctx, run, card, false)
+          const { text } = yield* answered(ctx, id)
+          assert.notStrictEqual(JSON.parse(text).status, "succeeded")
           assert.deepStrictEqual(ran(ctx), [])
         }),
       [USER],

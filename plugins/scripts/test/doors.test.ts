@@ -127,9 +127,12 @@ describe("the doors of the scripts plugin", () => {
       "server/application/Approvals.ts",
       "server/domain/approvals.ts",
     ])
-    // Who holds the service: the kind and the RPC handlers. Never what answers a script's calls.
+    // Who holds the service: the kind, the RPC handlers, and what other plugins read my scripts
+    // with, which asks it whether a script is approved and no more. Never what answers a script's
+    // calls.
     assert.deepStrictEqual(using(/\bApprovals\b/), [
       "server/application/Approvals.ts",
+      "server/application/MyScripts.ts",
       "server/application/scriptKind.ts",
       "server/index.ts",
     ])
@@ -153,6 +156,17 @@ describe("the doors of the scripts plugin", () => {
       ["SaveScript", "SaveScriptDraft"],
     )
     assert.strictEqual((handlers.match(/\bapproved\(/g) ?? []).length, 2)
+    const mine = codeOf(join(SRC, "server/application/MyScripts.ts"))
+    assert.deepStrictEqual([...new Set(mine.match(/\bapprovals\.\w+/g))].toSorted(), [
+      "approvals.changes",
+      "approvals.isApprovedAs",
+    ])
+    assert.deepStrictEqual([...new Set(mine.match(/\bscripts\.\w+/g))], [])
+    // It is all Scripts gives out.
+    assert.match(
+      handlers,
+      /layer: Layer\.mergeAll\(Handlers, Kind, AuthorTools, MyScripts\.layer\)\.pipe\(\s*Layer\.provide\(Internal\)/,
+    )
     // What answers a script's calls never reaches them (its one `approved` is told above).
     assert.notMatch(codeOf(join(SRC, "server/application/ScriptCalls.ts")), /approv(?!ed: true)/i)
     assert.notMatch(codeOf(join(SRC, "server/application/Asks.ts")), /approv/i)

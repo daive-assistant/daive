@@ -11,6 +11,7 @@ import { Asks } from "./application/Asks.ts"
 import { AuthorTools, makeOpenAuthor, makeScriptAuthors } from "./application/Author.ts"
 import { checkedScripts, functionsNow } from "./application/declaredWrites.ts"
 import { EditorFiles } from "./application/EditorFiles.ts"
+import { MyScripts } from "./application/MyScripts.ts"
 import { ScriptCalls } from "./application/ScriptCalls.ts"
 import { ScriptDrafts } from "./application/ScriptDrafts.ts"
 import { ScriptRunner } from "./application/ScriptRunner.ts"
@@ -88,10 +89,12 @@ const Handlers = ScriptRpcs.toLayer(
 /** The `script` kind of action, for as long as the plugin is loaded. */
 const Kind = Layer.effectDiscard(registerScriptKind)
 
+export { MyScripts } from "./application/MyScripts.ts"
+
 /**
  * The plugin's own services, shared by its handlers and its kind. Provided to them, never given
- * out: a plugin that uses Scripts gets none of them (an approval, a process started past the
- * guard), only what the core gives every plugin.
+ * out: a plugin that depends on Scripts, or uses it, gets none of them (an approval, a process
+ * started past the guard), only `MyScripts`, which reads.
  */
 const Internal = Layer.mergeAll(ScriptCalls.layer, ScriptTests.layer).pipe(
   Layer.provideMerge(Layer.mergeAll(Asks.layer, Approvals.layer, ScriptRunner.layer)),
@@ -104,8 +107,9 @@ const Internal = Layer.mergeAll(ScriptCalls.layer, ScriptTests.layer).pipe(
  * The server side of Scripts: the scripts' folders (`<project>/scripts/<name>/`), what the editors
  * complete a script with, the `script` kind of action, whose runs execute a script's program in a
  * process of its own, the answers to what that program asks Daive, and the approvals that decide
- * which script starts with nobody watching, and which of its writes leave without asking me.
+ * which script starts with nobody watching, and which of its writes leave without asking me. The
+ * plugins that depend on it read my scripts (`MyScripts`).
  */
 export default defineServerPlugin(ScriptsPlugin, {
-  layer: Layer.mergeAll(Handlers, Kind, AuthorTools).pipe(Layer.provide(Internal)),
+  layer: Layer.mergeAll(Handlers, Kind, AuthorTools, MyScripts.layer).pipe(Layer.provide(Internal)),
 })
