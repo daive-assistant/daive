@@ -15,8 +15,9 @@ import { type AccessToken, accessHeaders } from "@daive/core/testing"
 import { isTextKey, SANDBOX_RPC_PATH, SandboxRpcs, type Text } from "@daive/sdk/contracts"
 import { NodeHttpServer, NodeServices, NodeSocket } from "@effect/platform-node"
 import {
+  Cause,
   Context,
-  type Duration,
+  Duration,
   Effect,
   FileSystem,
   Layer,
@@ -137,21 +138,39 @@ export const sandboxClient: Effect.Effect<
   return yield* RpcClient.make(SandboxRpcs).pipe(Effect.provide(protocol))
 })
 
+/** How much of the last element a wait that failed shows, in characters. */
+const LAST_SHOWN = 4_000
+
 /**
  * The first element of `stream` that `test` accepts: what a test waits for on a `Watch…` stream.
- * It fails when none comes within `within` (30 seconds, the tests' own limit, by default).
+ * It fails when none comes within `within` (30 seconds, the tests' own limit, by default), with the
+ * last element that came: a wait that fails now and then on a CI runner says what it was stuck on.
  */
 export const until = <A, E, R>(
   stream: Stream.Stream<A, E, R>,
   test: (a: A) => boolean,
   within: Duration.Input = "30 seconds",
 ) =>
-  stream.pipe(
-    Stream.filter(test),
-    Stream.runHead,
-    Effect.map(Option.getOrThrow),
-    Effect.timeout(within),
-  )
+  Effect.suspend(() => {
+    let last: A | "nothing came" = "nothing came"
+    return stream.pipe(
+      Stream.filter((element) => {
+        if (test(element)) return true
+        last = element
+        return false
+      }),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+      Effect.timeoutOrElse({
+        duration: within,
+        orElse: () => {
+          const waited = Duration.format(Duration.fromInputUnsafe(within))
+          const shown = (JSON.stringify(last) ?? String(last)).slice(0, LAST_SHOWN)
+          return Effect.fail(new Cause.TimeoutError(`Waited ${waited}, the last one: ${shown}`))
+        },
+      }),
+    )
+  })
 
 /**
  * The key of a `Text`, or of the `Refused` whose message it is; `null` for a literal, for anything
