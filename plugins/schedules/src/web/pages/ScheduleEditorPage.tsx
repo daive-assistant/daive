@@ -16,17 +16,16 @@ import {
   Banner,
   Button,
   DataList,
-  EditorLayout,
   Field,
   FormActionBar,
-  FormOutline,
-  FormSection,
   type FormSectionStatus,
   Input,
   IssueList,
   PageHeader,
   PreviewCard,
   Select,
+  useWizard,
+  Wizard,
 } from "@daive/sdk/ui"
 import {
   catalogValueAtom,
@@ -101,8 +100,12 @@ import {
   isOnce,
   SECTIONS,
   type SectionId,
+  STEP_IDS,
+  STEPS,
+  type StepId,
   sameDocument,
   sectionOf,
+  stepOf,
   withLate,
   withSentence,
   withWhen,
@@ -120,18 +123,6 @@ const ICONS = {
 } as const satisfies Record<SectionId, typeof Tag>
 
 const anchorOf = (section: SectionId): string => `schedule-${section}`
-
-/** Scrolls to the section of `issue` and puts the focus in it. */
-const reveal = (issue: Issue) => {
-  requestAnimationFrame(() => {
-    const element = document.getElementById(anchorOf(sectionOf(issue)))
-    if (element === null) return
-    element.scrollIntoView({ block: "center", behavior: "smooth" })
-    element
-      .querySelector<HTMLElement>("input, textarea, [role=radio], [role=combobox]")
-      ?.focus({ preventScroll: true })
-  })
-}
 
 /** What a new schedule's editor writes to while I type. */
 interface DraftFile {
@@ -184,6 +175,13 @@ const useEditor = ({
   const [serverIssues, setServerIssues] = useState<ReadonlyArray<Issue>>([])
   const [failure, setFailure] = useState<ReactNode>(null)
   const [pending, setPending] = useState(false)
+  // Only a draft finds its step again: one of mine opens at its first step at each visit.
+  const wizard = useWizard(STEP_IDS, draftFile === null ? null : `${PLUGIN_ID}.${stateKey}`)
+  /** Shows the step of `issue`, the focus in its section. */
+  const reveal = (issue: Issue) => {
+    const section = sectionOf(issue)
+    wizard.reveal(stepOf(section), `#${anchorOf(section)}`)
+  }
 
   // What I changed is kept while I am elsewhere; back to where it started, it follows the file.
   const state: EditorState =
@@ -327,6 +325,7 @@ const useEditor = ({
     setPending(false)
     if (Exit.isSuccess(exit)) {
       setStored(null)
+      wizard.forget()
       navigate(scheduleRoute(exit.value.name), { replace: isNew })
       return
     }
@@ -443,12 +442,6 @@ const useEditor = ({
         )
     }
   }
-  const outline = SECTIONS.map((section) => ({
-    id: anchorOf(section),
-    title: t(`editor.section.${section}`),
-    status: statusOf(section),
-    required: section !== "starts",
-  }))
   // What a new one still lacks; once it lacks nothing, how it starts.
   const missing = SECTIONS.filter((section) =>
     blocking.some((issue) => sectionOf(issue) === section),
@@ -462,6 +455,87 @@ const useEditor = ({
         ? t("editor.onceHint")
         : text(start.text)
   const nothing = <span className="text-tertiary">{t("editor.summary.nothing")}</span>
+
+  const summary = (
+    <PreviewCard title={t("editor.summary")} icon={ListChecks}>
+      <DataList
+        layout="stacked"
+        items={[
+          {
+            key: t("editor.summary.when"),
+            value: <TextView text={whenText(document.when)} />,
+          },
+          {
+            key: t("editor.summary.runs"),
+            value:
+              launchable == null
+                ? document.action === ""
+                  ? nothing
+                  : document.action
+                : text(launchable.label),
+          },
+          {
+            key: t("editor.summary.where"),
+            value: document.workspace?.name ?? nothing,
+          },
+          {
+            key: t("editor.summary.starts"),
+            value: document.action === "" ? nothing : <TextView text={start.text} />,
+          },
+        ]}
+      />
+    </PreviewCard>
+  )
+  const actionName =
+    launchable == null ? (document.action === "" ? null : document.action) : text(launchable.label)
+  const listed = (...parts: ReadonlyArray<string | null | undefined>) =>
+    parts.filter((part) => part != null && part.trim() !== "").join(" · ")
+  const summaries: Readonly<Partial<Record<StepId, string>>> = {
+    when: listed(document.label, text(whenText(document.when))),
+    what: listed(actionName, document.workspace?.name),
+    starts: document.action === "" ? "" : text(start.text),
+  }
+  const steps = STEP_IDS.map((step) => ({
+    id: step,
+    title: t(`editor.step.${step}`),
+    description: t(`editor.step.${step}Help`),
+    summary: summaries[step],
+    children:
+      isNew && step === "when" ? (
+        // It fills every step: said first, each then only to look at.
+        <section
+          aria-label={t("sentence.label")}
+          className="rounded-2xl border border-default bg-raised p-5 shadow-xs"
+        >
+          <SentenceField
+            world={world}
+            text={sentence}
+            onText={setSentence}
+            submitLabel={t("sentence.fill")}
+            onRead={(read) => change(withSentence(document, read, workspaces), ...SECTIONS)}
+          />
+        </section>
+      ) : undefined,
+    sections: STEPS[step].map((section) => ({
+      id: anchorOf(section),
+      icon: ICONS[section],
+      title: t(`editor.section.${section}`),
+      description: t(`editor.help.${section}`),
+      status: statusOf(section),
+      children: (
+        <>
+          {body(section)}
+          {issuesOf(section).length === 0 ? null : (
+            <IssueList
+              issues={issuesOf(section).map((issue, at) => (
+                <TextView key={at} text={issueText(issue)} />
+              ))}
+            />
+          )}
+        </>
+      ),
+    })),
+  }))
 
   const form = (
     <div className="flex flex-col gap-4">
@@ -504,102 +578,43 @@ const useEditor = ({
           {t("editor.stale")}
         </Banner>
       ) : null}
-      <EditorLayout
+      <Wizard
+        {...wizard}
+        steps={steps}
+        intent={isNew ? "create" : "edit"}
         responsive="container"
-        top={<FormOutline variant="chips" sections={outline} />}
-        aside={
+        aside={summary}
+        footer={({ previous, next, acts }) => (
           <>
-            <FormOutline sections={outline} />
-            <PreviewCard title={t("editor.summary")} icon={ListChecks}>
-              <DataList
-                layout="stacked"
-                items={[
-                  {
-                    key: t("editor.summary.when"),
-                    value: <TextView text={whenText(document.when)} />,
-                  },
-                  {
-                    key: t("editor.summary.runs"),
-                    value:
-                      launchable == null
-                        ? document.action === ""
-                          ? nothing
-                          : document.action
-                        : text(launchable.label),
-                  },
-                  {
-                    key: t("editor.summary.where"),
-                    value: document.workspace?.name ?? nothing,
-                  },
-                  {
-                    key: t("editor.summary.starts"),
-                    value: document.action === "" ? nothing : <TextView text={start.text} />,
-                  },
-                ]}
-              />
-            </PreviewCard>
-          </>
-        }
-      >
-        {isNew ? (
-          <section
-            aria-label={t("sentence.label")}
-            className="rounded-2xl border border-default bg-raised p-5 shadow-xs"
-          >
-            <SentenceField
-              world={world}
-              text={sentence}
-              onText={setSentence}
-              submitLabel={t("sentence.fill")}
-              onRead={(read) => change(withSentence(document, read, workspaces), ...SECTIONS)}
+            <p className="text-small text-tertiary">{t("form.noSecret")}</p>
+            <FormActionBar
+              persistent
+              width="full"
+              dirty={dirty}
+              pending={pending}
+              error={failure}
+              saveWhenClean={isNew}
+              saveLabel={
+                once !== null
+                  ? t("sentence.launchAt", { time: `${f.date(once.at)}, ${f.time(once.at)}` })
+                  : t(isNew ? "editor.create" : "editor.save")
+              }
+              idleHint={isNew ? hint : undefined}
+              issueCount={shown.length}
+              onShowIssues={() => {
+                const [first] = shown
+                if (first !== undefined) reveal(first)
+              }}
+              previous={previous}
+              next={next}
+              showSave={acts}
+              closeHref={hrefOf(entry === null || isNew ? listRoute() : scheduleRoute(entry.name))}
+              onSave={() => void submit()}
+              onDiscard={discard}
             />
-          </section>
-        ) : null}
-        {SECTIONS.map((section, index) => (
-          <FormSection
-            key={section}
-            id={anchorOf(section)}
-            variant="step"
-            icon={ICONS[section]}
-            step={index + 1}
-            title={t(`editor.section.${section}`)}
-            description={t(`editor.help.${section}`)}
-            status={statusOf(section)}
-          >
-            {body(section)}
-            {issuesOf(section).length === 0 ? null : (
-              <IssueList
-                issues={issuesOf(section).map((issue, at) => (
-                  <TextView key={at} text={issueText(issue)} />
-                ))}
-              />
-            )}
-          </FormSection>
-        ))}
-        <p className="text-small text-tertiary">{t("form.noSecret")}</p>
-        <FormActionBar
-          persistent
-          width="full"
-          dirty={dirty}
-          pending={pending}
-          error={failure}
-          saveWhenClean={isNew}
-          saveLabel={
-            once !== null
-              ? t("sentence.launchAt", { time: `${f.date(once.at)}, ${f.time(once.at)}` })
-              : t(isNew ? "editor.create" : "editor.save")
-          }
-          idleHint={isNew ? hint : undefined}
-          issueCount={shown.length}
-          onShowIssues={() => {
-            const [first] = shown
-            if (first !== undefined) reveal(first)
-          }}
-          closeHref={hrefOf(entry === null || isNew ? listRoute() : scheduleRoute(entry.name))}
-          onSave={() => void submit()}
-          onDiscard={discard}
-        />
-      </EditorLayout>
+          </>
+        )}
+      />
     </div>
   )
   return {

@@ -2,21 +2,20 @@
 
 ## Write a schedule
 
-**New schedule** (`n`) opens its form, in five parts:
+**New schedule** (`n`) opens its form, in four steps:
 
-1. **Identity**: its name.
-2. **When**: once, at intervals, every day, some days, every month, or a cron expression. Under it, its next five times, and the last week it would have had (see [Last week in Daive](late.md)).
-3. **What it runs**: a new session with its message, an agent, a script, or another action of the project that needs no target, with the values it starts with. What I leave empty is said: its default, or that the run asks me.
-4. **Where**: its workspace, among those its action works in.
-5. **How it runs**: what it does with a time missed, and how it starts.
+1. **Name and time**: its name, and when it rings: once, at intervals, every day, some days, every month, or a cron expression. Under it, its next five times, and the last week it would have had (see [Last week in Daive](late.md)).
+2. **What it runs**: a new session with its message, an agent, a script, or another action of the project that needs no target, with the values it starts with. What I leave empty is said: its default, or that the run asks me. Then its workspace, among those its action works in.
+3. **How it runs**: what it does with a time missed, and how it starts.
+4. **Review**: what each step holds, in a line, with **Edit** to go back to it.
 
-What is still to fill in shows at the foot of the form, beside **Create the schedule** (`⌘S`). Creating it writes its file, turns it on here, and opens its page.
+The line of steps at the top says which are to fill in; I can open any of them at once, in any order. What is still to fill in shows at the foot of the form too. **Create the schedule** is on the last step, and `⌘S` creates from any: it writes the file, turns the schedule on here, and opens its page. A schedule of mine opens in the same steps, with **Save** at each.
 
 Until then it is a **draft**: kept on this machine from my first change, never in git, listed above my schedules. A draft runs nothing, whatever it says.
 
 ### From a sentence
 
-At the head of the form, I can say it in a sentence, and `↵` fills the form with it:
+At the head of the first step of a new schedule, I can say it in a sentence, and `↵` fills every step with it:
 
 - `every weekday at 8, summarize what merged yesterday in api`
 - `every monday at 9, weekly digest in api`
@@ -92,6 +91,6 @@ If the automations are paused (Settings › Automations), the page says so at it
 | `a` | a row | its menu |
 | `l` | a schedule's page, as a dry run | go live |
 | `↵` | the sentence | fill the form |
-| `⌘S` | the form | create, or save |
+| `⌘S` | any step of the form | create, or save |
 
 The palette (`⌘K`) offers **New schedule**, and **Open** and **Pause** for each schedule.
