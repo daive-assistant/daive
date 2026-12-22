@@ -28,6 +28,9 @@ import { localZone } from "./zone.ts"
 /** How often a folder that is not there yet is looked for, and a watcher that stopped started again. */
 const FOLDER_POLL = "1 second"
 
+/** How often the watched folder is read besides: a loaded machine loses events. */
+const WATCHED_POLL = "5 seconds"
+
 /** The code of the issue a file of a newer version gives. */
 const NEWER = `${ScheduleMessages.namespace}.issue.newer`
 
@@ -167,19 +170,24 @@ export class ScheduleStore extends Context.Service<
       const state = yield* SubscriptionRef.make<ReadonlyArray<ScheduleEntry>>(yield* readAll)
       const lock = yield* Semaphore.make(1)
       const reload = lock.withPermits(1)(
-        Effect.flatMap(readAll, (all) => SubscriptionRef.set(state, all)),
+        Effect.flatMap(readAll, (all) =>
+          // A read that finds the same files tells nobody.
+          JSON.stringify(all) === JSON.stringify(SubscriptionRef.getUnsafe(state))
+            ? Effect.void
+            : SubscriptionRef.set(state, all),
+        ),
       )
 
       // A change on disk, by hand or by another program: read the folder again once it settles.
       // The folder may not be there yet, or go (a branch without it): looked for again, then
-      // watched from a fresh read.
+      // watched from a fresh read, and read again every `WATCHED_POLL` for what a watcher misses.
       const watchOnce = Effect.gen(function* () {
         if (!(yield* exists)) {
           if ((yield* SubscriptionRef.get(state)).length > 0) yield* reload
           return yield* Effect.sleep(FOLDER_POLL)
         }
         yield* reload
-        yield* fs.watch(folder).pipe(
+        yield* Stream.merge(fs.watch(folder), Stream.tick(WATCHED_POLL)).pipe(
           Stream.debounce("150 millis"),
           Stream.runForEach(() => reload),
           Effect.catchCause(() => Effect.void),
