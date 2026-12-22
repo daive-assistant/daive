@@ -1,3 +1,5 @@
+import { CatalogRegistry } from "@daive/sdk/i18n"
+import { I18nProvider } from "@daive/sdk/i18n/react"
 import { Component, type ComponentType, type ReactNode, StrictMode, useEffect } from "react"
 import {
   bootOf,
@@ -70,6 +72,28 @@ const Shown = ({
 /** What a page without a network needs none of: a policy does not hold them in every browser. */
 const LEFT_OUT = ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel", "WebTransport"]
 
+/** The least height of the frame while something is open over the view, px: a dialog, a list. */
+const OVERLAY_HEIGHT = 480
+/** What opens over the view, drawn in the body beside it; a hint is not one. */
+const OVERLAYS = '[role="dialog"], [role="listbox"], [role="menu"]'
+
+/** A frame without origin may not write the clipboard the new way: a click still can, the old way. */
+const copyText = async (text: string): Promise<void> => {
+  const box = document.createElement("textarea")
+  box.value = text
+  box.style.position = "fixed"
+  box.style.opacity = "0"
+  const focused = document.activeElement
+  // In what is open rather than under it: a dialog keeps the focus in itself.
+  const place = focused?.closest('[role="dialog"]') ?? document.body
+  place.append(box)
+  box.select()
+  const copied = document.execCommand("copy")
+  box.remove()
+  if (focused instanceof HTMLElement) focused.focus({ preventScroll: true })
+  if (!copied) throw new Error("The browser did not copy")
+}
+
 /**
  * Draws the view `View` in the frame's `#root`: once, from what an exported file holds, or each
  * time the page of Daive says what to show. Called by the compiled entry, never by a template.
@@ -81,6 +105,7 @@ export const mountTemplate = (
   for (const name of LEFT_OUT) Reflect.deleteProperty(window, name)
   const element = document.getElementById("root")
   if (element === null) return
+  Object.defineProperty(navigator, "clipboard", { value: { writeText: copyText } })
   document.body.className = "bg-raised font-sans text-body text-primary antialiased"
   const held = document.getElementById("daive-boot")
   const boot = held === null ? null : bootOf(held.textContent)
@@ -90,6 +115,8 @@ export const mountTemplate = (
     if (boot === null) page.postMessage(messageOf(told), "*")
   }
   const root = createRoot(element)
+  // The words the SDK's components say by themselves come with each: none is looked up by name.
+  const registry = new CatalogRegistry()
   /** Whether it threw: only then does the next thing to show start the view over. */
   let failed = false
   let life = 0
@@ -107,9 +134,11 @@ export const mountTemplate = (
     if (failed) life += 1
     root.render(
       <StrictMode>
-        <Boundary key={life} tell={said}>
-          <Shown View={View} show={next} tell={said} />
-        </Boundary>
+        <I18nProvider language="en" registry={registry}>
+          <Boundary key={life} tell={said}>
+            <Shown View={View} show={next} tell={said} />
+          </Boundary>
+        </I18nProvider>
       </StrictMode>,
     )
   }
@@ -139,8 +168,17 @@ export const mountTemplate = (
   window.addEventListener("unhandledrejection", (event) =>
     tell({ type: "failed", message: reasonOf(event.reason) }),
   )
-  new ResizeObserver(() =>
-    tell({ type: "height", height: element.getBoundingClientRect().height }),
-  ).observe(element)
+  let told = -1
+  const measure = () => {
+    const open = [...document.body.children].some(
+      (one) => one !== element && (one.matches(OVERLAYS) || one.querySelector(OVERLAYS) !== null),
+    )
+    const height = Math.max(element.getBoundingClientRect().height, open ? OVERLAY_HEIGHT : 0)
+    if (height === told) return
+    told = height
+    tell({ type: "height", height })
+  }
+  new ResizeObserver(measure).observe(element)
+  new MutationObserver(measure).observe(document.body, { childList: true })
   tell({ type: "ready" })
 }

@@ -1,22 +1,50 @@
-import { type ButtonHTMLAttributes, type ReactNode, useId, useState } from "react"
+import {
+  actionIconEntry,
+  Banner,
+  BarChart as ChartOfBars,
+  LineChart as ChartOfLines,
+  DonutChart as ChartOfParts,
+  Checkbox,
+  CodeBlock as CodeOfDaive,
+  Combobox,
+  DateField as DateInput,
+  Dialog as DialogOfDaive,
+  Diff as DiffOfDaive,
+  Disclosure as DisclosureOfDaive,
+  diffHunks,
+  EmptyState,
+  Field,
+  Input,
+  parsePatch,
+  Select,
+  Switch,
+  TabPanel,
+  Tabs as TabsOfDaive,
+  Textarea,
+  type Tone,
+  Badge as UiBadge,
+  Button as UiButton,
+  Card as UiCard,
+  Tooltip as UiTooltip,
+} from "@daive/sdk/ui"
+import { Markdown as MarkdownOfDaive } from "@daive/sdk/ui/content"
+import {
+  type ButtonHTMLAttributes,
+  type ReactElement,
+  type ReactNode,
+  useMemo,
+  useState,
+} from "react"
 
 /**
- * The ready components of a template (`@daive/templates`): the look of Daive, in light and in dark,
- * on the theme's tokens. They hold no data and reach nothing. What each takes is written for Claude
- * and for the editor in `shared/library.ts`; a test holds the two together.
+ * The ready components of a template (`@daive/templates`): the SDK's own wherever it has one, with
+ * the fewer props a view needs, and the few that only a view has (its page, a board). Their props
+ * are what templates already written hold to: what the SDK changes stays behind them. They hold no
+ * data and reach nothing; the bundler keeps the ones a template uses. What each takes is written
+ * for Claude and for the editor in `shared/library.ts`; a test holds the two together.
  */
 
-export type Tone = "neutral" | "working" | "waiting" | "warning" | "success" | "danger" | "info"
-
-const SOFT: Readonly<Record<Tone, string>> = {
-  neutral: "bg-neutral-soft text-neutral border-neutral-line",
-  working: "bg-working-soft text-working border-working-line",
-  waiting: "bg-waiting-soft text-waiting border-waiting-line",
-  warning: "bg-warning-soft text-warning border-warning-line",
-  success: "bg-success-soft text-success border-success-line",
-  danger: "bg-danger-soft text-danger border-danger-line",
-  info: "bg-info-soft text-info border-info-line",
-}
+export type { Tone }
 
 const DOT: Readonly<Record<Tone, string>> = {
   neutral: "bg-neutral-dot",
@@ -90,7 +118,7 @@ export const Card = ({
   readonly children?: ReactNode
   readonly className?: string
 }) => (
-  <div className={cx("rounded-xl border border-subtle bg-surface p-4 shadow-xs", className)}>
+  <UiCard className={className}>
     {title === undefined ? null : (
       <div className="mb-2 flex items-center justify-between gap-3">
         <h3 className="min-w-0 text-heading text-primary">{title}</h3>
@@ -98,7 +126,7 @@ export const Card = ({
       </div>
     )}
     {children}
-  </div>
+  </UiCard>
 )
 
 /** Cards side by side, as many as fit. */
@@ -141,22 +169,45 @@ export const Stat = ({
   </div>
 )
 
+/** An icon by its name (`git-branch`); nothing for a name there is not. Words go beside it. */
+export const Icon = ({
+  name,
+  className = "size-4 shrink-0",
+}: {
+  readonly name: string
+  readonly className?: string
+}) => {
+  const Drawn = actionIconEntry(name)?.icon
+  return Drawn === undefined ? null : <Drawn aria-hidden className={className} />
+}
+
+/** `icon` (an `Icon`) as the SDK's components take one: a component, which they size. */
+const useIcon = (icon: ReactNode) =>
+  useMemo(
+    () =>
+      icon === undefined || icon === null || icon === false
+        ? undefined
+        : ({ className }: { readonly className?: string }) => (
+            <span aria-hidden className={cx("inline-flex [&>svg]:size-full", className)}>
+              {icon}
+            </span>
+          ),
+    [icon],
+  )
+
 /** A word with a tone: never the color alone. */
 export const Badge = ({
   tone = "neutral",
+  icon,
   children,
 }: {
   readonly tone?: Tone
+  readonly icon?: ReactNode
   readonly children?: ReactNode
 }) => (
-  <span
-    className={cx(
-      "inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 text-caption font-medium",
-      SOFT[tone],
-    )}
-  >
+  <UiBadge tone={tone} icon={useIcon(icon)}>
     {children}
-  </span>
+  </UiBadge>
 )
 
 /** A box that says something: a title, a sentence, its tone. */
@@ -169,27 +220,22 @@ export const Note = ({
   readonly title?: ReactNode
   readonly children?: ReactNode
 }) => (
-  <div className={cx("rounded-xl border px-4 py-3 text-body", SOFT[tone])}>
+  <Banner tone={tone}>
     {title === undefined ? null : <p className="font-semibold">{title}</p>}
     {children}
-  </div>
+  </Banner>
 )
 
 /** What stands where there is nothing. */
 export const Empty = ({
   title,
+  icon,
   children,
 }: {
   readonly title: ReactNode
+  readonly icon?: ReactNode
   readonly children?: ReactNode
-}) => (
-  <div className="rounded-xl border border-dashed border-default px-4 py-8 text-center">
-    <p className="text-heading text-primary">{title}</p>
-    {children === undefined ? null : (
-      <p className="mx-auto mt-1 max-w-md text-body text-secondary">{children}</p>
-    )}
-  </div>
-)
+}) => <EmptyState title={title} description={children} icon={useIcon(icon)} />
 
 /** Columns side by side, each with its cards; they scroll when they do not fit. */
 export const Board = ({ children }: { readonly children?: ReactNode }) => (
@@ -368,32 +414,206 @@ export const Bars = ({
   )
 }
 
+/** A chart's height, px, when the view gives none: a frame has no height of its own to fill. */
+const CHART_HEIGHT = 240
+
+interface ChartProps {
+  /** What it shows, for who does not see it. */
+  readonly label: string
+  readonly height?: number
+  /** Writes a value. */
+  readonly format?: (value: number) => string
+}
+
+interface SeriesProps extends ChartProps {
+  /** The name of each series. */
+  readonly series: ReadonlyArray<string>
+  /** Along the axis: a label, and one value per series (`null`: none). */
+  readonly points: ReadonlyArray<{
+    readonly x: string
+    readonly values: ReadonlyArray<number | null>
+  }>
+}
+
+const seriesOf = ({ label, series, points, height = CHART_HEIGHT, format }: SeriesProps) => ({
+  ariaLabel: label,
+  series: series.map((name, index) => ({ key: String(index), label: name })),
+  points,
+  height,
+  formatValue: format,
+})
+
+/** How values change along an axis (days, versions), a line per series. */
+export const LineChart = ({ area, ...chart }: SeriesProps & { readonly area?: boolean }) => (
+  <ChartOfLines {...seriesOf(chart)} area={area} />
+)
+
+/** Bars by category, a color per series. */
+export const BarChart = ({
+  stacked,
+  horizontal,
+  ...chart
+}: SeriesProps & { readonly stacked?: boolean; readonly horizontal?: boolean }) => (
+  <ChartOfBars {...seriesOf(chart)} stacked={stacked} horizontal={horizontal} />
+)
+
+/** The parts of a whole, with its total. */
+export const DonutChart = ({
+  label,
+  parts,
+  height = CHART_HEIGHT,
+  format,
+}: ChartProps & {
+  readonly parts: ReadonlyArray<{ readonly label: string; readonly value: number }>
+}) => <ChartOfParts ariaLabel={label} slices={parts} height={height} formatValue={format} />
+
+/** A text written in Markdown (a description, what Claude wrote). */
+export const Markdown = ({ source }: { readonly source: string }) => (
+  <MarkdownOfDaive source={source} />
+)
+
+/** Code, colored, with a button that copies it. */
+export const CodeBlock = ({
+  code,
+  language,
+  filename,
+  lineNumbers,
+  firstLine,
+  maxLines,
+  wrap,
+}: {
+  readonly code: string
+  readonly language?: string
+  readonly filename?: string
+  readonly lineNumbers?: boolean
+  readonly firstLine?: number
+  readonly maxLines?: number
+  readonly wrap?: boolean
+}) => (
+  <CodeOfDaive
+    code={code}
+    language={language}
+    filename={filename}
+    lineNumbers={lineNumbers}
+    firstLine={firstLine}
+    maxLines={maxLines}
+    wrap={wrap}
+  />
+)
+
+/** What changed in a file: from a unified diff (`patch`), or between two texts. */
+export const Diff = ({
+  patch,
+  before = "",
+  after = "",
+  path,
+  split = false,
+  wrap,
+  maxLines,
+}: {
+  readonly patch?: string
+  readonly before?: string
+  readonly after?: string
+  readonly path?: string
+  readonly split?: boolean
+  readonly wrap?: boolean
+  readonly maxLines?: number
+}) => {
+  const hunks = useMemo(
+    () => (patch === undefined ? diffHunks(before, after) : parsePatch(patch)),
+    [patch, before, after],
+  )
+  return (
+    <DiffOfDaive
+      hunks={hunks}
+      path={path}
+      mode={split ? "split" : "unified"}
+      wrap={wrap}
+      maxLines={maxLines}
+    />
+  )
+}
+
+/** Something folded away under its title. */
+export const Disclosure = ({
+  title,
+  meta,
+  defaultOpen,
+  children,
+}: {
+  readonly title: ReactNode
+  readonly meta?: ReactNode
+  readonly defaultOpen?: boolean
+  readonly children?: ReactNode
+}) => (
+  <DisclosureOfDaive title={title} meta={meta} defaultOpen={defaultOpen}>
+    {children}
+  </DisclosureOfDaive>
+)
+
+/** A short hint over one element: never the only place of something that matters. */
+export const Tooltip = ({
+  content,
+  children,
+}: {
+  readonly content: ReactNode
+  readonly children: ReactElement
+}) => <UiTooltip content={content}>{children}</UiTooltip>
+
+/** A box over the view, until it is closed. */
+export const Dialog = ({
+  open,
+  onClose,
+  title,
+  description,
+  footer,
+  children,
+}: {
+  readonly open: boolean
+  readonly onClose: () => void
+  readonly title: ReactNode
+  readonly description?: ReactNode
+  readonly footer?: ReactNode
+  readonly children?: ReactNode
+}) => (
+  <DialogOfDaive
+    open={open}
+    onOpenChange={(next) => {
+      if (!next) onClose()
+    }}
+    title={title}
+    description={description}
+    footer={footer}
+  >
+    {children}
+  </DialogOfDaive>
+)
+
 /** A button for what the view itself does (sort, unfold), or, `primary`, what a form ends with. */
 export const Button = ({
   children,
   pressed,
   primary = false,
+  danger = false,
+  icon,
+  className: _,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   readonly pressed?: boolean
   readonly primary?: boolean
+  readonly danger?: boolean
+  readonly icon?: ReactNode
 }) => (
-  <button
-    type="button"
+  <UiButton
     {...rest}
+    size="sm"
+    variant={primary ? "primary" : danger ? "danger" : "secondary"}
+    icon={useIcon(icon)}
     aria-pressed={pressed}
-    className={cx(
-      "inline-flex h-control-sm items-center gap-1.5 rounded-lg border px-2.5 text-small font-medium outline-focus transition-colors focus-visible:outline-2",
-      primary
-        ? "border-primary bg-primary text-primary-fg hover:bg-primary-hover disabled:opacity-50"
-        : cx(
-            "border-field-line text-primary hover:bg-field-hover disabled:text-disabled",
-            pressed === true ? "bg-selected" : "bg-field",
-          ),
-    )}
+    className="aria-pressed:bg-selected"
   >
     {children}
-  </button>
+  </UiButton>
 )
 
 /** What a field of a form is called, what helps to fill it in, and what is wrong with it. */
@@ -401,44 +621,6 @@ interface FieldWords {
   readonly label: ReactNode
   readonly help?: ReactNode
   readonly error?: ReactNode
-}
-
-const FIELD =
-  "w-full rounded-lg border border-field-line bg-field px-2.5 text-body text-primary outline-focus placeholder:text-tertiary hover:bg-field-hover focus-visible:outline-2 disabled:text-disabled aria-invalid:border-danger-line"
-
-/** What stands around a control: its label over it, its help or its error under it. */
-const Labelled = ({
-  label,
-  help,
-  error,
-  children,
-}: FieldWords & {
-  readonly children: (ids: {
-    readonly id: string
-    readonly "aria-describedby": string | undefined
-    readonly "aria-invalid": boolean
-  }) => ReactNode
-}) => {
-  const id = useId()
-  const wrong = error !== undefined && error !== null && error !== false && error !== ""
-  const said = wrong ? error : help
-  return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-small font-medium text-primary">
-        {label}
-      </label>
-      {children({
-        id,
-        "aria-describedby": said === undefined ? undefined : `${id}-said`,
-        "aria-invalid": wrong,
-      })}
-      {said === undefined ? null : (
-        <p id={`${id}-said`} className={cx("text-small", wrong ? "text-danger" : "text-secondary")}>
-          {said}
-        </p>
-      )}
-    </div>
-  )
 }
 
 /** A text to type, on one line or several. */
@@ -456,102 +638,190 @@ export const TextField = ({
   readonly placeholder?: string
   readonly disabled?: boolean
 }) => (
-  <Labelled {...words}>
-    {(ids) =>
-      multiline ? (
-        <textarea
-          {...ids}
-          rows={5}
-          value={value}
-          placeholder={placeholder}
-          disabled={disabled}
-          onChange={(event) => onChange(event.target.value)}
-          className={cx(FIELD, "py-2")}
-        />
+  <Field {...words}>
+    {({ id, describedBy, invalid }) => {
+      const shared = {
+        id,
+        "aria-describedby": describedBy,
+        invalid,
+        value,
+        placeholder,
+        disabled,
+      }
+      return multiline ? (
+        <Textarea {...shared} rows={5} onChange={(event) => onChange(event.target.value)} />
       ) : (
-        <input
-          {...ids}
-          type="text"
-          value={value}
-          placeholder={placeholder}
-          disabled={disabled}
-          onChange={(event) => onChange(event.target.value)}
-          className={cx(FIELD, "h-control-md")}
-        />
+        <Input {...shared} type="text" onChange={(event) => onChange(event.target.value)} />
       )
-    }
-  </Labelled>
+    }}
+  </Field>
 )
+
+interface Option {
+  readonly value: string
+  readonly label: string
+}
 
 /** One value among several. */
 export const SelectField = ({
   value,
   onChange,
   options,
+  placeholder,
   disabled,
   ...words
 }: FieldWords & {
   readonly value: string
   readonly onChange: (value: string) => void
-  readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }>
+  readonly options: ReadonlyArray<Option>
+  readonly placeholder?: string
+  readonly disabled?: boolean
+}) => {
+  // By rank: a view may offer "" (none), which the SDK's list does not take as a value.
+  const at = options.findIndex((one) => one.value === value)
+  return (
+    <Field {...words}>
+      {({ id, describedBy, invalid }) => (
+        <Select
+          // It keeps the last value it was given: none again is a list anew.
+          key={at === -1 ? "none" : "one"}
+          id={id}
+          aria-describedby={describedBy}
+          invalid={invalid}
+          value={at === -1 ? null : String(at)}
+          onChange={(rank) => {
+            const picked = options[Number(rank)]
+            if (picked !== undefined) onChange(picked.value)
+          }}
+          options={options.map((one, rank) => ({ value: String(rank), label: one.label }))}
+          placeholder={placeholder}
+          disabled={disabled}
+          className="w-full"
+        />
+      )}
+    </Field>
+  )
+}
+
+interface ManyOption extends Option {
+  readonly description?: ReactNode
+}
+
+/** One value among many, found by typing; `null` for none. */
+export const ComboboxField = ({
+  value,
+  onChange,
+  options,
+  placeholder,
+  disabled,
+  ...words
+}: FieldWords & {
+  readonly value: string | null
+  readonly onChange: (value: string | null) => void
+  readonly options: ReadonlyArray<ManyOption>
+  readonly placeholder?: string
   readonly disabled?: boolean
 }) => (
-  <Labelled {...words}>
-    {(ids) => (
-      <select
-        {...ids}
+  <Field {...words}>
+    {({ id, describedBy, invalid }) => (
+      <Combobox
+        id={id}
+        aria-describedby={describedBy}
+        invalid={invalid}
         value={value}
+        onChange={onChange}
+        options={options}
+        placeholder={placeholder}
         disabled={disabled}
-        onChange={(event) => onChange(event.target.value)}
-        className={cx(FIELD, "h-control-md")}
-      >
-        {options.map((one) => (
-          <option key={one.value} value={one.value}>
-            {one.label}
-          </option>
-        ))}
-      </select>
+      />
     )}
-  </Labelled>
+  </Field>
 )
 
-/** Something to turn on or off. */
-export const CheckField = ({
-  label,
-  help,
-  checked,
+/** Several values among many, found by typing. */
+export const MultiComboboxField = ({
+  values,
+  onChange,
+  options,
+  placeholder,
+  disabled,
+  ...words
+}: FieldWords & {
+  readonly values: ReadonlyArray<string>
+  readonly onChange: (values: ReadonlyArray<string>) => void
+  readonly options: ReadonlyArray<ManyOption>
+  readonly placeholder?: string
+  readonly disabled?: boolean
+}) => (
+  <Field {...words}>
+    {({ id, describedBy, invalid }) => (
+      <Combobox
+        multiple
+        id={id}
+        aria-describedby={describedBy}
+        invalid={invalid}
+        value={values}
+        onChange={onChange}
+        options={options}
+        placeholder={placeholder}
+        disabled={disabled}
+      />
+    )}
+  </Field>
+)
+
+/** A day, `YYYY-MM-DD`; `null` for none. */
+export const DateField = ({
+  value,
   onChange,
   disabled,
-}: Omit<FieldWords, "error"> & {
+  ...words
+}: FieldWords & {
+  readonly value: string | null
+  readonly onChange: (value: string | null) => void
+  readonly disabled?: boolean
+}) => (
+  <Field {...words}>
+    {({ id, describedBy, invalid }) => (
+      <DateInput
+        id={id}
+        aria-describedby={describedBy}
+        invalid={invalid}
+        value={value}
+        onChange={onChange}
+        disabled={disabled}
+      />
+    )}
+  </Field>
+)
+
+interface OnOffProps extends Omit<FieldWords, "error"> {
   readonly checked: boolean
   readonly onChange: (checked: boolean) => void
   readonly disabled?: boolean
-}) => {
-  const id = useId()
-  return (
-    <div className="flex items-start gap-2">
-      <input
-        id={id}
-        type="checkbox"
-        checked={checked}
-        disabled={disabled}
-        aria-describedby={help === undefined ? undefined : `${id}-said`}
-        onChange={(event) => onChange(event.target.checked)}
-        className="mt-1 size-4 shrink-0 outline-focus focus-visible:outline-2"
-      />
-      <div className="min-w-0">
-        <label htmlFor={id} className="text-body text-primary">
-          {label}
-        </label>
-        {help === undefined ? null : (
-          <p id={`${id}-said`} className="text-small text-secondary">
-            {help}
-          </p>
-        )}
-      </div>
-    </div>
-  )
 }
+
+/** A box to tick: one of several, or something to agree to. */
+export const CheckField = ({ label, help, checked, onChange, disabled }: OnOffProps) => (
+  <Checkbox
+    label={label}
+    description={help}
+    checked={checked}
+    onChange={onChange}
+    disabled={disabled}
+  />
+)
+
+/** A switch: something on or off. */
+export const SwitchField = ({ label, help, checked, onChange, disabled }: OnOffProps) => (
+  <Switch
+    label={label}
+    description={help}
+    checked={checked}
+    onChange={onChange}
+    disabled={disabled}
+  />
+)
 
 /** Views under tabs, one shown at a time. */
 export const Tabs = ({
@@ -561,46 +831,22 @@ export const Tabs = ({
   readonly tabs: ReadonlyArray<{ readonly label: string; readonly content: ReactNode }>
   readonly label: string
 }) => {
-  const [at, setAt] = useState(0)
-  const id = useId()
-  const current = tabs[at] ?? tabs[0]
-  const move = (by: number) => {
-    const next = (at + by + tabs.length) % tabs.length
-    setAt(next)
-    document.getElementById(`${id}-${next}`)?.focus()
-  }
+  const [picked, setPicked] = useState(0)
+  // By rank: two tabs may have one label. Fewer tabs than before show the first.
+  const at = picked < tabs.length ? picked : 0
   return (
-    <div className="flex flex-col gap-3">
-      <div role="tablist" aria-label={label} className="flex gap-1 border-b border-subtle">
-        {tabs.map((tab, index) => (
-          <button
-            key={index}
-            id={`${id}-${index}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === current}
-            aria-controls={`${id}-panel`}
-            tabIndex={tab === current ? 0 : -1}
-            onClick={() => setAt(index)}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowRight") move(1)
-              if (event.key === "ArrowLeft") move(-1)
-            }}
-            className={cx(
-              "-mb-px border-b-2 px-3 py-1.5 text-body font-medium outline-focus focus-visible:outline-2",
-              tab === current
-                ? "border-primary text-primary"
-                : "border-transparent text-secondary hover:text-primary",
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${at}`}>
-        {current?.content}
-      </div>
-    </div>
+    <TabsOfDaive
+      aria-label={label}
+      value={String(at)}
+      onChange={(value) => setPicked(Number(value))}
+      items={tabs.map((tab, index) => ({ value: String(index), label: tab.label }))}
+    >
+      {tabs.map((tab, index) => (
+        <TabPanel key={index} value={String(index)}>
+          {tab.content}
+        </TabPanel>
+      ))}
+    </TabsOfDaive>
   )
 }
 

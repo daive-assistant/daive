@@ -75,11 +75,14 @@ A template imports its own files, `react` and `@daive/templates`, nothing else. 
 
 | For | Parts |
 | --- | --- |
-| The page | `Page`, `Section`, `Card`, `Grid`, `Note`, `Empty` |
-| Numbers | `Stat`, `Progress`, `Bars`, `formatNumber`, `formatDate` |
+| The page | `Page`, `Section`, `Card`, `Grid`, `Note`, `Empty`, `Tabs`, `Disclosure`, `Dialog` |
+| Numbers | `Stat`, `Progress`, `Bars`, `LineChart`, `BarChart`, `DonutChart`, `formatNumber`, `formatDate` |
 | Many things | `List` and `Row`, `Table`, `Board` and `Column` |
-| Forms | `TextField`, `SelectField`, `CheckField`, `Button` |
-| The rest | `Badge`, `Tabs` |
+| Text and code | `Markdown`, `CodeBlock`, `Diff` |
+| Forms | `TextField`, `SelectField`, `ComboboxField`, `MultiComboboxField`, `DateField`, `CheckField`, `SwitchField`, `Button` |
+| The rest | `Badge`, `Icon`, `Tooltip` |
+
+They are Daive's own components, and a compiled view holds only the ones it uses. An icon goes by its name: `<Icon name="rocket" />`, or `icon={<Icon name="rocket" />}` on a `Button`, a `Badge` or an `Empty`. `CodeBlock` colors shell, TypeScript, Python and JSON; other languages show plain.
 
 Tailwind's classes work too, with Daive's colors by name: `text-secondary`, `bg-raised`, `border-default`. The editor completes all of these.
 

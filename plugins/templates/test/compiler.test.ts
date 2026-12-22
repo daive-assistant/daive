@@ -75,6 +75,12 @@ own("its-own-configs", {
   "package.json": `{ "imports": { "react": "./src/fake.ts" } }`,
   "src/tsconfig.json": `{ "extends": "/nowhere.json", "compilerOptions": { "jsx": "preserve" } }`,
 })
+own("one-component", {
+  "src/index.tsx": `import { Card } from "@daive/templates"\nexport default () => <Card>One</Card>\n`,
+})
+own("every-component", {
+  "src/index.tsx": `import * as library from "@daive/templates"\nexport default () => <p>{Object.keys(library).join(" ")}</p>\n`,
+})
 
 layer(TestApp({ plugins: PLUGINS, home: world.home }), { excludeTestServices: true })(
   "the compiler of the templates",
@@ -96,6 +102,26 @@ layer(TestApp({ plugins: PLUGINS, home: world.home }), { excludeTestServices: tr
         const made = yield* templates.CompileTemplate({ name: "its-own-configs" })
         assert.strictEqual(made._tag, "Compiled")
         if (made._tag === "Compiled") assert.include(made.code.js, "Compiled")
+      }),
+    )
+
+    it.effect("puts in a template what it uses of the SDK's components, and no more", () =>
+      Effect.gen(function* () {
+        const templates = yield* pluginClient(TemplatesPlugin)
+        const one = yield* templates.CompileTemplate({ name: "one-component" })
+        const every = yield* templates.CompileTemplate({ name: "every-component" })
+        if (one._tag !== "Compiled" || every._tag !== "Compiled") {
+          return assert.fail(JSON.stringify([one, every]).slice(0, 300))
+        }
+        // The dialog's, script and style: in the one that has it alone.
+        assert.include(every.code.js, "76vh")
+        assert.include(every.code.css, "76vh")
+        assert.notInclude(one.code.js, "76vh")
+        assert.notInclude(one.code.css, "76vh")
+        assert.include(one.code.css, ".rounded-xl")
+        assert.isBelow(one.code.js.length, 300_000)
+        // Every language's grammar, which the SDK loads on demand, stays out.
+        assert.isBelow(every.code.js.length, 1_500_000)
       }),
     )
 

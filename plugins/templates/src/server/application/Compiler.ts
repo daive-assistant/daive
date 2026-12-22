@@ -103,7 +103,7 @@ export class Compiler extends Context.Service<
           tailwindCss: resolve("tailwindcss/index.css"),
         }
         const textsIn = (folder: string) =>
-          readdirSync(folder)
+          readdirSync(folder, { recursive: true, encoding: "utf8" })
             .toSorted()
             .filter((name) => /\.(?:tsx?|js)$/.test(name))
             .map((name) => readFileSync(join(folder, name), "utf8"))
@@ -112,6 +112,9 @@ export class Compiler extends Context.Service<
             modules,
             readFileSync(modules.theme, "utf8"),
             textsIn(dirname(library)),
+            // What the library is made of.
+            textsIn(dirname(resolve("@daive/sdk/ui"))),
+            textsIn(dirname(resolve("@daive/sdk/i18n"))),
             textsIn(dirname(compiler)),
           ]),
         )
