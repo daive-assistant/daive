@@ -93,6 +93,8 @@ With the Linear plugin, the issues I launch something on, or that a session or a
 | `@daive/plugin-vscode` | Every file Claude touches opens in my VS Code at the line it wrote, in its own window or beside the conversation (with code-server, which I install), with an extension that says why each line is there. Nothing leaves the machine. See [its docs](plugins/vscode/docs/en/index.md). |
 | `@daive/plugin-workflows` | A job I did once, step by step, on real data, kept as a workflow in git: a tree of steps that launches my actions and calls the plugins' functions (a write asks me every time), waits for a state, repeats, asks me, and picks up again after a restart. See [its docs](plugins/workflows/docs/en/index.md). |
 | `@daive/plugin-multiplex` | Every session and run at work on one wall of tiles that never moves by itself, each keeping its seat; a digit opens one, from any page with `⌥`. Nothing leaves the machine. See [its docs](plugins/multiplex/docs/en/index.md). |
+| `@daive/plugin-schedules` | What runs at a time (an agent, a script, a new session with its message), every few minutes, day or week, each schedule a file kept in git and turned on for this machine only by me. See [its docs](plugins/schedules/docs/en/index.md). |
+| `@daive/plugin-loops` | Claude starts over, round after round, until a check I chose and Daive runs says it is done; it asks me when it stops getting better or reaches a bound (rounds, hours of work, dollars). See [its docs](plugins/loops/docs/en/loops.md). |
 
 ## Checks
 
