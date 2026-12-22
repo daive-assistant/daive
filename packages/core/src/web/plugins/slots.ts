@@ -89,6 +89,7 @@ export const mergeSlots = (
     navigation: all(({ web }) => web.navigation),
     toolCards,
     notificationCards,
+    actionLinks: namespaced("the action link", (web) => web.actionLinks),
     sessionPanels: all(({ web }) => web.sessionPanels),
     sessionSides: namespaced("the session side", (web) => web.sessionSides),
     sessionStrips: namespaced("the session strip", (web) => web.sessionStrips),

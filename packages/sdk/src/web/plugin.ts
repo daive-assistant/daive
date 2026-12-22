@@ -267,6 +267,18 @@ export interface RunAction {
   readonly component: ComponentType<{ readonly run: Run }>
 }
 
+/** What a plugin does with one action of another's kind, a page of its own (`WebPlugin.actionLinks`). */
+export interface ActionLink {
+  /** In the plugin's namespace (`<id>` or `<id>.<x>`). */
+  readonly id: string
+  /** The action kind (`script`): its plugin is one this plugin depends on. */
+  readonly kind: string
+  readonly label: Text
+  readonly icon?: IconComponent
+  /** The route for the action `name` of the kind. */
+  readonly route: (name: string) => string
+}
+
 /** A result of the command palette. */
 export interface PaletteItem {
   /** Stable, for the recent ones. */
@@ -464,6 +476,11 @@ export interface WebPlugin {
   readonly targetLooks?: Readonly<Record<string, TargetLook>>
   /** How the actions of the kinds it registers look, by action kind (`agent`). */
   readonly actionLooks?: Readonly<Record<string, ActionLook>>
+  /**
+   * Links in the menu of one action of a kind, where the plugin that registers the kind lists or
+   * edits it (`useActionLinks`); ids in the plugin's namespace.
+   */
+  readonly actionLinks?: ReadonlyArray<ActionLink>
   readonly sessionPanels?: ReadonlyArray<SessionPanel>
   /**
    * Surfaces that split a session's page beside its conversation (an editor on its folder), each

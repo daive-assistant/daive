@@ -1,9 +1,17 @@
-import { Component, type ComponentType, createContext, type ReactNode, useContext } from "react"
+import {
+  Component,
+  type ComponentType,
+  createContext,
+  type ReactNode,
+  useContext,
+  useMemo,
+} from "react"
 import type { NavCategory } from "../contracts/index.ts"
 import { useT } from "../i18n/react.tsx"
 import { Banner, Button } from "../ui/index.ts"
 import { SdkWebMessages } from "./messages.ts"
 import {
+  type ActionLink,
   type ActionLook,
   type CompletionSource,
   type MentionProvider,
@@ -64,6 +72,8 @@ export interface PluginSlots {
   readonly targetLooks: ReadonlyMap<string, Contributed<TargetLook>>
   /** By action kind, the first plugin that gives one keeping it (`lookSlotsOf`). */
   readonly actionLooks: ReadonlyMap<string, Contributed<ActionLook>>
+  /** The links of the plugins in the menu of one action, in the order of the plugins. */
+  readonly actionLinks: ReadonlyArray<Contributed<ActionLink>>
   readonly sessionPanels: ReadonlyArray<Contributed<SessionPanel>>
   /** The sides that split a session's page, in the order of the plugins. */
   readonly sessionSides: ReadonlyArray<Contributed<SessionSide>>
@@ -102,6 +112,7 @@ export const NO_SLOTS: PluginSlots = {
   notificationCards: new Map(),
   targetLooks: new Map(),
   actionLooks: new Map(),
+  actionLinks: [],
   sessionPanels: [],
   sessionSides: [],
   sessionStrips: [],
@@ -129,6 +140,15 @@ export const useTargetLooks = (): ReadonlyMap<string, Contributed<TargetLook>> =
 /** The looks of the action kinds the plugins give, by action kind; empty before any. */
 export const useActionLooks = (): ReadonlyMap<string, Contributed<ActionLook>> =>
   useSlots().actionLooks
+
+/** The links other plugins put in the menu of an action of the kind `kind`; empty before any. */
+export const useActionLinks = (kind: string): ReadonlyArray<ActionLink> => {
+  const { actionLinks } = useSlots()
+  return useMemo(
+    () => actionLinks.filter(({ value }) => value.kind === kind).map(({ value }) => value),
+    [actionLinks, kind],
+  )
+}
 
 /**
  * The looks the plugins give, merged for `PluginSlots`: a target look keyed outside its plugin's
