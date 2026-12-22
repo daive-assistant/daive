@@ -70,5 +70,6 @@ export const pluginContextAt = (root: string) => ({
   directory: root,
   dataDirectory: `${root}/data`,
   authoredDirectory: `${root}/project/agents`,
+  claudeDirectory: null,
   mode: "test" as const,
 })

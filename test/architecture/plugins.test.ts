@@ -29,6 +29,16 @@ import {
 } from "./plugins.rules.ts"
 import { exists, findCycle, importsOf, readRepoFile, sourcesOf } from "./scan.ts"
 
+/**
+ * The packages a `package.json` lists for whoever installs it. A plugin another one needs is the
+ * project's own copy: a peer of a published plugin (`manifests.rules.ts`).
+ */
+const listedOf = (json: ReturnType<typeof packageJsonOf>) =>
+  Object.keys({
+    ...((json?.dependencies ?? {}) as Record<string, string>),
+    ...((json?.peerDependencies ?? {}) as Record<string, string>),
+  })
+
 describe("the plugins of this repository", () => {
   const folders = pluginsWithManifest()
   const ids = folders.map(folderName)
@@ -106,11 +116,7 @@ describe("the plugins of this repository", () => {
     (folder) => {
       const json = packageJsonOf(folder)
       assert.strictEqual(json?.name, `@daive/plugin-${folderName(folder)}`)
-      // A plugin it needs is the project's own copy: a peer of a published plugin (`manifests.rules.ts`).
-      const listed = Object.keys({
-        ...((json?.dependencies ?? {}) as Record<string, string>),
-        ...((json?.peerDependencies ?? {}) as Record<string, string>),
-      })
+      const listed = listedOf(json)
       for (const needed of declaredOf(rawManifestOf(folder))) {
         assert.include(listed, `@daive/plugin-${needed}`, `${folder}: package.json lists ${needed}`)
       }
@@ -158,9 +164,7 @@ describe("the plugins of this repository", () => {
   )
 
   it.each(folders)("%s lists in its package.json each plugin it imports", (folder) => {
-    const listed = Object.keys(
-      (packageJsonOf(folder)?.dependencies ?? {}) as Record<string, string>,
-    )
+    const listed = listedOf(packageJsonOf(folder))
     for (const source of sourcesOf(`${folder}/src`)) {
       for (const ref of importsOf(source.text)) {
         const other = /^(@daive\/plugin-([a-z0-9-]+))/.exec(ref.specifier)
