@@ -1,0 +1,7 @@
+{
+  "id": "tool-maker",
+  "name": "Tool maker",
+  "description": "A test plugin whose tools are made while it runs, each launching one of its actions.",
+  "category": "work",
+  "actionKinds": ["made"]
+}

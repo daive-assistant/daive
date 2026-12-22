@@ -192,10 +192,11 @@ const Declarations = Schema.Struct({
   notices: Schema.optionalKey(Schema.Array(NoticeKind)),
   events: Schema.optionalKey(Schema.Array(EventDeclaration)),
   store: Schema.optionalKey(StoreSpec),
+  tools: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
 /** The keys of `Declarations`: what a server side declares as data. */
-const DECLARED = ["settings", "notices", "events", "store"] as const
+const DECLARED = ["settings", "notices", "events", "store", "tools"] as const
 
 /**
  * What the server side `side` declares, checked: a malformed declaration fails the load with why,
@@ -209,11 +210,12 @@ const declarationsOf = (named: string, side: Partial<ServerPlugin>) =>
     ),
   ).pipe(
     Effect.map(
-      ({ settings = [], notices = [], events = [], store }): PluginDeclarations => ({
+      ({ settings = [], notices = [], events = [], store, tools = [] }): PluginDeclarations => ({
         settings,
         notices,
         events,
         store: store ?? null,
+        tools,
       }),
     ),
     Effect.mapError((error) => new Error(`${named} declares something wrong: ${error.message}`)),

@@ -11,6 +11,11 @@ export const SessionsMessages = defineMessages("core.sessions", {
     worktreeWithoutWorkspace:
       "This session works in a worktree of no workspace: Claude Code would run the configuration its branch carries.",
     emptyMessage: "The message is empty.",
+    /** A tool the person made (`SessionTools.registerMade`) that no session can be given. */
+    toolNameInvalid: (p: { name: string }) =>
+      `“${p.name}” cannot name a tool: lower case letters, digits and _, starting with a letter, 40 at most.`,
+    toolNameTaken: (p: { name: string }) => `Another tool is already named ${p.name}.`,
+    toolInputTwice: (p: { name: string }) => `Two inputs are named ${p.name}.`,
     dryRunMode: "This session is a dry run: its mode does not change.",
     subagentGone: (p: { key: string }) => `There is no agent ${p.key} for this session any more.`,
     subagentUnread: (p: { key: string }) => `Daive could not read what ${p.key} works on in time.`,

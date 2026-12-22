@@ -307,6 +307,28 @@ export const RunCard = ({
 }
 
 /**
+ * What the run a tool of a plugin launched to answer the call `call` asks of me (`LaunchedBy`'s
+ * `tool`): its card, under the call that waits for it, while it asks. Nothing otherwise: the call's
+ * line says it runs.
+ */
+export const CallAsks = ({
+  session,
+  call,
+}: {
+  readonly session: string
+  /** The id of the call (`tool_use`). */
+  readonly call: string
+}) => {
+  const result = useAtomValue(sessionRunsAtom(session))
+  if (!AsyncResult.isSuccess(result)) return null
+  const asking = cardRunsOf(result.value, session, call).filter(
+    (run) => run.launchedBy._tag === "Session" && run.launchedBy.tool !== undefined && asksMe(run),
+  )
+  const [first] = asking
+  return first === undefined ? null : <RunCard runs={asking} label={first.label} />
+}
+
+/**
  * The card of Claude's launch `card` once it launched, or before (`fallback`) when nothing of it
  * runs yet. `launched`: I answered Launch; its runs are then shown as they come, and a card whose
  * runs Daive no longer keeps says so, with the action's name.

@@ -3,7 +3,6 @@ import {
   changesOf,
   Deny,
   type DraftChange,
-  effectiveBindings,
   hereOf,
   LAUNCH_TARGETS_AT_MOST,
   LAUNCH_WHY_AT_MOST,
@@ -21,13 +20,12 @@ import {
   subjectKey,
   type Text,
   type Value,
-  WORKSPACE_KIND,
 } from "@daive/sdk/contracts"
 import { Context, Effect, Layer, Option, Stream, SubscriptionRef } from "effect"
 import { Catalog, Planner } from "../../catalog/index.ts"
 import { grantOf } from "../domain/grants.ts"
 import { englishReader, LAUNCH_TEXTS, needsEnglish } from "../domain/launchTexts.ts"
-import { cardAsks, launchableFromSession } from "../domain/sessionRuns.ts"
+import { cardAsks, launchableFromSession, workspaceTargetOf } from "../domain/sessionRuns.ts"
 import { LinkedSessions } from "../ports/LinkedSessions.ts"
 import { Launcher } from "./Launcher.ts"
 import { RunStore } from "./RunStore.ts"
@@ -131,15 +129,12 @@ export class SessionLaunches extends Context.Service<
         const targets: Array<LabelledRef> = []
         for (const text of texts) targets.push(yield* targetOf(text))
         // An action on a workspace Claude named none for: the session's, when it is in one.
-        const onWorkspace = effectiveBindings(launchable.bindings).some(
-          (binding) => binding.kind === WORKSPACE_KIND,
-        )
-        if (targets.length === 0 && onWorkspace && session.workspace !== null) {
-          const ref = { kind: WORKSPACE_KIND, id: session.workspace }
+        const ref = targets.length === 0 ? workspaceTargetOf(launchable, session) : null
+        if (ref !== null) {
           const [found] = yield* catalog.lookup([ref])
           targets.push({
             ...ref,
-            label: found?._tag === "Found" ? found.snapshot.label : session.workspace,
+            label: found?._tag === "Found" ? found.snapshot.label : ref.id,
           })
         }
         const inputs = { ...(args.inputs ?? {}) }

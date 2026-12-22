@@ -25,6 +25,9 @@ export const LAUNCH_TEXTS = {
   tooMany: (max: number) => `At most ${max} targets in one launch.`,
   tooDeep: "This conversation may not launch more runs.",
   notYours: (run: string) => `No run ${run} was launched by you from this conversation.`,
+  noAction: (name: string) => `There is no action ${name} any more.`,
+  tooLong: (seconds: number) => `It had not ended after ${seconds} s: Daive stopped it.`,
+  unanswered: "The person did not answer what it asked in time: Daive stopped it.",
   mine: (run: string) => `The person launched ${run} themselves: ask them before stopping it.`,
 } as const
 

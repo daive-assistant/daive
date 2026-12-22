@@ -17,6 +17,7 @@ export type AnswersKey =
   | "pluginReleased"
   | "step"
   | "claude"
+  | "tool"
   | "meFrom"
   | "unreadable"
 
@@ -90,7 +91,12 @@ export const answersOf = (run: Pick<Run, "grant" | "parent" | "launchedBy">): An
     }
     case "Session":
       return by.by === "claude"
-        ? { key: "claude", icon: "claude", ref: { _tag: "Session", session: by.session } }
+        ? {
+            // A tool of a plugin launched it to answer Claude: no card asked me.
+            key: by.tool === undefined ? "claude" : "tool",
+            icon: "claude",
+            ref: { _tag: "Session", session: by.session },
+          }
         : { key: "meFrom", icon: "me", ref: { _tag: "Session", session: by.session } }
     case "Run":
       // A step always has its parent; kept for a record that lost it.
@@ -161,6 +167,7 @@ export const answersParamOf = (
     case "step":
       return "parent"
     case "claude":
+    case "tool":
     case "meFrom":
       return "session"
     case "me":

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { Refused, SessionsMessages, type Text } from "@daive/sdk/contracts"
 import type { RedirectRule, SessionTool } from "@daive/sdk/server"
 import { toolNameOf } from "@daive/sdk/server"
 import { Context, Effect, Layer, Schema, type Scope, type Stream, SubscriptionRef } from "effect"
@@ -137,6 +138,17 @@ export class ToolRegistry extends Context.Service<
       to?: "mine",
     ) => Effect.Effect<void, never, Scope.Scope>
     /**
+     * As `register`, for a tool the person made with the plugin `owner` (`SessionTools.registerMade`):
+     * a name that is not valid, taken, or one of `reserved` (those of the plugin's handle) is
+     * refused with why, for them. One that `writes` without `confirm` still dies.
+     */
+    readonly registerMade: (
+      owner: string,
+      // biome-ignore lint/suspicious/noExplicitAny: a registry of tools of any parameters
+      tool: SessionTool<any>,
+      reserved: ReadonlyArray<string>,
+    ) => Effect.Effect<void, Refused, Scope.Scope>
+    /**
      * Gives the sessions the Claude Code plugin folder `directory`, shipped by the Daive plugin
      * `owner`, until the scope closes.
      */
@@ -233,41 +245,73 @@ export class ToolRegistry extends Context.Service<
         symbol,
         { readonly owner: string; readonly rule: RedirectRule }
       >()
-      return ToolRegistry.of({
-        register: Effect.fn("sessions.ToolRegistry.register")(function* (owner, tool, to) {
-          const name = toolNameOf(owner, tool.name)
-          if (!TOOL_NAME.test(tool.name)) {
-            return yield* Effect.die(
-              new Error(
-                `The tool "${tool.name}" of ${owner} has no valid name: lower case, digits and underscores.`,
-              ),
-            )
-          }
-          if (tools.has(name)) {
-            return yield* Effect.die(new Error(`${owner} registers its tool "${tool.name}" twice.`))
-          }
-          // A write asks the person at every call, on its own preview: none may skip the card.
-          if (tool.writes === true && tool.confirm === undefined) {
-            return yield* Effect.die(
-              new Error(
-                `The tool "${tool.name}" of ${owner} writes outside without a confirmation: give it "confirm", with the preview of what each call writes.`,
-              ),
-            )
-          }
-          yield* Effect.acquireRelease(
+      /**
+       * Puts `tool` of `owner` in place until the scope closes, its name checked in the same step:
+       * two at once never both take it. `bad` says the failure of a name that is not one, or taken.
+       */
+      const put = <E>(
+        owner: string,
+        // biome-ignore lint/suspicious/noExplicitAny: a registry of tools of any parameters
+        tool: SessionTool<any>,
+        bad: (why: "invalid" | "taken") => Effect.Effect<never, E>,
+        options: { readonly mine?: boolean; readonly reserved?: ReadonlyArray<string> } = {},
+      ): Effect.Effect<void, E, Scope.Scope> => {
+        const name = toolNameOf(owner, tool.name)
+        // A write asks the person at every call, on its own preview: none may skip the card.
+        if (tool.writes === true && tool.confirm === undefined) {
+          return Effect.die(
+            new Error(
+              `The tool "${tool.name}" of ${owner} writes outside without a confirmation: give it "confirm", with the preview of what each call writes.`,
+            ),
+          )
+        }
+        const taken = () => options.reserved?.includes(tool.name) === true || tools.has(name)
+        return Effect.acquireRelease(
+          Effect.suspend(() => {
+            if (!TOOL_NAME.test(tool.name)) return bad("invalid")
+            if (taken()) return bad("taken")
+            tools.set(name, { owner, name, tool, ...(options.mine ? { mine: true } : {}) })
+            return changed
+          }),
+          () =>
             Effect.andThen(
-              Effect.sync(() =>
-                tools.set(name, { owner, name, tool, ...(to === "mine" ? { mine: true } : {}) }),
-              ),
+              Effect.sync(() => tools.delete(name)),
               changed,
             ),
-            () =>
-              Effect.andThen(
-                Effect.sync(() => tools.delete(name)),
-                changed,
+        )
+      }
+      return ToolRegistry.of({
+        register: Effect.fn("sessions.ToolRegistry.register")(function* (owner, tool, to) {
+          yield* put(
+            owner,
+            tool,
+            (why) =>
+              Effect.die(
+                new Error(
+                  why === "invalid"
+                    ? `The tool "${tool.name}" of ${owner} has no valid name: lower case, digits and underscores.`
+                    : `${owner} registers its tool "${tool.name}" twice.`,
+                ),
               ),
+            { mine: to === "mine" },
           )
         }),
+        registerMade: Effect.fn("sessions.ToolRegistry.registerMade")(
+          function* (owner, tool, reserved) {
+            const refused = (message: Text) => Effect.fail(new Refused({ message }))
+            yield* put(
+              owner,
+              tool,
+              (why) =>
+                refused(
+                  SessionsMessages.text(why === "invalid" ? "toolNameInvalid" : "toolNameTaken", {
+                    name: tool.name,
+                  }),
+                ),
+              { reserved },
+            )
+          },
+        ),
         registerClaudePlugin: Effect.fn("sessions.ToolRegistry.registerClaudePlugin")(
           function* (owner, directory) {
             yield* Effect.acquireRelease(

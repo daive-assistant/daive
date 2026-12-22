@@ -10,7 +10,7 @@ import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, describe, expect, it } from "vitest"
 import { RunsWebMessages } from "../messages.ts"
-import { LaunchedRuns } from "./RunCard.tsx"
+import { CallAsks, LaunchedRuns } from "./RunCard.tsx"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined
@@ -96,10 +96,22 @@ const fakeDaive = (runs: ReadonlyArray<RunSummary>) => {
   }
 }
 
-const mount = async (
+const mount = (
   fake: ReturnType<typeof fakeDaive>,
   props: { readonly launched: boolean; readonly fallback?: ReactNode },
-) => {
+) =>
+  render(
+    fake,
+    <LaunchedRuns
+      session="s1"
+      card="card-1"
+      label={literal("Ready for review")}
+      launched={props.launched}
+      fallback={props.fallback ?? <p>the draft</p>}
+    />,
+  )
+
+const render = async (fake: ReturnType<typeof fakeDaive>, shown: ReactNode) => {
   const container = document.createElement("div")
   document.body.append(container)
   const root = createRoot(container)
@@ -109,13 +121,7 @@ const mount = async (
       <RegistryProvider initialValues={[[DaiveClient.runtime.layer as never, fake.layer]]}>
         <I18nProvider language="en" registry={catalogs}>
           <HostContext.Provider value={{ launch: () => undefined, composer: {} } as never}>
-            <LaunchedRuns
-              session="s1"
-              card="card-1"
-              label={literal("Ready for review")}
-              launched={props.launched}
-              fallback={props.fallback ?? <p>the draft</p>}
-            />
+            {shown}
           </HostContext.Provider>
         </I18nProvider>
       </RegistryProvider>,
@@ -233,5 +239,54 @@ describe("the card of Claude's launch, once it launched", () => {
     await act(async () => new Promise((done) => setTimeout(done, 3_100)))
     expect(container.textContent).toContain("This run is no longer kept.")
     expect(container.textContent).toContain("Ready for review")
+  })
+})
+
+describe("what the run of a tool's call asks of me", () => {
+  const byTool = {
+    _tag: "Session",
+    session: "s1",
+    toolUse: "card-1",
+    by: "claude",
+    tool: "mcp-tools.label",
+  } as const
+  const asks: Partial<RunSummary> = {
+    launchedBy: byTool,
+    status: "waiting",
+    waitingForMe: true,
+    waits: [
+      {
+        _tag: "Confirm",
+        id: "confirm:1",
+        since: 1,
+        preview: {
+          operation: "gitlab.add_labels",
+          label: literal("Add labels"),
+          target: null,
+          text: "ready",
+          facts: [],
+        },
+        allow: null,
+        deny: null,
+      },
+    ],
+  }
+
+  it("shows under the call while it asks, and goes once answered", async () => {
+    const fake = fakeDaive([run("r1", asks)])
+    const container = await render(fake, <CallAsks session="s1" call="card-1" />)
+    const card = () => container.querySelector('[data-testid="run-card"]')
+    expect(card()?.textContent).toContain("Add labels")
+    await fake.send([run("r1", { launchedBy: byTool })])
+    expect(card()).toBeNull()
+  })
+
+  it("leaves Claude's launch card alone: its runs show in that card", async () => {
+    const { launchedBy: _, ...asking } = asks
+    const container = await render(
+      fakeDaive([run("r1", asking)]),
+      <CallAsks session="s1" call="card-1" />,
+    )
+    expect(container.querySelector('[data-testid="run-card"]')).toBeNull()
   })
 })
