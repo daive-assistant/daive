@@ -25,20 +25,30 @@ In a sandbox, workflows are kept under the sandbox's home instead: it never writ
 
 Drafts, the last try of each draft and the copy a run keeps of its workflow stay in Daive's own folder of the project, never in git.
 
+## The list
+
+**Workflows** shows each workflow as a card: its state (**Ready**, or its problems), its description, what it starts from and how many steps it has. The field above searches them, and the chips keep those that start from one kind of target, or from none (**By itself**). A card leads to its editor; its foot has **Launch**, **Edit**, **Delete** and a `…` menu (duplicate, download its file, its runs). A file that does not read as a workflow has its card too, with what is wrong and where.
+
+**Launch** on a workflow that starts from a target asks **On what**: one of my recent targets, or a reference or an address I type.
+
+A draft I did not keep yet waits above the list, with **Resume**.
+
+**New workflow** (`n`) opens an empty editor, **Write with Claude** the same with Claude beside it, and the `…` menu starts from a run I did.
+
 ## Templates
 
-**New** (`n` on the list) offers **Empty**, **From a run**, and two templates. A workflow made from a template is mine: I change it as I like.
+Under my workflows, **Start from a template** offers two of them. A workflow made from a template is mine: I change it as I like.
 
 | Template | What it does |
 |---|---|
 | Three reviewers | Three reviews of a merge request side by side: security, tests and clarity. |
 | Review, then fix until green | A review, fixes until the pipeline of the fix passes (three turns at most), then the review's comments, after my yes. |
 
-They call the agents `review-for-correctness` (a review that gives its findings rather than posting them) and `fix-findings`, and GitLab's function `post_review`: in a project that has other agents, the bench says which action is missing, and **Pick another** replaces it.
+They call the agents `review-for-correctness` (a review that gives its findings rather than posting them) and `fix-findings`, and GitLab's function `post_review`: in a project that has other agents, the editor says which action is missing, and **Pick another** replaces it.
 
 ## Where to go next
 
-- [The bench](bench.md): writing a workflow while it runs, `Then`, and the keyboard.
+- [The editor](bench.md): the canvas, trying each step for real, `Then`, Claude, and the keyboard.
 - [A run of a workflow](runs.md): the questions it asks, its budget, what happens when Daive restarts.
 - [Limits](limits.md): what the decisions behind workflows leave out.
 - [The sandbox](sandbox.md): trying it with `pnpm sandbox:team`.

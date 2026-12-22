@@ -11,4 +11,4 @@ From `examples/team`:
 - `daive happen workflow-cut` launches **Three reviewers** with its three reviews held at work. Restart the sandbox on its home: the workflow picks up on its own and asks once about the three steps cut. `daive happen reviews-finish` lets reviews held at work end.
 - GitLab's cues move the pipeline of a merge request: `pipeline-runs`, `pipeline-passes`, `pipeline-fails`, and `commits-pushed` for a new head commit. `daive happen clock` moves the clock on, for a wait.
 
-Claude docked beside the bench plays a scripted conversation that writes **Review, then ask me** in two answers.
+Claude beside the editor plays a scripted conversation that writes **Review, then ask me** in two answers.

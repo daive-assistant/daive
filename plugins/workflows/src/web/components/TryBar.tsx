@@ -47,7 +47,7 @@ export const TryBar = ({
         <div className="pointer-events-auto flex max-w-md flex-col items-center gap-3 rounded-xl border border-default bg-raised px-6 py-5 text-center shadow-lg">
           <div className="flex flex-col gap-1">
             <p className="text-heading text-primary">{t("editor.empty")}</p>
-            <p className="text-small text-secondary">{t("editor.emptyHelp")}</p>
+            <p className="text-small text-balance text-secondary">{t("editor.emptyHelp")}</p>
           </div>
           <Button variant="secondary" size="sm" icon={History} onClick={onPickRun}>
             {t("page.newFromRun")}

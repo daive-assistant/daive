@@ -1,6 +1,36 @@
-# The bench
+# The editor
 
-The bench is where a workflow is written, and it is a real run: each step runs for real before I write the next one, and the panel of a step shows the very values it got and gave. A workflow I kept and a new one open the same bench, always on a draft of their own: what I change is not the workflow until I save it.
+A workflow is written on a canvas, and tried there: each step can run for real before I write the next one, and its panel shows the very values it got and gave. Opening a workflow changes nothing. My first change, my first try or my first message to Claude makes a **draft** of it, kept on disk as I go: the workflow itself moves only when I save.
+
+## The canvas
+
+The steps go from left to right, from the **Launch** card on. A step is a card: its icon, its title, the action it calls. A block (**If**, **In parallel**, **For each**, **Repeat**) is a card with one exit per part (a case and **Otherwise**, a branch, **Each item**, **Each turn**) and the frame at its right holds the steps of its parts. Its last exit, **After**, is what comes once the whole block is over.
+
+- **Add a node** (`t`) opens the palette: my actions, the plugins' functions, and the logic. A click adds after the card picked; a node dragged goes on the line it is dropped on. The `+` of a line or of an exit adds right there.
+- A card dragged onto another line moves there, with what it holds. The drawing is computed: there is nothing to arrange.
+- `…` on a card's panel puts it in a block, moves it earlier or later; the panel also duplicates and deletes it.
+- **{ }** shows the JSON of the workflow, which I can edit and apply. What the panels have no field for (a workflow's inputs and outputs, a form in a question) is written there.
+- The badge of the bar says **Ready to launch**, or lists the problems: each leads to its card.
+
+## The panel
+
+A click on a card opens its panel. **Settings** says what the step is, what it gets (a value I type, or a reference `{ }` to what an earlier step gave) and what happens if it fails. A question has its text, what it shows, and **My answers**: with none, I read it and press **Go on**.
+
+The panel of **Launch** has the workflow's own settings: its label, its description, what it **works on**, its budget.
+
+**Try** shows what the step got and gave in the last try, each value in a few words and whole once unfolded.
+
+## Trying it
+
+The bar at the foot of the canvas runs the draft. Each step runs for real.
+
+- **Run to here** (`⌘↵`, in the **Try** tab) runs up to the step I picked; **Run all** (`⇧⌘↵`) runs every step; **Try it without writing** (`⌥⌘↵`) runs it as a dry run, where a write is held back.
+- The cards take their state as the try goes. A question it asks is answered right there, over the bar.
+- A step whose inputs and action did not change since the last try is **kept**: its card says `kept`, and it does not run again. A step I changed, or whose agent changed, says `will run`, with why. A step that failed is never kept. A kept read, question or wait gives what it gave the last time (my answer is not asked again), and a kept write is not sent again: `already sent, kept`.
+- In a try, **For each** runs one item only: a prompt is tuned on one case, not on 200. **Run the other 199** runs the rest, and says beforehand what it should cost.
+- A second try of the same draft offers to stop the first.
+
+**Save** (`⌘S`) keeps the workflow as `workflows/<name>.json`. The first time, it asks its name, and which values I typed should be asked at each launch instead. **Launch** runs the workflow as it is saved: with changes not saved, it waits for **Save**.
 
 ## Then
 
@@ -10,30 +40,23 @@ On any finished run (its page's header, or its tile), **Then** (`t`) offers what
 - **Needs one more thing**: the actions that need an input the run did not give.
 - **Or**: a question, an **If**, a **For each** over a list the run gave, a **Repeat**, a **Wait until**.
 
-`≈` is what the action cost on average over its last runs; with fewer than three runs, there is none. Choosing opens the bench: its first card is the finished run, **adopted** (nothing runs again, its folder becomes the try's), the second the action I chose, filled. When the run was a step of a workflow, **Then** opens that workflow and adds at its end.
+`≈` is what the action cost on average over its last runs; with fewer than three runs, there is none. Choosing opens the editor: its first card is the finished run, **adopted** (nothing runs again, its folder becomes the try's), the second the action I chose, filled. When the run was a step of a workflow, **Then** opens that workflow and adds at its end.
 
-## Trying it
+## Claude beside it
 
-- **Run to here** (`⌘↵`) runs up to the step I picked; **Run all** (`⇧⌘↵`) runs every step; **Try it without writing** (`⌥⌘↵`) runs it as a dry run, where a write is held back.
-- A step whose inputs and action did not change since the last try is **kept**: its card says `kept`, and it does not run again. A step I changed, or whose agent changed, says `will run`, with why. A step that failed is never kept. A kept read, question or wait gives what it gave the last time (my answer is not asked again), and a kept write is not sent again: `already sent, kept`.
-- In a try, **For each** runs one item only: a prompt is tuned on one case, not on 200. **Run the other 199** runs the rest, and says beforehand what it should cost.
-- A second try of the same draft offers to stop the first.
-
-**Save** (`⌘S`) keeps the workflow as `workflows/<name>.json`. The first time, it asks its name, what it starts from, its budget, and which values I typed should be asked at each launch instead.
-
-## Claude beside the bench
-
-**Create with Claude**, or `⌘I` on the bench, docks Claude beside it: Claude writes the draft's `workflow.json` with me, and the cards it changed flash. It can find my actions, the references a step may read, check the workflow and read what my last try gave, values written by others fenced as such. It cannot launch anything: I try each step from the bench.
+**Write with Claude** on the list, or `⌘I` in the editor, unfolds Claude beside the canvas: Claude writes the draft's `workflow.json` with me, and the cards it changed flash. It can find my actions, the references a step may read, check the workflow and read what my last try gave, values written by others fenced as such. It cannot launch anything: I try each step myself.
 
 ## The keyboard
 
 | Key | What it does |
 |---|---|
-| `n` | **New**, on the list |
-| `t` | **Then**: after the step picked, or after the run shown |
+| `n` | A new workflow, on the list |
+| `t` | Adds a step after the one picked; on a finished run, **Then** |
 | `← → ↑ ↓` | From one card to the next; `↵` enters its panel, `Esc` leaves it |
-| `⌥↑` / `⌥↓` | Moves the step earlier or later, into a block or out of it |
+| `⌥←` / `⌥→` | Moves the step earlier or later, into a block or out of it |
+| `⌘D`, `⌫` | Duplicates the step, removes it |
+| `⌘Z`, `⇧⌘Z` | Undo, redo |
 | `⌘↵` / `⇧⌘↵` / `⌥⌘↵` | **Run to here** / **Run all** / the dry run |
-| `⌫`, `⌘Z`, `⇧⌘Z` | Remove the step, undo, redo |
 | `⌘S` | Save |
-| `⌘I` | Claude's panel |
+| `⇧⌘J` | Its JSON |
+| `⌘I` | Claude beside it |
