@@ -106,7 +106,7 @@ export const ScheduleMessages = defineMessages("schedules", {
     "pane.meanwhile": "Still running",
     "pane.meanwhileValue": "A time that comes while it still runs is skipped.",
     "pane.file": "File",
-    "pane.howItStartsHelp": "Whether it waits for my go-ahead.",
+    "pane.howItStartsHelp": "Whether it waits for me before each run.",
     "pane.lastWeekHelp": "This moment, replayed on when Daive really ran.",
     "pane.lastRunsHelp": "Those it started. A run I launch myself is not among them.",
     "pane.runNow": "Run now",
@@ -114,7 +114,7 @@ export const ScheduleMessages = defineMessages("schedules", {
     "pane.volume": "Volume",
     "pane.openAction": "Open it",
     "pane.noWorkspace": "No workspace here",
-    "pane.howItStarts": "How it starts",
+    "pane.howItStarts": "My go-ahead",
     "pane.noRule": "It has no rule on this machine yet.",
     "pane.lastRuns": "History",
     "pane.noRuns": "No run yet.",
@@ -169,7 +169,7 @@ export const ScheduleMessages = defineMessages("schedules", {
     "editor.create": "Create the schedule",
     "editor.save": "Save the schedule",
     "editor.missing": (p: { readonly sections: string }) => `Still to fill in: ${p.sections}`,
-    "editor.onceHint": "One time is a launch: I confirm it, nothing is kept here.",
+    "editor.onceHint": "One time is a launch: I confirm it, no schedule is made.",
     "editor.stale": "The file changed since I opened it.",
     "editor.notFound": "Nothing to start from",
     "editor.notFoundHelp": "The schedule to copy is not here. Its file may be on another branch.",
@@ -385,7 +385,8 @@ export const ScheduleMessages = defineMessages("schedules", {
     "agenda.more": (p: { n: number }, f: Formatters) => `and ${f.number(p.n)} more`,
     "agenda.nextWeek": "Show the next week",
     "agenda.often": "Often, on one line",
-    "agenda.late": (p: { minutes: number }, f: Formatters) => `Ran ${f.number(p.minutes)} min late`,
+    "agenda.late": (p: { minutes: number }, f: Formatters) =>
+      `Ran ${f.duration(p.minutes * 60_000)} late`,
     "agenda.ranMany": (p: { n: number; failed: number }, f: Formatters) => {
       const times = f.plural(p.n, { one: "once", other: `${f.number(p.n)} times` })
       return p.failed === 0 ? times : `${times}, ${f.number(p.failed)} failed`

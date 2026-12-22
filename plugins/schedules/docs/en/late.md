@@ -10,7 +10,7 @@ Daive's clock looks at the time at least every 30 seconds, and keeps when it was
 - a time when Daive was not running ran when Daive opened, as **If missed** lets it (once, within 12 hours by default), standing for the times missed before it;
 - past that limit, or with **If missed** set to skip, it was missed.
 
-Under the sentence I am writing, under **When** in a schedule's form, and in its pane (**Last week**), it says, for « every weekday at 8 »:
+Under **When** in a schedule's form, and on its page (**Last week**), it says, for « every weekday at 8 »:
 
 > Ran 5 of 5: 3 at 08:00, 2 when Daive opened
 
@@ -18,7 +18,7 @@ then a line a day (`08:52, when Daive opened`, `Missed 08:00: Daive was not runn
 
 It says what it **would have** done on my last week, never what it will do next week. Its days are those before today; before Daive ran for a day, it says « Last week in Daive appears once Daive has run for a day. », and with fewer days known, « Only 3 days known. » and those days alone.
 
-When it shows a time missed, a line under the sentence says it: « Missed on Tue: Daive was not running until 21:10. » Daive proposes no other time: the moment stays mine.
+When it shows a time missed, a line under the next times says it: « Missed on Tue: Daive was not running until 21:10. » Daive proposes no other time: the moment stays mine.
 
 ## The agenda
 

@@ -295,17 +295,19 @@ const ScheduleView = ({
           </Section>
         </>
       )}
-      <Section title={t("pane.howItStarts")} description={t("pane.howItStartsHelp")}>
-        {rule === null ? (
-          <p className="text-body text-secondary">{t("pane.noRule")}</p>
-        ) : rule.standing === "shadow" ? (
-          <DryRunsTab owner={PLUGIN_ID} rule={entry.name} />
-        ) : (
-          <Card>
-            <AloneSwitch owner={PLUGIN_ID} rule={entry.name} />
-          </Card>
-        )}
-      </Section>
+      {document === null && rule === null ? null : (
+        <Section title={t("pane.howItStarts")} description={t("pane.howItStartsHelp")}>
+          {rule === null ? (
+            <p className="text-body text-secondary">{t("pane.noRule")}</p>
+          ) : rule.standing === "shadow" ? (
+            <DryRunsTab owner={PLUGIN_ID} rule={entry.name} />
+          ) : (
+            <Card>
+              <AloneSwitch owner={PLUGIN_ID} rule={entry.name} />
+            </Card>
+          )}
+        </Section>
+      )}
       <Section title={t("pane.lastRuns")} description={t("pane.lastRunsHelp")}>
         <History runs={runs} world={world} />
       </Section>

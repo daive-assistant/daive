@@ -1,6 +1,6 @@
 # Schedules
 
-A schedule runs an action at a time I choose: an agent, a script, or a new session with its message, every few minutes, every day, every week. **Schedules** in the menu is one page: a line to write a schedule as a sentence, the agenda of the day and the days ahead, and every schedule beside it, each one opening in place of the list (see [Write it as a sentence, read it as a day](sentence.md)).
+A schedule runs an action at a time I choose: an agent, a script, or a new session with its message, every few minutes, every day, every week. **Schedules** in the menu lists mine, each with what it runs, when it runs next and how its last run went, and shows the next seven days as an agenda. A schedule has a page of its own, and a form to write it, which a sentence or Claude can fill (see [Write a schedule, read the week](sentence.md)).
 
 Daive runs a schedule only while it is running. A time it could not keep, because Daive was off or the machine asleep, runs once when Daive is back, if it is not too late (**If missed**, 12 hours by default), or not at all. Nothing is caught up twice. What that gives on my own week, Daive shows before I count on it (see [Last week in Daive](late.md)).
 
@@ -16,13 +16,16 @@ The name of the file comes from the label when it is created and never changes: 
 
 ## One schedule
 
-Its pane says where it stands, its file (and **in git** when the project is a git repository), its moment and its next times, what it does with a time missed, what it runs and where, how often and how long it usually takes, how it starts, and its last runs.
+Its page says where it stands, its moment and its next five times, the last week it would have had, what it runs and where, how often and how long it usually takes, what it does with a time missed, its file (and **in git** when the project is a git repository), whether it waits for my go-ahead, and the runs it started.
 
-- **Edit** (`e`) opens its form in place: the label, the moment, **If missed**, the action and its inputs, the workspace. **Save** (`⌘S`) writes the file. When the file changed since I opened it (a pull, an edit by hand), the save is refused, and I choose **Load theirs** or **Keep mine**. The file goes in git with the project: no secret in it.
+- **On here** turns it on or off on this machine. Off is at once, and keeps its rule, disabled: when I turn it on again, how it started (a dry run, alone) is as it was. On shows first what it would run.
 - **Run now** (`r`) opens the launch dialog with its action, workspace and inputs. That launch is mine, not the schedule's: it is not in its history.
+- **Edit** (`e`) opens its form. **Save the schedule** (`⌘S`) writes the file. When the file changed since I opened it (a pull, an edit by hand), I choose **Load theirs** or **Keep mine**. The file goes in git with the project: no secret in it.
 - **Pause until**: tomorrow, Monday, a day I pick, or until I resume. Nothing rings before then, and what it skips meanwhile is not caught up. It resumes by itself, even if Daive was off then.
-- **Turn off here** keeps its rule, disabled: when I turn it on again, how it started (a dry run, alone) is as it was.
+- **Duplicate** starts a new schedule from this one, as a draft.
 - **Delete** deletes its file. When the file is in git, it goes for everyone at their next pull, so Daive offers to turn it off here instead.
+
+A time that comes while its last run has not ended is skipped.
 
 ## How it starts
 
@@ -36,4 +39,6 @@ A new session at most 4 times a day, and an action that opens Claude at most eve
 
 ## Let Claude propose one
 
-In any session, Claude can propose a schedule, such as "every friday at 17:00, list what I left unfinished". It does not create it: the proposal shows in the conversation as a card with the schedule as the page reads it, its next times and the week it would have had. **Create** makes the schedule, with the same bounds and the same way to start as one I write. **Open** brings the sentence to the page to change it first; a single time says **Launch at…** and opens the launch dialog instead. Claude is told only that it was shown, never when Daive runs.
+In any session, Claude can propose a schedule, such as "every friday at 17:00, list what I left unfinished". It does not create it: the proposal shows in the conversation as a card with the schedule as the page reads it, its next times and the week it would have had. **Create** makes the schedule, with the same bounds and the same way to start as one I write. **Open** fills the form with it, to change it first; a single time says **Launch at…** and opens the launch dialog instead. Claude is told only that it was shown, never when Daive runs.
+
+To write one together, **Create with Claude** opens the form of a new schedule with Claude beside it (see [With Claude](sentence.md#with-claude)).
