@@ -1,0 +1,128 @@
+# Templates
+
+A template is a view I write in React, most often with Claude: a board of merge requests, the report of a review, a table. It takes inputs, gets data, and shows where I read: in a conversation, when Claude shows it, or in an HTML file I can send. **Templates**, in the menu, lists mine and opens their editor.
+
+## The list {#list}
+
+Each card says what the template shows, where its data comes from, how many inputs it has, and where it stands on this machine:
+
+- **Compiled**: ready to show;
+- **Changed since**: its code changed after its last compilation, and that last version is the one shown;
+- **Never compiled**: a colleague's I just pulled, for example. Claude showing it for the first time compiles it;
+- **Has problems**: its folder has some, or its code does not compile. The editor says which, and where.
+
+A card's menu duplicates or deletes the template. **New template** starts from a blank view, from an example (a board of merge requests, a report, numbers at a glance), or with Claude.
+
+A new template is a **draft**, which only I see, until I save it under a name.
+
+## The folder {#folder}
+
+A template is a folder of my project, in git:
+
+```text
+templates/open-requests/
+  template.json        its title, its description, its inputs, its script
+  src/index.tsx        the view
+  src/…                what the view imports: .tsx, .ts, .css, .json
+  fixtures/sprint.json a sample
+```
+
+`template.json`:
+
+```json
+{
+  "version": 1,
+  "label": "Open merge requests",
+  "description": "The open merge requests, in columns by state.",
+  "inputs": [
+    { "name": "team", "type": "string", "label": { "literal": "Team" } }
+  ],
+  "data": { "script": "list-requests", "inputs": { "group": "team" } }
+}
+```
+
+The name is the folder's: lower case, digits and `-`. It does not change afterwards. An input is a text, a number, a boolean, a choice, or a list of these. Links in the folder are not followed. A template has 64 files at most, of 512 KB each.
+
+## The view {#view}
+
+`src/index.tsx` exports by default a component that gets `inputs` and `data`:
+
+```tsx
+import { Badge, List, Page, Row, type TemplateProps } from "@daive/templates"
+
+interface Request {
+  title: string
+  state: string
+}
+
+export default function OpenRequests({
+  inputs,
+  data,
+}: TemplateProps<{ team: string }, { requests?: Request[] }>) {
+  return (
+    <Page title={inputs.team}>
+      <List>
+        {(data.requests ?? []).map((one) => (
+          <Row key={one.title} title={one.title} aside={<Badge>{one.state}</Badge>} />
+        ))}
+      </List>
+    </Page>
+  )
+}
+```
+
+A template imports its own files, `react` and `@daive/templates`, nothing else. `@daive/templates` holds ready parts that look like Daive, in light and in dark:
+
+| For | Parts |
+| --- | --- |
+| The page | `Page`, `Section`, `Card`, `Grid`, `Note`, `Empty` |
+| Numbers | `Stat`, `Progress`, `Bars`, `formatNumber`, `formatDate` |
+| Many things | `List` and `Row`, `Table`, `Board` and `Column` |
+| The rest | `Badge`, `Button`, `Tabs` |
+
+Tailwind's classes work too, with Daive's colors by name: `text-secondary`, `bg-raised`, `border-default`. The editor completes all of these.
+
+## The data {#data}
+
+- **From one of my scripts.** `data.script` names it, and its declared outputs are the `data` of the view, by name. It runs each time Claude shows the template, as any run: it is in **Runs**, and it asks me what it would ask otherwise. Each input of the script takes the template's of the same name, or the one that `data.inputs` says.
+- **From Claude**, when the template names no script: Claude passes the data as it shows the view.
+- **From a sample**, in the editor: `fixtures/<name>.json` holds `inputs` and `data`, and shows the view without running anything.
+
+## The editor {#editor}
+
+The files and the **Settings** are on the left, the preview on the right. What I type is written a moment after, in the template's folder, and the preview follows. While the code has a problem, the preview keeps the last version that compiled, and the problems are listed under the code: a click goes to the line.
+
+The preview shows a sample, or the inputs I type. **Run the script** runs it with these inputs and shows what it gives. **Keep as a sample** writes what the preview shows in `fixtures/`.
+
+**Compile** (`⌘S`) makes the current code the version that conversations show. For a draft, **Save the template** asks for its name, writes it in the project and compiles it.
+
+**Export as HTML** downloads what the preview shows, data included, as one file. It opens in any browser, without Daive nor a network. It holds the data in clear: I read it before I send it.
+
+When a file changes on disk while I type in it, my text stays and the editor asks which one to keep.
+
+### With Claude {#author}
+
+**Create with Claude** asks what the template should show, then opens a draft with Claude beside it. The panel is there in every editor, folded on the right. Claude writes the files of that folder, checks that they compile, and I see the preview follow.
+
+## In a conversation {#conversation}
+
+Every session has two tools, which only read:
+
+- `templates_list`: my templates, with their inputs and where their data comes from;
+- `templates_render`: shows one, with the inputs Claude gives.
+
+I ask in my own words ("show me the open merge requests of the payments team"), and the view opens in the conversation. It keeps the data and the code of that moment, for 90 days, and says so when the template has changed since. Claude does not see the view, nor what the script gave for it.
+
+## What a template can do {#limits}
+
+A template's code may come from a colleague or from Claude. It never runs in Daive's page, nor on my machine outside of the browser:
+
+- compiling reads the code as text and never runs it. No configuration file of the folder is read;
+- the view runs in a frame apart: it cannot read Daive's page nor act in it, load anything from the network, open a window or leave its frame. Links in a view do nothing. A picture or a font must be in the code, as `data:`;
+- the frame and the page exchange messages only: what to show one way, the height and the errors the other way.
+
+What it does not do:
+
+- a view only reads. A button of a view can sort or unfold, not launch or write;
+- what is shown does not refresh by itself: I ask for it again;
+- a view that computes without end can freeze its frame, and sometimes the tab. I close it, and correct the code in the project's folder.
