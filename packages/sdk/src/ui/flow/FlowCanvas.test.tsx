@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { Circle, Repeat } from "lucide-react"
+import { act } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { cleanup, render } from "../internal/testRender.tsx"
 import { FlowCanvas, type FlowCanvasProps, linesOf } from "./FlowCanvas.tsx"
@@ -73,6 +74,65 @@ describe("FlowCanvas", () => {
     expect(card?.getAttribute("aria-label")).toBe("B, Kept")
     const plain = container.querySelector('.react-flow__node[data-id="a"]')
     expect(plain?.getAttribute("aria-label")).toBe("A")
+  })
+})
+
+describe("the foot of the canvas", () => {
+  it("is beside the zoom buttons, after the palette", async () => {
+    const container = await canvas({ foot: <button type="button">Try it</button> })
+    const zoom = container.querySelector('[aria-label="Zoom in"]')
+    const line = zoom?.parentElement?.parentElement
+    expect(line?.textContent).toContain("Try it")
+    expect((line as HTMLElement).style.left).toBe("12px")
+  })
+})
+
+describe("the palette of a narrow canvas", () => {
+  const palette = [
+    {
+      type: "one",
+      label: "One",
+      description: "",
+      group: "Cards",
+      icon: Circle,
+      tint: "zinc" as const,
+    },
+  ]
+  const wide = (width: number) =>
+    vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, width, 600))
+  const button = (container: HTMLElement, label: string) =>
+    [...container.querySelectorAll("button")].find((one) =>
+      `${one.getAttribute("aria-label")} ${one.textContent}`.includes(label),
+    )
+  const line = (container: HTMLElement) =>
+    container.querySelector('[aria-label="Zoom in"]')?.parentElement?.parentElement as HTMLElement
+
+  it("opens over the foot, and leaves once I picked in it", async () => {
+    const size = wide(300)
+    const added: Array<string> = []
+    const container = await canvas({ palette, onAdd: (type) => added.push(type) })
+    expect(container.querySelector("aside")).toBeNull()
+    await act(async () => button(container, "Add a node")?.click())
+    expect(container.querySelector("aside")).not.toBeNull()
+    expect(line(container).hidden).toBe(true)
+    await act(async () => button(container, "One")?.click())
+    expect(added).toEqual(["one"])
+    expect(container.querySelector("aside")).toBeNull()
+    expect(line(container).hidden).toBe(false)
+    size.mockRestore()
+  })
+
+  it("stays beside the foot when there is room for both", async () => {
+    const size = wide(900)
+    const container = await canvas({ palette, onAdd: () => {} })
+    await act(async () => button(container, "Add a node")?.click())
+    await act(async () => button(container, "One")?.click())
+    expect(container.querySelector("aside")).not.toBeNull()
+    expect(line(container).hidden).toBe(false)
+    expect(Number.parseInt(line(container).style.left, 10)).toBeGreaterThan(200)
+    size.mockRestore()
   })
 })
 
