@@ -34,6 +34,7 @@ export const LinearMessages = defineMessages("linear", {
     "stateType.started": "Started",
     "stateType.completed": "Done",
     "stateType.canceled": "Canceled",
+    "stateType.duplicate": "Duplicate",
     "state.cut":
       "The copy stopped at 5,000 issues. Name fewer teams in the settings to copy them all.",
 

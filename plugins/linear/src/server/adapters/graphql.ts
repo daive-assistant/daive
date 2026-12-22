@@ -131,6 +131,12 @@ export const makeGraphQL = (
             code: null,
           })
         return yield* Schema.decodeUnknownEffect(schema)(answer.value.data).pipe(
+          // Which read it was, for the log: never what Linear answered.
+          Effect.tapError(() =>
+            Effect.logWarning("An answer of Linear does not read").pipe(
+              Effect.annotateLogs({ operation: request.operation }),
+            ),
+          ),
           Effect.mapError(
             () => new RemoteError({ reason: "unexpected", status: response.status, code: null }),
           ),

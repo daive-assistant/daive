@@ -9,6 +9,7 @@ import {
   CircleDashed,
   CircleDot,
   CircleX,
+  Copy,
   GitPullRequest,
   Hourglass,
   Inbox,
@@ -34,6 +35,7 @@ export const STATE_LOOKS: Readonly<
   started: { icon: CircleDot, tone: "working" },
   completed: { icon: CircleCheck, tone: "success" },
   canceled: { icon: CircleX, tone: "neutral" },
+  duplicate: { icon: Copy, tone: "neutral" },
 }
 
 /** How each stage looks where the core draws it (a recommendation's chips, a workspace's list). */

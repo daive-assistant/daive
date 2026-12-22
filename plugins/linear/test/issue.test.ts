@@ -107,7 +107,7 @@ describe("the page of an issue", () => {
       const values = yield* plugin.ListTeamValues({ team: "ENG" })
       assert.deepStrictEqual(
         values.states.map((one) => one.name),
-        ["Triage", "Backlog", "Todo", "In Progress", "In Review", "Done", "Canceled"],
+        ["Triage", "Backlog", "Todo", "In Progress", "In Review", "Done", "Canceled", "Duplicate"],
       )
       assert.include(
         values.members.map((one) => one.handle),

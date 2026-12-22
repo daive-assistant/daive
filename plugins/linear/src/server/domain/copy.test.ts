@@ -110,7 +110,7 @@ describe("the copy's filter", () => {
         { or: [{ team: { id: { in: ["team-eng"] } } }, { assignee: { isMe: { eq: true } } }] },
         {
           or: [
-            { state: { type: { nin: ["completed", "canceled"] } } },
+            { state: { type: { nin: ["completed", "canceled", "duplicate"] } } },
             { completedAt: { gt: new Date(NOW - CLOSED_FOR_MS).toISOString() } },
             { canceledAt: { gt: new Date(NOW - CLOSED_FOR_MS).toISOString() } },
           ],

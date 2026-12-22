@@ -1,5 +1,5 @@
-import { Schema } from "effect"
-import { STATE_TYPES } from "../../shared/model.ts"
+import { Schema, SchemaGetter } from "effect"
+import { STATE_TYPES, type StateType } from "../../shared/model.ts"
 
 /**
  * The queries the plugin sends Linear, by name, and the shapes of their answers. Each stays under
@@ -162,7 +162,18 @@ export const ViewerAnswer = Schema.Struct({
   organization: Schema.Struct({ id: Schema.String, name: Schema.String, urlKey: Schema.String }),
 })
 
-const StateType = Schema.Literals(STATE_TYPES)
+/**
+ * A state's type. Linear's API says a text, not an enum: a type this plugin does not know reads as
+ * `backlog`, open and not started, so that one state never keeps every issue from being read.
+ */
+const AnyStateType = Schema.String.pipe(
+  Schema.decodeTo(Schema.Literals(STATE_TYPES), {
+    decode: SchemaGetter.transform(
+      (raw: string): StateType => STATE_TYPES.find((one) => one === raw) ?? "backlog",
+    ),
+    encode: SchemaGetter.transform((type: StateType): string => type),
+  }),
+)
 
 export const TeamNode = Schema.Struct({
   id: Schema.String,
@@ -172,7 +183,7 @@ export const TeamNode = Schema.Struct({
     Schema.Struct({
       id: Schema.String,
       name: Schema.String,
-      type: StateType,
+      type: AnyStateType,
       position: Schema.Number,
     }),
   ),
@@ -239,7 +250,7 @@ export const IssueNode = Schema.Struct({
   completedAt: Schema.NullOr(Schema.String),
   canceledAt: Schema.NullOr(Schema.String),
   archivedAt: Schema.NullOr(Schema.String),
-  state: Schema.Struct({ id: Schema.String, name: Schema.String, type: StateType }),
+  state: Schema.Struct({ id: Schema.String, name: Schema.String, type: AnyStateType }),
   team: Schema.Struct({ id: Schema.String, key: Schema.String }),
   assignee: Schema.NullOr(UserNode),
   labels: Nodes(Schema.Struct({ id: Schema.String, name: Schema.String })),
@@ -253,7 +264,7 @@ export const IssueNode = Schema.Struct({
       issue: Schema.Struct({
         id: Schema.String,
         identifier: Schema.String,
-        state: Schema.Struct({ type: StateType }),
+        state: Schema.Struct({ type: AnyStateType }),
       }),
     }),
   ),
@@ -270,7 +281,7 @@ export const ChangeNode = Schema.Struct({
   archivedAt: Schema.NullOr(Schema.String),
   team: Schema.Struct({ id: Schema.String }),
   assignee: Schema.NullOr(Schema.Struct({ id: Schema.String })),
-  state: Schema.Struct({ type: StateType }),
+  state: Schema.Struct({ type: AnyStateType }),
 })
 export type ChangeNode = typeof ChangeNode.Type
 
@@ -303,7 +314,8 @@ export const CommentNode = Schema.Struct({
   createdAt: Schema.String,
   url: Schema.String,
   user: Named,
-  botActor: Named,
+  // An integration may have no name.
+  botActor: Schema.NullOr(Schema.Struct({ name: Schema.NullOr(Schema.String) })),
   externalUser: Named,
 })
 export type CommentNode = typeof CommentNode.Type
@@ -317,7 +329,7 @@ export const CommentsAnswer = Schema.Struct({
         id: Schema.String,
         identifier: Schema.String,
         title: Schema.String,
-        state: Schema.Struct({ name: Schema.String, type: StateType }),
+        state: Schema.Struct({ name: Schema.String, type: AnyStateType }),
       }),
     ),
   }),

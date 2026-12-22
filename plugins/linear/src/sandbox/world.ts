@@ -151,6 +151,8 @@ const STATES = [
   ["review", "In Review", "started"],
   ["done", "Done", "completed"],
   ["canceled", "Canceled", "canceled"],
+  // Every team of Linear has one.
+  ["duplicate", "Duplicate", "duplicate"],
 ] as const
 
 type StateSlug = (typeof STATES)[number][0]
