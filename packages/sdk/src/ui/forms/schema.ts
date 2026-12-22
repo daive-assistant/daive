@@ -66,6 +66,12 @@ export type FieldDescriptor =
       }>
       readonly many: boolean
     })
+  /** An object: its own fields, drawn under its label. Its issues are at `<name>.<field>`. */
+  | (FieldBase & { readonly kind: "object"; readonly fields: ReadonlyArray<FieldDescriptor> })
+  /** A list of what `item` describes, a control each. Its issues are at `<name>.<index>`. */
+  | (FieldBase & { readonly kind: "array"; readonly item: FieldDescriptor })
+  /** A value only its JSON says. While the text is not JSON, the value is that text. */
+  | (FieldBase & { readonly kind: "json" })
 
 /** The control a descriptor is drawn with. */
 export type ControlKind =
@@ -79,6 +85,9 @@ export type ControlKind =
   | "secret"
   | "checklist"
   | "radio"
+  | "fields"
+  | "items"
+  | "json"
 
 export const controlOf = (field: FieldDescriptor): ControlKind => {
   switch (field.kind) {
@@ -103,8 +112,75 @@ export const controlOf = (field: FieldDescriptor): ControlKind => {
       return "secret"
     case "pick":
       return field.many ? "checklist" : "radio"
+    case "object":
+      return "fields"
+    case "array":
+      return "items"
+    case "json":
+      return "json"
   }
 }
+
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
+/**
+ * What a field nothing was given yet holds: a switch is off, a list is empty, an object has what
+ * the fields it needs start with. `null` where only the person can say.
+ */
+export const emptyValueOf = (field: FieldDescriptor): unknown => {
+  switch (field.kind) {
+    case "toggle":
+      return false
+    case "array":
+    case "list":
+      return []
+    case "object":
+      return Object.fromEntries(
+        field.fields.flatMap((one) => {
+          const start = one.required ? emptyValueOf(one) : null
+          return start === null ? [] : [[one.name, start] as const]
+        }),
+      )
+    default:
+      return null
+  }
+}
+
+/** Whether a field left as it is gives nothing. */
+const isEmpty = (value: unknown): boolean =>
+  value === undefined || value === null || value === "" || (Array.isArray(value) && !value.length)
+
+/**
+ * The object `current` with its field `name` made `value`. A field left empty goes from it, one it
+ * needs that nobody touched starts as `emptyValueOf` says, and an object with nothing given in it
+ * is no value at all (`null`), unless it is needed and needs nothing. Fields it holds beside those
+ * described stay.
+ */
+export const withEntry = (
+  field: Extract<FieldDescriptor, { readonly kind: "object" }>,
+  current: unknown,
+  name: string,
+  value: unknown,
+): Readonly<Record<string, unknown>> | null => {
+  const { [name]: _before, ...others } = isObject(current) ? current : {}
+  const start = emptyValueOf(field) as Readonly<Record<string, unknown>>
+  const next = { ...start, ...others, ...(isEmpty(value) ? {} : { [name]: value }) }
+  const untouched = isEmpty(value) && JSON.stringify(next) === JSON.stringify(start)
+  const needsNothing = field.required && !field.fields.some((one) => one.required)
+  return untouched && !needsNothing ? null : next
+}
+
+/** The issues of what is in the field `name`, by their place in it. */
+export const issuesUnder = <T>(
+  issues: Readonly<Record<string, T>>,
+  name: string,
+): Readonly<Record<string, T>> =>
+  Object.fromEntries(
+    Object.entries(issues).flatMap(([at, issue]) =>
+      at.startsWith(`${name}.`) ? [[at.slice(name.length + 1), issue] as const] : [],
+    ),
+  )
 
 /** A group of fields as drawn: its plain fields, then its advanced ones folded. */
 export interface FieldGroup {
@@ -159,6 +235,12 @@ export const shownValue = (field: FieldDescriptor, raw: unknown): unknown => {
         : typeof raw === "string"
           ? raw
           : ""
+    case "fields":
+      return isObject(raw) ? raw : {}
+    case "items":
+      return Array.isArray(raw) ? raw : []
+    case "json":
+      return raw ?? null
     case "chips":
     case "checklist":
       return Array.isArray(raw) ? raw.filter((item) => typeof item === "string") : []

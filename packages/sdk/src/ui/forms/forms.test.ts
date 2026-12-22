@@ -2,7 +2,16 @@ import { describe, expect, it } from "vitest"
 import { checkTone } from "./connection.ts"
 import { addItems, itemsOf } from "./listItems.ts"
 import { browseTarget, crumbsOf, filterEntries, parentOf } from "./path.ts"
-import { controlOf, type FieldDescriptor, groupFields, numberOf, shownValue } from "./schema.ts"
+import {
+  controlOf,
+  emptyValueOf,
+  type FieldDescriptor,
+  groupFields,
+  issuesUnder,
+  numberOf,
+  shownValue,
+  withEntry,
+} from "./schema.ts"
 
 const text = (name: string, extra: Partial<FieldDescriptor> = {}): FieldDescriptor =>
   ({ kind: "text", name, label: name, required: false, ...extra }) as FieldDescriptor
@@ -107,5 +116,45 @@ describe("checkTone", () => {
     expect(checkTone({ ok: false, facts: [] })).toBe("danger")
     expect(checkTone({ ok: true, facts: [{ tone: "ok" }, { tone: "warn" }] })).toBe("waiting")
     expect(checkTone({ ok: true, facts: [{ tone: "ok" }, { tone: "neutral" }] })).toBe("success")
+  })
+})
+
+describe("an object's fields", () => {
+  const person = {
+    kind: "object",
+    name: "person",
+    label: "Person",
+    required: false,
+    fields: [
+      text("name", { required: true }),
+      { kind: "toggle", name: "away", label: "Away", required: true },
+      { kind: "array", name: "tags", label: "Tags", required: false, item: text("tag") },
+    ],
+  } as const
+
+  it("holds what the fields it needs start with", () => {
+    expect(emptyValueOf(person)).toEqual({ away: false })
+    expect(emptyValueOf(text("x"))).toBeNull()
+  })
+
+  it("takes a value, drops an empty one, and is nothing once nothing is in it", () => {
+    const named = withEntry(person, undefined, "name", "Ada")
+    expect(named).toEqual({ away: false, name: "Ada" })
+    expect(withEntry(person, { ...named, more: 1 }, "tags", [])).toEqual({
+      away: false,
+      name: "Ada",
+      more: 1,
+    })
+    expect(withEntry(person, named, "name", "")).toBeNull()
+    expect(withEntry({ ...person, required: true }, named, "name", "")).toBeNull()
+  })
+
+  it("stays an object when it is needed and needs nothing", () => {
+    const options = { ...person, required: true, fields: [text("note")] }
+    expect(withEntry(options, { note: "x" }, "note", "")).toEqual({})
+  })
+
+  it("gives each part its own issues", () => {
+    expect(issuesUnder({ "a.0.b": 1, "a.c": 2, a: 3, ab: 4 }, "a")).toEqual({ "0.b": 1, c: 2 })
   })
 })
