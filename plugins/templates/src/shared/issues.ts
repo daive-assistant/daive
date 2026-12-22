@@ -1,0 +1,137 @@
+import type { MyScript } from "@daive/plugin-scripts/shared"
+import { checkValue, type InputSpec, type Issue, isRequired, issueOf } from "@daive/sdk/contracts"
+import { Schema } from "effect"
+import { TemplatesMessages } from "../messages.ts"
+import { isTemplateInput, TemplateFile, type Values } from "./template.ts"
+
+const decodeFile = Schema.decodeUnknownResult(Schema.fromJsonString(TemplateFile))
+
+/** `template.json` read from its text; `null` with why when it does not read. */
+export const readTemplateFile = (
+  text: string | null,
+): { readonly file: TemplateFile | null; readonly issues: ReadonlyArray<Issue> } => {
+  if (text === null) {
+    return { file: null, issues: [issueOf(TemplatesMessages.text("issue.noFile"))] }
+  }
+  const read = decodeFile(text)
+  if (read._tag === "Failure") {
+    const reason = read.failure.message.split("\n").slice(0, 3).join(" ").slice(0, 300)
+    return { file: null, issues: [issueOf(TemplatesMessages.text("issue.unreadable", { reason }))] }
+  }
+  return { file: read.success, issues: templateIssues(read.success) }
+}
+
+/** What is wrong with a template as written, whatever the machine. */
+export const templateIssues = (file: TemplateFile): ReadonlyArray<Issue> => {
+  const issues: Array<Issue> = []
+  if (file.label.trim() === "") {
+    issues.push(issueOf(TemplatesMessages.text("issue.labelEmpty"), "label"))
+  }
+  const seen = new Set<string>()
+  file.inputs.forEach((input, index) => {
+    const at = `inputs.${index}`
+    if (seen.has(input.name)) {
+      issues.push(
+        issueOf(TemplatesMessages.text("issue.inputTwice", { name: input.name }), `${at}.name`),
+      )
+    }
+    seen.add(input.name)
+    if (!isTemplateInput(input.type)) {
+      issues.push(
+        issueOf(TemplatesMessages.text("issue.inputType", { name: input.name }), `${at}.type`),
+      )
+    } else if (input.default !== undefined) {
+      const found = checkValue(input.type, input.default)
+      if (found !== null) issues.push({ ...found, at: `${at}.default` })
+    }
+  })
+  for (const [name, from] of Object.entries(file.data?.inputs ?? {})) {
+    if (!seen.has(from)) {
+      issues.push(
+        issueOf(TemplatesMessages.text("issue.mappingUnknown", { from }), `data.inputs.${name}`),
+      )
+    }
+  }
+  return issues
+}
+
+/** What the script `script` is given of a template's inputs: its input, by the template's. */
+export const mappingOf = (
+  file: Pick<TemplateFile, "inputs" | "data">,
+  script: Pick<MyScript, "inputs">,
+): Readonly<Record<string, string>> =>
+  file.data?.inputs ??
+  Object.fromEntries(
+    script.inputs
+      .filter((one) => file.inputs.some((input) => input.name === one.name))
+      .map((one) => [one.name, one.name]),
+  )
+
+/** What is wrong with a template's data given my scripts of now; none without a script. */
+export const dataIssues = (
+  file: TemplateFile,
+  scripts: ReadonlyArray<Pick<MyScript, "name" | "inputs" | "issues">>,
+): ReadonlyArray<Issue> => {
+  if (file.data === undefined) return []
+  const { script: name } = file.data
+  const script = scripts.find((one) => one.name === name)
+  if (script === undefined) {
+    return [issueOf(TemplatesMessages.text("issue.scriptUnknown", { name }), "data.script")]
+  }
+  const issues: Array<Issue> = []
+  if (script.issues.length > 0) {
+    issues.push(issueOf(TemplatesMessages.text("issue.scriptIssues", { name }), "data.script"))
+  }
+  const mapping = mappingOf(file, script)
+  for (const input of Object.keys(mapping)) {
+    if (!script.inputs.some((one) => one.name === input)) {
+      issues.push(
+        issueOf(
+          TemplatesMessages.text("issue.scriptInputUnknown", { name, input }),
+          `data.inputs.${input}`,
+        ),
+      )
+    }
+  }
+  for (const input of script.inputs) {
+    if (isRequired(input) && input.default === undefined && mapping[input.name] === undefined) {
+      issues.push(
+        issueOf(
+          TemplatesMessages.text("issue.scriptInputMissing", { name, input: input.name }),
+          "data.inputs",
+        ),
+      )
+    }
+  }
+  return issues
+}
+
+/** `given` as the inputs `specs`: the defaults filled in, each checked, the others left out. */
+export const inputsOf = (
+  specs: ReadonlyArray<InputSpec>,
+  given: Values,
+): { readonly inputs: Values; readonly issues: ReadonlyArray<Issue> } => {
+  const issues: Array<Issue> = []
+  const inputs: Record<string, Values[string]> = {}
+  for (const spec of specs) {
+    const held = given[spec.name] ?? null
+    const value = held === null || held === "" ? (spec.default ?? null) : held
+    if (value === null) {
+      if (isRequired(spec)) {
+        issues.push(
+          issueOf(TemplatesMessages.text("issue.inputMissing", { name: spec.name }), spec.name),
+        )
+      }
+      continue
+    }
+    const found = checkValue(spec.type, value)
+    if (found === null) inputs[spec.name] = value
+    else {
+      issues.push({
+        ...found,
+        at: found.at === undefined ? spec.name : `${spec.name}.${found.at}`,
+      })
+    }
+  }
+  return { inputs, issues }
+}

@@ -1,0 +1,155 @@
+import { MyScript } from "@daive/plugin-scripts/shared"
+import { DraftFile, DraftSummary, Issue, Refused } from "@daive/sdk/contracts"
+import { Schema } from "effect"
+import { Rpc, RpcGroup } from "effect/rpc"
+import { TemplateInfo, TemplateName, Values } from "./template.ts"
+
+/** What the editor shows: a draft, or a template of mine. */
+export const Subject = Schema.Union([
+  Schema.Struct({ draft: Schema.String }),
+  Schema.Struct({ template: TemplateName }),
+])
+export type Subject = typeof Subject.Type
+
+/** A template compiled, as a frame holds it (`frame.ts`). */
+export const Code = Schema.Struct({
+  js: Schema.String,
+  css: Schema.String,
+  jsHash: Schema.String,
+  cssHash: Schema.String,
+})
+
+/** Something wrong in the code, where it is when that is known (1-based). */
+export const Problem = Schema.Struct({
+  file: Schema.NullOr(Schema.String),
+  line: Schema.NullOr(Schema.Number),
+  column: Schema.NullOr(Schema.Number),
+  /** The compiler's own words, in English. */
+  message: Schema.String,
+})
+export type Problem = typeof Problem.Type
+
+/** What compiling gives: `digest` is that of the code it was made from. */
+export const Compilation = Schema.TaggedUnion({
+  Compiled: { digest: Schema.String, code: Code },
+  Failed: { digest: Schema.String, problems: Schema.Array(Problem) },
+})
+export type Compilation = typeof Compilation.Type
+
+/** The folder of a draft or of a template, as the editor follows it. */
+export const SourceState = Schema.TaggedUnion({
+  Source: {
+    /** Every file Daive reads of it, by path. */
+    files: Schema.Array(DraftFile),
+    issues: Schema.Array(Issue),
+    /** The digest of its code (`src/`): what a compilation is of. */
+    digest: Schema.String,
+    /** The digest of all of `files`: what the first save names. */
+    whole: Schema.String,
+    /** The last compilation others show; `null` without one, and for a draft. */
+    compiled: Schema.NullOr(Schema.Struct({ digest: Schema.String, at: Schema.Number })),
+  },
+  Gone: { savedAs: Schema.NullOr(Schema.String) },
+})
+export type SourceState = typeof SourceState.Type
+export type Source = Extract<SourceState, { _tag: "Source" }>
+
+/** A view Claude showed in a conversation: what it was given then, and the code it showed with. */
+export const Render = Schema.Struct({
+  template: TemplateName,
+  title: Schema.String,
+  inputs: Values,
+  data: Values,
+  /** The run its data comes from. */
+  run: Schema.NullOr(Schema.String),
+  /** When its code was compiled. */
+  compiledAt: Schema.Number,
+  /** How its code stands to the template's of now. */
+  now: Schema.Literals(["same", "changed", "gone"]),
+  code: Code,
+})
+export type Render = typeof Render.Type
+
+/** The calls of the templates' pages and of the card of a conversation. */
+export class TemplatesRpcs extends RpcGroup.make(
+  /** My templates, at once, then on every change of a folder or of a compilation. */
+  Rpc.make("WatchTemplates", { success: Schema.Array(TemplateInfo), stream: true }),
+  /** My scripts, for what a template reads. */
+  Rpc.make("WatchDataScripts", { success: Schema.Array(MyScript), stream: true }),
+  Rpc.make("WatchDrafts", { success: Schema.Array(DraftSummary), stream: true }),
+  /** Makes the draft `id` with `files`, or a copy of the template `from`. */
+  Rpc.make("CreateDraft", {
+    payload: {
+      id: Schema.String,
+      files: Schema.Array(DraftFile),
+      from: Schema.NullOr(TemplateName),
+      origin: Schema.NullOr(Schema.String),
+    },
+    success: Schema.Struct({ id: Schema.String }),
+    error: Refused,
+  }),
+  Rpc.make("DiscardDraft", { payload: { id: Schema.String }, error: Refused }),
+  /** The folder the editor shows, at once and on every change; `Gone` last. */
+  Rpc.make("WatchSource", {
+    payload: { subject: Subject },
+    success: SourceState,
+    error: Refused,
+    stream: true,
+  }),
+  /**
+   * Writes the file `path`, or deletes it (`content: null`). `base`: the digest of the file as the
+   * editor read it, refused when it says something else now; `null` writes over it. Gives its new
+   * digest.
+   */
+  Rpc.make("WriteFile", {
+    payload: {
+      subject: Subject,
+      path: Schema.String,
+      content: Schema.NullOr(Schema.String),
+      base: Schema.NullOr(Schema.String),
+    },
+    success: Schema.String,
+    error: Refused,
+  }),
+  /** The first save of a draft, as the editor showed it (`whole`): compiled if it can be. */
+  Rpc.make("SaveDraft", {
+    payload: { id: Schema.String, name: Schema.String, whole: Schema.String },
+    success: Schema.Struct({ name: TemplateName }),
+    error: Refused,
+  }),
+  Rpc.make("DeleteTemplate", { payload: { name: TemplateName }, error: Refused }),
+  /** The code as it is now, compiled for the preview: nobody else shows it. */
+  Rpc.make("ListPreview", {
+    payload: { subject: Subject, digest: Schema.String },
+    success: Compilation,
+    error: Refused,
+  }),
+  /** Compiles the template: from now on this is what is shown wherever it is. */
+  Rpc.make("CompileTemplate", {
+    payload: { name: TemplateName },
+    success: Compilation,
+    error: Refused,
+  }),
+  /** What the card of a call of `render` shows. */
+  Rpc.make("ListRender", {
+    payload: { id: Schema.String },
+    success: Render,
+    error: Refused,
+  }),
+  /** The author docked beside the editor, or the one held already. */
+  Rpc.make("OpenAuthor", {
+    payload: {
+      subject: Subject,
+      title: Schema.optionalKey(Schema.String),
+      fresh: Schema.optionalKey(Schema.Boolean),
+    },
+    success: Schema.Struct({ session: Schema.String }),
+    error: Refused,
+  }),
+  /** "Create with Claude": the draft `id`, its author opened, my words sent to it. */
+  Rpc.make("CreateWithClaude", {
+    payload: { id: Schema.String, words: Schema.String },
+    success: Schema.Struct({ id: Schema.String, session: Schema.String }),
+    error: Refused,
+  }),
+) {}
