@@ -32,6 +32,26 @@ import type { Sentence } from "../../shared/sentence.ts"
 export const SECTIONS = ["identity", "when", "what", "where", "starts"] as const
 export type SectionId = (typeof SECTIONS)[number]
 
+/** The steps the form shows them in, one at a time, in their order; `review` sums up. */
+export const STEPS = {
+  when: ["identity", "when"],
+  what: ["what", "where"],
+  starts: ["starts"],
+  review: [],
+} as const satisfies Record<string, ReadonlyArray<SectionId>>
+export type StepId = keyof typeof STEPS
+
+export const STEP_IDS = [
+  "when",
+  "what",
+  "starts",
+  "review",
+] as const satisfies ReadonlyArray<StepId>
+
+/** The step `section` is in. */
+export const stepOf = (section: SectionId): StepId =>
+  STEP_IDS.find((step) => STEPS[step].some((one) => one === section)) ?? "when"
+
 /** What the editor holds: the document as I type it, the one it started from, its file's digest. */
 export interface EditorDraft {
   readonly document: ScheduleDocument

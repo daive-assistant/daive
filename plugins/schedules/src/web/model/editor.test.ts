@@ -16,7 +16,11 @@ import {
   isDirty,
   isFilled,
   isOnce,
+  SECTIONS,
+  STEP_IDS,
+  STEPS,
   sectionOf,
+  stepOf,
   withAction,
   withLate,
   withSentence,
@@ -42,6 +46,12 @@ const sections = (document: ScheduleDocument) =>
   editorIssues(document, null, "UTC", NOW).map(sectionOf)
 
 describe("the editor of a schedule", () => {
+  it("shows every section in one step, and only one", () => {
+    const shown = STEP_IDS.flatMap((step): ReadonlyArray<string> => STEPS[step])
+    expect(shown.toSorted()).toEqual([...SECTIONS].toSorted())
+    for (const section of SECTIONS) expect(STEPS[stepOf(section)]).toContain(section)
+  })
+
   it("starts with nothing to run, in my only workspace", () => {
     expect(emptyDocument([api]).workspace?.name).toBe("api")
     expect(emptyDocument([api, web]).workspace).toBeUndefined()
