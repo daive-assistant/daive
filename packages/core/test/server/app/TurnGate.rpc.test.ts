@@ -16,7 +16,7 @@ import { conversation as scripted, step } from "@daive/sdk/sandbox"
 import type { ActionKind } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
-import { Clock, Effect, FileSystem, Layer, Option, Stream } from "effect"
+import { Effect, FileSystem, Layer, Option, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { PauseTiming } from "../../../src/server/sessions/index.ts"
 import {
@@ -27,7 +27,7 @@ import {
   Scripted,
   TestApp,
 } from "../../../src/testing/index.ts"
-import { conversation, first, keyOf } from "../../helpers.ts"
+import { conversation, first, keyOf, movableClock } from "../../helpers.ts"
 import { SESSION_FOLDER } from "../../sessionFolder.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
@@ -37,9 +37,13 @@ vi.setConfig({ testTimeout: 60_000 })
 
 const FOLDER = SESSION_FOLDER
 
-/** Refused for want of quota for 400 ms, then, sent again, it goes on. */
+const HOUR = 3_600_000
+/** The time of the app: Claude's limit resets when a test moves it. */
+const time = movableClock()
+
+/** Refused for want of quota for an hour, then, sent again, it goes on. */
 const REFUSED_ONCE = scripted("refusedOnce", {
-  turns: [[step.say("working"), step.quota(400)], [step.say("all done")]],
+  turns: [[step.say("working"), step.quota(HOUR)], [step.say("all done")]],
 })
 
 /** The paused turns are looked at every 20 ms, and resume the moment the limit resets. */
@@ -68,7 +72,12 @@ const withApp = <A, E, R>(test: (workspace: string) => Effect.Effect<A, E, R>) =
       yield* client.SetPreferences({ patch: { sessions: { ...settings.sessions, atOnce: 2 } } })
       return yield* test(workspace)
     }).pipe(
-      Effect.provide(Layer.provide(TestApp({ home, conversations: [REFUSED_ONCE] }), QUICK_PAUSES)),
+      Effect.provide(
+        Layer.provide(
+          TestApp({ home, conversations: [REFUSED_ONCE] }),
+          Layer.merge(QUICK_PAUSES, time.layer),
+        ),
+      ),
       Effect.scoped,
     )
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
@@ -260,9 +269,12 @@ describe("a turn waits for a place", () => {
         ).pipe(Effect.timeout("20 seconds"))
         const [session] = opened.sessions
         if (session === undefined) return assert.fail("The run opened no session.")
-        assert.isAbove((yield* sessionWhen(session, paused)).pause?.since ?? 0, 0)
+        const runPause = (yield* sessionWhen(session, paused)).pause
+        assert.isAtLeast(runPause?.until ?? 0, ownPause?.until ?? Number.POSITIVE_INFINITY)
 
-        // Every place is still taken: the run's turn resumes all the same, and its run ends.
+        // Both are due, every place still taken: the run's turn resumes all the same, and its run
+        // ends.
+        yield* time.move(HOUR)
         const done = yield* first(
           client.WatchRun({ id: run.id }),
           (it: Run) => it.endedAt !== null,
@@ -281,7 +293,6 @@ describe("a turn waits for a place", () => {
         // Mine was due first, and still waits for a place of its own.
         const still = yield* sessionWhen(own.id, () => true)
         assert.isTrue(paused(still))
-        assert.isBelow(ownPause?.until ?? Number.POSITIVE_INFINITY, yield* Clock.currentTimeMillis)
 
         // A place frees: mine resumes, and its turn ends.
         yield* finishThem

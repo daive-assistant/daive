@@ -35,7 +35,7 @@ import {
   TestApp,
 } from "../../../src/testing/index.ts"
 import { Tally } from "../../fixtures/plugins/tally/src/shared/plugin.ts"
-import { eventually, first, keyOf, TALLY, threadWhen } from "../../helpers.ts"
+import { eventually, first, keyOf, movableClock, TALLY, threadWhen } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
 
@@ -65,15 +65,17 @@ const moveSleep = (home: string, id: string, move: (sleep: Record<string, unknow
   writeFileSync(path, JSON.stringify(file))
 }
 
-/** Refused for want of quota, the limit resets in 400 ms; then it goes on. */
+const HOUR = 60 * 60 * 1000
+
+/** Refused for want of quota, the limit resets in an hour; then it goes on. */
 const REFUSED_ONCE = conversation("refusedOnce", {
-  turns: [[step.say("working"), step.quota(400)], [step.say("all done")]],
+  turns: [[step.say("working"), step.quota(HOUR)], [step.say("all done")]],
 })
 
-/** Refused for want of quota, the limit resets in 400 ms; then a long turn. */
+/** Refused for want of quota, the limit resets in an hour; then a long turn. */
 const REFUSED_THEN_LONG = conversation("refusedThenLong", {
   turns: [
-    [step.say("working"), step.quota(400)],
+    [step.say("working"), step.quota(HOUR)],
     [step.wait(30_000), step.say("all done")],
   ],
 })
@@ -112,21 +114,23 @@ const AGENT_ENDS = conversation("agentEnds", {
   ],
 })
 
-const HOUR = 60 * 60 * 1000
-
 /** How long a Daive that restarted resumes no paused turn, in these tests. */
 const AFTER_START_MS = 1_500
 
 /**
- * The paused turns looked at every 20 ms and resumed the moment the limit resets, but not in the
- * first moments of a Daive: the time a run's kind has to follow it again.
+ * A Daive that restarts an hour later, the limit reset: the paused turns looked at every 20 ms and
+ * resumed at once, but not in the first moments of a Daive: the time a run's kind has to follow it
+ * again.
  */
-const QUICK_PAUSES = Layer.succeed(PauseTiming, {
-  every: "20 millis",
-  margin: 0,
-  atMost: 3,
-  afterStart: AFTER_START_MS,
-})
+const LIMIT_RESET = Layer.merge(
+  Layer.succeed(PauseTiming, {
+    every: "20 millis",
+    margin: 0,
+    atMost: 3,
+    afterStart: AFTER_START_MS,
+  }),
+  movableClock(HOUR).layer,
+)
 
 describe("a restart of Daive", () => {
   it.live(
@@ -211,7 +215,7 @@ describe("a restart of Daive", () => {
           return [session.id, paused.pause] as const
         }).pipe(Effect.provide(daive), Effect.scoped)
 
-        const startedAt = Date.now()
+        const startedAt = Date.now() + HOUR
         yield* Effect.gen(function* () {
           const sessions = yield* HeldSessions
           // Its turn still waits, its pause as it was, its process closed.
@@ -243,7 +247,7 @@ describe("a restart of Daive", () => {
           assert.isAtLeast(resumed?.at ?? 0, startedAt + AFTER_START_MS)
           const done = yield* eventually(sessions.get(id), (now) => now.status === "idle")
           assert.deepStrictEqual([done.status, done.pause ?? null], ["idle", null])
-        }).pipe(Effect.provide(Layer.provide(daive, QUICK_PAUSES)), Effect.scoped)
+        }).pipe(Effect.provide(Layer.provide(daive, LIMIT_RESET)), Effect.scoped)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )
@@ -833,7 +837,7 @@ describe("runs across a restart of Daive", () => {
           assert.deepStrictEqual([done.waits, done.error], [[], null])
           const after = yield* sessions.get(session)
           assert.deepStrictEqual([after.status, after.pause ?? null], ["idle", null])
-        }).pipe(Effect.provide(Layer.provide(daive, QUICK_PAUSES)), Effect.scoped)
+        }).pipe(Effect.provide(Layer.provide(daive, LIMIT_RESET)), Effect.scoped)
       }),
     ),
   )
@@ -868,7 +872,7 @@ describe("runs across a restart of Daive", () => {
           assert.isFalse(
             entries.some((entry) => entry.event._tag === "UserMessage" && !entry.rebuilt),
           )
-        }).pipe(Effect.provide(Layer.provide(daive, QUICK_PAUSES)), Effect.scoped)
+        }).pipe(Effect.provide(Layer.provide(daive, LIMIT_RESET)), Effect.scoped)
       }),
     ),
   )
@@ -915,7 +919,7 @@ describe("runs across a restart of Daive", () => {
           assert.strictEqual(keyOf(cut.error), "core.run.interruptedByRestart")
           const stopped = yield* eventually(sessions.get(session), (it) => it.status !== "running")
           assert.deepStrictEqual([stopped.status, stopped.stoppedAt !== null], ["idle", true])
-        }).pipe(Effect.provide(Layer.provide(daive, QUICK_PAUSES)), Effect.scoped)
+        }).pipe(Effect.provide(Layer.provide(daive, LIMIT_RESET)), Effect.scoped)
       }),
     ),
   )

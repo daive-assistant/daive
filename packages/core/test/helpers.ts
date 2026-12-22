@@ -9,7 +9,7 @@ import {
   type SessionTaskThread,
   type Text,
 } from "@daive/sdk/contracts"
-import { Effect, Option, Stream } from "effect"
+import { Clock, Effect, Layer, Option, Stream } from "effect"
 
 /**
  * The test plugins of the core, one folder each (`greeter` touches what a plugin brings on the
@@ -82,6 +82,34 @@ export const eventually = <A, E, R>(
     }
     return yield* read
   })
+
+/**
+ * A clock `ahead` of the real one (ms), which the test moves forward (`move`); it sleeps as the real
+ * one. What waits for a time far away then comes when the test says so, however slow the machine: a
+ * time a few hundred ms away may pass before the app even reads it.
+ */
+export const movableClock = (ahead = 0) => ({
+  layer: Layer.effect(
+    Clock.Clock,
+    Effect.map(Clock.Clock, (real): Clock.Clock => {
+      const millis = () => real.currentTimeMillisUnsafe() + ahead
+      const nanos = () => real.currentTimeNanosUnsafe() + BigInt(ahead) * 1_000_000n
+      return {
+        currentTimeMillisUnsafe: millis,
+        currentTimeMillis: Effect.sync(millis),
+        currentTimeNanosUnsafe: nanos,
+        currentTimeNanos: Effect.sync(nanos),
+        monotonicTimeNanosUnsafe: () => real.monotonicTimeNanosUnsafe(),
+        monotonicTimeNanos: real.monotonicTimeNanos,
+        sleep: (duration) => real.sleep(duration),
+      }
+    }),
+  ),
+  move: (ms: number) =>
+    Effect.sync(() => {
+      ahead += ms
+    }),
+})
 
 /** The folder of Tally, the core's test plugin with a store, an event and a notice. */
 export const TALLY = `${FIXTURE_PLUGINS}/tally`
