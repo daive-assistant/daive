@@ -10,7 +10,8 @@ import { assert, describe, layer } from "@effect/vitest"
 import { Effect, FileSystem, Redacted, Stream } from "effect"
 import { Secrets } from "../../../src/server/settings/index.ts"
 import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
-import { conversation, FIXTURE_PLUGINS, first, keyOf } from "../../helpers.ts"
+import { conversation, first, keyOf } from "../../helpers.ts"
+import { SESSION_FOLDER } from "../../sessionFolder.ts"
 
 /** A secret of the vault, which a command prints. */
 const SECRET = "printed-secret-8d41f0c2a6"
@@ -87,7 +88,7 @@ layer(TestApp(), { excludeTestServices: true })("commands I run myself", (it) =>
         yield* (yield* Secrets).set("core", "printed", Redacted.make(SECRET))
         const { id } = yield* (yield* HeldSessions).create({
           grant: ME_GRANT,
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
         })
         yield* client.RunCommand({ id, command: `echo ${SECRET}; echo nope >&2; exit 3` })
         const message = yield* firstMessage(id)
@@ -104,7 +105,7 @@ layer(TestApp(), { excludeTestServices: true })("commands I run myself", (it) =>
         const client = yield* coreClient
         const { id } = yield* (yield* HeldSessions).create({
           grant: ME_GRANT,
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
         })
         const { run } = yield* client.RunCommand({ id, command: "echo started; sleep 30" })
         // Shown as it runs, with what it printed so far.
@@ -167,7 +168,7 @@ layer(TestApp(), { excludeTestServices: true })("commands I run myself", (it) =>
         const client = yield* coreClient
         const { id } = yield* (yield* HeldSessions).create({
           grant: ME_GRANT,
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
         })
         const error = yield* Effect.flip(client.RunCommand({ id, command: "   " }))
         assert.strictEqual(keyOf(error), "core.sessions.emptyCommand")
@@ -215,7 +216,7 @@ layer(TestApp(), { excludeTestServices: true })("commands I run myself", (it) =>
         const client = yield* coreClient
         const { id } = yield* (yield* HeldSessions).create({
           grant: ME_GRANT,
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
         })
         const error = yield* Effect.flip(
           client.RunCommand({ id, command: "ls", request: "no-such-request" }),

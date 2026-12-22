@@ -12,11 +12,11 @@ import {
   TestApp,
 } from "../../../src/testing/index.ts"
 import { Tally } from "../../fixtures/plugins/tally/src/shared/plugin.ts"
-import { eventually, FIXTURE_PLUGINS, first, keyOf, TALLY } from "../../helpers.ts"
+import { eventually, first, keyOf, TALLY } from "../../helpers.ts"
+import { SESSION_FOLDER } from "../../sessionFolder.ts"
 import { facadeOf } from "./pluginFacade.ts"
 
-/** A folder that exists and that git knows, for sessions to work in. */
-const FOLDER = FIXTURE_PLUGINS
+const FOLDER = SESSION_FOLDER
 
 /** Sleeps until a tick is added, half an hour at most; then, woken, it reads its message. */
 const ON_TICK = conversation("sleepsOnTick", {

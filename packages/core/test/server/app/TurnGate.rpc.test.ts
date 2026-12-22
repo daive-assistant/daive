@@ -27,15 +27,15 @@ import {
   Scripted,
   TestApp,
 } from "../../../src/testing/index.ts"
-import { conversation, FIXTURE_PLUGINS, first, keyOf } from "../../helpers.ts"
+import { conversation, first, keyOf } from "../../helpers.ts"
+import { SESSION_FOLDER } from "../../sessionFolder.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
 
 // Real git on a real repository for the run's workspace: slower when the machine is busy.
 vi.setConfig({ testTimeout: 60_000 })
 
-/** A folder that exists and that git knows, for sessions to work in. */
-const FOLDER = FIXTURE_PLUGINS
+const FOLDER = SESSION_FOLDER
 
 /** Refused for want of quota for 400 ms, then, sent again, it goes on. */
 const REFUSED_ONCE = scripted("refusedOnce", {

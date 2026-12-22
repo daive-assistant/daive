@@ -13,14 +13,8 @@ import {
   Scripted,
   TestApp,
 } from "../../../src/testing/index.ts"
-import {
-  eventually,
-  FIXTURE_PLUGINS,
-  first,
-  GREETER,
-  taskLabelled,
-  tasksWhen,
-} from "../../helpers.ts"
+import { eventually, first, GREETER, taskLabelled, tasksWhen } from "../../helpers.ts"
+import { SESSION_FOLDER } from "../../sessionFolder.ts"
 
 const PLUGIN_SECRET = "plugin-secret-7f3a9c21e5b8"
 const CORE_SECRET = "core-secret-0d4e6b2a9f17"
@@ -163,7 +157,7 @@ layer(TestApp({ plugins: [GREETER], conversations: [SECRET_TASKS] }), {
         yield* (yield* Secrets).set("core", "deploy", Redacted.make(TASK_SECRET))
         const { id } = yield* (yield* HeldSessions).create({
           grant: ME_GRANT,
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
         })
         yield* client.SendToSession({ id, text: "/conversation secret-tasks" })
 

@@ -25,7 +25,8 @@ import {
 import { ToolRegistry } from "../../../src/server/sessions/index.ts"
 import { type AskOutcome, PARKED } from "../../../src/server/sessions/ports/ClaudeCode.ts"
 import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
-import { conversation, FIXTURE_PLUGINS, first } from "../../helpers.ts"
+import { conversation, first } from "../../helpers.ts"
+import { SESSION_FOLDER } from "../../sessionFolder.ts"
 
 /** A plugin of the test that declares its writing tool in its handle, as every plugin does. */
 const Notes = definePlugin("test", {
@@ -192,7 +193,7 @@ layer(TestApp(), { excludeTestServices: true })("the tools of Daive in a session
         const client = yield* coreClient
         const { id } = yield* (yield* HeldSessions).create({
           grant: ME_GRANT,
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
           permissionMode: "auto",
         })
         yield* client.SendToSession({ id, text: 'call test_post_note {"text":"LGTM"}' })
@@ -226,7 +227,7 @@ layer(TestApp(), { excludeTestServices: true })("the tools of Daive in a session
         const client = yield* coreClient
         const { id } = yield* (yield* HeldSessions).create({
           grant: ME_GRANT,
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
           permissionMode: "auto",
         })
         yield* client.SendToSession({ id, text: 'call test_ask_token {"name":"token"}' })
@@ -264,7 +265,7 @@ layer(TestApp(), { excludeTestServices: true })("the tools of Daive in a session
         const sessions = yield* HeldSessions
         const { id } = yield* sessions.create({
           grant: ME_GRANT,
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
           permissionMode: "auto",
         })
 
@@ -323,7 +324,7 @@ layer(TestApp(), { excludeTestServices: true })("the tools of Daive in a session
         const client = yield* coreClient
         const sessions = yield* HeldSessions
         const { id } = yield* sessions.create({
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
           permissionMode: "auto",
           grant: NOBODY,
         })

@@ -21,12 +21,13 @@ import {
   SECOND_PLAN,
 } from "../../../src/server/sessions/adapters/scripted/conversations/index.ts"
 import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
-import { eventually, FIXTURE_PLUGINS, first } from "../../helpers.ts"
+import { eventually, first } from "../../helpers.ts"
+import { SESSION_FOLDER } from "../../sessionFolder.ts"
 
 vi.setConfig({ testTimeout: 30_000 })
 
 /** A folder that exists, for sessions to work in: a plan needs no checkout. */
-const FOLDER = FIXTURE_PLUGINS
+const FOLDER = SESSION_FOLDER
 
 /** The request of `session` that waits now, once it is one of `tool`. */
 const waitingFor = (session: string, tool: string, not: string | null = null) =>

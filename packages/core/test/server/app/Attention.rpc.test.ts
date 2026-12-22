@@ -20,15 +20,15 @@ import { assert, describe, it, layer, vi } from "@effect/vitest"
 import { Effect, FileSystem, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
-import { FIXTURE_PLUGINS, first } from "../../helpers.ts"
+import { first } from "../../helpers.ts"
+import { SESSION_FOLDER } from "../../sessionFolder.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
 
 // Real git on a real repository for the runs: slower than the default under load.
 vi.setConfig({ testTimeout: 60_000 })
 
-/** A folder that exists and that git knows, for sessions to work in. */
-const FOLDER = FIXTURE_PLUGINS
+const FOLDER = SESSION_FOLDER
 
 /** The view of what waits for me once `when` holds of it. */
 const viewWhen = (when: (view: AttentionView) => boolean) =>

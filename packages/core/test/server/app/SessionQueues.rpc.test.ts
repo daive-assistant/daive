@@ -13,10 +13,10 @@ import {
   Scripted,
   TestApp,
 } from "../../../src/testing/index.ts"
-import { conversation as conversationOf, FIXTURE_PLUGINS, first, keyOf } from "../../helpers.ts"
+import { conversation as conversationOf, first, keyOf } from "../../helpers.ts"
+import { SESSION_FOLDER } from "../../sessionFolder.ts"
 
-/** A folder that exists and that git knows, for sessions to work in. */
-const FOLDER = FIXTURE_PLUGINS
+const FOLDER = SESSION_FOLDER
 
 /** The cue on which the first turn of `failsLater` fails. */
 const FAIL_NOW = "fail-now"

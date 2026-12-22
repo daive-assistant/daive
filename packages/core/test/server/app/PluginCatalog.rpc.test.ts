@@ -11,7 +11,8 @@ import { assert, describe, layer } from "@effect/vitest"
 import { Effect } from "effect"
 import { coreClient, HeldSessions, pluginClient, TestApp } from "../../../src/testing/index.ts"
 import { Tally } from "../../fixtures/plugins/tally/src/shared/plugin.ts"
-import { conversation, FIXTURE_PLUGINS, first, keyOf, TALLY } from "../../helpers.ts"
+import { conversation, first, keyOf, TALLY } from "../../helpers.ts"
+import { SESSION_FOLDER } from "../../sessionFolder.ts"
 
 /** The one instance of Tally's data source, as the core names it. */
 const TICKS = dataSourceId("tally", "ticks", "all")
@@ -154,7 +155,7 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })("a plugin's 
         yield* tickWhen("1", (one) => one._tag === "Found")
         const { id } = yield* (yield* HeldSessions).create({
           grant: ME_GRANT,
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
           permissionMode: "auto",
         })
         yield* client.SendToSession({ id, text: 'call tally_parity {"target":"tick#1"}' })
@@ -172,7 +173,7 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })("a plugin's 
         yield* tickWhen("1", (one) => one._tag === "Found")
         const { id } = yield* (yield* HeldSessions).create({
           grant: ME_GRANT,
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
           permissionMode: "auto",
         })
         yield* client.SendToSession({ id, text: 'call tally_flip {"target":"tick#1"}' })
@@ -200,7 +201,7 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })("a plugin's 
         // A write is given to the sessions that name it, as an action's `tools` do.
         const { id } = yield* (yield* HeldSessions).create({
           grant: ME_GRANT,
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
           permissionMode: "auto",
           tools: ["tally_flip"],
         })

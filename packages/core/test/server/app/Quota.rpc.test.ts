@@ -2,7 +2,8 @@ import { ME_GRANT, type QuotaView, type Session } from "@daive/sdk/contracts"
 import { assert, describe, layer } from "@effect/vitest"
 import { Effect, Stream } from "effect"
 import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
-import { conversation, FIXTURE_PLUGINS, first } from "../../helpers.ts"
+import { conversation, first } from "../../helpers.ts"
+import { SESSION_FOLDER } from "../../sessionFolder.ts"
 
 layer(TestApp(), { excludeTestServices: true })("quota over WebSocket", (it) => {
   describe("WatchQuota", () => {
@@ -34,7 +35,7 @@ layer(TestApp(), { excludeTestServices: true })("quota over WebSocket", (it) => 
         const client = yield* coreClient
         const session = yield* (yield* HeldSessions).create({
           grant: ME_GRANT,
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
           title: "auth refactor",
         })
         yield* client.SendToSession({ id: session.id, text: "hi" })

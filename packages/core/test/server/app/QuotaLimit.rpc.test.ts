@@ -8,10 +8,10 @@ import { conversation, step } from "@daive/sdk/sandbox"
 import { assert, layer } from "@effect/vitest"
 import { Effect, Stream } from "effect"
 import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
-import { conversation as conversationOf, FIXTURE_PLUGINS, first, keyOf } from "../../helpers.ts"
+import { conversation as conversationOf, first, keyOf } from "../../helpers.ts"
+import { SESSION_FOLDER } from "../../sessionFolder.ts"
 
-/** A folder that exists and that git knows, for sessions to work in. */
-const FOLDER = FIXTURE_PLUGINS
+const FOLDER = SESSION_FOLDER
 
 /** Refused for an hour, then, sent again, it goes on. */
 const REFUSED_THEN_FINE = conversation("limitThenFine", {

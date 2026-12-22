@@ -13,7 +13,7 @@ import { Effect, Option, Stream } from "effect"
 
 /**
  * The test plugins of the core, one folder each (`greeter` touches what a plugin brings on the
- * server). A folder that exists and that git knows, for sessions to work in.
+ * server). Sessions work in `SESSION_FOLDER` (`sessionFolder.ts`), never here.
  */
 export const FIXTURE_PLUGINS = fileURLToPath(new URL("./fixtures/plugins", import.meta.url))
 
