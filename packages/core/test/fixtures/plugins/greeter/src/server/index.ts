@@ -61,6 +61,7 @@ const Handlers = GreeterRpcs.toLayer(
             mode: context.mode,
             dataDirectory: context.dataDirectory,
             authoredDirectory: context.authoredDirectory,
+            claudeDirectory: context.claudeDirectory,
             plugins: listed._tag === "Some" ? listed.value.map((one) => one.manifest.id) : [],
           }
         }),
