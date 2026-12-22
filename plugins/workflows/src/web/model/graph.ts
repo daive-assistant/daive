@@ -1,4 +1,12 @@
-import { isStepEnded, literal, type RunStepView, type Text } from "@daive/sdk/contracts"
+import {
+  type CatalogSnapshot,
+  isStepEnded,
+  launchableIn,
+  literal,
+  parseSubjectKey,
+  type RunStepView,
+  type Text,
+} from "@daive/sdk/contracts"
 import type { FlowStatus, Tone, XY } from "@daive/sdk/ui"
 import { WorkflowsMessages } from "../../messages.ts"
 import {
@@ -11,15 +19,16 @@ import {
   type WorkflowDocument,
 } from "../../shared/document.ts"
 import { loneRef } from "../../shared/refs.ts"
+import { AFTER, NEXT, partExit, partsShown, START } from "./exits.ts"
 
 /**
  * The canvas of a workflow, pure: its cards, the lines between them and a frame per block, with
- * their positions. A tree of steps is series-parallel, so it is laid out without a crossing by
- * construction: a sequence runs left to right, the branches of a block are stacked top to bottom
- * (each in its own band), a block is a frame around its content, and every line joins two pieces
- * next to each other in one sequence. The layout reads the document alone; what a run did (its
- * heads) and what a try will do (its fates) only dress the cards, so that a step that moves on
- * never lays the canvas out again.
+ * their positions. Every step has one card. A sequence runs left to right; a block's card has an
+ * exit per part (a case, a branch, each item, each turn), which leads into a frame on its right
+ * that holds the parts, stacked top to bottom, and a last exit, « After », whose line passes under
+ * that frame to what follows. So a line never crosses another, and what is drawn is the tree. The
+ * layout reads the document alone; what a run did (its heads) and what a try will do (its fates)
+ * only dress the cards, so that a step that moves on never lays the canvas out again.
  */
 
 // ——— The geometry of the SDK's canvas (`FlowCanvas`) ———
@@ -28,6 +37,15 @@ import { loneRef } from "../../shared/refs.ts"
 export const CARD_WIDTH = 256
 /** A card with one exit (`flowCardHeight({ exits: [one] })`): a 64 px header and its borders. */
 export const CARD_HEIGHT = 66
+/** What an exit adds to a card that has several, and the room around them. */
+const EXIT_ROW = 24
+const EXITS_ROOM = 9
+/** The height of a card with `exits` exits, as the canvas draws it (`flowCardHeight`). */
+export const cardHeightOf = (exits: number): number =>
+  CARD_HEIGHT + (exits > 1 ? EXITS_ROOM + exits * EXIT_ROW : 0)
+/** From the top of a card, the height of its exit `index` of `exits`. */
+export const exitHeightOf = (exits: number, index: number): number =>
+  exits > 1 ? CARD_HEIGHT + 4 + index * EXIT_ROW + EXIT_ROW / 2 : CARD_HEIGHT / 2
 /** Between two pieces of a sequence (`FLOW_GAP`). */
 export const GAP = 80
 /** Between a frame and what it holds (`FLOW_FRAME_PADDING`). */
@@ -36,9 +54,14 @@ export const FRAME_PADDING = 16
 export const FRAME_HEADER = 28
 /** Between two branches stacked in a block. */
 export const BRANCH_GAP = 24
+/** On the right of the last card of a branch, in its frame: the room of the "+" of its exit. */
+const PLUS_ROOM = 32
+/** Between a frame and the line that passes under it. */
+const UNDER = 20
+/** The room an empty part takes beside the others: the "+" of its exit is drawn there. */
+const EMPTY_PART = 24
 
-/** The id of the card the workflow starts from: its target, or nothing. */
-export const START = "$start"
+export { START }
 
 // ——— What `graphOf` gives ———
 
@@ -54,21 +77,28 @@ export interface GraphMark {
   readonly tone: Tone
 }
 
+/** An exit of a card; its label shows when the card has several. */
+export interface GraphExit {
+  readonly id: string
+  readonly label: Text | null
+}
+
 /** One card. */
 export interface GraphNode {
-  /** The step's id (unique in the workflow), `$start`, or a block's placeholder. */
+  /** The step's id (unique in the workflow), or `$start`. */
   readonly id: string
-  /** What it is: a kind of step, the start, or an empty block's placeholder. */
-  readonly kind: StepKind | "start" | "empty"
-  /** The step it draws; `null` for the start and a placeholder. */
+  readonly kind: StepKind | "start"
+  /** The step it draws; `null` for the start. */
   readonly step: Step | null
-  /** Its label as the document writes it (`label`, else `id`); empty for the start. */
-  readonly title: string
+  /** Its label as the document writes it, else what its block does, else its id. */
+  readonly title: Text
+  /** What it calls, asks, waits on or repeats over, as the document writes it; `null`: nothing. */
+  readonly summary: Text | null
   /** The head it shows: the step's key in the journal, its last turn's in a `repeat`. */
   readonly key: string | null
   readonly position: XY
-  /** Whether a line leaves it. */
-  readonly exits: boolean
+  /** Where it leads: one exit, or a block's parts then « After » (`exits.ts`). */
+  readonly exits: ReadonlyArray<GraphExit>
   /** In a run, where it is; absent while editing. */
   readonly status: FlowStatus | undefined
   readonly mark: GraphMark | null
@@ -80,20 +110,16 @@ export interface GraphNode {
 export interface GraphEdge {
   readonly id: string
   readonly source: string
+  /** The exit it leaves (`exits.ts`). */
+  readonly exit: string
   readonly target: string
-  /** From the end of a branch to what follows its block: where branches meet. */
-  readonly join: boolean
-  /**
-   * The x of the gap it crosses between its two pieces, where it turns: it leaves its card along
-   * its row, goes up or down there, and reaches its card along that card's row. The lines of one
-   * gap share that column and never cross; the rows they run along are empty.
-   */
-  readonly via: number
+  /** The height it passes at: under the frame of the block it leaves; absent, straight on. */
+  readonly route?: number | undefined
   /** In a run: the path went this way. */
   readonly taken: boolean
 }
 
-/** A frame around a block. */
+/** A frame around the parts of a block, on the right of its card; none for a block still empty. */
 export interface GraphFrame {
   readonly id: string
   /** The block step. */
@@ -105,7 +131,6 @@ export interface GraphFrame {
   readonly nodes: ReadonlyArray<string>
   /** The head of its block it shows (its last turn's in a `repeat`); `null` before it began. */
   readonly key: string | null
-  /** Its box, as the canvas computes it from its cards (`flowFrameBoxes`). */
   readonly box: XY & { readonly width: number; readonly height: number }
 }
 
@@ -125,6 +150,8 @@ interface PlacedCard {
   /** The template of its key: an `[]` per `each` or `repeat` around it (`green[].fix`). */
   readonly template: string | null
   readonly position: XY
+  /** How many exits it has: its height. */
+  readonly exits: number
 }
 
 interface PlacedFrame {
@@ -144,18 +171,21 @@ export interface Layout {
   readonly frames: ReadonlyArray<PlacedFrame>
 }
 
-/** A piece of a sequence: a card or a block, its box at the origin, its first and last cards. */
+/** A piece of a sequence: a step's card, or a block's with its parts, its card at the origin. */
 interface Piece {
   readonly width: number
   readonly height: number
   readonly cards: ReadonlyArray<PlacedCard>
   readonly frames: ReadonlyArray<PlacedFrame>
   readonly edges: ReadonlyArray<Omit<GraphEdge, "taken">>
-  /** The cards a line into the piece reaches, top to bottom. */
-  readonly entries: ReadonlyArray<string>
-  /** The cards a line out of the piece leaves, top to bottom. */
-  readonly exits: ReadonlyArray<string>
+  /** The card a line into the piece reaches. */
+  readonly entry: string
+  /** What a line out of the piece leaves, and the height it passes at. */
+  readonly out: Pick<GraphEdge, "source" | "exit" | "route">
 }
+
+const lower = <A extends { readonly route?: number | undefined }>(one: A, by: number): A =>
+  one.route === undefined ? one : { ...one, route: one.route + by }
 
 const moved = (piece: Piece, by: XY): Piece => ({
   ...piece,
@@ -167,34 +197,15 @@ const moved = (piece: Piece, by: XY): Piece => ({
     ...frame,
     box: { ...frame.box, x: frame.box.x + by.x, y: frame.box.y + by.y },
   })),
-  edges: piece.edges.map((edge) => ({ ...edge, via: edge.via + by.x })),
+  edges: piece.edges.map((edge) => lower(edge, by.y)),
+  out: lower(piece.out, by.y),
 })
 
-/**
- * The lines from the last cards of one piece to the first cards of the next, without a crossing:
- * every exit to the first entry, and the last exit to every other entry. Leaving a block of
- * several branches, they are joins.
- */
-const linked = (
-  exits: ReadonlyArray<string>,
-  entries: ReadonlyArray<string>,
-  via: number,
-): ReadonlyArray<Omit<GraphEdge, "taken">> => {
-  const [first, ...others] = entries
-  const last = exits.at(-1)
-  if (first === undefined || last === undefined) return []
-  const join = exits.length > 1
-  return [
-    ...exits.map((source) => ({ id: `${source}>${first}`, source, target: first, join, via })),
-    ...others.map((target) => ({
-      id: `${last}>${target}`,
-      source: last,
-      target,
-      join: false,
-      via,
-    })),
-  ]
-}
+const joined = (out: Piece["out"], target: string): Omit<GraphEdge, "taken"> => ({
+  id: `${out.source}:${out.exit}>${target}`,
+  ...out,
+  target,
+})
 
 /** The template of a key under `prefix`: `prefix` already ends with `.` when it is not empty. */
 const keyOf = (prefix: string, id: string) => `${prefix}${id}`
@@ -203,128 +214,110 @@ const keyOf = (prefix: string, id: string) => `${prefix}${id}`
 const prefixIn = (step: BlockStep, prefix: string) =>
   step.kind === "each" || step.kind === "repeat" ? `${prefix}${step.id}[].` : prefix
 
-const cardPiece = (card: PlacedCard): Piece => ({
-  width: CARD_WIDTH,
-  height: CARD_HEIGHT,
-  cards: [card],
-  frames: [],
-  edges: [],
-  entries: [card.id],
-  exits: [card.id],
-})
-
 /** Pieces left to right, each top-aligned, `GAP` apart, linked in order. `null` for none. */
 const sequence = (pieces: ReadonlyArray<Piece>): Piece | null => {
-  if (pieces.length === 0) return null
+  const [first] = pieces
+  if (first === undefined) return null
   let x = 0
-  const placed: Array<Piece> = []
-  /** The x where each piece begins: the gap before it is the `GAP` just left of it. */
-  const starts: Array<number> = []
-  for (const piece of pieces) {
-    placed.push(moved(piece, { x, y: 0 }))
-    starts.push(x)
+  const placed = pieces.map((piece) => {
+    const here = moved(piece, { x, y: 0 })
     x += piece.width + GAP
-  }
+    return here
+  })
   return {
     width: x - GAP,
     height: Math.max(...pieces.map((piece) => piece.height)),
     cards: placed.flatMap((piece) => piece.cards),
     frames: placed.flatMap((piece) => piece.frames),
-    edges: [
-      ...placed.flatMap((piece) => piece.edges),
-      ...placed
-        .slice(1)
-        .flatMap((piece, index) =>
-          linked(placed[index]?.exits ?? [], piece.entries, (starts[index + 1] ?? 0) - GAP / 2),
-        ),
-    ],
-    entries: placed[0]?.entries ?? [],
-    exits: placed.at(-1)?.exits ?? [],
+    edges: placed.flatMap((piece, index) => {
+      const next = placed[index + 1]
+      return [...piece.edges, ...(next === undefined ? [] : [joined(piece.out, next.entry)])]
+    }),
+    entry: first.entry,
+    out: placed.at(-1)?.out ?? first.out,
   }
 }
 
-/** Branches stacked top to bottom, `BRANCH_GAP` apart, left-aligned. */
-const stacked = (pieces: ReadonlyArray<Piece>): Piece => {
-  let y = 0
-  const placed: Array<Piece> = []
-  for (const piece of pieces) {
-    placed.push(moved(piece, { x: 0, y }))
-    y += piece.height + BRANCH_GAP
-  }
-  return {
-    width: Math.max(...pieces.map((piece) => piece.width)),
-    height: y - BRANCH_GAP,
-    cards: placed.flatMap((piece) => piece.cards),
-    frames: placed.flatMap((piece) => piece.frames),
-    edges: placed.flatMap((piece) => piece.edges),
-    entries: placed.flatMap((piece) => piece.entries),
-    exits: placed.flatMap((piece) => piece.exits),
-  }
-}
-
-/** `content` in a frame: its padding on every side, its label's room above. */
-const framed = (content: Piece, frame: Omit<PlacedFrame, "nodes" | "box">): Piece => {
-  const inner = moved(content, { x: FRAME_PADDING, y: FRAME_PADDING + FRAME_HEADER })
-  const width = content.width + 2 * FRAME_PADDING
-  const height = content.height + 2 * FRAME_PADDING + FRAME_HEADER
-  return {
-    ...inner,
-    width,
-    height,
-    frames: [
-      { ...frame, nodes: inner.cards.map((card) => card.id), box: { x: 0, y: 0, width, height } },
-      ...inner.frames,
-    ],
-  }
-}
-
-/** The steps of a branch, or the placeholder of an empty one. */
-const branchPiece = (steps: ReadonlyArray<Step>, prefix: string, empty: string): Piece =>
-  sequence(steps.map((step) => stepPiece(step, prefix))) ??
-  cardPiece({ id: empty, kind: "empty", step: null, template: null, position: { x: 0, y: 0 } })
-
-const stepPiece = (step: Step, prefix: string): Piece => {
-  if (!isBlock(step)) {
-    return cardPiece({
-      id: step.id,
-      kind: step.kind,
-      step,
-      template: keyOf(prefix, step.id),
-      position: { x: 0, y: 0 },
-    })
-  }
-  const template = keyOf(prefix, step.id)
-  const inside = prefixIn(step, prefix)
-  const block = { id: step.id, step, kind: step.kind, template }
+/** The steps of each part of a block, in the order of its exits; a missing Otherwise is empty. */
+const partsIn = (step: BlockStep): ReadonlyArray<ReadonlyArray<Step>> => {
   switch (step.kind) {
+    case "if":
+      return [...step.cases.map((one) => one.steps), step.otherwise ?? []]
+    case "parallel":
+      return step.branches.map((one) => one.steps)
     case "each":
     case "repeat":
-      return framed(branchPiece(step.steps, inside, `${step.id}$empty`), block)
-    case "if":
-    case "parallel": {
-      const branches =
-        step.kind === "if"
-          ? [
-              ...step.cases.map((one) => one.steps),
-              ...(step.otherwise === undefined ? [] : [step.otherwise]),
-            ]
-          : step.branches.map((one) => one.steps)
-      const pieces = branches.map((steps, index) =>
-        branchPiece(steps, inside, `${step.id}$empty${index}`),
-      )
-      return framed(
-        pieces.length === 0
-          ? cardPiece({
-              id: `${step.id}$empty`,
-              kind: "empty",
-              step: null,
-              template: null,
-              position: { x: 0, y: 0 },
-            })
-          : stacked(pieces),
-        block,
-      )
+      return [step.steps]
+  }
+}
+
+const stepPiece = (step: Step, prefix: string): Piece => {
+  const template = keyOf(prefix, step.id)
+  const position = { x: 0, y: 0 }
+  if (!isBlock(step)) {
+    return {
+      width: CARD_WIDTH,
+      height: CARD_HEIGHT,
+      cards: [{ id: step.id, kind: step.kind, step, template, position, exits: 1 }],
+      frames: [],
+      edges: [],
+      entry: step.id,
+      out: { source: step.id, exit: NEXT },
     }
+  }
+  const inside = prefixIn(step, prefix)
+  const parts = partsIn(step).map((steps) => sequence(steps.map((one) => stepPiece(one, inside))))
+  const exits = parts.length + 1
+  const card: PlacedCard = { id: step.id, kind: step.kind, step, template, position, exits }
+  const height = cardHeightOf(exits)
+  const last = exitHeightOf(exits, exits - 1)
+  // The parts stacked in the frame. An empty one before another keeps its row: its "+" is there.
+  let y = FRAME_PADDING + FRAME_HEADER
+  let bottom = 0
+  const placed = parts.flatMap((part, index) => {
+    if (part === null) {
+      y += EMPTY_PART + BRANCH_GAP
+      return []
+    }
+    const here = moved(part, { x: CARD_WIDTH + GAP, y })
+    bottom = y + part.height
+    y = bottom + BRANCH_GAP
+    return [{ index, part: here }]
+  })
+  if (placed.length === 0) {
+    return {
+      // Its exits' "+" are on its right: what follows leaves them room.
+      width: CARD_WIDTH + PLUS_ROOM,
+      height,
+      cards: [card],
+      frames: [],
+      edges: [],
+      entry: step.id,
+      out: { source: step.id, exit: AFTER, route: last },
+    }
+  }
+  const inner = placed.flatMap(({ part }) => part.cards)
+  const box = {
+    x: CARD_WIDTH + GAP - FRAME_PADDING,
+    y: 0,
+    width: Math.max(...placed.map(({ part }) => part.width)) + 2 * FRAME_PADDING + PLUS_ROOM,
+    height: bottom + FRAME_PADDING,
+  }
+  const route = Math.max(last, box.height + UNDER)
+  return {
+    width: box.x + box.width,
+    height: Math.max(height, route),
+    cards: [card, ...inner],
+    frames: [
+      { id: step.id, step, kind: step.kind, template, nodes: inner.map((one) => one.id), box },
+      ...placed.flatMap(({ part }) => part.frames),
+    ],
+    edges: placed.flatMap(({ index, part }) => [
+      joined({ source: step.id, exit: partExit(index) }, part.entry),
+      ...part.edges,
+    ]),
+    entry: step.id,
+    out: { source: step.id, exit: AFTER, route },
   }
 }
 
@@ -339,13 +332,14 @@ export const layoutOf = (document: WorkflowDocument): Layout => {
     step: null,
     template: null,
     position: { x: 0, y: 0 },
+    exits: 1,
   }
   const steps = sequence(document.steps.map((step) => stepPiece(step, "")))
   if (steps === null) return { cards: [start], edges: [], frames: [] }
   const after = moved(steps, { x: CARD_WIDTH + GAP, y: 0 })
   return {
     cards: [start, ...after.cards],
-    edges: [...linked([START], after.entries, CARD_WIDTH + GAP / 2), ...after.edges],
+    edges: [joined({ source: START, exit: NEXT }, after.entry), ...after.edges],
     frames: after.frames,
   }
 }
@@ -524,7 +518,65 @@ export const itemCountOf = (head: RunStepView | undefined): number | null => {
   return typeof count === "number" ? count : null
 }
 
-/** The label of a frame: what the block is, and in a run where it is. */
+/** The text of a reference without its braces; the text as it is otherwise. */
+const bare = (given: string): string => loneRef(given)?.text ?? given
+
+/**
+ * What a step is called on its card: its label; without one, what it calls in the words of
+ * `catalog`, else its id.
+ */
+export const titleOf = (step: Step, catalog: CatalogSnapshot | null = null): Text => {
+  if (step.label !== undefined && step.label.trim() !== "") return literal(step.label)
+  switch (step.kind) {
+    case "action": {
+      const subject = catalog === null ? null : parseSubjectKey(step.action)
+      const action = subject === null || catalog === null ? null : launchableIn(catalog, subject)
+      return action?.label ?? literal(step.id)
+    }
+    case "function":
+      return catalog?.functions.find((one) => one.id === step.function)?.label ?? literal(step.id)
+    case "if":
+    case "parallel":
+    case "repeat":
+      return text(`step.${step.kind}`)
+    case "each": {
+      const name = loneRef(step.of)?.path.at(-1)
+      return name === undefined ? text("step.each") : text("step.forEachOf", { name })
+    }
+    default:
+      // An id I did not write (`ask`, `wait-2`) says less than what the step does.
+      return new RegExp(`^${step.kind}(-\\d+)?$`).test(step.id)
+        ? text(`step.${step.kind}`)
+        : literal(step.id)
+  }
+}
+
+const written = (value: string | undefined): Text | null =>
+  value === undefined || value.trim() === "" ? null : literal(value)
+
+/** The line under a card's title: what the step calls, asks, waits on or goes over. */
+export const summaryOf = (step: Step): Text | null => {
+  switch (step.kind) {
+    case "action":
+      return written(step.action)
+    case "function":
+      return written(step.function)
+    case "ask":
+      return written(step.question)
+    case "wait":
+      return written(step.until ?? step.for)
+    case "if":
+      return text("block.cases", { count: step.cases.length })
+    case "parallel":
+      return text("block.branches", { count: step.branches.length })
+    case "each":
+      return written(bare(step.of))
+    case "repeat":
+      return written(step.until)
+  }
+}
+
+/** The label of a frame: how what it holds runs, and in a run where it is. */
 const frameLabel = (
   step: BlockStep,
   shown: ReadonlyArray<RunStepView>,
@@ -533,25 +585,27 @@ const frameLabel = (
   const [head] = shown
   switch (step.kind) {
     case "each": {
+      const atOnce = step.atOnce ?? DEFAULT_AT_ONCE
       const name = step.label ?? loneRef(step.of)?.path.at(-1) ?? step.id
       const total = itemCountOf(head) ?? head?.progress?.total ?? null
       return [
         total === null || !run
-          ? text("step.forEachOf", { name })
-          : text("run.eachOf", { count: total, name, atOnce: step.atOnce ?? DEFAULT_AT_ONCE }),
+          ? text("frame.each", { atOnce })
+          : text("run.eachOf", { count: total, name, atOnce }),
       ]
     }
     case "repeat": {
       const turn = head === undefined ? null : Math.max(...indicesOf(head.key), 0)
       return [
-        text("step.repeatUntil", { what: step.label ?? step.until }),
-        ...(run && turn !== null ? [text("run.turn", { turn: turn + 1, upTo: step.upTo })] : []),
+        run && turn !== null
+          ? text("frame.turn", { turn: turn + 1, upTo: step.upTo })
+          : text("frame.repeat", { upTo: step.upTo }),
       ]
     }
     case "if":
-      return [step.label === undefined ? text("step.if") : literal(step.label)]
+      return [text("frame.if")]
     case "parallel":
-      return [step.label === undefined ? text("step.parallel") : literal(step.label)]
+      return [text("frame.parallel")]
   }
 }
 
@@ -586,7 +640,6 @@ export const graphOf = (
   const blocks = blocksOf(document.steps)
   const shownOf = (template: string | null) =>
     template === null ? [] : shownHeads(grouped.get(template) ?? [], turnsOf(template, blocks))
-  const exits = new Set(layout.edges.map((edge) => edge.source))
   // The steps as the document says them now: a layout kept across changes holds older ones.
   const steps = new Map(allSteps(document.steps).map(({ step }) => [step.id, step]))
   const nodes = layout.cards.map((card): GraphNode => {
@@ -595,15 +648,19 @@ export const graphOf = (
       id: card.id,
       kind: card.kind,
       step,
-      title: step === null ? "" : (step.label ?? step.id),
+      title: step === null ? text("run.start") : titleOf(step),
+      summary: step === null ? null : summaryOf(step),
       position: card.position,
-      exits: exits.has(card.id),
+      exits:
+        step !== null && isBlock(step)
+          ? [...partsShown(step), { id: AFTER, label: text("exit.after") }]
+          : [{ id: NEXT, label: null }],
     }
-    if (card.kind === "start" || card.kind === "empty") {
+    if (card.kind === "start") {
       return {
         ...base,
         key: null,
-        status: run && card.kind === "start" ? "done" : undefined,
+        status: run ? "done" : undefined,
         mark: null,
         detail: null,
       }
@@ -630,7 +687,7 @@ export const graphOf = (
     nodes,
     edges: layout.edges.map((edge) => ({
       ...edge,
-      taken: run && byId.get(edge.source)?.status === "done" && started(edge.target),
+      taken: run && started(edge.source) && started(edge.target),
     })),
     frames: layout.frames.map((frame) => {
       const shown = shownOf(frame.template)

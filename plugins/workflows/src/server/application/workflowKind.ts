@@ -1,4 +1,5 @@
 import type { CatalogSnapshot, RunStepValues, TargetRef, Trust } from "@daive/sdk/contracts"
+import { BUILTIN_FIELDS } from "@daive/sdk/contracts"
 import { type ActionKind, Catalog, Events, RunFailed, type RunScope, Runs } from "@daive/sdk/server"
 import { Effect, Option, Stream } from "effect"
 import { WorkflowsMessages } from "../../messages.ts"
@@ -124,7 +125,14 @@ export const makeWorkflowKind = Effect.gen(function* () {
         const declared: Trust = info?.fields.find((one) => one.name === name)?.trust ?? "own"
         fields[name] = { value, trust: outside && declared === "team" ? "outside" : declared }
       }
-      fields.title ??= { value: read.value.title, trust: outside ? "outside" : "team" }
+      // The fields every kind has are said by the target itself, never among its `values`.
+      for (const name of BUILTIN_FIELDS) {
+        const declared: Trust = info?.fields.find((one) => one.name === name)?.trust ?? "own"
+        fields[name] ??= {
+          value: read.value[name],
+          trust: outside && declared === "team" ? "outside" : declared,
+        }
+      }
       return fields
     })
 

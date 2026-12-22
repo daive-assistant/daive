@@ -1,14 +1,16 @@
 import { describe, expect, it } from "@effect/vitest"
 import type { Step, WorkflowDocument } from "../../shared/document.ts"
 import {
-  insertOnLine,
+  caughtUp,
+  isForeign,
+  issuesByCard,
   keyOfStep,
   nearestCard,
+  readAs,
   recapOf,
-  slotOfPlaceholder,
   watchesUnfollowed,
+  wroteAs,
 } from "./bench.ts"
-import { locate } from "./edit.ts"
 import { graphOf, START } from "./graph.ts"
 
 const ask = (id: string): Step => ({ id, kind: "ask", question: `${id}?` })
@@ -35,33 +37,45 @@ describe("the bench's canvas", () => {
     expect(watchesUnfollowed(ask("a"), false)).toBe(false)
   })
 
-  it("knows the part an empty block's card stands for", () => {
-    expect(slotOfPlaceholder("empty$empty")).toEqual({ block: "empty", part: 0 })
-    expect(slotOfPlaceholder("which$empty1")).toEqual({ block: "which", part: 1 })
-    expect(slotOfPlaceholder("a")).toBeNull()
+  it("never takes for another's what the file held before my own writes", () => {
+    const read = readAs(DOCUMENT, "d1")
+    const wrote = wroteAs(wroteAs(read, DOCUMENT, "d2"), DOCUMENT, "d3")
+    // The watch is late: it still says the file as it was, then my first write.
+    expect(isForeign(wrote, "d1")).toBe(false)
+    expect(isForeign(caughtUp(wrote, "d2"), "d2")).toBe(false)
+    expect(isForeign(wrote, "d3")).toBe(false)
+    expect(isForeign(wrote, "claude")).toBe(true)
+    // Once it told my last write, an older file is a change again: somebody put it back.
+    const caught = caughtUp(wrote, "d3")
+    expect(isForeign(caught, "d3")).toBe(false)
+    expect(isForeign(caught, "d1")).toBe(true)
+    expect(caughtUp(caught, "d3")).toBe(caught)
   })
 
-  it("puts a card on a line just before where the line goes", () => {
-    const graph = graphOf(DOCUMENT, null, {})
-    for (const edge of graph.edges) {
-      const next = insertOnLine(DOCUMENT, edge, ask("new"))
-      const at = locate(next, "new")
-      expect(at).not.toBeNull()
-      const placeholder = slotOfPlaceholder(edge.target)
-      if (placeholder !== null) expect(at?.slot).toEqual(placeholder)
-      else {
-        const target = locate(next, edge.target)
-        expect(at?.slot).toEqual(target?.slot)
-        expect((at?.index ?? 0) + 1).toBe(target?.index)
-      }
-    }
+  it("shows an issue on the deepest step it is about, or on the Launch card", () => {
+    const issue = (at?: string) => ({
+      code: "workflows.issue.x",
+      ...(at === undefined ? {} : { at }),
+    })
+    const by = issuesByCard(DOCUMENT, [
+      issue("steps.1.steps.0.question"),
+      issue("steps.1.until"),
+      issue("bindings.0"),
+      issue(),
+    ])
+    expect([...by.entries()].map(([card, list]) => [card, list.length])).toEqual([
+      [START, 2],
+      ["green", 1],
+      ["b", 1],
+    ])
   })
 
   it("goes from card to card with the arrows", () => {
     const graph = graphOf(DOCUMENT, null, {})
     expect(nearestCard(graph.nodes, null, "right")).toBe(START)
     expect(nearestCard(graph.nodes, START, "right")).toBe("a")
-    expect(nearestCard(graph.nodes, "a", "right")).toBe("b")
+    expect(nearestCard(graph.nodes, "a", "right")).toBe("green")
+    expect(nearestCard(graph.nodes, "green", "right")).toBe("b")
     expect(nearestCard(graph.nodes, "a", "left")).toBe(START)
     expect(nearestCard(graph.nodes, START, "left")).toBe(START)
   })

@@ -1,12 +1,12 @@
+import type { Issue } from "@daive/sdk/contracts"
 import type { XY } from "@daive/sdk/ui"
 import { allSteps, type Step, type WorkflowDocument } from "../../shared/document.ts"
 import type { Fate } from "../../shared/rpcs.ts"
-import { insertAfter, locate, type Slot, stepsAt } from "./edit.ts"
+import { START } from "./exits.ts"
 
 /**
- * What the bench's page reads of its canvas, pure: the part of a block a placeholder card stands
- * for, the card an arrow key goes to, where a card put on a line goes, and the line under the
- * canvas that says what a change runs again.
+ * What the bench's page reads of its canvas, pure: the card an arrow key goes to, and the line that
+ * says what a change runs again.
  */
 
 /**
@@ -16,12 +16,77 @@ import { insertAfter, locate, type Slot, stepsAt } from "./edit.ts"
 export const watchesUnfollowed = (step: Step, followed: boolean | null): boolean =>
   step.kind === "wait" && step.until !== undefined && followed === false
 
-/** The part of a block an empty block's card stands for (`green$empty`, `which$empty1`). */
-export const slotOfPlaceholder = (id: string): Slot | null => {
-  const match = /^(.+)\$empty(\d*)$/.exec(id)
-  if (match === null) return null
-  return { block: match[1] ?? "", part: match[2] === "" ? 0 : Number(match[2]) }
+/**
+ * The issues of a document by the card that shows them: the deepest step whose place holds them,
+ * the Launch card for what is about the workflow itself. The Launch card first, then the steps.
+ */
+export const issuesByCard = (
+  document: WorkflowDocument,
+  issues: ReadonlyArray<Issue>,
+): ReadonlyMap<string, ReadonlyArray<Issue>> => {
+  const placed = allSteps(document.steps)
+  const cardOf = (at: string): string => {
+    let card = START
+    let depth = -1
+    for (const one of placed) {
+      if ((at === one.at || at.startsWith(`${one.at}.`)) && one.at.length > depth) {
+        card = one.step.id
+        depth = one.at.length
+      }
+    }
+    return card
+  }
+  const by = new Map<string, Array<Issue>>()
+  for (const issue of issues) {
+    const card = cardOf(issue.at ?? "")
+    by.set(card, [...(by.get(card) ?? []), issue])
+  }
+  return new Map(
+    [START, ...placed.map((one) => one.step.id)].flatMap((card) => {
+      const list = by.get(card)
+      return list === undefined ? [] : [[card, list] as const]
+    }),
+  )
 }
+
+/** What the draft's file holds as the editor last wrote or read it. */
+export interface Written {
+  readonly document: WorkflowDocument
+  readonly digest: string
+  /**
+   * What the file held before my writes: the watch of the file tells a write of mine a moment
+   * after it answered, and says one of these until then.
+   */
+  readonly before: ReadonlySet<string>
+}
+
+/** The file as it is read, nothing of mine on its way. */
+export const readAs = (document: WorkflowDocument, digest: string): Written => ({
+  document,
+  digest,
+  before: new Set(),
+})
+
+/** The file once a write of mine answered `digest`. */
+export const wroteAs = (
+  written: Written | null,
+  document: WorkflowDocument,
+  digest: string,
+): Written => ({
+  document,
+  digest,
+  before: new Set(written === null ? [] : [...written.before, written.digest]),
+})
+
+/** Whether the file, watched, changed by another hand than mine: Claude, or another tab. */
+export const isForeign = (written: Written, watched: string): boolean =>
+  watched !== written.digest && !written.before.has(watched)
+
+/** The watch told my last write: what the file held before is no news of mine any more. */
+export const caughtUp = (written: Written, watched: string): Written =>
+  watched === written.digest && written.before.size > 0
+    ? readAs(written.document, written.digest)
+    : written
 
 export type Direction = "left" | "right" | "up" | "down"
 
@@ -50,25 +115,6 @@ export const nearestCard = (
     if (best === null || score < best.score) best = { id: card.id, score }
   }
   return best?.id ?? here.id
-}
-
-/**
- * `step` put on the line from `source` to `target`: just before `target` in its list (a step, or
- * an empty part's card), else just after `source`. Pure.
- */
-export const insertOnLine = (
-  document: WorkflowDocument,
-  line: { readonly source: string; readonly target: string },
-  step: Step,
-): WorkflowDocument => {
-  const empty = slotOfPlaceholder(line.target)
-  if (empty !== null) return insertAfter(document, null, step, empty)
-  const at = locate(document, line.target)
-  if (at === null) return insertAfter(document, line.source, step)
-  const before = (stepsAt(document, at.slot) ?? [])[at.index - 1]
-  return before === undefined
-    ? insertAfter(document, null, step, at.slot)
-    : insertAfter(document, before.id, step)
 }
 
 /** What the line under the canvas says of the next try. */

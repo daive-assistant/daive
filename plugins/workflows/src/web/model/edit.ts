@@ -7,6 +7,7 @@ import {
   type StepKind,
   type WorkflowDocument,
 } from "../../shared/document.ts"
+import { renameStep } from "../../shared/refs.ts"
 
 /**
  * The bench's edits, each a pure function from a document to the next: insert a step after
@@ -272,6 +273,33 @@ export const moveStep = (
   })
 }
 
+/**
+ * A copy of the step `id`, with what it holds, right after it: every step of the copy has an id of
+ * its own, and what they read of each other is read in the copy. Gives the copy's id, `null` when
+ * there is no such step.
+ */
+export const duplicateStep = (
+  document: WorkflowDocument,
+  id: string,
+): { readonly document: WorkflowDocument; readonly copy: string | null } => {
+  const step = stepOf(document, id)
+  if (step === undefined) return { document, copy: null }
+  let alone: WorkflowDocument = { version: 1, label: "", steps: [step] }
+  let taken = document
+  let copy = id
+  for (const { step: one } of allSteps([step])) {
+    const to = freshId(taken, one.id)
+    alone = renameStep(alone, one.id, to)
+    // Taken from now on, for the next ones.
+    taken = { ...taken, steps: [...taken.steps, { id: to, kind: "ask", question: "" }] }
+    if (one.id === id) copy = to
+  }
+  const [made] = alone.steps
+  return made === undefined
+    ? { document, copy: null }
+    : { document: insertAfter(document, id, made), copy }
+}
+
 /** The kinds of block a step can be wrapped in. */
 export type WrapKind = "if" | "parallel" | "each" | "repeat"
 
@@ -324,6 +352,13 @@ export const historyOf = (present: WorkflowDocument): History => ({
   future: [],
 })
 
+/**
+ * The last document undone to is kept when `next` only goes on with the same change: the letters
+ * typed in one field are one step of undo.
+ */
+export const amended = (history: History, next: WorkflowDocument): History =>
+  next === history.present ? history : { ...history, present: next, future: [] }
+
 /** `next` shown, what was shown undoable; the same document changes nothing. */
 export const pushed = (history: History, next: WorkflowDocument): History =>
   next === history.present
@@ -351,3 +386,41 @@ export const redone = (history: History): History => {
     ? history
     : { past: [...history.past, history.present], present: next, future: rest }
 }
+
+type Choices = NonNullable<Extract<Step, { readonly kind: "ask" }>["choices"]>
+
+/** The name a condition reads an answer by, made from its label: free among `others`. */
+const choiceName = (label: string, others: Choices): string => {
+  const plain = label
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^[^a-z]+|_+$/g, "")
+    .slice(0, 36)
+  const base = plain === "" ? "answer" : plain
+  const taken = new Set(others.map((one) => one.name))
+  let name = base
+  for (let count = 2; taken.has(name); count += 1) name = `${base}_${count}`
+  return name
+}
+
+/** `choices` with one more, called `label`. */
+export const addChoice = (choices: Choices, label: string): Choices => [
+  ...choices,
+  { name: choiceName(label, choices), label },
+]
+
+/** `choices` with the one at `index` called `label`, its name following its label. */
+export const labelChoice = (choices: Choices, index: number, label: string): Choices =>
+  choices.map((one, at) =>
+    at === index
+      ? {
+          name: choiceName(
+            label,
+            choices.filter((_, other) => other !== index),
+          ),
+          label,
+        }
+      : one,
+  )

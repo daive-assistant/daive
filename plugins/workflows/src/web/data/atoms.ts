@@ -1,8 +1,8 @@
 import { DaiveClient, type PluginClient, pluginClient, watchAtom } from "@daive/sdk/web"
-import { Atom } from "effect/reactivity"
+import { AsyncResult, Atom } from "effect/reactivity"
 import type { RpcGroup } from "effect/rpc"
 import { WorkflowsPlugin } from "../../shared/plugin.ts"
-import type { WorkflowRpcs } from "../../shared/rpcs.ts"
+import type { BenchState, WorkflowRpcs } from "../../shared/rpcs.ts"
 
 /** The plugin's id: its pages are under `/p/workflows`. */
 export const PLUGIN_ID = "workflows"
@@ -26,6 +26,11 @@ export const benchesAtom = watchAtom(WorkflowsClient, "WatchBenches", undefined)
 /** The bench `id`, followed live: its draft, its last try, what the next one does. */
 export const benchAtom = Atom.family((id: string) =>
   watchAtom(WorkflowsClient, "WatchBench", { id }),
+)
+
+/** No draft is followed while it is not made yet. */
+export const noBenchAtom: Atom.Atom<AsyncResult.AsyncResult<BenchState, unknown>> = Atom.make(
+  AsyncResult.initial<BenchState, unknown>(),
 )
 
 export const openBenchAtom = WorkflowsClient.mutation("OpenBench")

@@ -1,211 +1,161 @@
-import { type CatalogSnapshot, type Issue, newDraftId, pageField } from "@daive/sdk/contracts"
+import { type CatalogSnapshot, pageField } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import {
   AsyncContent,
-  Badge,
   Button,
-  ConfirmDialog,
   EmptyState,
-  List,
-  ListSkeleton,
+  FilterButton,
+  IconButton,
   Menu,
-  type MenuEntry,
   Page,
   PageHeader,
-  PageNotFound,
+  SearchField,
+  Section,
+  Skeleton,
 } from "@daive/sdk/ui"
 import {
-  ClaudeWriting,
   catalogAtom,
   causeTextOf,
   DraftsSection,
   hrefOf,
   loadableOf,
   navigate,
-  type PageProps,
   RecentRuns,
-  useHost,
   usePageContext,
   useShortcut,
+  useTargetKindIcon,
 } from "@daive/sdk/web"
-import { useAtomSet, useAtomValue } from "@effect/atom-react"
-import { Cause, Exit } from "effect"
+import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import {
-  ChevronDown,
-  FilePen,
-  FileQuestion,
-  History,
-  LayoutTemplate,
-  Plus,
-  Sparkles,
-  Trash2,
-  TriangleAlert,
-  Workflow,
-} from "lucide-react"
+import { Ellipsis, FilePen, History, Play, Plus, SearchX, Sparkles, Workflow } from "lucide-react"
 import { useState } from "react"
 import { WorkflowsMessages } from "../../messages.ts"
-import { allSteps } from "../../shared/document.ts"
 import type { WorkflowEntry } from "../../shared/rpcs.ts"
 import { TEMPLATES } from "../../shared/templates.ts"
 import { useDraftsBeingWritten } from "../components/AuthorDock.tsx"
 import { RunPicker } from "../components/RunPicker.tsx"
-import {
-  benchesAtom,
-  deleteWorkflowAtom,
-  discardBenchAtom,
-  openBenchAtom,
-  PLUGIN_ID,
-  workflowsAtom,
-} from "../data/atoms.ts"
-import { benchRoute, listRoute, newRoute, workflowRoute } from "../routes.ts"
+import { TemplateGallery } from "../components/TemplateGallery.tsx"
+import { WorkflowCard } from "../components/WorkflowCard.tsx"
+import { benchesAtom, discardBenchAtom, PLUGIN_ID, workflowsAtom } from "../data/atoms.ts"
+import { filterWorkflows, type KindFilter, kindChoices } from "../model/list.ts"
+import { benchRoute, newRoute } from "../routes.ts"
 
 /** The kind of action whose runs the list shows under it. */
 const WORKFLOW_KIND = "workflow"
 
-/** What a workflow starts from, in the catalog's words: its kinds of target, or none. */
-const useStartsFrom = () => {
-  const t = useT(WorkflowsMessages)
-  const text = useText()
-  const catalog = useAtomValue(catalogAtom)
-  const snapshot: CatalogSnapshot | null = AsyncResult.isSuccess(catalog) ? catalog.value : null
-  return (entry: WorkflowEntry): string => {
-    const kinds = [...new Set((entry.document?.bindings ?? []).map((one) => one.kind))]
-    if (kinds.length === 0) return t("list.noTarget")
-    return kinds
-      .map((kind) => {
-        const info = snapshot?.targetKinds.find((one) => one.kind === kind)
-        return info === undefined ? kind : text(info.label)
-      })
-      .join(", ")
-  }
-}
+const CardsSkeleton = () => (
+  <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+    {[0, 1, 2, 3].map((one) => (
+      <Skeleton key={one} className="h-[168px] w-full rounded-xl" />
+    ))}
+  </div>
+)
 
-/** The first problem of a workflow, in words. */
-const FirstIssue = ({ issues }: { readonly issues: ReadonlyArray<Issue> }) => {
-  const [first] = issues
-  if (first === undefined) return null
-  return (
-    <TextView
-      text={{ key: first.code, ...(first.params === undefined ? {} : { params: first.params }) }}
-    />
-  )
-}
+const sameFilter = (a: KindFilter, b: KindFilter): boolean =>
+  typeof a === "string" || typeof b === "string" ? a === b : a.kind === b.kind
 
-/** One workflow of the list: its label, what it starts from, its steps, its last cost or problems. */
-const WorkflowRow = ({
-  entry,
-  writing,
-  onDelete,
+/** The cards of my workflows, and above them what narrows them. */
+const MyWorkflows = ({
+  entries,
+  kindLabel,
 }: {
-  readonly entry: WorkflowEntry
-  /** Claude is in a turn in the draft open on it. */
-  readonly writing: boolean
-  readonly onDelete: (entry: WorkflowEntry) => void
+  readonly entries: ReadonlyArray<WorkflowEntry>
+  readonly kindLabel: (kind: string) => string
 }) => {
   const t = useT(WorkflowsMessages)
-  const startsFrom = useStartsFrom()
-  const steps = entry.document === null ? 0 : allSteps(entry.document.steps).length
-  const label = entry.document?.label.trim() || entry.name
+  const iconOf = useTargetKindIcon()
+  const beingWritten = useDraftsBeingWritten()
+  const [query, setQuery] = useState("")
+  const [filter, setFilter] = useState<KindFilter>("all")
+  const choices = kindChoices(entries)
+  // The last workflow of a kind left while it was asked: every workflow again.
+  const asked = choices.some((one) => sameFilter(one.filter, filter)) ? filter : "all"
+  const shown = filterWorkflows(entries, query, asked)
   return (
-    <div className="flex min-w-0 items-center gap-3" data-workflow={entry.name}>
-      <Workflow aria-hidden className="size-4 shrink-0 text-secondary" />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate font-medium text-primary">{label}</span>
-        <span className="flex flex-wrap gap-x-3 text-small text-secondary">
-          <span>{startsFrom(entry)}</span>
-          <span>{t("list.steps", { count: steps })}</span>
-          {entry.lastCostUsd === null ? null : (
-            <span className="tabular-nums">
-              {t("list.lastCost", { amount: entry.lastCostUsd })}
-            </span>
-          )}
-          {entry.draft === null ? null : (
-            <span className="inline-flex items-center gap-1">
-              <FilePen aria-hidden className="size-3" />
-              {t("list.draftsOpen", { count: 1 })}
-            </span>
-          )}
-          {writing ? <ClaudeWriting /> : null}
-        </span>
-      </span>
-      {entry.issues.length === 0 ? null : (
-        <Badge tone="danger" icon={TriangleAlert}>
-          {t("list.problems", { count: entry.issues.length })}
-          {": "}
-          <FirstIssue issues={entry.issues} />
-        </Badge>
-      )}
-      <Button
-        variant="ghost"
-        icon={Trash2}
-        aria-label={t("list.delete")}
-        title={t("list.delete")}
-        onClick={(event) => {
-          event.stopPropagation()
-          onDelete(entry)
-        }}
-      />
-    </div>
-  )
-}
-
-/** Asks before a workflow's file leaves the project, and says how it went. */
-const DeleteDialog = ({
-  deleting,
-  onClose,
-}: {
-  readonly deleting: WorkflowEntry | null
-  readonly onClose: () => void
-}) => {
-  const t = useT(WorkflowsMessages)
-  const host = useHost()
-  const remove = useAtomSet(deleteWorkflowAtom, { mode: "promiseExit" })
-  return (
-    <ConfirmDialog
-      open={deleting !== null}
-      onOpenChange={(open) => {
-        if (!open) onClose()
-      }}
-      tone="danger"
-      title={deleting === null ? "" : t("list.deleteConfirm", { name: deleting.name })}
-      body={
-        deleting === null ? null : (
-          <code className="font-mono text-mono-sm text-secondary">{`workflows/${deleting.name}.json`}</code>
-        )
-      }
-      confirmLabel={t("list.delete")}
-      onConfirm={async () => {
-        if (deleting === null) return
-        const name = deleting.name
-        const exit = await remove({ payload: { name } })
-        if (Exit.isFailure(exit)) throw exit.cause
-        host.toast({ tone: "success", title: WorkflowsMessages.text("list.deleted", { name }) })
-      }}
-      describeError={(cause) =>
-        Cause.isCause(cause) ? <TextView text={causeTextOf(cause)} /> : null
-      }
-    />
+    <Section title={t("list.mine")} count={entries.length}>
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchField
+            className="w-full"
+            pageSearch
+            value={query}
+            onChange={setQuery}
+            placeholder={t("list.search")}
+            aria-label={t("list.search")}
+            count={t("list.shown", { shown: shown.length, count: entries.length })}
+          />
+          {choices.map(({ filter: one, count }) => (
+            <FilterButton
+              key={typeof one === "string" ? one : `kind:${one.kind}`}
+              active={sameFilter(one, asked)}
+              count={count}
+              {...(one === "all" ? {} : { icon: one === "itself" ? Play : iconOf(one.kind) })}
+              label={
+                one === "all"
+                  ? t("list.all")
+                  : one === "itself"
+                    ? t("editor.byItself")
+                    : kindLabel(one.kind)
+              }
+              onClick={() => setFilter(one)}
+            />
+          ))}
+        </div>
+        {shown.length === 0 ? (
+          <EmptyState
+            icon={SearchX}
+            title={t("list.nothing")}
+            primary={
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setQuery("")
+                  setFilter("all")
+                }}
+              >
+                {t("list.clear")}
+              </Button>
+            }
+          />
+        ) : (
+          <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {shown.map((entry) => (
+              <li key={entry.name} className="min-w-0">
+                <WorkflowCard
+                  entry={entry}
+                  kindLabel={kindLabel}
+                  writing={entry.draft !== null && beingWritten.has(entry.draft)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Section>
   )
 }
 
 /**
- * `/p/workflows`: my workflows, each with what it starts from, its steps and what its last run
- * cost, or what is wrong with its file; the last runs of every workflow under them.
+ * `/p/workflows`: my workflows as cards, each with what it starts from and whether it is ready;
+ * the drafts not kept yet, the templates to start from, and the last runs of every workflow.
  */
 export const WorkflowsPage = () => {
   usePageContext({ owner: PLUGIN_ID, kind: "page", fields: { page: pageField.technical("list") } })
   const t = useT(WorkflowsMessages)
   const text = useText()
-  const host = useHost()
   const workflows = useAtomValue(workflowsAtom)
+  const retry = useAtomRefresh(workflowsAtom)
   const benches = useAtomValue(benchesAtom)
+  const read = useAtomValue(catalogAtom)
+  const catalog: CatalogSnapshot | null = AsyncResult.isSuccess(read) ? read.value : null
   const discard = useAtomSet(discardBenchAtom, { mode: "promiseExit" })
-  const openBench = useAtomSet(openBenchAtom, { mode: "promiseExit" })
-  const [deleting, setDeleting] = useState<WorkflowEntry | null>(null)
   const [picking, setPicking] = useState(false)
-  const [menu, setMenu] = useState(false)
   const beingWritten = useDraftsBeingWritten()
+  const kindLabel = (kind: string): string => {
+    const info = catalog?.targetKinds.find((one) => one.kind === kind)
+    return info === undefined ? kind : text(info.label)
+  }
   useShortcut(
     {
       id: "workflows.new",
@@ -213,54 +163,17 @@ export const WorkflowsPage = () => {
       scope: "list",
       group: WorkflowsMessages.text("page.title"),
       label: WorkflowsMessages.text("page.new"),
-      run: () => setMenu(true),
+      run: () => navigate(newRoute()),
     },
     [],
   )
-  // A workflow opens on its bench: the draft open on it, or a new one from its file. A file
-  // that is not a workflow opens on its page, which says what is wrong with it.
-  const open = async (entry: WorkflowEntry) => {
-    if (entry.document === null) {
-      navigate(workflowRoute(entry.name))
-      return
-    }
-    const exit = await openBench({
-      payload: {
-        id: entry.draft ?? newDraftId(Date.now(), Math.random()),
-        from: { _tag: "Workflow", name: entry.name },
-      },
-    })
-    if (Exit.isFailure(exit)) {
-      host.toast({ tone: "danger", title: WorkflowsMessages.text("list.openFailed") })
-      return
-    }
-    navigate(benchRoute(exit.value.id))
-  }
-  const templates: ReadonlyArray<MenuEntry> =
-    TEMPLATES.length === 0
-      ? []
-      : [
-          { type: "label", key: "templates", label: t("page.templates") },
-          ...TEMPLATES.map(
-            (template): MenuEntry => ({
-              key: `template:${template.id}`,
-              label: text(template.label),
-              description: text(template.description),
-              icon: LayoutTemplate,
-              href: hrefOf(newRoute({ template: template.id })),
-            }),
-          ),
-        ]
-  const items: ReadonlyArray<MenuEntry> = [
-    { key: "empty", label: t("page.newEmpty"), icon: Plus, href: hrefOf(newRoute()) },
-    {
-      key: "run",
-      label: t("page.newFromRun"),
-      icon: History,
-      onSelect: () => setPicking(true),
-    },
-    ...templates,
-  ]
+  // The draft of a workflow of mine is on its card; the others are not kept yet.
+  const onCards = new Set(
+    AsyncResult.isSuccess(workflows) ? workflows.value.map((one) => one.draft) : [],
+  )
+  const drafts = (AsyncResult.isSuccess(benches) ? benches.value : []).filter(
+    (one) => !onCards.has(one.id),
+  )
   return (
     <Page
       header={
@@ -270,25 +183,31 @@ export const WorkflowsPage = () => {
           description={t("page.description")}
           actions={
             <div className="flex items-center gap-2">
-              <Button
-                variant="secondary"
-                icon={Sparkles}
-                onClick={() => navigate(newRoute({ claude: true }))}
-              >
+              <Menu
+                aria-label={t("page.more")}
+                align="end"
+                items={[
+                  {
+                    key: "run",
+                    label: t("page.newFromRun"),
+                    icon: History,
+                    onSelect: () => setPicking(true),
+                  },
+                ]}
+                trigger={<IconButton icon={Ellipsis} label={t("page.more")} />}
+              />
+              <Button variant="secondary" icon={Sparkles} href={hrefOf(newRoute({ claude: true }))}>
                 {t("page.createWithClaude")}
               </Button>
-              <Menu
-                aria-label={t("page.new")}
-                open={menu}
-                onOpenChange={setMenu}
-                align="end"
-                items={items}
-                trigger={
-                  <Button variant="primary" iconEnd={ChevronDown} shortcut="n" showShortcut>
-                    {t("page.new")}
-                  </Button>
-                }
-              />
+              <Button
+                variant="primary"
+                icon={Plus}
+                shortcut="n"
+                showShortcut
+                href={hrefOf(newRoute())}
+              >
+                {t("page.new")}
+              </Button>
             </div>
           }
         />
@@ -296,7 +215,7 @@ export const WorkflowsPage = () => {
     >
       <div className="flex flex-col gap-10">
         <DraftsSection
-          drafts={AsyncResult.isSuccess(benches) ? benches.value : []}
+          drafts={drafts}
           loading={AsyncResult.isInitial(benches)}
           failure={
             AsyncResult.isFailure(benches) ? (
@@ -312,8 +231,9 @@ export const WorkflowsPage = () => {
         />
         <AsyncContent
           state={loadableOf(workflows)}
-          skeleton={<ListSkeleton rows={4} />}
+          skeleton={<CardsSkeleton />}
           errorTitle={t("list.errorTitle")}
+          onRetry={retry}
           isEmpty={(all) => all.length === 0}
           empty={
             <EmptyState
@@ -322,141 +242,28 @@ export const WorkflowsPage = () => {
               title={t("list.empty")}
               description={t("list.emptyDescription")}
               primary={
-                <Button variant="primary" icon={History} onClick={() => setPicking(true)}>
-                  {t("list.pickRun")}
+                <Button variant="primary" icon={Plus} href={hrefOf(newRoute())}>
+                  {t("page.new")}
                 </Button>
               }
               secondary={
-                <div className="flex flex-wrap justify-center gap-2">
-                  <Button variant="secondary" icon={Plus} onClick={() => navigate(newRoute())}>
-                    {t("page.newEmpty")}
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    icon={Sparkles}
-                    onClick={() => navigate(newRoute({ claude: true }))}
-                  >
-                    {t("page.createWithClaude")}
-                  </Button>
-                </div>
+                <Button variant="secondary" icon={History} onClick={() => setPicking(true)}>
+                  {t("page.newFromRun")}
+                </Button>
               }
             />
           }
         >
-          {(all) => (
-            <List
-              aria-label={t("list.label")}
-              variant="card"
-              items={all}
-              getKey={(entry) => entry.name}
-              onOpen={(entry) => void open(entry)}
-              renderRow={(entry) => (
-                <WorkflowRow
-                  entry={entry}
-                  writing={entry.draft !== null && beingWritten.has(entry.draft)}
-                  onDelete={setDeleting}
-                />
-              )}
-            />
-          )}
+          {(all) => <MyWorkflows entries={all} kindLabel={kindLabel} />}
         </AsyncContent>
+        {TEMPLATES.length === 0 ? null : (
+          <Section title={t("list.templates")} description={t("list.templatesHelp")}>
+            <TemplateGallery catalog={catalog} />
+          </Section>
+        )}
         <RecentRuns kind={WORKFLOW_KIND} />
       </div>
-      <DeleteDialog deleting={deleting} onClose={() => setDeleting(null)} />
       <RunPicker open={picking} onOpenChange={setPicking} />
-    </Page>
-  )
-}
-
-/** The workflow is not in the project (deleted, renamed, or a link from elsewhere). */
-const NotFound = ({ name }: { readonly name: string }) => {
-  const t = useT(WorkflowsMessages)
-  return (
-    <PageNotFound
-      title={t("list.notFound", { name })}
-      description={t("list.notFoundDescription")}
-      icon={FileQuestion}
-      back={{ label: t("list.back"), href: hrefOf(listRoute()) }}
-    />
-  )
-}
-
-/** `/p/workflows/w/:name`: one workflow, its steps in order and what is wrong with it. */
-export const WorkflowPage = ({ params }: PageProps) => {
-  const name = params.name ?? ""
-  usePageContext({
-    owner: PLUGIN_ID,
-    kind: "page",
-    fields: { page: pageField.technical("workflow") },
-  })
-  const t = useT(WorkflowsMessages)
-  const text = useText()
-  const workflows = useAtomValue(workflowsAtom)
-  const found = AsyncResult.isSuccess(workflows)
-    ? workflows.value.find((one) => one.name === name)
-    : undefined
-  if (AsyncResult.isSuccess(workflows) && found === undefined) return <NotFound name={name} />
-  return (
-    <Page
-      header={
-        <PageHeader
-          title={found?.document?.label ?? name}
-          documentTitle={found?.document?.label ?? name}
-          description={found?.document?.description}
-          breadcrumb={[{ label: t("page.title"), href: hrefOf(listRoute()) }]}
-        />
-      }
-    >
-      <AsyncContent
-        state={loadableOf(workflows)}
-        skeleton={<ListSkeleton rows={4} />}
-        errorTitle={t("list.errorTitle")}
-      >
-        {() =>
-          found === undefined ? null : (
-            <div className="flex flex-col gap-6">
-              <code className="font-mono text-mono-sm text-secondary">{found.file}</code>
-              {found.issues.length === 0 ? null : (
-                <ul className="flex flex-col gap-1" aria-label={t("workflow.problems")}>
-                  {found.issues.map((issue) => (
-                    <li
-                      key={`${issue.code}@${issue.at ?? ""}`}
-                      className="flex items-center gap-2 text-small text-danger"
-                    >
-                      <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
-                      <TextView
-                        text={{
-                          key: issue.code,
-                          ...(issue.params === undefined ? {} : { params: issue.params }),
-                        }}
-                      />
-                      {issue.at === undefined ? null : (
-                        <code className="font-mono text-mono-sm text-secondary">{issue.at}</code>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <ol className="flex flex-col gap-1" aria-label={t("workflow.steps")}>
-                {(found.document === null ? [] : allSteps(found.document.steps)).map(
-                  ({ step, within }) => (
-                    <li
-                      key={step.id}
-                      className="flex items-center gap-2 text-small"
-                      style={{ paddingLeft: `${within.length * 1.25}rem` }}
-                    >
-                      <Badge tone="neutral">
-                        {text(WorkflowsMessages.text(`step.${step.kind}`))}
-                      </Badge>
-                      <span className="text-primary">{step.label ?? step.id}</span>
-                    </li>
-                  ),
-                )}
-              </ol>
-            </div>
-          )
-        }
-      </AsyncContent>
     </Page>
   )
 }

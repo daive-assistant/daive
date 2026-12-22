@@ -4,8 +4,8 @@ import { WorkflowsMessages } from "../messages.ts"
 import { WorkflowsPlugin } from "../shared/plugin.ts"
 import { RunPanel } from "./components/RunPanel.tsx"
 import { ThenButton } from "./components/ThenDialog.tsx"
-import { BenchPage } from "./pages/BenchPage.tsx"
-import { WorkflowPage, WorkflowsPage } from "./pages/WorkflowsPage.tsx"
+import { EditorPage } from "./pages/EditorPage.tsx"
+import { WorkflowsPage } from "./pages/WorkflowsPage.tsx"
 import { newRoute } from "./routes.ts"
 
 export default defineWebPlugin(WorkflowsPlugin, {
@@ -20,21 +20,15 @@ export default defineWebPlugin(WorkflowsPlugin, {
   },
   pages: [
     { path: "/", component: WorkflowsPage, title: WorkflowsMessages.text("page.title") },
-    // « New » and a draft's own address: one frame, the same component, the bench staying open
-    // as its address changes once my first change made the draft.
-    {
-      path: "/new",
-      component: BenchPage,
-      title: WorkflowsMessages.text("page.new"),
+    // « New », a workflow and a draft: one frame, the same component, the editor staying open as
+    // its address changes once my first change made the draft.
+    ...["/new", "/w/:name", "/b/:id"].map((path) => ({
+      path,
+      component: EditorPage,
+      title: WorkflowsMessages.text(path === "/new" ? "page.new" : "page.title"),
       frame: "draft",
-    },
-    {
-      path: "/b/:id",
-      component: BenchPage,
-      title: WorkflowsMessages.text("page.new"),
-      frame: "draft",
-    },
-    { path: "/w/:name", component: WorkflowPage, title: WorkflowsMessages.text("page.title") },
+      layout: "fill" as const,
+    })),
   ],
   // `Then` on every finished run: its header and its tile.
   runActions: [{ id: "workflows.then", component: ThenButton }],
