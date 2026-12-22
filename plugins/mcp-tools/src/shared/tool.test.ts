@@ -75,6 +75,37 @@ describe("a tool's parameters", () => {
     expect(parametersOf(files)).toEqual([])
   })
 
+  it("say an object's fields to the model, at any depth", () => {
+    const type = {
+      record: {
+        home: { record: { city: "string" }, required: ["city"] },
+        ages: { list: "integer" },
+      },
+      about: { home: { description: "Where they live" } },
+    } as const
+    const view = modelViewOf(
+      "ship",
+      DOCUMENT,
+      parametersOf(script({ inputs: [input("who", { type })] })),
+    )
+    expect(view.input_schema).toMatchObject({
+      properties: {
+        who: {
+          type: "object",
+          properties: {
+            home: {
+              type: "object",
+              description: "Where they live",
+              properties: { city: { type: "string" } },
+              required: ["city"],
+            },
+            ages: { type: "array", items: { type: "integer" } },
+          },
+        },
+      },
+    })
+  })
+
   it("make the schema the model reads: the required ones, their words, their defaults", () => {
     const parameters = parametersOf(
       script({
@@ -104,6 +135,8 @@ describe("what keeps a tool from the sessions", () => {
     expect(at({}, "ship", script({ inputs: [input("shot", { type: "file" })] }))).toEqual([
       "script",
     ])
+    const nested = input("bug", { type: { record: { shot: "file" } } })
+    expect(at({}, "ship", script({ inputs: [nested] }))).toEqual(["script"])
   })
 })
 

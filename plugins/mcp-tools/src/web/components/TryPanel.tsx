@@ -1,27 +1,21 @@
 import type { MyScript } from "@daive/plugin-scripts/shared"
 import { SCRIPT_KIND } from "@daive/plugin-scripts/shared"
-import {
-  type InputSpec,
-  isListType,
-  isRecordType,
-  type TargetRef,
-  type Value,
-} from "@daive/sdk/contracts"
+import { type InputSpec, literal, type TargetRef, type Value } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import {
   Banner,
   Button,
   Field,
+  type FieldDescriptor,
   Input,
   LogView,
-  Select,
+  SchemaFields,
   Spinner,
-  Switch,
-  Textarea,
 } from "@daive/sdk/ui"
 import {
   causeTextOf,
   hrefOf,
+  inputFieldsOf,
   LaunchButton,
   OutputFields,
   RunWaits,
@@ -32,7 +26,7 @@ import {
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { ArrowUpRight, Ban, TriangleAlert } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { ToolsMessages } from "../../messages.ts"
 import {
   describedParameter,
@@ -41,119 +35,23 @@ import {
   targetParameterOf,
 } from "../../shared/modelView.ts"
 import { parsedTargetsAtom } from "../data/atoms.ts"
-import { typeLabelOf } from "../model/tools.ts"
 
-const UNSET = "\u0000unset"
-
-/** One value, its control by its type: text, a number, a switch, a choice, else JSON. */
-const ValueField = ({
-  input,
-  value,
-  onChange,
-}: {
-  readonly input: InputSpec
-  readonly value: Value | undefined
-  readonly onChange: (value: Value | undefined) => void
-}) => {
-  const t = useT(ToolsMessages)
-  const [invalid, setInvalid] = useState(false)
-  const { type } = input
-  const must = mustGive(input)
-  const typed = (text: string) => onChange(text === "" ? undefined : text)
-  return (
-    <Field
-      label={<code className="font-mono text-mono-sm text-primary">{input.name}</code>}
-      labelAside={
-        <code className="font-mono text-mono-sm text-code-type">{typeLabelOf(type)}</code>
+/** The script's inputs as Claude is told of them: by their name, with the words it reads. */
+const fieldsOf = (
+  script: MyScript,
+  parameters: ReadonlyArray<InputSpec>,
+): ReadonlyArray<FieldDescriptor> =>
+  inputFieldsOf(
+    script.inputs.map((input) => {
+      const shown = parameters.find((one) => one.name === input.name) ?? input
+      return {
+        ...shown,
+        label: literal(shown.name),
+        help: literal(describedParameter(shown)),
+        required: mustGive(shown),
       }
-      help={describedParameter(input)}
-      error={invalid ? t("try.jsonInvalid") : undefined}
-      required={must}
-    >
-      {(ids) => {
-        if (isListType(type) || isRecordType(type)) {
-          return (
-            <Textarea
-              id={ids.id}
-              aria-describedby={ids.describedBy}
-              mono
-              autosize={{ minRows: 2, maxRows: 8 }}
-              defaultValue={value === undefined ? "" : JSON.stringify(value)}
-              invalid={invalid}
-              onChange={(event) => {
-                const text = event.target.value.trim()
-                try {
-                  onChange(text === "" ? undefined : (JSON.parse(text) as Value))
-                  setInvalid(false)
-                } catch {
-                  onChange(undefined)
-                  setInvalid(true)
-                }
-              }}
-            />
-          )
-        }
-        if (typeof type === "object" && "choice" in type) {
-          return (
-            <Select
-              id={ids.id}
-              aria-describedby={ids.describedBy}
-              value={typeof value === "string" ? value : UNSET}
-              options={[
-                { value: UNSET, label: t("try.unset") },
-                ...type.choice.map((one) => ({ value: one, label: one })),
-              ]}
-              onChange={(next) => onChange(next === UNSET ? undefined : next)}
-            />
-          )
-        }
-        if (type === "boolean") {
-          return (
-            <Switch
-              id={ids.id}
-              label={input.name}
-              labelHidden
-              checked={value === true}
-              onChange={onChange}
-            />
-          )
-        }
-        if (type === "number") {
-          return (
-            <Input
-              id={ids.id}
-              aria-describedby={ids.describedBy}
-              type="number"
-              value={typeof value === "number" ? String(value) : ""}
-              onChange={(event) =>
-                onChange(event.target.value === "" ? undefined : Number(event.target.value))
-              }
-            />
-          )
-        }
-        if (type === "text" || type === "markdown") {
-          return (
-            <Textarea
-              id={ids.id}
-              aria-describedby={ids.describedBy}
-              autosize={{ minRows: 2, maxRows: 8 }}
-              value={typeof value === "string" ? value : ""}
-              onChange={(event) => typed(event.target.value)}
-            />
-          )
-        }
-        return (
-          <Input
-            id={ids.id}
-            aria-describedby={ids.describedBy}
-            value={typeof value === "string" ? value : ""}
-            onChange={(event) => typed(event.target.value)}
-          />
-        )
-      }}
-    </Field>
+    }),
   )
-}
 
 /** How a try goes: what it asks me, then how it ended, with what it gave back. */
 const TryRun = ({ id, script }: { readonly id: string; readonly script: MyScript }) => {
@@ -241,6 +139,7 @@ export const TryPanel = ({
   const [typed, setTyped] = useState("")
   const [reference, setReference] = useState("")
   const [run, setRun] = useState<string | null>(null)
+  const fields = useMemo(() => fieldsOf(script, parameters), [script, parameters])
 
   // Looked for once I stop typing.
   useEffect(() => {
@@ -267,49 +166,42 @@ export const TryPanel = ({
   return (
     <div className="flex flex-col gap-4" data-testid="tools-try">
       <p className="text-small text-secondary">{t("try.help")}</p>
-      {target === null && script.inputs.length === 0 ? null : (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {target === null ? null : (
-            <Field
-              label={<code className="font-mono text-mono-sm text-primary">{target}</code>}
-              labelAside={
-                <code className="font-mono text-mono-sm text-code-type">{kinds.join(" | ")}</code>
-              }
-              help={
-                looking
-                  ? t("try.looking")
-                  : chosen !== null && one !== undefined
-                    ? `${one.label}${one.title === undefined ? "" : ` · ${one.title}`}`
-                    : t("try.targetHelp")
-              }
-              error={unknown ? t("try.targetNone") : undefined}
-              required={needsTarget}
-            >
-              {(ids) => (
-                <Input
-                  id={ids.id}
-                  aria-describedby={ids.describedBy}
-                  value={typed}
-                  invalid={unknown}
-                  onChange={(event) => setTyped(event.target.value)}
-                />
-              )}
-            </Field>
-          )}
-          {script.inputs.map((input) => (
-            <ValueField
-              key={input.name}
-              input={parameters.find((shown) => shown.name === input.name) ?? input}
-              value={values[input.name]}
-              onChange={(value) =>
-                setValues(({ [input.name]: _gone, ...rest }) =>
-                  value === undefined ? rest : { ...rest, [input.name]: value },
-                )
-              }
+      {target === null ? null : (
+        <Field
+          label={<code className="font-mono text-mono-sm text-primary">{target}</code>}
+          labelAside={
+            <code className="font-mono text-mono-sm text-code-type">{kinds.join(" | ")}</code>
+          }
+          help={
+            looking
+              ? t("try.looking")
+              : chosen !== null && one !== undefined
+                ? `${one.label}${one.title === undefined ? "" : ` · ${one.title}`}`
+                : t("try.targetHelp")
+          }
+          error={unknown ? t("try.targetNone") : undefined}
+          required={needsTarget}
+        >
+          {(ids) => (
+            <Input
+              id={ids.id}
+              aria-describedby={ids.describedBy}
+              value={typed}
+              invalid={unknown}
+              onChange={(event) => setTyped(event.target.value)}
             />
-          ))}
-        </div>
+          )}
+        </Field>
       )}
+      <SchemaFields
+        fields={fields}
+        values={values}
+        onChange={(name, value) =>
+          setValues(({ [name]: _gone, ...rest }) =>
+            value == null || value === "" ? rest : { ...rest, [name]: value as Value },
+          )
+        }
+      />
       <div>
         {missing ? (
           <Button variant="secondary" disabledReason={t("try.targetNeeded")}>

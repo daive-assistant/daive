@@ -1,14 +1,5 @@
 import type { MyScript } from "@daive/plugin-scripts/shared"
-import {
-  type FieldType,
-  type Issue,
-  isListType,
-  isRecordType,
-  issueOf,
-  type RunSummary,
-  type Subject,
-  type Text,
-} from "@daive/sdk/contracts"
+import { type Issue, issueOf, type RunSummary, type Subject, type Text } from "@daive/sdk/contracts"
 import { foldText } from "@daive/sdk/ui"
 import { toolIssues } from "../../shared/issues.ts"
 import type { ScriptChoice, ToolEntry } from "../../shared/rpcs.ts"
@@ -203,14 +194,4 @@ export const callsOf = (
     found.set(name, [...(found.get(name) ?? []), { run, session: by.session }])
   }
   return found
-}
-
-/** A field type in a few characters, as someone who reads JSON says it. */
-export const typeLabelOf = (type: FieldType): string => {
-  if (typeof type === "string") return type
-  if (isListType(type)) {
-    return `${isRecordType(type.list) ? "object" : typeLabelOf(type.list)}[]`
-  }
-  if (isRecordType(type)) return "object"
-  return "choice" in type ? type.choice.map((one) => JSON.stringify(one)).join(" | ") : type.target
 }

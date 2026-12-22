@@ -2,9 +2,9 @@ import {
   InputName,
   InputSpec,
   Issue,
-  isListType,
-  isRecordType,
+  isFileType,
   literal,
+  someType,
   type Text,
   Value,
 } from "@daive/sdk/contracts"
@@ -100,11 +100,8 @@ export const TemplateInfo = Schema.Struct({
 export type TemplateInfo = typeof TemplateInfo.Type
 
 /** Whether a template may have an input of this type: what its form can give, and JSON can hold. */
-export const isTemplateInput = (type: InputSpec["type"]): boolean => {
-  const item = isListType(type) ? type.list : type
-  if (isRecordType(item)) return false
-  return item !== "file" && !(typeof item === "object" && "target" in item)
-}
+export const isTemplateInput = (type: InputSpec["type"]): boolean =>
+  !someType(type, (one) => isFileType(one) || (typeof one === "object" && "target" in one))
 
 /** A name made of a title: "Open merge requests" is `open-merge-requests`. */
 export const nameOfLabel = (label: string): string =>

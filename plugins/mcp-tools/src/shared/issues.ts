@@ -1,6 +1,6 @@
 import { type InputSpec, type Issue, issueOf } from "@daive/sdk/contracts"
 import { ToolsMessages } from "../messages.ts"
-import { mustGive, parametersOf, type ToolScript } from "./modelView.ts"
+import { holdsFile, mustGive, parametersOf, type ToolScript } from "./modelView.ts"
 import { TOOL_LIMITS, TOOL_NAME, type ToolDocument } from "./tool.ts"
 
 const t = ToolsMessages.text
@@ -14,7 +14,7 @@ export const scriptIssues = (name: string, script: JudgedScript): ReadonlyArray<
     ? []
     : [issueOf(t("issue.scriptIssues", { script: name, count: script.issues.length }), "script")]),
   ...parametersOf(script)
-    .filter((input: InputSpec) => input.type === "file" && mustGive(input))
+    .filter((input: InputSpec) => holdsFile(input.type) && mustGive(input))
     .map((input) => issueOf(t("issue.parameterFile", { name: input.name }), "script")),
 ]
 

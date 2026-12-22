@@ -2,12 +2,12 @@ import type { MyScript } from "@daive/plugin-scripts/shared"
 import type { InputSpec } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
 import { CodeBlock, CopyButton, SegmentedControl } from "@daive/sdk/ui"
+import { useTypeWords } from "@daive/sdk/web"
 import { Bot, Clock, FileClock, Globe, Hand, Lock, Play, Quote, Send, Users } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { ToolsMessages } from "../../messages.ts"
 import { describedParameter, modelViewOf, mustGive } from "../../shared/modelView.ts"
 import { declaredOf, type ToolDocument } from "../../shared/tool.ts"
-import { typeLabelOf } from "../model/tools.ts"
 
 const Fact = ({
   icon: Icon,
@@ -45,6 +45,7 @@ export const ModelPreview = ({
   readonly className?: string | undefined
 }) => {
   const t = useT(ToolsMessages)
+  const typeWords = useTypeWords()
   const [mode, setMode] = useState<"readable" | "json">("readable")
   const view = modelViewOf(name === "" ? "…" : name, document, parameters)
   const declared = declaredOf(document)
@@ -112,9 +113,9 @@ export const ModelPreview = ({
                   <li key={parameter.name} className="flex flex-col gap-0.5 px-2.5 py-1.5">
                     <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
                       <code className="font-mono text-mono-sm text-primary">{parameter.name}</code>
-                      <code className="min-w-0 truncate font-mono text-mono-sm text-code-type">
-                        {typeLabelOf(parameter.type)}
-                      </code>
+                      <span className="min-w-0 truncate text-caption text-secondary">
+                        {typeWords(parameter.type)}
+                      </span>
                       {mustGive(parameter) ? (
                         <span className="text-caption font-medium text-accent">
                           {t("preview.required")}

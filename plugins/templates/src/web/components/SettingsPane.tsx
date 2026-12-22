@@ -1,7 +1,7 @@
 import type { MyScript } from "@daive/plugin-scripts/shared"
-import type { InputSpec } from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
 import { Banner, Button, Field, Input, Select, Textarea } from "@daive/sdk/ui"
+import { useTypeWords } from "@daive/sdk/web"
 import { FileJson, TriangleAlert } from "lucide-react"
 import type { ReactNode } from "react"
 import { TemplatesMessages } from "../../messages.ts"
@@ -10,18 +10,6 @@ import type { TemplateFile } from "../../shared/template.ts"
 import { type DescriptionChange, mappedData } from "../model/description.ts"
 
 const NONE = "*"
-
-/** A type in a word: `string`, `a | b`, `string[]`. */
-const typeWords = (type: InputSpec["type"]): string =>
-  typeof type === "string"
-    ? type
-    : "choice" in type
-      ? type.choice.join(" | ")
-      : "list" in type
-        ? `${typeWords(type.list)}[]`
-        : "target" in type
-          ? type.target
-          : "record"
 
 const Group = ({
   title,
@@ -59,6 +47,7 @@ export const SettingsPane = ({
 }) => {
   const t = useT(TemplatesMessages)
   const text = useText()
+  const typeWords = useTypeWords()
   const openFile = (
     <Button variant="secondary" size="sm" icon={FileJson} onClick={onOpenFile}>
       {t("settings.openFile")}
