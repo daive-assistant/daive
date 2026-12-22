@@ -21,7 +21,7 @@ export interface StateMarkProps {
 
 /**
  * The state of a session, a run or a step, the same everywhere: one icon, one tone, one word; a
- * working one turns. Never told by its color alone: the word is shown, or names the icon.
+ * working one rocks. Never told by its color alone: the word is shown, or names the icon.
  */
 export const StateMark = ({
   state,
@@ -39,7 +39,7 @@ export const StateMark = ({
   const glyph = (
     <Icon
       aria-hidden
-      className={`shrink-0 ${size === "sm" ? "size-3.5" : "size-4"} ${TONE_DOT_TEXT[look.tone]} ${turns ? "motion-safe:animate-spin" : ""}`}
+      className={`shrink-0 ${size === "sm" ? "size-3.5" : "size-4"} ${TONE_DOT_TEXT[look.tone]} ${turns ? "motion-safe:animate-rock" : ""}`}
     />
   )
   if (iconOnly) {

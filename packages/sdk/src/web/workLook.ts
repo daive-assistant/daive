@@ -8,7 +8,6 @@ import {
   ClipboardList,
   Hand,
   Hourglass,
-  LoaderCircle,
   MessageCircleQuestionMark,
   Moon,
   ShieldQuestionMark,
@@ -28,7 +27,7 @@ import {
   type WorkState,
   workStateKey,
 } from "../contracts/index.ts"
-import type { LucideIcon, Tone } from "../ui/index.ts"
+import { DaiveLoader, type LucideIcon, type Tone } from "../ui/index.ts"
 import type { StateMarkProps } from "./StateMark.tsx"
 
 /**
@@ -42,7 +41,7 @@ export const WORK_LOOK: Readonly<
   held: { tone: "neutral", icon: CirclePause, label: WorkMessages.text(workStateKey("held")) },
   working: {
     tone: "working",
-    icon: LoaderCircle,
+    icon: DaiveLoader,
     label: WorkMessages.text(workStateKey("working")),
   },
   needsMe: {

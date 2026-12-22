@@ -1,6 +1,6 @@
 import type { ToolResult, ToolUse } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
-import { CopyButton, Diff, diffHunks, diffStats } from "@daive/sdk/ui"
+import { CopyButton, DaiveLoader, Diff, diffHunks, diffStats } from "@daive/sdk/ui"
 import { Markdown } from "@daive/sdk/ui/content"
 import { catalogValueAtom, PluginBoundary, useSlots } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
@@ -15,7 +15,6 @@ import {
   FileText,
   Globe,
   ListTodo,
-  LoaderCircle,
   type LucideIcon,
   Map as MapIcon,
   MessageCircleQuestionMark,
@@ -84,7 +83,7 @@ const STATE_LABEL = {
 } as const
 
 const STATE_ICON: Readonly<Record<CallState, string>> = {
-  running: "animate-spin text-working-dot motion-reduce:animate-none",
+  running: "animate-rock text-working-dot motion-reduce:animate-none",
   ok: "text-working-dot",
   error: "text-danger-dot",
   unfinished: "text-tertiary",
@@ -359,7 +358,7 @@ export const CallLine = ({
   const state = callStateOf(item, ended)
   const Icon =
     state === "running"
-      ? LoaderCircle
+      ? DaiveLoader
       : state === "asks"
         ? ShieldQuestionMark
         : TOOL_ICONS[look.kind]
@@ -534,9 +533,9 @@ export const RunHeader = ({
         )}
         {runningLook === null || !live ? null : (
           <span className="flex min-w-0 items-center gap-1.5">
-            <LoaderCircle
+            <DaiveLoader
               aria-hidden
-              className="size-3 shrink-0 animate-spin text-working-dot motion-reduce:animate-none"
+              className="size-3 shrink-0 animate-rock text-working-dot motion-reduce:animate-none"
             />
             <span className="truncate">
               {t(runningLook.verb)} {runningLook.subject}

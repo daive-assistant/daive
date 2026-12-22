@@ -4,6 +4,7 @@ import { cx, focusRing } from "../internal/cx.ts"
 import { useT } from "../internal/i18n.tsx"
 import { ComponentsMessages } from "../messages.ts"
 import { Tooltip } from "../overlay/Tooltip.tsx"
+import { DaiveLoader } from "../primitives/DaiveLoader.ts"
 import { TONE_DOT_TEXT } from "../primitives/tones.ts"
 import type { Tone } from "../types.ts"
 
@@ -26,13 +27,14 @@ export interface SyncStatusProps {
 export const SyncStatus = ({ tone, label, onRefresh, detail, className }: SyncStatusProps) => {
   const t = useT(ComponentsMessages)
   const syncing = tone === "working"
+  const Icon = syncing ? DaiveLoader : RefreshCw
   const icon = (
-    <RefreshCw
+    <Icon
       aria-hidden
       className={cx(
         "size-3.5 shrink-0",
         tone === "neutral" ? "text-tertiary" : TONE_DOT_TEXT[tone],
-        syncing && "animate-spin",
+        syncing && "animate-rock",
       )}
     />
   )

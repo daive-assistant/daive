@@ -1,12 +1,13 @@
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
 import {
   CommandPalette,
+  DaiveLoader,
   type PaletteGroup,
   type CommandPaletteItem as RowItem,
 } from "@daive/sdk/ui"
 import { navigate, type PaletteOpening, paletteAtom, useSlots } from "@daive/sdk/web"
 import { useAtom } from "@effect/atom-react"
-import { History, LoaderCircle } from "lucide-react"
+import { History } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
 import { useFailingServices } from "../features/sync/index.ts"
 import { ShellMessages } from "../messages.ts"
@@ -246,7 +247,7 @@ const PaletteDialog = ({
             <>
               {notes.searching.length === 0 ? null : (
                 <span className="inline-flex items-center gap-1 text-secondary">
-                  <LoaderCircle aria-hidden className="size-3 motion-safe:animate-spin" />
+                  <DaiveLoader aria-hidden className="size-3 motion-safe:animate-rock" />
                   {t("paletteSearchingIn", { groups: f.list(notes.searching) })}
                 </span>
               )}

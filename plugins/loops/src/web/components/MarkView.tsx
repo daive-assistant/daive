@@ -1,4 +1,5 @@
 import { useT } from "@daive/sdk/i18n/react"
+import { DaiveLoader } from "@daive/sdk/ui"
 import {
   ArrowDown,
   ArrowUp,
@@ -6,7 +7,6 @@ import {
   Circle,
   Dot,
   Equal,
-  LoaderCircle,
   type LucideIcon,
   Moon,
   RotateCcw,
@@ -26,7 +26,7 @@ export const LOOK_ICONS: Readonly<Record<Look, LucideIcon>> = {
   waits: Moon,
   failed: X,
   done: Check,
-  working: LoaderCircle,
+  working: DaiveLoader,
   newTack: RotateCcw,
 }
 

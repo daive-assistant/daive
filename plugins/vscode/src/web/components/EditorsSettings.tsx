@@ -2,6 +2,7 @@ import { useT, useText } from "@daive/sdk/i18n/react"
 import {
   Button,
   CopyChip,
+  DaiveLoader,
   ErrorState,
   PreferenceCard,
   PreferenceRow,
@@ -16,7 +17,6 @@ import {
   CircleCheck,
   CircleDot,
   CircleSlash,
-  LoaderCircle,
   RefreshCw,
   Square,
 } from "lucide-react"
@@ -154,7 +154,7 @@ const BesideRow = ({ state }: { readonly state: EditorsState }) => {
         )
       case "Starting":
         return (
-          <Line icon={LoaderCircle} tone="animate-spin text-secondary motion-reduce:animate-none">
+          <Line icon={DaiveLoader} tone="animate-rock text-secondary motion-reduce:animate-none">
             {t("settings.besideStarting")}
           </Line>
         )

@@ -1,21 +1,13 @@
 import type { FiringStatus, RuleMode, RuleStanding } from "@daive/sdk/contracts"
 import type { LucideIcon, Tone } from "@daive/sdk/ui"
-import {
-  CircleHelp,
-  CircleSlash,
-  FlaskConical,
-  Hand,
-  LoaderCircle,
-  Play,
-  RotateCcw,
-  Zap,
-} from "lucide-react"
+import { DaiveLoader } from "@daive/sdk/ui"
+import { CircleHelp, CircleSlash, FlaskConical, Hand, Play, RotateCcw, Zap } from "lucide-react"
 
 /** How a firing's status looks: an icon and a tone, beside its words (never the color alone). */
 export const FIRING_LOOKS: Readonly<
   Record<FiringStatus, { readonly icon: LucideIcon; readonly tone: Tone }>
 > = {
-  launching: { icon: LoaderCircle, tone: "working" },
+  launching: { icon: DaiveLoader, tone: "working" },
   launched: { icon: Play, tone: "success" },
   skipped: { icon: CircleSlash, tone: "neutral" },
 }

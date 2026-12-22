@@ -24,21 +24,12 @@ import {
   workspacesFor,
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
-import { Button, Checkbox, Input, Select, SkeletonText, Textarea } from "@daive/sdk/ui"
+import { Button, Checkbox, DaiveLoader, Input, Select, SkeletonText, Textarea } from "@daive/sdk/ui"
 import { failureTextOf, hrefOf, sessionAtom } from "@daive/sdk/web"
 import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Cause, Exit, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import {
-  Ban,
-  CircleDashed,
-  Hourglass,
-  LoaderCircle,
-  Play,
-  RotateCcw,
-  TriangleAlert,
-  Zap,
-} from "lucide-react"
+import { Ban, CircleDashed, Hourglass, Play, RotateCcw, TriangleAlert, Zap } from "lucide-react"
 import {
   type Dispatch,
   type KeyboardEvent,
@@ -220,7 +211,7 @@ const FoundTargets = ({
   if (AsyncResult.isInitial(read)) {
     return (
       <p className="flex items-center gap-1.5 text-tertiary">
-        <LoaderCircle aria-hidden className="size-3.5 animate-spin" />
+        <DaiveLoader aria-hidden className="size-3.5 animate-rock" />
         {t("draft.reading", { target: query })}
       </p>
     )
@@ -332,7 +323,7 @@ const TargetRow = ({
         )}
         {lookup === undefined ? (
           <span className="flex items-center gap-1 text-tertiary">
-            <LoaderCircle aria-hidden className="size-3.5 animate-spin" />
+            <DaiveLoader aria-hidden className="size-3.5 animate-rock" />
             {t("draft.reading", { target: target.label })}
           </span>
         ) : lookup._tag === "Gone" ? (

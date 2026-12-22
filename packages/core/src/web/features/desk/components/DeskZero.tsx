@@ -1,6 +1,6 @@
 import type { AttentionItem, AttentionView } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
-import { Button, Elapsed, EmptyState, GroupLabel, useNow } from "@daive/sdk/ui"
+import { Button, DaiveLoader, Elapsed, EmptyState, GroupLabel, useNow } from "@daive/sdk/ui"
 import {
   ClaudeWriting,
   connectionLostAtom,
@@ -11,7 +11,7 @@ import {
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { Activity, CircleCheck, Clock, LoaderCircle, Plus, Search } from "lucide-react"
+import { Activity, CircleCheck, Clock, Plus, Search } from "lucide-react"
 import { useMemo, useState } from "react"
 import { newSession } from "../../catalog/index.ts"
 import { runsAtom, useUpNext } from "../../runs/index.ts"
@@ -96,7 +96,7 @@ const DeskWorking = ({ work }: { readonly work: ReturnType<typeof workOf> }) => 
       <ul aria-label={t("workingList")} className="flex flex-col">
         {work.lines.map((line) => (
           <li key={line.id} className="flex min-w-0 items-center gap-3 py-1.5 text-small">
-            <LoaderCircle aria-hidden className="size-4 shrink-0 text-secondary" />
+            <DaiveLoader aria-hidden className="size-4 shrink-0 text-secondary" />
             <span className="sr-only">{t("workingNow")}</span>
             <a
               href={hrefOf(line.href)}

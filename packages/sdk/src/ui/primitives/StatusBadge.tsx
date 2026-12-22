@@ -9,7 +9,7 @@ export interface StatusBadgeProps {
   /** The status's icon: a status is never told by color alone. */
   readonly icon: LucideIcon
   readonly label: ReactNode
-  /** The icon turns (`LoaderCircle` while something works). */
+  /** The icon rocks (`DaiveLoader` while something works). */
   readonly spinning?: boolean | undefined
   /** The icon alone; the label becomes its accessible name and its tooltip. */
   readonly iconOnly?: boolean | undefined
@@ -37,7 +37,7 @@ export const StatusBadge = ({
         <span data-tone={tone} className={cx("inline-flex shrink-0 rounded-full", className)}>
           <Icon
             aria-hidden
-            className={cx("size-4", TONE_DOT_TEXT[tone], spinning && "animate-spin")}
+            className={cx("size-4", TONE_DOT_TEXT[tone], spinning && "animate-rock")}
           />
           <span className="sr-only">
             {label}
@@ -58,7 +58,7 @@ export const StatusBadge = ({
         className,
       )}
     >
-      <Icon aria-hidden className={cx("size-3 shrink-0", spinning && "animate-spin")} />
+      <Icon aria-hidden className={cx("size-3 shrink-0", spinning && "animate-rock")} />
       <span className="truncate">{label}</span>
       {hint === undefined ? null : <span className="sr-only">. {hint}</span>}
     </span>

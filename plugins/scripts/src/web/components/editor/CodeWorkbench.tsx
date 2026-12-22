@@ -2,6 +2,7 @@ import type { InputSpec } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
 import {
   Button,
+  DaiveLoader,
   Popover,
   type TsDiagnostic,
   TsEditor,
@@ -14,7 +15,6 @@ import {
   CircleCheck,
   CircleX,
   FileCode,
-  LoaderCircle,
   PanelRightOpen,
   TriangleAlert,
 } from "lucide-react"
@@ -203,7 +203,7 @@ const DiagnosticsButton = ({
   if (diagnostics === null) {
     return (
       <span className="flex items-center gap-1.5 text-caption text-tertiary">
-        <LoaderCircle aria-hidden className="size-3.5 animate-spin" />
+        <DaiveLoader aria-hidden className="size-3.5 animate-rock" />
         {t("editor.diagnosticsChecking")}
       </span>
     )

@@ -1,6 +1,6 @@
 import { type CheckAttempt, ChecksMessages, type Run, type RunChecks } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
-import { Disclosure, ErrorState, LogView, SkeletonText } from "@daive/sdk/ui"
+import { DaiveLoader, Disclosure, ErrorState, LogView, SkeletonText } from "@daive/sdk/ui"
 import { causeTextOf, hrefOf } from "@daive/sdk/web"
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react"
 import { Option } from "effect"
@@ -9,7 +9,6 @@ import {
   CircleCheck,
   CircleStop,
   CircleX,
-  Loader,
   type LucideIcon,
   ShieldCheck,
   ShieldExclamationPoint,
@@ -40,7 +39,7 @@ import { useNow } from "./useNow.ts"
 
 /** The icon of each look of the checks: never their color alone. */
 const ICONS: Readonly<Record<CheckLook, LucideIcon>> = {
-  checking: Loader,
+  checking: DaiveLoader,
   repairing: Wrench,
   passed: ShieldCheck,
   flaky: ShieldExclamationPoint,
@@ -163,9 +162,9 @@ const UnderWay = ({ run, held }: { readonly run: Run; readonly held: HeldChecks 
         <li key={command.name} className="flex flex-col gap-1.5">
           <span className="inline-flex min-w-0 items-center gap-2 text-body">
             {index === 0 ? (
-              <Loader
+              <DaiveLoader
                 aria-hidden
-                className="size-4 shrink-0 text-secondary motion-safe:animate-spin"
+                className="size-4 shrink-0 text-secondary motion-safe:animate-rock"
               />
             ) : (
               <span aria-hidden className="size-4 shrink-0" />
@@ -346,7 +345,7 @@ export const CheckCard = ({ run }: { readonly run: Run }) => {
             >
               <Icon
                 aria-hidden
-                className={`size-4 shrink-0 ${state.look === "checking" ? "motion-safe:animate-spin" : ""}`}
+                className={`size-4 shrink-0 ${state.look === "checking" ? "motion-safe:animate-rock" : ""}`}
               />
               <span className="min-w-0">
                 <TextView text={state.text} />

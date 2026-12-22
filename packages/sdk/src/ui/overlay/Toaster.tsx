@@ -1,9 +1,10 @@
-import { CircleCheck, Hand, Info, LoaderCircle, TriangleExclamationPoint, X } from "lucide-react"
+import { CircleCheck, Hand, Info, TriangleExclamationPoint, X } from "lucide-react"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { cx, focusRing } from "../internal/cx.ts"
 import { useT } from "../internal/i18n.tsx"
 import { ComponentsMessages } from "../messages.ts"
 import { Button } from "../primitives/Button.tsx"
+import { DaiveLoader } from "../primitives/DaiveLoader.ts"
 import { IconButton } from "../primitives/IconButton.tsx"
 import { TONE_DOT_TEXT } from "../primitives/tones.ts"
 import type { LucideIcon, Tone } from "../types.ts"
@@ -25,7 +26,7 @@ import {
 
 const TONE_ICONS: Readonly<Record<Tone, LucideIcon>> = {
   neutral: Info,
-  working: LoaderCircle,
+  working: DaiveLoader,
   waiting: Hand,
   warning: TriangleExclamationPoint,
   success: CircleCheck,
@@ -107,7 +108,7 @@ const ToastCard = ({ shown }: { readonly shown: ShownToast }) => {
           className={cx(
             "mt-0.5 size-4 shrink-0",
             TONE_DOT_TEXT[tone],
-            tone === "working" && "animate-spin",
+            tone === "working" && "animate-rock",
           )}
         />
       )}
