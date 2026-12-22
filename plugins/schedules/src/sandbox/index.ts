@@ -249,6 +249,35 @@ export const PROPOSE_AGAIN_CONVERSATION = conversation("propose-schedule-again",
   ],
 })
 
+/** What the author writes in the draft: a new session every weekday at 18:00, in `api`. */
+export const EVENING_LIST: ScheduleDocument = {
+  version: DOCUMENT_VERSION,
+  label: "Evening list",
+  when: { _tag: "Days", days: ["mon", "tue", "wed", "thu", "fri"], at: ["18:00"] },
+  action: "session:new",
+  inputs: { message: "List what I left unfinished today, one line for each. Change nothing." },
+  workspace: API,
+}
+
+/**
+ * Claude writing a new schedule with me, docked beside the editor, as every session of the
+ * schedules' author plays it in the sandbox: it reads what there is to run and where, writes the
+ * draft, and checks it. It creates nothing: I do, from the form.
+ */
+export const AUTHOR_CONVERSATION = conversation("schedule-author", {
+  plays: { origin: { plugin: "schedules", kind: "author" } },
+  turns: [
+    [
+      step.callDaive(SchedulesPlugin.tools.find_actions, {}),
+      step.callDaive(SchedulesPlugin.tools.find_workspaces, {}),
+      step.say("No action of the project does this: a new session does, with the whole task."),
+      step.writeFile("schedule.json", textOf(EVENING_LIST)),
+      step.callDaive(SchedulesPlugin.tools.check_schedule, {}),
+      step.say("The form is filled in: every weekday at 18:00, in api. Read it, then create it."),
+    ],
+  ],
+})
+
 /** The cues of the schedules' sandbox, as `daive happen schedules/<name>` plays them. */
 export const CUES = { teammatePushes, teammateEdits, branchWithout } as const
 
@@ -260,5 +289,5 @@ export default defineSandboxPlugin(SchedulesPlugin, {
       yield* writeSeed(seed)
     }),
   cues: [teammatePushes, teammateEdits, branchWithout],
-  conversations: [PROPOSE_CONVERSATION, PROPOSE_AGAIN_CONVERSATION],
+  conversations: [AUTHOR_CONVERSATION, PROPOSE_CONVERSATION, PROPOSE_AGAIN_CONVERSATION],
 })

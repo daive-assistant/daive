@@ -31,7 +31,7 @@ import { useScheduleActions } from "../components/useScheduleActions.tsx"
 import { type ScheduleWorld, useSchedules, useScheduleWorld } from "../components/world.ts"
 import { PLUGIN_ID, scheduleRunsAtom } from "../data/atoms.ts"
 import { labelOf } from "../model/label.ts"
-import { nextTimesOf } from "../model/state.ts"
+import { nextTimesOf, ringsFrom } from "../model/state.ts"
 import { volumeOf } from "../model/volume.ts"
 
 /** How many next times the page says. */
@@ -263,6 +263,7 @@ const ScheduleView = ({
                 <NextTimes
                   times={nextTimesOf(entry, state, world.now, world.zone, NEXT_TIMES)}
                   world={world}
+                  silent={ringsFrom(entry, state) === null}
                 />
               </Card>
             </Section>

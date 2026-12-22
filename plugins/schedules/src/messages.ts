@@ -168,7 +168,8 @@ export const ScheduleMessages = defineMessages("schedules", {
     "editor.fileIs": "Its file:",
     "editor.create": "Create the schedule",
     "editor.save": "Save the schedule",
-    "editor.idleHint": "A name, a moment, what it runs and where.",
+    "editor.missing": (p: { readonly sections: string }) => `Still to fill in: ${p.sections}`,
+    "editor.onceHint": "One time is a launch: I confirm it, nothing is kept here.",
     "editor.stale": "The file changed since I opened it.",
     "editor.notFound": "Nothing to start from",
     "editor.notFoundHelp": "The schedule to copy is not here. Its file may be on another branch.",
@@ -239,6 +240,7 @@ export const ScheduleMessages = defineMessages("schedules", {
     "when.day.sun": "Sun",
     "when.nextTimes": "Next times",
     "when.noNext": "No time to come.",
+    "when.silent": "It rings nothing here as it stands.",
 
     // What it runs
     "what.kind": "The kind of action",

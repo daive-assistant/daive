@@ -180,7 +180,7 @@ export const WhatSection = ({
     if (next === kind) return
     setPickedKind(next)
     const [first, ...others] = offered.filter((one) => one.subject.kind === next)
-    // A kind with one action has nothing to choose; a new session is what a session means here.
+    // A kind with one action is picked with it; a new session is what a session means here.
     const session = offered.find((one) => subjectKey(one.subject) === NEW_SESSION)
     const alone = next === session?.subject.kind ? session : others.length === 0 ? first : undefined
     onChange(
@@ -208,7 +208,7 @@ export const WhatSection = ({
         })}
         onChange={pickKind}
       />
-      {kind === null || (actions.length <= 1 && chosen !== null) ? null : (
+      {kind === null ? null : (
         <Field label={t("what.action")} required>
           {(ids) => (
             <Select<string>

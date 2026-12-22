@@ -7,13 +7,18 @@ import type { ScheduleWorld } from "./world.ts"
 export const NextTimes = ({
   times,
   world,
+  silent = false,
 }: {
   readonly times: ReadonlyArray<number>
   readonly world: ScheduleWorld
+  /** It rings nothing on this machine for now: off, paused or broken. */
+  readonly silent?: boolean
 }) => {
   const t = useT(ScheduleMessages)
   const f = useFormatters()
-  if (times.length === 0) return <p className="text-small text-secondary">{t("when.noNext")}</p>
+  if (times.length === 0) {
+    return <p className="text-small text-secondary">{t(silent ? "when.silent" : "when.noNext")}</p>
+  }
   return (
     <ol aria-label={t("when.nextTimes")} className="flex flex-col gap-1.5">
       {times.map((at) => (
