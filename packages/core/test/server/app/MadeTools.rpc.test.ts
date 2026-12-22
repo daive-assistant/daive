@@ -434,6 +434,26 @@ describe("an action a tool launches for the session that calls", () => {
       ),
   )
 
+  it.live("asks me as a step too, without counting the time I take", () =>
+    withApp(() =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        yield* make("post", { timeoutSeconds: 1 })
+        const id = (yield* launchOpen).sessions[0] ?? ""
+        yield* send(id, "call")
+        const asking = yield* launchedBy(id, (run) => confirmOf(run) !== undefined)
+        assert.isNotNull(asking.parent)
+        yield* Effect.sleep("1500 millis")
+        yield* client.AnswerWait({
+          run: asking.id,
+          wait: confirmOf(asking)?.id ?? "",
+          answer: { _tag: "Confirm", allow: true },
+        })
+        assert.strictEqual((yield* readOf(id)).status, "succeeded")
+      }),
+    ),
+  )
+
   it.live("counts in what the session may start", () =>
     withApp((folder) =>
       Effect.gen(function* () {
