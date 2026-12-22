@@ -52,13 +52,13 @@ const dockStateAtom = Atom.family((_key: string) => Atom.make<DockState>(NONE).p
 const FOLDED = 40
 const storageKeyOf = (id: string) => `daive.dock.${id}`
 
-const readFolded = (id: string): boolean => {
+/** The fold remembered for `id`; `first` until I fold or unfold it. */
+const readFolded = (id: string, first: boolean): boolean => {
   try {
-    return (
-      typeof localStorage !== "undefined" && localStorage.getItem(storageKeyOf(id)) === "folded"
-    )
+    const kept = typeof localStorage === "undefined" ? null : localStorage.getItem(storageKeyOf(id))
+    return kept === null ? first : kept === "folded"
   } catch {
-    return false
+    return first
   }
 }
 
@@ -115,6 +115,8 @@ export interface SessionDockProps {
    * the person asked for the conversation, whatever fold was remembered.
    */
   readonly forceOpen?: boolean | undefined
+  /** Folded to its rail until I unfold it once: beside a surface that needs the width. */
+  readonly startFolded?: boolean | undefined
   /** Above the conversation, under the header: what the session works on (a draft's folder). */
   readonly context?: ReactNode
   readonly className?: string | undefined
@@ -138,7 +140,9 @@ export const SessionDock = (props: SessionDockProps) => {
   const t = useT(SdkWebMessages)
   const key = `${id}:${scope}`
   const [state, setState] = useAtom(dockStateAtom(key))
-  const [folded, setFolded] = useState(() => props.forceOpen !== true && readFolded(id))
+  const [folded, setFolded] = useState(
+    () => props.forceOpen !== true && readFolded(id, props.startFolded === true),
+  )
   const sessions = useAtomValue(heldSessionsAtom)
   // The prefill an empty conversation already put in its composer: not put again in its session.
   const [prefilled, setPrefilled] = useState<number | null>(null)
