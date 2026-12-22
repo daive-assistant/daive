@@ -210,6 +210,11 @@ const SWATCHES: ReadonlyArray<readonly [string, string]> = [
   ["rose", "bg-tint-rose"],
   ["fuchsia", "bg-tint-fuchsia"],
   ["indigo", "bg-tint-indigo"],
+  ["blue", "bg-tint-blue"],
+  ["teal", "bg-tint-teal"],
+  ["orange", "bg-tint-orange"],
+  ["red", "bg-tint-red"],
+  ["pink", "bg-tint-pink"],
   ["zinc", "bg-tint-zinc"],
 ]
 

@@ -660,7 +660,7 @@ export interface RunPageLook {
   readonly conversations?: "all" | "latest"
 }
 
-/** How the actions of a kind look. */
+/** How the actions of a kind look, unless the person picked an icon or a color for one. */
 export interface ActionLook {
   readonly icon: IconComponent
   /** The tint of its tile and of its icon in the actions menu; violet when it says none. */

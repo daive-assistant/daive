@@ -10,12 +10,7 @@ export { LaunchButton } from "./components/LaunchButton.tsx"
 export { LaunchCard, MyLaunchCard } from "./components/LaunchCard.tsx"
 export { LaunchHost } from "./components/LaunchDialog.tsx"
 export { NextStepButton } from "./components/NextStepButton.tsx"
-export {
-  type SubjectLook,
-  SubjectTile,
-  useKindLook,
-  useSubjectLook,
-} from "./components/SubjectLook.tsx"
+export { SubjectTile } from "./components/SubjectTile.tsx"
 export { TargetChip } from "./components/TargetChip.tsx"
 export { TargetLinks } from "./components/TargetLinks.tsx"
 export { TargetName } from "./components/TargetName.tsx"

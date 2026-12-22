@@ -15,7 +15,8 @@ export type Tone = "neutral" | "working" | "waiting" | "warning" | "success" | "
 export type Size = "sm" | "md" | "lg"
 
 /**
- * The soft chips that tell kinds, plugins and people apart (v0's). `lime`, `aqua`, `lilac` and
+ * The soft chips that tell kinds, plugins and people apart (v0's), and the actions whose button
+ * color the person picked (`BUTTON_COLOR_TINT`). `lime`, `aqua`, `lilac` and
  * `stone` are the names of the brand era, kept for their callers: emerald, sky, violet and zinc.
  */
 export type Tint =
@@ -26,6 +27,11 @@ export type Tint =
   | "rose"
   | "fuchsia"
   | "indigo"
+  | "blue"
+  | "teal"
+  | "orange"
+  | "red"
+  | "pink"
   | "zinc"
   | "lime"
   | "aqua"

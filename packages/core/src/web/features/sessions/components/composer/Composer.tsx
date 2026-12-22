@@ -440,7 +440,14 @@ export const Composer = ({
                 onPick: (picked) => setMine({ ...picked, stamp: Date.now(), launched: null }),
               }),
             },
-            { plugin: "core", value: subagentMentionOf({ session: sessionId, text: say }) },
+            {
+              plugin: "core",
+              value: subagentMentionOf({
+                session: sessionId,
+                text: say,
+                looks: () => looksNow.current,
+              }),
+            },
             ...mentions,
           ],
     [sessionId, say, setMine, mentions],

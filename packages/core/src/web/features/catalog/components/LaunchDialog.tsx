@@ -124,7 +124,7 @@ import {
   WorkspaceNeedSelect,
 } from "./LaunchForm.tsx"
 import { LaunchTargets } from "./LaunchTargets.tsx"
-import { SubjectTile } from "./SubjectLook.tsx"
+import { SubjectTile } from "./SubjectTile.tsx"
 
 /** Whether a field of the form holds something (what it holds is not said). */
 const isFilled = (value: unknown) =>

@@ -169,7 +169,7 @@ export const SdkWebMessages = defineMessages("core.sdk", {
       `The filter ${p.filter} no longer exists: the action is no longer recommended on what passed it.`,
     "button.title": "Recommended button",
     "button.help":
-      "When the action is recommended on a target, this button offers it. Menus keep its title.",
+      "When the action is recommended on a target, this button offers it. Menus and lists keep its title, with this icon and color.",
     "button.label": "Button label",
     "button.icon": "Icon",
     "button.color": "Color",
