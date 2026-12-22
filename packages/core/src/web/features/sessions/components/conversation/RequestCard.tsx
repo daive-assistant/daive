@@ -745,7 +745,7 @@ const ConfirmCard = ({
             pending={pending === "send"}
             onClick={send}
           >
-            {t("send")}
+            {request.yes === undefined ? t("send") : <TextView text={request.yes} />}
           </Button>
           <Button
             variant="secondary"
@@ -753,7 +753,7 @@ const ConfirmCard = ({
             pending={pending === "cancel"}
             onClick={() => answer("cancel", new Deny({ reason: "" }))}
           >
-            {t("cancel")}
+            {request.no === undefined ? t("cancel") : <TextView text={request.no} />}
           </Button>
         </>
       }

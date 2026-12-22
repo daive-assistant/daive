@@ -1,4 +1,9 @@
-import { type OperationPreview, PermissionRequest, type Session } from "@daive/sdk/contracts"
+import {
+  type OperationPreview,
+  PermissionRequest,
+  type Session,
+  type Text,
+} from "@daive/sdk/contracts"
 import type { SessionCall, SessionTool } from "@daive/sdk/server"
 import { Effect, type Schema } from "effect"
 import { SESSION_MODEL_TEXTS } from "../domain/ModelTexts.ts"
@@ -74,6 +79,8 @@ export const confirmRequestOf = (input: {
   readonly name: string
   readonly args: unknown
   readonly preview: PermissionRequest["preview"]
+  /** The tool's own words for a yes and a no. */
+  readonly words?: { readonly allow?: Text | undefined; readonly deny?: Text | undefined }
   readonly secret?: PermissionRequest["secret"]
 }): PermissionRequest =>
   new PermissionRequest({
@@ -84,6 +91,8 @@ export const confirmRequestOf = (input: {
     reason: null,
     preview: input.preview,
     grants: [],
+    ...(input.words?.allow === undefined ? {} : { yes: input.words.allow }),
+    ...(input.words?.deny === undefined ? {} : { no: input.words.deny }),
     ...(input.secret === undefined ? {} : { secret: input.secret }),
   })
 
@@ -212,6 +221,7 @@ export const guarded = (guard: GuardedCall): Effect.Effect<unknown, { readonly m
           name: guard.name,
           args: guard.args,
           preview,
+          ...(tool.confirm === undefined ? {} : { words: tool.confirm }),
           ...(secret === undefined ? {} : { secret }),
         }),
       )

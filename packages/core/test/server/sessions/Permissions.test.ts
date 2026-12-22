@@ -46,6 +46,8 @@ const postNote = sessionToolOf(Notes.tools.post_note, {
   everywhere: true,
   writes: true,
   confirm: {
+    allow: literal("Post"),
+    deny: literal("Keep"),
     preview: ({ text }) =>
       Effect.succeed({
         operation: "test.post_note",
@@ -200,6 +202,7 @@ layer(TestApp(), { excludeTestServices: true })("the tools of Daive in a session
         const request = yield* waitingOn(id)
         assert.strictEqual(request.tool, "mcp__daive__test_post_note")
         assert.strictEqual(request.preview?.text, "LGTM")
+        assert.deepStrictEqual([request.yes, request.no], [literal("Post"), literal("Keep")])
         // It would allow nothing beyond this call.
         assert.deepStrictEqual(request.grants, [])
 
@@ -274,6 +277,8 @@ layer(TestApp(), { excludeTestServices: true })("the tools of Daive in a session
         const first = yield* waitingOn(id)
         assert.strictEqual(first.tool, "mcp__daive__test_save_label")
         assert.strictEqual(first.preview?.text, "ok")
+        // No words of its own: the card says its usual ones.
+        assert.isUndefined(first.yes)
         yield* client.AnswerPermission({ id, requestId: first.id, decision: new Allow() })
         assert.include(
           yield* conversation(client.WatchSession({ id })),
