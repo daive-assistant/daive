@@ -5,6 +5,7 @@ import {
   subjectKey,
   type Text,
   worksAsSubagentOf,
+  worksIn,
 } from "@daive/sdk/contracts"
 import { rankOptions } from "@daive/sdk/ui"
 import {
@@ -122,7 +123,9 @@ export const runMentionOf = ({
       const { actionKinds } = catalog.value
       // From a session, an agent works in its conversation (`@agent-`), never apart.
       const launchables = catalog.value.launchables.filter(
-        (one) => !worksAsSubagentOf(actionKinds, one.subject.kind),
+        (one) =>
+          !worksAsSubagentOf(actionKinds, one.subject.kind) &&
+          worksIn(one, held?.workspace ?? null, known),
       )
       const looked = looks()
       // What I typed ranks them again: by label, then by name and description.

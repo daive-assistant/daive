@@ -121,7 +121,7 @@ const probe = { hidden: new Set<string>(["hidden"]), more: "" }
 /**
  * The kind `helper`, which works as a subagent: `open` opens a session that has subagents, `bare`
  * one that has none; `fix` works on a thing's branch; `tidy` on a workspace; `hidden` is never
- * offered (its `look` says so). Each is told its name and the label of its target.
+ * offered (its `look` says so), nor `away`, which only works in another workspace. Each is told its name and the label of its target.
  */
 const helperKind: ActionKind = {
   kind: "helper",
@@ -136,6 +136,9 @@ const helperKind: ActionKind = {
       }),
       definition("tidy", []),
       definition("hidden", [{ kind: "probe.thing" }]),
+      definition("away", [{ kind: "probe.thing" }], {
+        workspaces: [{ repo: null, name: "elsewhere" }],
+      }),
     ]),
     Stream.never,
   ),

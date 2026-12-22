@@ -133,8 +133,11 @@ export type LaunchedBy = typeof LaunchedBy.Type
 export const Need = Schema.TaggedUnion({
   /** The definition has problems. */
   Issues: { issues: Schema.Array(Issue) },
-  /** Not launchable on this kind: the menu hides it. */
-  NotOffered: { kind: Schema.String },
+  /**
+   * Not launchable on this kind, or not in the target's workspace: the menu hides it. `only`: the
+   * names of the workspaces it is restricted to (`ActionDef.workspaces`), when that is why.
+   */
+  NotOffered: { kind: Schema.String, only: Schema.optionalKey(Schema.Array(Schema.String)) },
   /** A target of `kind` is needed for `role`. The dialog offers a picker only for `workspace`; other kinds mean "launch it from a <kind>". */
   Target: { role: Schema.String, kind: Schema.String },
   /** The server could not read a target again. */

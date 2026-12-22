@@ -147,7 +147,7 @@ export const SessionRunToolsLive = Layer.effectDiscard(
       sessionTool({
         name: "find_actions",
         description:
-          "Lists the actions the person has in Daive that run apart from this conversation, such as the scripts they wrote. Gives each one's inputs and what it works on. Use it when the person asks to run one of them, or when a task clearly matches an action they already have. Their agents are not here: those that work on what this session works on are your subagents. Reads only.",
+          "Lists the actions the person has in Daive that run apart from this conversation, such as the scripts they wrote. Gives each one's inputs, what it works on, and the only workspaces it runs in when it has some (onlyIn). Use it when the person asks to run one of them, or when a task clearly matches an action they already have. Their agents are not here: those that work on what this session works on are your subagents. Reads only.",
         parameters: FindActionsParameters,
         handler: ({ query }) =>
           Effect.gen(function* () {

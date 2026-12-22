@@ -327,6 +327,10 @@ describe("why a rule's launch was skipped", () => {
       "core.triggers.note.targetGone",
     )
     assert.strictEqual(of([{ _tag: "Issues", issues: [] }]), "core.triggers.note.issues")
+    assert.strictEqual(
+      of([{ _tag: "NotOffered", kind: "forge.issue", only: ["web"] }]),
+      "core.triggers.note.elsewhere",
+    )
     assert.deepStrictEqual(
       heldBackOf({ needs: [{ _tag: "Changed" }], message: literal("no") }),
       literal("no"),

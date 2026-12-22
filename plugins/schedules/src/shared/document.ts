@@ -5,14 +5,15 @@ import {
   LatePolicy,
   parseSubjectKey,
   perDayOf,
-  remotePathOf,
+  sameHint,
   Value,
   When,
-  type Workspace,
+  WorkspaceHint,
   whenIssue,
 } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 import { ScheduleMessages } from "../messages.ts"
+import type { ActionInfo } from "./actions.ts"
 
 /** The version of a schedule's file this plugin writes, and the only one it reads. */
 export const DOCUMENT_VERSION = 1
@@ -25,13 +26,6 @@ export const LABEL_AT_MOST = 80
 
 /** The subject of a new session with its message: what a sentence that names no action runs. */
 export const NEW_SESSION = "session:new"
-
-/** A folder as another machine can find it: its remote (`host/path`, lower-case host), else its name. */
-export const WorkspaceHint = Schema.Struct({
-  repo: Schema.NullOr(Schema.String),
-  name: Schema.String,
-})
-export type WorkspaceHint = typeof WorkspaceHint.Type
 
 /**
  * One schedule, as it is kept in the project, in git: `<project>/schedules/<name>.json`. It says
@@ -99,34 +93,6 @@ export const nameFor = (label: string, taken: ReadonlySet<string>): string => {
   }
 }
 
-/** The repository of a remote as a hint says it: `host/path`, the host in lower case. */
-const repoOf = (remote: string | null): string | null => {
-  if (remote === null) return null
-  const read = remotePathOf(remote)
-  return read === null ? null : `${read.host}/${read.path}`
-}
-
-/** How another machine finds `workspace`: by its remote, else by its name. */
-export const hintOf = (workspace: Workspace): WorkspaceHint => ({
-  repo: repoOf(workspace.remote),
-  name: workspace.name,
-})
-
-/** The one of `candidates`, or `null` when there is none or more than one. */
-const onlyOne = (candidates: ReadonlyArray<Workspace>): Workspace | null =>
-  candidates.length === 1 ? (candidates[0] ?? null) : null
-
-/** Same repo, then same name among several clones; no repo: same name. `null`: none, or no way to choose. */
-export const workspaceFor = (
-  hint: WorkspaceHint,
-  all: ReadonlyArray<Workspace>,
-): Workspace | null => {
-  if (hint.repo === null) return onlyOne(all.filter((one) => one.name === hint.name))
-  const clones = all.filter((one) => repoOf(one.remote) === hint.repo)
-  if (clones.length <= 1) return onlyOne(clones)
-  return onlyOne(clones.filter((one) => one.name === hint.name))
-}
-
 /** How often an action may run, by what it opens. */
 export const FREQUENCY = { newSession: 4, opensClaude: 96 } as const
 
@@ -137,7 +103,7 @@ export const FREQUENCY = { newSession: 4, opensClaude: 96 } as const
  */
 export const scheduleIssues = (
   document: ScheduleDocument,
-  action: { readonly opensSession: boolean } | null,
+  action: ActionInfo | null,
   zone: string,
   now: number,
 ): ReadonlyArray<Issue> => {
@@ -164,6 +130,18 @@ export const scheduleIssues = (
     } else if (action.opensSession && perDay > FREQUENCY.opensClaude) {
       issues.push(issueOf(ScheduleMessages.text("issue.tooOftenClaude"), "when"))
     }
+  }
+  const { workspace } = document
+  const only = action?.workspaces ?? []
+  if (workspace !== undefined && only.length > 0 && !only.some((one) => sameHint(one, workspace))) {
+    issues.push(
+      issueOf(
+        ScheduleMessages.text("issue.elsewhere", {
+          workspaces: only.map((one) => one.name).join(", "),
+        }),
+        "workspace",
+      ),
+    )
   }
   return issues
 }

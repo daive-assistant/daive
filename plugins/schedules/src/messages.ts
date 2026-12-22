@@ -22,6 +22,7 @@ export const ScheduleMessages = defineMessages("schedules", {
     "issue.label": "Give it a name.",
     "issue.noAction": "Pick what it runs.",
     "issue.noWorkspace": "Pick the workspace it runs in.",
+    "issue.elsewhere": (p: { workspaces: string }) => `What it runs only works in ${p.workspaces}.`,
     "issue.action": (p: { action: string }) => `“${p.action}” does not name an action.`,
     "issue.once": "A one-time run is a launch: use Launch at instead.",
     "issue.tooOftenSession":

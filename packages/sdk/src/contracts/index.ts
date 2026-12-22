@@ -203,6 +203,7 @@ export * from "./workspaces/Placement.ts"
 export * from "./workspaces/Recipe.ts"
 export * from "./workspaces/RecipePreview.ts"
 export * from "./workspaces/Workspace.ts"
+export * from "./workspaces/WorkspaceHint.ts"
 export * from "./workspaces/WorkspaceRpcs.ts"
 
 /**

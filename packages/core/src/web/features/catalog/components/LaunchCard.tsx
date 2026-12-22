@@ -21,6 +21,7 @@ import {
   type TargetSnapshot,
   type Text,
   WORKSPACE_KIND,
+  workspacesFor,
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { Button, Checkbox, Input, Select, SkeletonText, Textarea } from "@daive/sdk/ui"
@@ -546,7 +547,9 @@ const DraftForm = ({
   const placement = placementText(first?.plan.placement, uncommitted)
   const heldTargets = useHeldTargets(launchable, edits.targets)
   const changed = draftChanged(draft, edits, initial)
-  const available = menu.context.workspaces.filter((one) => one.available)
+  const available = workspacesFor(launchable, menu.context.workspaces).filter(
+    (one) => one.available,
+  )
 
   return (
     <>

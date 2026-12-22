@@ -50,6 +50,8 @@ export interface ActionForModel {
   }>
   readonly worksOn: ReadonlyArray<string>
   readonly writesOutside: boolean
+  /** The names of the only workspaces it runs in; absent: in every one. */
+  readonly onlyIn?: ReadonlyArray<string>
   readonly problems?: ReadonlyArray<string>
 }
 
@@ -104,6 +106,9 @@ export const actionForModel = (
     })),
     worksOn: [...new Set(launchable.bindings.map((binding) => binding.kind))],
     writesOutside: launchable.effects === "external",
+    ...(launchable.workspaces === undefined
+      ? {}
+      : { onlyIn: launchable.workspaces.map((one) => one.name) }),
     ...(problems.length === 0 ? {} : { problems }),
   }
 }

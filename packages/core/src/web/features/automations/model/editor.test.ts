@@ -8,6 +8,7 @@ import {
   type Rule,
   type RuleView,
   seenOf,
+  type Workspace,
 } from "@daive/sdk/contracts"
 import { describe, expect, it } from "vitest"
 import {
@@ -281,7 +282,7 @@ describe("what it launches", () => {
 })
 
 describe("what it lacks to be saved", () => {
-  const context = { kinds, launchables: [fixCi, onWorkspace] }
+  const context: EditorContext = { kinds, launchables: [fixCi, onWorkspace], workspaces: null }
   const keys = (editing: Editing, given: EditorContext = context) =>
     editorIssues(editing, given).map(
       (issue) => `${issue.section}:${"key" in issue.text ? issue.text.key : ""}`,
@@ -323,7 +324,7 @@ describe("what it lacks to be saved", () => {
       events: [{ name: "gone.event", where: {} }],
       subject: { kind: "agent", name: "gone" },
     }
-    expect(keys(editing, { kinds: null, launchables: null })).toEqual([])
+    expect(keys(editing, { kinds: null, launchables: null, workspaces: null })).toEqual([])
   })
 })
 
@@ -332,6 +333,7 @@ describe("an automation that starts at a time", () => {
   const context: EditorContext = {
     kinds,
     launchables: [fixCi, onWorkspace],
+    workspaces: null,
     clock: { zone: "UTC", now: NOW },
   }
   const scheduled: Editing = {
@@ -342,6 +344,17 @@ describe("an automation that starts at a time", () => {
     subject: onWorkspace.subject,
     workspace: "api",
   }
+
+  it("refuses a workspace its action does not work in", () => {
+    const workspaces = ["api", "web"].map(
+      (id) => ({ id, name: id, remote: null }) as unknown as Workspace,
+    )
+    const onlyWeb = { ...onWorkspace, workspaces: [{ repo: null, name: "web" }] }
+    const at = (workspace: string) =>
+      editorIssues({ ...scheduled, workspace }, { ...context, launchables: [onlyWeb], workspaces })
+    expect(at("web")).toEqual([])
+    expect(at("api").map((one) => one.section)).toEqual(["where"])
+  })
 
   it("is saved with its moment and no event, and read back as it was", () => {
     const spec = specOf("daily", scheduled, onWorkspace.subject)

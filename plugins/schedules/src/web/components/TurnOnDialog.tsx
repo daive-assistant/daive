@@ -1,4 +1,4 @@
-import { whenText } from "@daive/sdk/contracts"
+import { whenText, workspacesFor } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { Banner, Button, Dialog, Field, Select } from "@daive/sdk/ui"
 import { causeTextOf } from "@daive/sdk/web"
@@ -139,7 +139,7 @@ export const TurnOnDialog = ({
                   id={ids.id}
                   aria-describedby={ids.describedBy}
                   value={picked}
-                  options={(world.workspaces ?? []).map((one) => ({
+                  options={workspacesFor(launchable ?? {}, world.workspaces ?? []).map((one) => ({
                     value: one.id,
                     label: one.name,
                   }))}

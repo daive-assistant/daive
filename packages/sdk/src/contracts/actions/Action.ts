@@ -4,6 +4,7 @@ import { fingerprint } from "../values/fingerprint.ts"
 import { Issue } from "../values/Issue.ts"
 import { literal, Text } from "../values/Text.ts"
 import { Value } from "../values/Value.ts"
+import { WorkspaceHint } from "../workspaces/WorkspaceHint.ts"
 import { OutputForm } from "./OutputForm.ts"
 import { InputName, InputSpec, OutputSpec } from "./Specs.ts"
 
@@ -237,6 +238,11 @@ export const ActionDef = Schema.Struct({
   bindings: Schema.Array(Binding),
   /** Default `Here`. */
   placement: Schema.optionalKey(PlacementRule),
+  /**
+   * Only in these workspaces, wherever its target is: it is not offered in another
+   * (`Need.NotOffered`), nor launched there by anyone. Absent or empty: in every one.
+   */
+  workspaces: Schema.optionalKey(Schema.Array(WorkspaceHint)),
   effects: Effects,
   /**
    * Whether a person must be there. Absent = `true`. The mark is kept in every definition so that
@@ -342,6 +348,8 @@ export const Launchable = Schema.Struct({
   output: Schema.optionalKey(OutputForm),
   bindings: Schema.Array(Binding),
   placement: PlacementRule,
+  /** `ActionDef.workspaces`; absent for an action that works in every one. */
+  workspaces: Schema.optionalKey(Schema.Array(WorkspaceHint)),
   effects: Effects,
   /** The kind's and the core's: any issue disables it in menus, with its reasons. */
   issues: Schema.Array(Issue),
@@ -381,6 +389,9 @@ export const launchableOfAction = (
   ...(def.output === undefined ? {} : { output: def.output }),
   bindings: def.bindings,
   placement: def.placement ?? DEFAULT_PLACEMENT,
+  ...(def.workspaces === undefined || def.workspaces.length === 0
+    ? {}
+    : { workspaces: def.workspaces }),
   effects: def.effects,
   issues: [...def.issues, ...extraIssues],
   ...(def.exclusive === true ? { exclusive: true } : {}),

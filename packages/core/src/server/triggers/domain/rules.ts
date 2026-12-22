@@ -644,6 +644,9 @@ export const heldBackOf = (failure: {
         return TriggersMessages.text("note.input", { name: need.name })
       case "Issues":
         return TriggersMessages.text("note.issues")
+      case "NotOffered":
+        if (need.only === undefined) break
+        return TriggersMessages.text("note.elsewhere", { workspaces: need.only.join(", ") })
       default:
         break
     }

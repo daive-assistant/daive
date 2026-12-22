@@ -194,7 +194,10 @@ export const usePaletteEntries = (close: () => void): PaletteEntries => {
       navigate(NEW_RULE_ROUTE),
     )
     const launchables = AsyncResult.isSuccess(catalog)
-      ? paletteLaunchables(catalog.value.launchables)
+      ? paletteLaunchables(
+          catalog.value.launchables,
+          AsyncResult.isSuccess(workspaces) ? workspaces.value : [],
+        )
       : []
     const actions = launchables.map((launchable) => {
       const label = text(launchable.label)

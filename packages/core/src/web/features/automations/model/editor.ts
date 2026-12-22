@@ -21,7 +21,9 @@ import {
   seenOf,
   type Text,
   type Value,
+  type Workspace,
   whenIssue,
+  worksIn,
 } from "@daive/sdk/contracts"
 import { AutomationsWebMessages } from "../messages.ts"
 
@@ -351,6 +353,7 @@ export interface EditorIssue {
 export interface EditorContext {
   readonly kinds: ReadonlyArray<EventKind> | null
   readonly launchables: ReadonlyArray<Launchable> | null
+  readonly workspaces: ReadonlyArray<Workspace> | null
   /** The zone and the moment a time is checked in (the browser's); unchecked without them. */
   readonly clock?: { readonly zone: string; readonly now: number } | undefined
 }
@@ -401,6 +404,15 @@ export const editorIssues = (
       const entities = entitiesOf(editing, kinds)
       if (offeredLaunchables([launchable], entities).length === 0) {
         found.push(issue("action", text("issue.actionNotOffered")))
+      }
+      if (
+        editing.workspace !== null &&
+        watchesUntargeted(entities) &&
+        context.workspaces !== null &&
+        !worksIn(launchable, editing.workspace, context.workspaces)
+      ) {
+        const names = (launchable.workspaces ?? []).map((one) => one.name).join(", ")
+        found.push(issue("where", text("issue.elsewhere", { workspaces: names })))
       }
     }
   }

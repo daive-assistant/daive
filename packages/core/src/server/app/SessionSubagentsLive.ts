@@ -16,6 +16,7 @@ import {
   subagentKeyOf,
   WORKSPACE_KIND,
   WORKTREE_KIND,
+  worksIn,
   worktreeId,
 } from "@daive/sdk/contracts"
 import type { ActionKind, SubagentSide } from "@daive/sdk/server"
@@ -120,8 +121,10 @@ const makeSessionSubagents = Effect.gen(function* () {
       }
       if (kinds.size === 0) return []
       const own = spec.action === undefined ? null : parseSubjectKey(spec.action)
+      const all = yield* workspaces.list
       const choices = subagentChoicesOf(
-        snapshot.value.launchables,
+        // One restricted to some workspaces works in a session of theirs only.
+        snapshot.value.launchables.filter((one) => worksIn(one, session.workspace, all)),
         (kind) => kinds.has(kind),
         yield* targetsOf(session),
         own,
