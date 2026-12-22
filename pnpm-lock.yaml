@@ -257,6 +257,9 @@ importers:
       '@daive/plugin-loops':
         specifier: workspace:*
         version: link:../../plugins/loops
+      '@daive/plugin-mcp-tools':
+        specifier: workspace:*
+        version: link:../../plugins/mcp-tools
       '@daive/plugin-multiplex':
         specifier: workspace:*
         version: link:../../plugins/multiplex
@@ -266,6 +269,12 @@ importers:
       '@daive/plugin-scripts':
         specifier: workspace:*
         version: link:../../plugins/scripts
+      '@daive/plugin-skills':
+        specifier: workspace:*
+        version: link:../../plugins/skills
+      '@daive/plugin-templates':
+        specifier: workspace:*
+        version: link:../../plugins/templates
       '@daive/plugin-workflows':
         specifier: workspace:*
         version: link:../../plugins/workflows
@@ -605,6 +614,43 @@ importers:
         specifier: 'catalog:'
         version: 19.3.1
 
+  plugins/mcp-tools:
+    dependencies:
+      '@daive/plugin-scripts':
+        specifier: workspace:*
+        version: link:../scripts
+    devDependencies:
+      '@daive/sandbox':
+        specifier: workspace:*
+        version: link:../../packages/sandbox
+      '@daive/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@effect/atom-react':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(react@19.3.1)(scheduler@0.28.0)
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(happy-dom@21.0.4)(vite@8.4.2(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.7
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.3
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0
+      lucide-react:
+        specifier: 'catalog:'
+        version: 1.87.0(@types/react@19.3.3)(react@19.3.1)
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+
   plugins/multiplex:
     devDependencies:
       '@daive/sandbox':
@@ -681,6 +727,80 @@ importers:
         version: 19.3.1
 
   plugins/scripts:
+    devDependencies:
+      '@daive/sandbox':
+        specifier: workspace:*
+        version: link:../../packages/sandbox
+      '@daive/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@effect/atom-react':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(react@19.3.1)(scheduler@0.28.0)
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(happy-dom@21.0.4)(vite@8.4.2(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.7
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.3
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0
+      lucide-react:
+        specifier: 'catalog:'
+        version: 1.87.0(@types/react@19.3.3)(react@19.3.1)
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+
+  plugins/skills:
+    dependencies:
+      '@daive/plugin-agents':
+        specifier: workspace:*
+        version: link:../agents
+    devDependencies:
+      '@daive/sandbox':
+        specifier: workspace:*
+        version: link:../../packages/sandbox
+      '@daive/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@effect/atom-react':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(react@19.3.1)(scheduler@0.28.0)
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(happy-dom@21.0.4)(vite@8.4.2(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.7
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.3
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0
+      lucide-react:
+        specifier: 'catalog:'
+        version: 1.87.0(@types/react@19.3.3)(react@19.3.1)
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+
+  plugins/templates:
+    dependencies:
+      '@daive/plugin-scripts':
+        specifier: workspace:*
+        version: link:../scripts
     devDependencies:
       '@daive/sandbox':
         specifier: workspace:*

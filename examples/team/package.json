@@ -12,9 +12,12 @@
     "@daive/plugin-gitlab": "workspace:*",
     "@daive/plugin-linear": "workspace:*",
     "@daive/plugin-loops": "workspace:*",
+    "@daive/plugin-mcp-tools": "workspace:*",
     "@daive/plugin-multiplex": "workspace:*",
     "@daive/plugin-schedules": "workspace:*",
     "@daive/plugin-scripts": "workspace:*",
+    "@daive/plugin-skills": "workspace:*",
+    "@daive/plugin-templates": "workspace:*",
     "@daive/plugin-workflows": "workspace:*"
   },
   "devDependencies": {
