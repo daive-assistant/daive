@@ -174,7 +174,7 @@ export const ToolsMessages = defineMessages("mcp-tools", {
       "Every call asks me first, until I approve the script: I save it in Scripts, or launch it myself.",
     "tool.definition": "Definition",
     "tool.usedBy": "Who has it",
-    "tool.usedByEverywhere": "All my sessions have it, with no action naming it.",
+    "tool.usedByEverywhere": "All my sessions have it, whether an action names it or not.",
     "tool.usedByNone": "No action names it yet. I give it to an agent, in what Claude can call.",
     "tool.usedByWaiting": "No session has it for now.",
     "tool.recent": "Recent calls",
