@@ -1,8 +1,9 @@
 import {
   canAbandon,
   canPause,
-  isFileValue,
-  isLabelledRef,
+  type FieldType,
+  type InputSpec,
+  isListType,
   isRunUnderWay,
   isTextKey,
   isWaitForMe,
@@ -16,6 +17,7 @@ import {
   subjectKey,
   type TargetRef,
   type Text,
+  textOf,
   type Value,
   type WorkNode,
 } from "@daive/sdk/contracts"
@@ -332,42 +334,44 @@ export const ranHereRows = (runs: ReadonlyArray<RunSummary>): ReadonlyArray<RunT
   return rows
 }
 
-/** A value as the run page shows it: text as it is, refs by their label, files by name, the rest as JSON. */
-export const valueText = (value: Value): string => {
+/**
+ * A value as the run page shows it: text as it is, targets by their label, files by name, the rest as
+ * JSON. Its `type`, when the action still declares it, says which is which.
+ */
+export const valueText = (value: Value, type?: FieldType): string => {
   if (value === null) return "—"
   if (typeof value === "string") return value === "" ? "—" : value
   if (typeof value === "number" || typeof value === "boolean") return String(value)
-  if (Array.isArray(value)) return value.length === 0 ? "—" : value.map(valueText).join(", ")
-  if (isLabelledRef(value)) return value.label
-  if (isFileValue(value)) return value.name
-  return JSON.stringify(value)
+  if (!Array.isArray(value)) return textOf(value, type)
+  const item = type !== undefined && isListType(type) ? type.list : undefined
+  return value.length === 0 ? "—" : value.map((one) => valueText(one, item)).join(", ")
 }
 
 /** The run the server does not keep: `WatchRun` refused it with `core.run.unknown`. */
 export const isUnknownRun = (error: unknown): boolean =>
   error instanceof Refused && isTextKey(error.message) && error.message.key === "core.run.unknown"
 
-/** An action of the catalog, as far as its inputs' labels. */
+/** An action of the catalog, as far as its inputs' labels and types. */
 interface LabelledInputs {
   readonly subject: Subject
-  readonly inputs: ReadonlyArray<{ readonly name: string; readonly label: Text }>
+  readonly inputs: ReadonlyArray<Pick<InputSpec, "name" | "label" | "type">>
 }
 
 /**
- * The label of the input `name` of a run of `subject`, as its action declares it now; `null` when
- * the action is gone or no longer has it (the page then shows the name the run kept).
+ * The input `name` of a run of `subject`, as its action declares it now; `null` when the action is
+ * gone or no longer has it (the page then shows the name the run kept).
  */
-export const inputLabelOf = (
+export const declaredInputOf = (
   catalog: {
     readonly launchables: ReadonlyArray<LabelledInputs>
     readonly unlisted: ReadonlyArray<LabelledInputs>
   } | null,
   subject: Subject,
   name: string,
-): Text | null =>
+): Pick<InputSpec, "label" | "type"> | null =>
   (catalog === null ? null : launchableIn(catalog, subject))?.inputs.find(
     (input) => input.name === name,
-  )?.label ?? null
+  ) ?? null
 
 /** A piece of a run's log: text as written, or a line that names one of the run's sessions. */
 export type LogPart =

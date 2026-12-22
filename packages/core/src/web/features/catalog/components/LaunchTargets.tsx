@@ -312,7 +312,8 @@ export const LaunchTargets = ({
       ? {}
       : Object.fromEntries(
           Object.entries(fieldIssuesOf(first))
-            .filter(([name]) => typed.has(name))
+            // `person.age` is told on the field of `person`.
+            .filter(([at]) => typed.has(at.split(".")[0] ?? at))
             .map(([name, issue]) => [name, <TextView key={name} text={issue} />]),
         )
 

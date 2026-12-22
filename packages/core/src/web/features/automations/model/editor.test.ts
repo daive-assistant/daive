@@ -8,6 +8,7 @@ import {
   type Rule,
   type RuleView,
   seenOf,
+  type Value,
   type Workspace,
 } from "@daive/sdk/contracts"
 import { describe, expect, it } from "vitest"
@@ -267,7 +268,7 @@ describe("what it launches", () => {
       multiline: true,
     })
     expect(fixedControlOf(input("count", { type: "number" }))).toEqual({ _tag: "Number" })
-    expect(fixedControlOf(input("files", { type: { list: "string" } }))).toBeNull()
+    expect(fixedControlOf(input("note", { type: { target: "*" } }))).toBeNull()
     expect(withoutInput(withInput(newEditing(), "tone", "calm"), "tone").inputs).toEqual({})
   })
 
@@ -294,6 +295,18 @@ describe("what it lacks to be saved", () => {
       "events:web.automations.issue.events",
       "action:web.automations.issue.action",
     ])
+  })
+
+  it("says an object fixed with a field it needs still empty", () => {
+    const person = input("person", { type: { record: { city: "string" }, required: ["city"] } })
+    const launchable = { ...onWorkspace, inputs: [person] }
+    const wrong = (value: Value) =>
+      editorIssues(withInput({ ...newEditing(), subject: launchable.subject }, "person", value), {
+        ...context,
+        launchables: [launchable],
+      }).filter((one) => "key" in one.text && one.text.key.endsWith("inputWrong")).length
+    expect(wrong({})).toBe(1)
+    expect(wrong({ city: "Paris" })).toBe(0)
   })
 
   it("says an unknown event, a condition with no value, an action gone or not offered", () => {

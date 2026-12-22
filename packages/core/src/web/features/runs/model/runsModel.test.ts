@@ -1,4 +1,12 @@
-import { literal, ME_GRANT, Refused, type Run, type RunSummary, t } from "@daive/sdk/contracts"
+import {
+  type FieldType,
+  literal,
+  ME_GRANT,
+  Refused,
+  type Run,
+  type RunSummary,
+  t,
+} from "@daive/sdk/contracts"
 import { describe, expect, it } from "vitest"
 import {
   actionFilterOf,
@@ -6,9 +14,9 @@ import {
   againOf,
   asksMe,
   badgeOf,
+  declaredInputOf,
   durationOf,
   filterOf,
-  inputLabelOf,
   isUnknownRun,
   kindCounts,
   logPartsOf,
@@ -213,13 +221,23 @@ describe("a run", () => {
     const subject = { kind: "agent", name: "fix-ci" }
     const draft = { kind: "agent", name: "draft" }
     const catalog = {
-      launchables: [{ subject, inputs: [{ name: "failed_jobs", label: literal("Failed jobs") }] }],
-      unlisted: [{ subject: draft, inputs: [{ name: "branch", label: literal("Branch") }] }],
+      launchables: [
+        {
+          subject,
+          inputs: [{ name: "failed_jobs", label: literal("Failed jobs"), type: "text" as const }],
+        },
+      ],
+      unlisted: [
+        {
+          subject: draft,
+          inputs: [{ name: "branch", label: literal("Branch"), type: "branch" as const }],
+        },
+      ],
     }
-    expect(inputLabelOf(catalog, subject, "failed_jobs")).toEqual(literal("Failed jobs"))
-    expect(inputLabelOf(catalog, subject, "branch")).toBeNull()
-    expect(inputLabelOf(catalog, draft, "branch")).toEqual(literal("Branch"))
-    expect(inputLabelOf(null, subject, "failed_jobs")).toBeNull()
+    expect(declaredInputOf(catalog, subject, "failed_jobs")?.label).toEqual(literal("Failed jobs"))
+    expect(declaredInputOf(catalog, subject, "branch")).toBeNull()
+    expect(declaredInputOf(catalog, draft, "branch")?.label).toEqual(literal("Branch"))
+    expect(declaredInputOf(null, subject, "failed_jobs")).toBeNull()
   })
 
   it("offers what each status allows", () => {
@@ -367,6 +385,10 @@ describe("a run", () => {
     expect(valueText({ kind: "k", id: "1", label: "api!1" })).toBe("api!1")
     expect(valueText({ name: "a.txt", mediaType: "text/plain", base64: "" })).toBe("a.txt")
     expect(valueText({ a: 1 })).toBe('{"a":1}')
+    const made = { kind: "bug", id: "7", label: "Crash" }
+    const type: FieldType = { record: { kind: "string", id: "string", label: "string" } }
+    expect(valueText(made, type)).toBe(JSON.stringify(made))
+    expect(valueText([made], { list: type })).toBe(JSON.stringify(made))
   })
 
   it("knows a run the server does not keep", () => {

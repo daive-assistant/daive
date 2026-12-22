@@ -6,6 +6,7 @@ import {
   aloneSightOf,
   DEFAULT_LATE,
   type EventKind,
+  isLiteral,
   type Launchable,
   launchableOf,
   type OnSchedule,
@@ -20,6 +21,7 @@ import {
   type Subject,
   seenOf,
   type Text,
+  unfitInputs,
   type Value,
   type Workspace,
   whenIssue,
@@ -399,6 +401,10 @@ export const editorIssues = (
   if (subject === null) found.push(issue("action", text("issue.action")))
   else if (context.launchables !== null) {
     const launchable = launchableOf(context.launchables, subject)
+    for (const input of launchable === undefined ? [] : unfitInputs(launchable, editing.inputs)) {
+      const name = isLiteral(input.label) ? input.label.literal : input.name
+      found.push(issue("action", text("issue.inputWrong", { input: name })))
+    }
     if (launchable === undefined) found.push(issue("action", text("issue.actionGone")))
     else if (kinds !== null) {
       const entities = entitiesOf(editing, kinds)

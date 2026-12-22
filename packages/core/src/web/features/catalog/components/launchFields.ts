@@ -97,7 +97,7 @@ const isEmptyValue = (value: Value | undefined): boolean =>
  * Each has, prefilled, where its value comes from; they come in two groups, "From the target" and
  * "To fill in". A read under way or failed shows on the field; a required one still empty is
  * marked. Each input's control is `inputFieldsOf`'s (the SDK's, which a plugin's forms share): a
- * record or a file has no form here, a run's step or an operation gives it; what this adds is
+ * file has no form here, a run's step or an operation gives it; what this adds is
  * the launch's own: the plan, its reads and its targets.
  */
 export const fieldsOf = (

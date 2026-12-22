@@ -14,6 +14,7 @@ import { Markdown } from "@daive/sdk/ui/content"
 import {
   failureTextOf,
   hrefOf,
+  inputFieldsOf,
   PluginBoundary,
   runAtom,
   runMarkOf,
@@ -29,7 +30,7 @@ import { answerSettling, markAnswerSent, OperationPreviewView } from "../../sess
 import { answerWaitAtom } from "../data/runs.ts"
 import { RunsWebMessages } from "../messages.ts"
 import { runRoute } from "../model/runsModel.ts"
-import { askDefaultsOf, askFieldsOf, askValuesOf, choiceOfKey } from "./askFields.ts"
+import { askDefaultsOf, askValuesOf, choiceOfKey } from "./askFields.ts"
 
 /** How deep the waits of a step's steps are shown in place, before only a link leads there. */
 const DEPTH_SHOWN = 3
@@ -149,7 +150,7 @@ export const AskWaitView = ({
     askDefaultsOf(wait.form),
   )
   const [pending, setPending] = useState<string | null>(null)
-  const fields = askFieldsOf(wait.form.fields)
+  const fields = inputFieldsOf(wait.form.fields)
   const reply = async (choice: string) => {
     if (pending !== null || answerSettling()) return
     setPending(choice)

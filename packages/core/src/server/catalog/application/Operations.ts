@@ -1,19 +1,19 @@
 import {
   checkValue,
-  type FieldType,
-  FileValue,
   fenceUntrusted,
   type InputSpec,
   isLabelledRef,
   isListType,
-  isRecordType,
   isRequired,
-  isRequiredField,
+  issuePlace,
+  issueText,
+  issueWords,
   type LabelledRef,
   lowered,
+  modelSchemaOf,
   type OperationPreview,
-  type RecordType,
-  type ScalarType,
+  readTargets,
+  TARGET_WORDS,
   type TargetRef,
   type TargetSummary,
   TargetsMessages,
@@ -101,40 +101,6 @@ export interface PreparedCall {
   readonly outside: boolean
 }
 
-const scalarSchema = (type: ScalarType): Schema.Top => {
-  if (typeof type === "object") {
-    return "choice" in type ? Schema.Literals(type.choice) : Schema.String
-  }
-  switch (type) {
-    case "number":
-      return Schema.Number
-    case "boolean":
-      return Schema.Boolean
-    case "file":
-      return FileValue
-    default:
-      return Schema.String
-  }
-}
-
-/** A record: its fields, the ones it does not require optional. */
-const recordSchema = (type: RecordType): Schema.Top =>
-  Schema.Struct(
-    Object.fromEntries(
-      Object.entries(type.record).map(([name, field]) => {
-        const schema = fieldSchema(field)
-        return [name, isRequiredField(type, name) ? schema : Schema.optionalKey(schema)]
-      }),
-    ),
-  )
-
-const fieldSchema = (type: FieldType): Schema.Top => {
-  if (isRecordType(type)) return recordSchema(type)
-  if (!isListType(type)) return scalarSchema(type)
-  const item = type.list
-  return Schema.Array(isRecordType(item) ? recordSchema(item) : scalarSchema(item))
-}
-
 /**
  * What a model reads of the input `spec`: its `help`, else its `label`, the words of its choices,
  * its default.
@@ -146,7 +112,7 @@ const describedInput = (spec: InputSpec, englishOf: (text: Text) => string): str
   const scalar = isListType(spec.type) ? spec.type.list : spec.type
   return [
     englishOf(spec.help ?? spec.label),
-    ...(typeof scalar === "object" && "target" in scalar ? ["A reference or a URL."] : []),
+    ...(typeof scalar === "object" && "target" in scalar ? [TARGET_WORDS] : []),
     ...(choices === "" ? [] : [`Choices: ${choices}.`]),
     ...((spec.default ?? null) === null ? [] : [`Default: ${JSON.stringify(spec.default)}.`]),
   ]
@@ -165,7 +131,7 @@ export const parametersOfInputs = (
   Schema.Struct(
     Object.fromEntries(
       inputs.map((spec) => {
-        const schema = fieldSchema(spec.type).annotate({
+        const schema = modelSchemaOf(spec.type).annotate({
           description: describedInput(spec, englishOf),
         })
         const given = isRequired(spec) && (spec.default ?? null) === null
@@ -190,7 +156,7 @@ export const parametersOf = (
     )
   }
   for (const spec of inputs) {
-    const schema = fieldSchema(spec.type)
+    const schema = modelSchemaOf(spec.type)
     fields[spec.name] = isRequired(spec) ? schema : Schema.optionalKey(schema)
   }
   return Schema.Struct(fields)
@@ -291,13 +257,16 @@ export const prepareCall = (
         input[spec.name] = spec.default ?? null
         continue
       }
-      if (checkValue(spec.type, value) !== null) {
+      const { value: read } = yield* readTargets(spec.type, value, deps.parse)
+      const found = checkValue(spec.type, read)
+      if (found !== null) {
+        const name = issuePlace(spec.name, found)
         return yield* refused(
-          TargetsMessages.text("operationInputInvalid", { name: spec.name }),
-          OPERATION_TEXTS.inputInvalid(spec.name),
+          TargetsMessages.text("operationInputInvalid", { name, reason: issueText(found) }),
+          OPERATION_TEXTS.inputInvalid(name, issueWords(found)),
         )
       }
-      input[spec.name] = value
+      input[spec.name] = read
     }
     return { operation, entity, target, input, outside }
   })
@@ -316,7 +285,7 @@ export const previewOf = (call: PreparedCall): Effect.Effect<OperationPreview, O
     text: null,
     facts: operation.inputs.flatMap((spec) => {
       const value = call.input[spec.name] ?? null
-      return value === null ? [] : [{ label: spec.label, value: textOf(value) }]
+      return value === null ? [] : [{ label: spec.label, value: textOf(value, spec.type) }]
     }),
   })
 }
@@ -326,8 +295,15 @@ const checkOutputs = (operation: AnyOperation, outputs: Readonly<Record<string, 
   Effect.gen(function* () {
     for (const [name, value] of Object.entries(outputs)) {
       const spec = operation.outputs.find((it) => it.name === name)
-      if (spec === undefined || checkValue(spec.type, value) !== null) {
+      if (spec === undefined) {
         return yield* Effect.die(new Error(`${operation.id} gave a wrong output "${name}".`))
+      }
+      const found = checkValue(spec.type, value)
+      if (found !== null) {
+        const place = issuePlace(name, found)
+        return yield* Effect.die(
+          new Error(`${operation.id} gave a wrong output "${place}": ${issueWords(found)}`),
+        )
       }
     }
     return outputs

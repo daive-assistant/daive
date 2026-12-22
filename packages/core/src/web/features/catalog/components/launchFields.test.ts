@@ -90,13 +90,14 @@ describe("fieldsOf", () => {
   )
   const byName = (name: string) => fields.find((one) => one.name === name)
 
-  it("asks neither the target it runs on, a file nor a record", () => {
+  it("asks all but the target it runs on and a file", () => {
     expect(fields.map((one) => one.name)).toEqual([
       "branch",
       "note",
       "size",
       "threads",
       "tags",
+      "found",
       "deep",
     ])
   })

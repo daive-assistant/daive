@@ -25,9 +25,10 @@ import {
   hereOf,
   isDaivePage,
   isEnded,
-  isLabelledRef,
   isRequired,
   isRunUnderWay,
+  issuePlace,
+  issueWords,
   isUnderWay,
   LAUNCH_MANY_AT_MOST,
   LAUNCH_TARGETS_AT_MOST,
@@ -55,6 +56,8 @@ import {
   RunMessages,
   type RunSummary,
   ranksFor,
+  readsAsTarget,
+  readTargets,
   reusedRunsOf,
   ruleKeyOf,
   type Session,
@@ -805,23 +808,22 @@ export class Launcher extends Context.Service<
           if (spec === undefined) {
             return yield* Effect.die(new Error(`The run ${id} has no output "${name}".`))
           }
-          let checked = value
-          const produced: Array<LabelledRef> = []
-          if (typeof spec.type === "object" && "target" in spec.type && typeof value === "string") {
-            const [found] = yield* catalog.parse(value)
-            if (found === undefined) {
-              return yield* Effect.die(new Error(`The output "${name}" of ${id} names no target.`))
-            }
-            checked = { kind: found.ref.kind, id: found.ref.id, label: found.label }
+          const { value: checked, unknown } = yield* readTargets(spec.type, value, catalog.parse)
+          if (unknown.length > 0) {
+            return yield* Effect.die(new Error(`The output "${name}" of ${id} names no target.`))
           }
-          if (checkValue(spec.type, checked) !== null) {
-            return yield* Effect.die(new Error(`The output "${name}" of ${id} has a wrong type.`))
+          const wrong = checkValue(spec.type, checked)
+          if (wrong !== null) {
+            const place = issuePlace(name, wrong)
+            return yield* Effect.die(
+              new Error(`The output "${place}" of ${id} has a wrong type: ${issueWords(wrong)}`),
+            )
           }
           const before = yield* Effect.orDie(store.get(id))
           if (outputsSize({ ...before.outputs, [name]: checked }) > OUTPUT_LIMITS.json) {
             return yield* Effect.die(new Error(`The outputs of ${id} are over their limit.`))
           }
-          if (isLabelledRef(checked)) produced.push(checked)
+          const produced = readsAsTarget(checked, spec.type) ? [checked] : []
           yield* update(id, (run, now) => ({
             ...run,
             outputs: { ...run.outputs, [name]: checked },
