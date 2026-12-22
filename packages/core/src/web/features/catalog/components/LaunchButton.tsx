@@ -175,6 +175,7 @@ export const LaunchButton = ({ input, label, shortcut }: LaunchButtonProps) => {
       return
     }
     const run = exit.value.run
+    input.onLaunched?.(run.id)
     const session = opensSession(launchable.subject)
     const opened = input.after !== "stay" && session ? await sessionOf(run.id) : null
     const page =
