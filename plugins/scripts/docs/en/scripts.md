@@ -50,8 +50,8 @@ This one labels a merge request for review and says in a comment which others of
 | `title` | Optional: what menus show. The name without it. |
 | `description` | One sentence: what it does. Required. |
 | `button` | Optional: a shorter label, an icon and a color for its next-step button. The icon and the color are also the script's own in the list, the menus and its runs. |
-| `inputs` | What a launch asks for: each a `name`, a `type`, a `label` (`{ "literal": "…" }`), and optionally `help`, `required` (`true` without it) and `default`. Each reaches the script by name, in the first argument of its default export. |
-| `outputs` | What the script returns, read as these: each a `name`, a `type`, a `label` and a `description`, required unless `"required": false`. They become the run's outputs. |
+| `inputs` | What a launch asks for: each a `name`, a [`type`](#types), a `label` (`{ "literal": "…" }`), and optionally `help`, `required` (`true` without it) and `default`. Each reaches the script by name, in the first argument of its default export. |
+| `outputs` | What the script returns, read as these: each a `name`, a [`type`](#types), a `label` and a `description`, required unless `"required": false`. They become the run's outputs. |
 | `bindings` | The kinds of target it plugs onto, with the value each target gives its inputs. None: it launches on a workspace. |
 | `workspaces` | Optional: the only workspaces it is offered and launched in, each by its repository or its name: `[{ "repo": "gitlab.example.com/team/api", "name": "api" }]`. All of them without it. |
 | `placement` | Where it runs: the main folder (the default), an isolated copy, or the target's branch. |
@@ -73,6 +73,52 @@ A function that writes asks me before each call, with exactly what it sends. A s
 Each is a function's name as the catalog has it: the plugin, a dot, the name. The comment of the function in the editor gives it. They leave without asking only when I approved the folder that declares them, and the list is part of that folder: adding a name is a change I approve like a change of the code. See [Automations and what runs alone](automations.md).
 
 A name that is no function of this Daive, or a function that only reads, is a problem of the script: it saves, since another project may have that plugin, but the save approves nothing, and it does not launch here.
+
+## Types {#types}
+
+A type is a short word, or a [JSON Schema](https://json-schema.org):
+
+| Type | Its value | JSON Schema |
+|---|---|---|
+| `"string"` | One line of text. | `{ "type": "string" }` |
+| `"text"`, `"markdown"` | Several lines; the second is shown laid out. | `"format": "multiline"`, `"markdown"` |
+| `"url"`, `"branch"`, `"path"` | An http(s) address, a git branch, a file's path. | `"format": "uri"`, `"branch"`, `"path"` |
+| `"number"` | A number. | `{ "type": "number" }` |
+| | A whole number. | `{ "type": "integer" }` |
+| `"boolean"` | Yes or no. | `{ "type": "boolean" }` |
+| `"date"` | A day, with its time or not. | `"format": "date"` |
+| | A day and its time. | `"format": "date-time"` |
+| `{ "choice": ["small", "large"] }` | One of these texts. | `{ "enum": ["small", "large"] }` |
+| `{ "target": "gitlab.merge_request" }` | A target of this kind; `"*"` for any. | `{ "type": "object", "x-daive-target": "gitlab.merge_request" }` |
+| `{ "list": "string" }` | A list. | `{ "type": "array", "items": { … } }` |
+| `{ "record": { "file": "path" }, "required": ["file"] }` | An object of named fields. | `{ "type": "object", "properties": { … }, "required": ["file"] }` |
+
+Lists and objects hold each other, 8 levels at most, with 200 fields at most in each input or output. The short words say one level; anything deeper is a JSON Schema, wherever a type goes:
+
+```json
+{
+  "name": "findings",
+  "label": { "literal": "Findings" },
+  "description": "What the review found.",
+  "type": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "properties": {
+        "file": { "type": "string", "format": "path", "description": "Where it is" },
+        "lines": { "type": "array", "items": { "type": "integer" } }
+      },
+      "required": ["file"]
+    }
+  }
+}
+```
+
+Of JSON Schema, Daive reads `type`, `enum` of texts, the `format`s above, `items`, `properties`, `required`, `title`, `description` and `x-daive-target`. Any other word (`$ref`, `anyOf`, `pattern`, `minimum`, `"additionalProperties": false`) is a problem said at its place, never ignored in silence.
+
+A value is checked against its type wherever it enters: at launch, in what the script returns, in what Claude gives a tool. A problem names its place, such as `findings.1.file`. A file written with the short words keeps them: Daive writes a JSON Schema only for what they cannot say.
+
+In the editor, **Inputs and outputs** has two ways to write the same thing. **Fields** adds, names and types each value, the fields of an object and the items of a list under it. **JSON Schema** is the whole of it as text: **Beautify** lays it out, and what does not read is listed with its line. What I write there is taken when I leave the text; while it does not read, it is kept as I wrote it, and the script cannot be saved. When the draft changed meanwhile, I choose between its version and mine; before a name goes with what fills it from a target, the editor says so.
 
 ## script.ts
 
@@ -119,7 +165,7 @@ Once I saved it (or launched it myself and said yes to its card), its folder is 
 
 Given a reviewer, `addReviewers` asks me first with what it sends: it is not in `writes`. My no rejects the call, the script throws, and nothing of it leaves, the label and the comment included. With GitLab's writes off in its settings, every write is refused, the declared ones too. Once someone changes the folder (a `git pull`, an edit), an automation or a plugin that starts it waits for my yes first; see [Automations and what runs alone](automations.md).
 
-What it returns ends its run: each declared output is read from the returned object. An output of type target may be returned as text (`team/api!42`): Daive resolves it. What the script prints goes to the run's log. An error it throws fails the run with its message.
+What it returns ends its run: each declared output is read from the returned object. A target may be returned as text (`team/api!42`), itself or inside an object or a list: Daive resolves it, and the run fails when it names none. What the script prints goes to the run's log. An error it throws fails the run with its message.
 
 It runs in Daive's own Node, on the file where it is: TypeScript without a build, with erasable syntax only. It imports the files of its own folder, Node's modules, Daive's `daive:` modules and the packages of the project's `node_modules`. A file outside its folder (`../shared.ts`) is refused: keep what a script runs in its folder, which its approval covers. Its folder holds no link and no `node_modules` of its own: either is an issue, and the script does not run. The project's packages are not covered by an approval. See [What a script may and may not do](limits.md).
 

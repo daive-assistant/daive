@@ -9,7 +9,7 @@ The steps go from left to right, from the **Launch** card on. A step is a card: 
 - **Add a node** (`t`) opens the palette: my actions, the plugins' functions, and the logic. A click adds after the card picked; a node dragged goes on the line it is dropped on. The `+` of a line or of an exit adds right there.
 - A card dragged onto another line moves there, with what it holds. The drawing is computed: there is nothing to arrange.
 - `…` on a card's panel puts it in a block, moves it earlier or later; the panel also duplicates and deletes it.
-- **{ }** shows the JSON of the workflow, which I can edit and apply. The few things the panels have no field for (an input that is a record or a target, where a workflow's folder comes from) are written there.
+- **{ }** shows the JSON of the workflow, which I can edit and apply. The few things the panels have no field for (where a workflow's folder comes from) are written there.
 - The badge of the bar says **Ready to launch**, or lists the problems: each leads to its card. An **If** or a **Repeat** without a condition and a question without its text are problems too: the draft is kept, and it launches once they are written.
 
 ## The panel
@@ -18,10 +18,12 @@ A click on a card opens its panel. **Settings** says what the step is, what it g
 
 The panel of **Launch** has the workflow's own settings: its label, its description, what it **starts from**, the workspaces it **works in** (all of them, or those I pick: it is then offered and launched there only), its budget, and
 
-- **What I give it**: the inputs asked at each launch. Each has a name, a type, a label, a default, and is required or not. The fields of a question are written the same way.
+- **What I give it**: the inputs asked at each launch. Each has a name, a type, a label, a default, and is required or not. The fields of a question are written the same way. An object has fields and a list has items, each of any type, at any depth; **JSON Schema** shows the whole as text, to write by hand, with **Beautify** to lay it out and each problem at its line. A value typed by hand there is taken when I leave the text; while it does not read, the workflow cannot be saved.
 - **What it gives**: its outputs, each a name and the value it reads. Its type is the type of that value.
 
-Renaming an input, a field or an answer changes every step, condition and output that reads it, in one edit that `⌘Z` undoes. Removing one that is still read says first which steps read it.
+A reference goes into an object with a dot (`{{ input.person.city }}`), and gathers a field of each item of a list (`{{ review.findings.file }}`).
+
+Renaming an input, a field, a field of an object or an answer changes every step, condition and output that reads it, in one edit that `⌘Z` undoes. Removing one that is still read says first which steps read it.
 
 **Try** shows what the step got and gave in the last try, each value in a few words and whole once unfolded.
 

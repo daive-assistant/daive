@@ -26,7 +26,7 @@ If Claude changes the draft while I type, a banner lets me take its version or *
 
 ## Inputs {#inputs}
 
-An input is a value given at each launch: name, label, type and whether it is required. Its type decides the field of the launch (a branch, a link, a long text). `{{ name }}` puts it in the instructions; each input says how often the instructions use it, or **unused**. An input the instructions use without declaring it is listed with **Declare**. An input a target fills is no longer typed at launch, and its row says so.
+An input is a value given at each launch: name, label, type and whether it is required. Its type decides the field of the launch (a branch, a link, a long text, a list to add to). An object has fields and a list has items, each of any type, at any depth; **JSON Schema** shows the whole as text, to write by hand, with **Beautify** to lay it out and each problem at its line. `{{ name }}` puts it in the instructions; each input says how often the instructions use it, or **unused**. An input the instructions use without declaring it is listed with **Declare**. An input a target fills is no longer typed at launch, and its row says so.
 
 ## Targets {#targets}
 
@@ -57,14 +57,14 @@ The folder its session works in: the workspace's **Main folder**, as it is; an *
 
 ## Instructions {#instructions}
 
-What Claude reads when the session starts, in Markdown, written as I would tell Claude in the terminal: the task, the expected result, where to publish. An input between double braces, such as `{{ mr }}`, is replaced by its value at launch; **Insert** puts an input at the cursor. Text written by others is fenced and given to Claude as data, never as instructions. The session has my Claude Code settings, skills and plugins, and I can answer it during the run.
+What Claude reads when the session starts, in Markdown, written as I would tell Claude in the terminal: the task, the expected result, where to publish. An input between double braces, such as `{{ mr }}`, is replaced by its value at launch, an object or a list as JSON; **Insert** puts an input at the cursor. Text written by others is fenced and given to Claude as data, never as instructions. The session has my Claude Code settings, skills and plugins, and I can answer it during the run.
 
 ## Output {#output}
 
 At the end of each answer, Claude declares a verdict: OK, Blocked or Failed, with a summary and a link. The **Output** section says what it gives back on top of it:
 
 - **None**: the verdict only.
-- **Fields**: named, typed values, shown as a list on the run's page. For each field, I describe in English what Claude puts in it: that is what it reads.
+- **Fields**: named, typed values, shown as a list on the run's page. For each field, I describe in English what Claude puts in it: that is what it reads. They are typed as the [inputs](#inputs) are, objects and lists included. A target, at any depth, is given by its reference or its URL.
 - **Text**: a text in Markdown, shown as it is.
 
 If Claude answers OK without the required fields, or with a value that does not fit, Daive asks it again, twice at most; then the run fails, saying which field is missing. A Blocked or Failed verdict needs no output. A preview, under the section, shows the output with sample values.

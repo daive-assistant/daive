@@ -41,7 +41,7 @@ templates/open-requests/
 }
 ```
 
-The name is the folder's: lower case, digits and `-`. It does not change afterwards. An input is a text, a number, a boolean, a choice, or a list of these. Links in the folder are not followed. A template has 64 files at most, of 512 KB each.
+The name is the folder's: lower case, digits and `-`. It does not change afterwards. An input is a text, a number, a boolean, a date, a choice, a list or an object of these, at any depth, its type written as a short word or a JSON Schema. Links in the folder are not followed. A template has 64 files at most, of 512 KB each.
 
 ## The view {#view}
 
