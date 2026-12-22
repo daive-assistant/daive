@@ -7,7 +7,7 @@
 1. **Identity**: its name.
 2. **When**: once, at intervals, every day, some days, every month, or a cron expression. Under it, its next five times, and the last week it would have had (see [Last week in Daive](late.md)).
 3. **What it runs**: a new session with its message, an agent, a script, or another action of the project that needs no target, with the values it starts with. What I leave empty is said: its default, or that the run asks me.
-4. **Where**: its workspace.
+4. **Where**: its workspace, among those its action works in.
 5. **How it runs**: what it does with a time missed, and how it starts.
 
 What is still to fill in shows at the foot of the form, beside **Create the schedule** (`⌘S`). Creating it writes its file, turns it on here, and opens its page.

@@ -6,6 +6,7 @@ import {
   type Text,
   type Workspace,
   whenText,
+  worksIn,
 } from "@daive/sdk/contracts"
 import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import {
@@ -133,12 +134,15 @@ const WhereSection = ({
   editing,
   setEditing,
   workspaces,
+  action,
   failed,
   issues,
 }: {
   readonly editing: Editing
   readonly setEditing: (next: Editing) => void
   readonly workspaces: ReadonlyArray<Workspace> | null
+  /** What it launches: only the workspaces it runs in, and the one picked, are offered. */
+  readonly action: Launchable | undefined
   readonly failed: boolean
   readonly issues: ReadonlyArray<Text>
 }) => {
@@ -147,10 +151,13 @@ const WhereSection = ({
   const scheduled = editing.trigger === "schedule"
   const chosen = editing.workspace
   const known = workspaces?.some((one) => one.id === chosen) ?? true
+  const offered = (workspaces ?? []).filter(
+    (one) => one.id === chosen || worksIn(action ?? {}, one.id, workspaces ?? []),
+  )
   const options = [
     // At a time, it needs one: there is no "none".
     ...(scheduled ? [] : [{ value: "", label: t("where.none") }]),
-    ...(workspaces ?? []).map((workspace) => ({
+    ...offered.map((workspace) => ({
       value: workspace.id,
       label: workspace.name,
       icon: FolderGit2,
@@ -466,6 +473,11 @@ export const RuleForm = ({
             editing={editing}
             setEditing={setEditing}
             workspaces={workspaces}
+            action={
+              editing.subject === null || launchables === null
+                ? undefined
+                : launchableOf(launchables, editing.subject)
+            }
             failed={workspacesFailed}
             issues={issuesOf("where")}
           />

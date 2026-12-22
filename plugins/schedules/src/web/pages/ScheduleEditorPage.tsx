@@ -8,6 +8,8 @@ import {
   Refused,
   type Text,
   whenText,
+  worksIn,
+  workspaceOfHint,
 } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import {
@@ -60,7 +62,7 @@ import {
 } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { ScheduleMessages } from "../../messages.ts"
-import { LABEL_AT_MOST, type ScheduleDocument, workspaceFor } from "../../shared/document.ts"
+import { LABEL_AT_MOST, type ScheduleDocument } from "../../shared/document.ts"
 import { draftRoute, listRoute, scheduleRoute } from "../../shared/routes.ts"
 import type { ScheduleDraftState, ScheduleEntry } from "../../shared/rpcs.ts"
 import { sentenceOf } from "../../shared/sentence.ts"
@@ -293,7 +295,9 @@ const useEditor = ({
       // One time is a launch: its dialog opens, for me to confirm. The draft stays as it is.
       if (subject === null) return
       const workspace =
-        saved.workspace === undefined ? null : workspaceFor(saved.workspace, world.workspaces ?? [])
+        saved.workspace === undefined
+          ? null
+          : workspaceOfHint(saved.workspace, world.workspaces ?? [])
       launch({
         targets: [],
         subject,
@@ -362,7 +366,7 @@ const useEditor = ({
   )
   const workspaces = world.workspaces ?? []
   const workspace =
-    document.workspace === undefined ? null : workspaceFor(document.workspace, workspaces)
+    document.workspace === undefined ? null : workspaceOfHint(document.workspace, workspaces)
   const launchable = world.launchableOf(document.action)
   const issuesOf = (section: SectionId) => shown.filter((issue) => sectionOf(issue) === section)
   const statusOf = (section: SectionId): FormSectionStatus => {
@@ -414,7 +418,12 @@ const useEditor = ({
                 aria-describedby={ids.describedBy}
                 value={workspace?.id ?? null}
                 placeholder={document.workspace?.name ?? t("form.workspaceNone")}
-                options={workspaces.map((one) => ({ value: one.id, label: one.name }))}
+                options={workspaces
+                  .filter(
+                    (one) =>
+                      one.id === workspace?.id || worksIn(launchable ?? {}, one.id, workspaces),
+                  )
+                  .map((one) => ({ value: one.id, label: one.name }))}
                 onChange={(id) => {
                   const picked = workspaces.find((one) => one.id === id)
                   if (picked !== undefined) change(withWorkspace(document, picked), "where")

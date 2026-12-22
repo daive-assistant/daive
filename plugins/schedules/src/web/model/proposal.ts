@@ -1,4 +1,5 @@
 import {
+  hintOfWorkspace,
   type Launchable,
   parseSubjectKey,
   subjectKey,
@@ -9,7 +10,6 @@ import {
 } from "@daive/sdk/contracts"
 import {
   DOCUMENT_VERSION,
-  hintOf,
   LABEL_AT_MOST,
   NEW_SESSION,
   type ScheduleDocument,
@@ -156,7 +156,7 @@ export const documentOf = (proposal: Proposal): ScheduleDocument | null => {
     when,
     action: proposal.action,
     inputs: proposal.inputs,
-    workspace: hintOf(workspace),
+    workspace: hintOfWorkspace(workspace),
   }
 }
 

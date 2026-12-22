@@ -2,6 +2,7 @@ import {
   type CatalogSnapshot,
   DEFAULT_LATE,
   fingerprint,
+  hintOfWorkspace,
   type Issue,
   issueOf,
   type LatePolicy,
@@ -14,7 +15,6 @@ import { ScheduleMessages } from "../../messages.ts"
 import { actionInfoOf } from "../../shared/actions.ts"
 import {
   DOCUMENT_VERSION,
-  hintOf,
   ISSUE_CODES,
   LABEL_AT_MOST,
   NEW_SESSION,
@@ -46,7 +46,7 @@ export const emptyDocument = (workspaces: ReadonlyArray<Workspace>): ScheduleDoc
     when: { _tag: "Days", days: ["mon", "tue", "wed", "thu", "fri"], at: ["09:00"] },
     action: "",
     inputs: {},
-    ...(only === undefined || others.length > 0 ? {} : { workspace: hintOf(only) }),
+    ...(only === undefined || others.length > 0 ? {} : { workspace: hintOfWorkspace(only) }),
   }
 }
 
@@ -86,7 +86,7 @@ export const withLate = (
 export const withWorkspace = (
   document: ScheduleDocument,
   workspace: Workspace,
-): ScheduleDocument => ({ ...document, workspace: hintOf(workspace) })
+): ScheduleDocument => ({ ...document, workspace: hintOfWorkspace(workspace) })
 
 /**
  * `document` filled with what a sentence says: only what it says, the rest stays. A sentence that
@@ -106,7 +106,7 @@ export const withSentence = (
     ...(read.label === ""
       ? {}
       : { label: read.label.slice(0, 1).toUpperCase() + read.label.slice(1) }),
-    ...(workspace === undefined ? {} : { workspace: hintOf(workspace) }),
+    ...(workspace === undefined ? {} : { workspace: hintOfWorkspace(workspace) }),
   }
 }
 

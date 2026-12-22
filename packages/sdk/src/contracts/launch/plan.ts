@@ -25,6 +25,7 @@ import {
   worktreeFolderOf,
   worktreePathFor,
 } from "../workspaces/Workspace.ts"
+import { isRestricted, workspacesFor } from "../workspaces/WorkspaceHint.ts"
 import {
   type Choices,
   type InputSourceTag,
@@ -142,6 +143,14 @@ export const plan = (input: PlanInput): LaunchPlan => {
     request: null,
   })
 
+  /** Not in the workspaces it is restricted to. */
+  const elsewhere = (kind: string): Need => ({
+    _tag: "NotOffered",
+    kind,
+    only: (launchable.workspaces ?? []).map((one) => one.name),
+  })
+  const allowed = new Set(workspacesFor(launchable, workspaces).map((one) => one.id))
+
   // 2. Binding.
   const bindings = effectiveBindings(launchable.bindings)
   const [first] = targets
@@ -149,6 +158,10 @@ export const plan = (input: PlanInput): LaunchPlan => {
     const binding = bindings.find((b) => b.kind === "workspace") ?? bindings[0]
     if (binding === undefined) return stop(null)
     const kind = binding.kind === ANY_KIND ? "workspace" : binding.kind
+    if (isRestricted(launchable) && allowed.size === 0) {
+      needs.push(elsewhere(kind))
+      return stop(roleOf(binding))
+    }
     needs.push({ _tag: "Target", role: roleOf(binding), kind })
     return stop(roleOf(binding))
   }
@@ -177,6 +190,18 @@ export const plan = (input: PlanInput): LaunchPlan => {
     return stop(null)
   }
 
+  // Restricted to some workspaces: every target must be able to run in one of them.
+  if (
+    isRestricted(launchable) &&
+    targets.some((target) => {
+      const where = workspaceIdsOf(target)
+      return where.length > 0 && !where.some((id) => allowed.has(id))
+    })
+  ) {
+    needs.push(elsewhere(kind))
+    return stop(role)
+  }
+
   // One run at a time on a target: a live run of this subject holding it.
   if (launchable.exclusive === true) needs.push(...busyNeeds(launchable, targets, input.runs ?? []))
 
@@ -186,7 +211,9 @@ export const plan = (input: PlanInput): LaunchPlan => {
   }
 
   // 4. Workspace.
-  const workspace = chooseWorkspace(targets, workspaces, choices, needs)
+  const workspace = chooseWorkspace(targets, workspaces, choices, needs, (id) =>
+    isRestricted(launchable) ? allowed.has(id) : true,
+  )
   const ws = workspace.chosen
 
   // 5. Inputs, in declared order.
@@ -443,25 +470,28 @@ const plainInput = (spec: InputSpec, choices: Choices): PlannedInput => {
   }
 }
 
+/** The workspaces `target` could run in, as its kind says. */
+const workspaceIdsOf = ({ workspace }: TargetSnapshot): ReadonlyArray<string> =>
+  workspace._tag === "Found"
+    ? [workspace.workspace]
+    : workspace._tag === "Pick"
+      ? workspace.options
+      : []
+
 /** Step 4: the workspace of the launch, or the needs that say why it is not known. */
 const chooseWorkspace = (
   targets: ReadonlyArray<TargetSnapshot>,
   workspaces: ReadonlyArray<Workspace>,
   choices: Choices,
   needs: Array<Need>,
+  takes: (id: string) => boolean,
 ): { readonly chosen: Workspace | null; readonly fromChoice: boolean } => {
   const nowhere = targets.find((target) => target.workspace._tag === "Nowhere")
   if (nowhere !== undefined && nowhere.workspace._tag === "Nowhere") {
     needs.push({ _tag: "NoWorkspace", reason: nowhere.workspace.reason })
     return { chosen: null, fromChoice: false }
   }
-  const sets = targets.map((target) =>
-    target.workspace._tag === "Found"
-      ? [target.workspace.workspace]
-      : target.workspace._tag === "Pick"
-        ? [...target.workspace.options]
-        : [],
-  )
+  const sets = targets.map((target) => workspaceIdsOf(target).filter(takes))
   const candidates = (sets[0] ?? []).filter((id) => sets.every((set) => set.includes(id)))
   if (candidates.length === 0) {
     needs.push({ _tag: "NoWorkspace", reason: LaunchMessages.text("differentWorkspaces") })

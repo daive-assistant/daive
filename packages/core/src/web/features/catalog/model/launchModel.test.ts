@@ -4,6 +4,7 @@ import {
   DEFAULT_WORKTREE_POLICY,
   DEFAULT_WORKTREE_RECIPE,
   type GateRun,
+  hintOfWorkspace,
   type Launchable,
   LaunchMessages,
   type LaunchPlan,
@@ -270,11 +271,17 @@ describe("launchModel", () => {
     }
     const newSession = { ...onWorkspace, subject: NEW_SESSION }
     const isolated = { ...onWorkspace, subject: { kind: "session", name: "isolated" } }
+    const only = (name: string) => ({
+      ...onWorkspace,
+      subject: { kind: "helper", name },
+      workspaces: [hintOfWorkspace(workspace(name))],
+    })
     expect(
-      paletteLaunchables([launchable, onWorkspace, broken, newSession, isolated]).map(
-        ({ subject }) => subject.name,
-      ),
-    ).toEqual(["tidy", "isolated"])
+      paletteLaunchables(
+        [launchable, onWorkspace, broken, newSession, isolated, only("web"), only("gone")],
+        [workspace("web")],
+      ).map(({ subject }) => subject.name),
+    ).toEqual(["tidy", "isolated", "web"])
   })
 
   it("opens a target found by its reference on its page, else outside, else on its actions", () => {

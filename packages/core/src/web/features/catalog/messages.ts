@@ -143,6 +143,7 @@ export const CatalogWebMessages = defineMessages("web.catalog", {
     retry: "Retry",
     "need.notOffered": (p: { kind: string }) =>
       `This action does not launch on this kind of target: ${p.kind}.`,
+    "need.elsewhere": (p: { workspaces: string }) => `This action only runs in ${p.workspaces}.`,
     "need.target": (p: { kind: string }) =>
       `Launches from a target of kind ${p.kind}: I open it from its menu.`,
     "need.tooMany": (p: { max: number }, f: Formatters) =>

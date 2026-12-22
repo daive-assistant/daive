@@ -629,6 +629,40 @@ describe("an action for some targets of its kind only (Binding.ids)", () => {
   })
 })
 
+describe("an action restricted to some workspaces", () => {
+  const onlyApi: Launchable = { ...here, workspaces: [{ repo: null, name: api.name }] }
+  const mrPick = {
+    ...mr42,
+    workspace: { _tag: "Pick" as const, options: ["api", "web"], linked: ["web"] },
+  }
+
+  it("is offered on what belongs to them, and nowhere else", () => {
+    assert.notInclude(needsOf(plan(planInput(onlyApi, [mr42]))), `NotOffered:${MR}`)
+    assert.deepStrictEqual(needsOf(plan(planInput(onlyApi, [mr7]))), [`NotOffered:${MR}`])
+    const [need] = plan(planInput(onlyApi, [mr7])).needs
+    assert.deepStrictEqual(need?._tag === "NotOffered" ? need.only : null, [api.name])
+  })
+
+  it("takes the one it works in among those of its target, without asking", () => {
+    const planned = plan(planInput(onlyApi, [mrPick]))
+    assert.strictEqual(planned.placement?.workspace, "api")
+    assert.notInclude(needsOf(planned).join(" "), "Workspace:")
+  })
+
+  it("never runs in another, even chosen", () => {
+    const planned = plan(
+      planInput(onlyApi, [mrPick], { choices: { ...NO_CHOICES, workspace: "web" } }),
+    )
+    assert.notStrictEqual(planned.placement?.workspace, "web")
+  })
+
+  it("launches nowhere when this machine has none of them", () => {
+    const gone: Launchable = { ...onlyApi, workspaces: [{ repo: null, name: "gone" }] }
+    assert.deepStrictEqual(needsOf(plan(planInput(gone, [mr42]))), [`NotOffered:${MR}`])
+    assert.deepStrictEqual(needsOf(plan(planInput(gone, []))), [`NotOffered:${MR}`])
+  })
+})
+
 describe("one run at a time on a target", () => {
   const exclusive: Launchable = { ...here, exclusive: true }
   const run = (id: string, status: PlanRun["status"], more: Partial<PlanRun> = {}): PlanRun => ({

@@ -24,6 +24,7 @@ import {
   type Text,
   WORKSPACE_KIND,
   type Workspace,
+  workspacesFor,
 } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import {
@@ -865,8 +866,12 @@ const LaunchDialog = ({ input }: { readonly input: LaunchInput }) => {
   const early = catalog === null || subject === null ? null : launchableIn(catalog.catalog, subject)
   // Opened on no target, an action that launches from a workspace takes the one I pick here.
   const picking = input.targets.length === 0 && early !== null && picksWorkspace(early)
+  const offered =
+    early === null || catalog === null ? [] : workspacesFor(early, catalog.context.workspaces)
   const workspace = picking
-    ? (picked ?? firstWorkspaceOf(catalog?.context.workspaces ?? [], lastWorkspace()))
+    ? offered.some((one) => one.id === picked)
+      ? picked
+      : firstWorkspaceOf(offered, lastWorkspace())
     : null
   const targets = useMemo<ReadonlyArray<TargetRef>>(
     () => (workspace === null ? input.targets : [{ kind: WORKSPACE_KIND, id: workspace }]),
@@ -975,11 +980,7 @@ const LaunchDialog = ({ input }: { readonly input: LaunchInput }) => {
       context={catalog.context}
       choices={choices}
       setChoices={setChoices}
-      pick={
-        picking
-          ? { value: workspace, workspaces: catalog.context.workspaces, onChange: setPicked }
-          : null
-      }
+      pick={picking ? { value: workspace, workspaces: offered, onChange: setPicked } : null}
       onRefresh={refresh}
       after={input.after}
       onLaunched={input.onLaunched}

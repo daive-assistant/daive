@@ -149,6 +149,7 @@ const Editor = ({
   const issues = editorIssues(editing, {
     kinds: data.kinds,
     launchables: data.launchables,
+    workspaces: data.workspaces,
     clock: { zone: browserZone(), now },
   })
   const issuesShown = shown ? issues : []

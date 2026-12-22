@@ -61,6 +61,8 @@ export const TriggersMessages = defineMessages("core.triggers", {
     "note.workspace": "Not launched: the workspace it runs in must be chosen.",
     "note.input": (p: { name: string }) => `Not launched: the input ${p.name} is missing.`,
     "note.targetGone": "Not launched: its target could not be read again.",
+    "note.elsewhere": (p: { workspaces: string }) =>
+      `Not launched: its action only runs in ${p.workspaces}.`,
     "note.issues": "Not launched: the action has problems to fix.",
     "note.launchFailed": "Not launched: its launch failed unexpectedly.",
     "note.ruleGone": "Not launched: its rule no longer exists.",

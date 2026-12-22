@@ -184,7 +184,9 @@ export const needsEnglish = (
       case "Issues":
         return `it has problems (${need.issues.map(issueEnglish).join("; ")})`
       case "NotOffered":
-        return `it is not offered on ${need.kind}`
+        return need.only === undefined
+          ? `it is not offered on ${need.kind}`
+          : `it only runs in ${need.only.length === 1 ? "the workspace" : "the workspaces"} ${need.only.join(", ")}`
       case "Target":
         return `it needs a target of kind ${need.kind} (role ${need.role}): pass it in targets`
       case "TargetGone":

@@ -11,6 +11,7 @@ import {
   type GateRun,
   type Issue,
   isDaivePage,
+  isRestricted,
   isStepIn,
   issueText,
   type Launchable,
@@ -39,6 +40,7 @@ import {
   type Value,
   WORKSPACE_KIND,
   type Workspace,
+  workspacesFor,
 } from "@daive/sdk/contracts"
 import { CatalogWebMessages } from "../messages.ts"
 
@@ -144,7 +146,11 @@ export const needTexts = (
       case "Issues":
         return need.issues.map(issueText)
       case "NotOffered":
-        return [text("need.notOffered", { kind: kindLabel(catalog, need.kind) })]
+        return [
+          need.only === undefined
+            ? text("need.notOffered", { kind: kindLabel(catalog, need.kind) })
+            : text("need.elsewhere", { workspaces: need.only.join(", ") }),
+        ]
       case "Target":
         return [text("need.target", { kind: kindLabel(catalog, need.kind) })]
       case "TargetGone":
@@ -225,17 +231,20 @@ export const picksWorkspace = (launchable: Launchable): boolean =>
 
 /**
  * What the palette offers to launch from no target ("Launch…"): the actions that launch from a
- * workspace picked in the dialog and have no issue, in the catalog's order. "New session" is left
+ * workspace picked in the dialog, one of `workspaces` at least when they are restricted to some, and
+ * have no issue, in the catalog's order. "New session" is left
  * out: the palette has its own command for it.
  */
 export const paletteLaunchables = (
   launchables: ReadonlyArray<Launchable>,
+  workspaces: ReadonlyArray<Workspace>,
 ): ReadonlyArray<Launchable> => {
   const newSession = subjectKey(NEW_SESSION)
   return launchables.filter(
     (launchable) =>
       launchable.issues.length === 0 &&
       picksWorkspace(launchable) &&
+      (!isRestricted(launchable) || workspacesFor(launchable, workspaces).length > 0) &&
       subjectKey(launchable.subject) !== newSession,
   )
 }

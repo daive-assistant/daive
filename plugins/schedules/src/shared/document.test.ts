@@ -1,19 +1,12 @@
-import {
-  DEFAULT_RADAR_POLICY,
-  DEFAULT_WORKTREE_POLICY,
-  DEFAULT_WORKTREE_RECIPE,
-  type TimeOfDay,
-  type Workspace,
-} from "@daive/sdk/contracts"
+import type { TimeOfDay } from "@daive/sdk/contracts"
 import { describe, expect, it } from "@effect/vitest"
+import type { ActionInfo } from "./actions.ts"
 import {
   DOCUMENT_VERSION,
-  hintOf,
   nameFor,
   type ScheduleDocument,
   scheduleIssues,
   textOf,
-  workspaceFor,
 } from "./document.ts"
 
 const NOW = Date.parse("2026-12-17T14:32:00Z")
@@ -43,13 +36,24 @@ const timesOf = (n: number): [TimeOfDay, ...Array<TimeOfDay>] => {
   return times as [TimeOfDay, ...Array<TimeOfDay>]
 }
 
-const codesOf = (document: ScheduleDocument, action: { readonly opensSession: boolean } | null) =>
+const codesOf = (document: ScheduleDocument, action: ActionInfo | null) =>
   scheduleIssues(document, action, ZONE, NOW).map((issue) => `${issue.code}@${issue.at ?? ""}`)
 
 const OPENS_CLAUDE = { opensSession: true }
 const OPENS_NOTHING = { opensSession: false }
 
 describe("scheduleIssues", () => {
+  it("refuses a workspace its action does not work in", () => {
+    const daily = schedule("agent:review", { _tag: "Days", days: [...EVERY_DAY], at: ["09:00"] })
+    const only = {
+      opensSession: true,
+      workspaces: [{ repo: "git.example.com/team/web", name: "web" }],
+    }
+    const inside = (repo: string) => codesOf({ ...daily, workspace: { repo, name: "mine" } }, only)
+    expect(inside("git.example.com/team/web")).toEqual([])
+    expect(inside("git.example.com/team/api")).toEqual(["schedules.issue.elsewhere@workspace"])
+  })
+
   it("refuses a one-time run: it is a launch", () => {
     expect(
       codesOf(schedule("agent:review", { _tag: "Once", at: NOW + 3_600_000 }), OPENS_CLAUDE),
@@ -92,56 +96,6 @@ describe("scheduleIssues", () => {
       "core.clock.issue.between@when",
       "schedules.issue.action@action",
     ])
-  })
-})
-
-/** A workspace named `name`, cloned from `remote`. */
-const workspaceOf = (id: string, name: string, remote: string | null): Workspace => ({
-  id,
-  name,
-  path: `/work/${id}`,
-  kind: remote === null ? "folder" : "git",
-  remote,
-  defaultBranch: remote === null ? null : "main",
-  available: true,
-  worktrees: DEFAULT_WORKTREE_POLICY,
-  recipe: DEFAULT_WORKTREE_RECIPE,
-  radar: DEFAULT_RADAR_POLICY,
-  addedAt: 0,
-})
-
-describe("workspaceFor", () => {
-  const api = workspaceOf("api", "api", "git@GitLab.example.com:team/api.git")
-  const apiReview = workspaceOf("api-review", "api-review", "https://gitlab.example.com/team/api")
-  const web = workspaceOf("web", "web", "git@gitlab.example.com:team/web.git")
-  const notes = workspaceOf("notes", "notes", null)
-
-  it("hints a folder by its remote, the host in lower case, else by its name", () => {
-    expect(hintOf(api)).toEqual({ repo: "gitlab.example.com/team/api", name: "api" })
-    expect(hintOf(notes)).toEqual({ repo: null, name: "notes" })
-  })
-
-  it("finds the one clone of the repository, whatever its name here", () => {
-    const hint = { repo: "gitlab.example.com/team/api", name: "backend" }
-    expect(workspaceFor(hint, [api, web, notes])?.id).toBe("api")
-  })
-
-  it("picks among two clones by name, and gives up when the name does not choose", () => {
-    expect(workspaceFor(hintOf(apiReview), [api, apiReview, web])?.id).toBe("api-review")
-    expect(
-      workspaceFor({ repo: "gitlab.example.com/team/api", name: "backend" }, [api, apiReview]),
-    ).toBeNull()
-  })
-
-  it("finds none when no folder here is the repository", () => {
-    expect(
-      workspaceFor({ repo: "gitlab.example.com/team/billing", name: "api" }, [api, web]),
-    ).toBeNull()
-  })
-
-  it("finds a folder with no remote by its name", () => {
-    expect(workspaceFor(hintOf(notes), [api, notes])?.id).toBe("notes")
-    expect(workspaceFor({ repo: null, name: "drafts" }, [api, notes])).toBeNull()
   })
 })
 

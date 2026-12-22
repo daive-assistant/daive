@@ -1,5 +1,5 @@
-import { fingerprint, type Value, type Workspace } from "@daive/sdk/contracts"
-import { workspaceFor } from "./document.ts"
+import { fingerprint, type Value, type Workspace, workspaceOfHint } from "@daive/sdk/contracts"
+
 import type { ScheduleEntry } from "./rpcs.ts"
 
 /** The fingerprint of a moment, as `Here.when` keeps it. */
@@ -14,7 +14,7 @@ export const workspaceOfEntry = (
   workspaces: ReadonlyArray<Workspace>,
 ): Workspace | null => {
   const hint = entry.document?.workspace
-  const found = hint === undefined ? null : workspaceFor(hint, workspaces)
+  const found = hint === undefined ? null : workspaceOfHint(hint, workspaces)
   if (found !== null) return found
   const picked = entry.here?.workspace
   return picked === undefined ? null : (workspaces.find((one) => one.id === picked) ?? null)
