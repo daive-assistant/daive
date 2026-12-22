@@ -313,7 +313,45 @@ const jobJson = (world: FakeWorld, origin: string, mr: FakeMergeRequest, one: Fa
   failure_reason: one.failureReason ?? null,
   web_url: `${origin}/${projectPath(world, mr.projectId)}/-/jobs/${one.id}`,
   pipeline: mr.pipeline === null ? null : { id: mr.pipeline.id, status: mr.pipeline.status },
+  // A trigger job says the pipeline it started, `null` until it did; no other job names one.
+  ...(one.child === undefined
+    ? {}
+    : {
+        downstream_pipeline:
+          one.child === null
+            ? null
+            : { id: one.child.id, project_id: mr.projectId, status: one.child.status },
+      }),
 })
+
+/** The child pipeline `id` of a project, or its jobs. */
+const childAnswer = (
+  world: FakeWorld,
+  origin: string,
+  projectId: number,
+  route: ReadonlyArray<string>,
+  params: URLSearchParams,
+): FakeAnswer => {
+  for (const mr of world.mergeRequests.filter((one) => one.projectId === projectId)) {
+    const child = mr.jobs.find((one) => String(one.child?.id) === route[3])?.child
+    if (child == null) continue
+    const path = projectPath(world, projectId)
+    if (route.length === 4) {
+      return json({
+        id: child.id,
+        status: child.status,
+        ref: mr.sourceBranch,
+        source: "parent_pipeline",
+        web_url: `${origin}/${path}/-/pipelines/${child.id}`,
+      })
+    }
+    const jobs = child.jobs.map((one) =>
+      jobJson(world, origin, mr, { ...one, allowFailure: false }),
+    )
+    return page(route[4] === "jobs" ? jobs : [], params)
+  }
+  return notFound
+}
 
 /** The merge request a pipeline belongs to. */
 const ownerOfPipeline = (world: FakeWorld, projectId: number, pipelineId: string) =>
@@ -541,15 +579,17 @@ export const answer = (world: FakeWorld, request: FakeRequest): FakeAnswer => {
   }
   if (route[2] === "pipelines" && route[3] !== undefined) {
     const mr = ownerOfPipeline(world, project.id, route[3])
-    if (mr === undefined) return notFound
+    if (mr === undefined) return childAnswer(world, origin, project.id, route, params)
     if (route.length === 4) {
       const pipeline = pipelineJson(world, origin, mr)
       return pipeline === null ? notFound : json(pipeline)
     }
-    if (route.length === 5 && route[4] === "jobs") {
+    if (route.length === 5 && (route[4] === "jobs" || route[4] === "bridges")) {
+      const triggers = route[4] === "bridges"
       const scopes = params.getAll("scope[]")
       return page(
         mr.jobs
+          .filter((one) => (one.child !== undefined) === triggers)
           .filter((one) => scopes.length === 0 || scopes.includes(one.status))
           .map((one) => jobJson(world, origin, mr, one)),
         params,
@@ -903,12 +943,16 @@ const approveAt = (world: FakeWorld, mr: FakeMergeRequest, body: unknown, now: s
   })
 }
 
-/** The manual job `id` of a project's pipeline started (`POST …/jobs/:id/play`). */
-const play = (
+/**
+ * The job `id` of a project's pipeline started (`POST …/jobs/:id/play`, a manual one) or run again
+ * (`…/retry`, one that is over: a new job takes its place). A trigger job starts a child pipeline.
+ */
+const start = (
   world: FakeWorld,
   origin: string,
   projectId: number,
   id: string,
+  how: "play" | "retry",
   body: unknown,
   now: string,
 ) => {
@@ -917,11 +961,29 @@ const play = (
   )
   const job = mr?.jobs.find((one) => String(one.id) === id)
   if (mr === undefined || job === undefined) return refused(notFound)
-  if (job.status !== "manual") return badRequest("Unplayable Job")
-  const started = { ...job, status: "pending" }
+  if (how === "play" && job.status !== "manual") return badRequest("Unplayable Job")
+  if (how === "retry" && !["success", "failed", "canceled"].includes(job.status)) {
+    return refused({ status: 403, body: { message: "403 Forbidden - Job is not retryable" } })
+  }
+  const next = world.nextId
+  const started: FakeJob = {
+    ...job,
+    id: how === "retry" ? next : job.id,
+    status: job.child === undefined ? "pending" : "running",
+    ...(job.child === undefined
+      ? {}
+      : {
+          child: {
+            id: next + 1,
+            status: "running",
+            jobs: [{ id: next + 2, name: "deploy", stage: "deploy", status: "running" }],
+          },
+        }),
+  }
   const jobs = mr.jobs.map((one) => (one === job ? started : one))
-  return taken(changed(world, mr, { ...mr, jobs }, now), "job.play", mr, body, {
-    status: 200,
+  const after = changed({ ...world, nextId: next + 3 }, mr, { ...mr, jobs }, now)
+  return taken(after, `job.${how}`, mr, body, {
+    status: how === "play" ? 200 : 201,
     body: jobJson(world, origin, mr, started),
   })
 }
@@ -964,8 +1026,14 @@ export const write = (
   const { method, body } = request
   const origin = `http://${request.host}`
   const notAllowed = refused({ status: 405, body: { message: "405 Method Not Allowed" } })
-  if (route[2] === "jobs" && route.length === 5 && route[4] === "play" && method === "POST") {
-    return play(world, origin, project.id, route[3] ?? "", body, now)
+  const how = route[4]
+  if (
+    route[2] === "jobs" &&
+    route.length === 5 &&
+    (how === "play" || how === "retry") &&
+    method === "POST"
+  ) {
+    return start(world, origin, project.id, route[3] ?? "", how, body, now)
   }
   if (route[2] !== "merge_requests" || route[3] === undefined) return notAllowed
   const mr = world.mergeRequests.find(

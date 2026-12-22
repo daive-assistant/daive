@@ -135,6 +135,7 @@ const CLOSED = [
   "PUT /merge_requests/:iid",
   "POST /merge_requests/:iid/approve",
   "POST /jobs/:job/play",
+  "POST /jobs/:job/retry",
 ]
 
 /** The routes a source declares: each `method: "…", path: "…"` of its code. */
@@ -180,7 +181,7 @@ const madeOutsideOf = (source: Source): ReadonlyArray<string> => {
 }
 
 /** The write functions, by the module that makes them, with how many each makes. */
-const WRITERS = { "application/functions.ts": 8, "application/review.ts": 2 }
+const WRITERS = { "application/functions.ts": 9, "application/review.ts": 2 }
 
 describe("the plugin's writes to GitLab", () => {
   it("are judged on the code: no comment or sentence counts, every way of naming does", () => {
@@ -297,7 +298,9 @@ describe("the plugin's writes to GitLab", () => {
       "application/review.ts",
       "domain/writes.ts",
     ]) {
-      expect(codeAt(path), path).not.toMatch(/\bretry|\brepeat|\bSchedule\b/)
+      // `retry_job` is a write of its own, GitLab's route to run a job again: sent once as well.
+      const code = codeAt(path).replaceAll(/\bretryJob\b|\bretry_job\b|\/jobs\/:job\/retry\b/g, "")
+      expect(code, path).not.toMatch(/\bretry|\brepeat|\bSchedule\b/)
     }
     const gitlab = codeAt("application/gitlab.ts")
     const door = gitlab.slice(gitlab.indexOf("const write = Effect.fn"))

@@ -15,6 +15,7 @@ export const WRITE_ROUTES = {
   update: { method: "PUT", path: "/merge_requests/:iid" },
   approve: { method: "POST", path: "/merge_requests/:iid/approve" },
   playJob: { method: "POST", path: "/jobs/:job/play" },
+  retryJob: { method: "POST", path: "/jobs/:job/retry" },
 } as const
 
 export type WriteRoute = keyof typeof WRITE_ROUTES
@@ -50,6 +51,8 @@ export type GitLabWrite =
   | { readonly _tag: "Approve"; readonly sha: string }
   /** Starts the manual job `job` of its pipeline. */
   | { readonly _tag: "PlayJob"; readonly job: number }
+  /** Runs the finished job `job` of its pipeline again, as a new job. */
+  | { readonly _tag: "RetryJob"; readonly job: number }
 
 /** A request of a write: its method, its path under the API root, its JSON body. */
 export interface WriteRequest {
@@ -130,5 +133,7 @@ export const requestOf = (projectId: number, iid: number, what: GitLabWrite): Wr
       return request("approve", projectId, on, { sha: what.sha })
     case "PlayJob":
       return request("playJob", projectId, { job: what.job }, {})
+    case "RetryJob":
+      return request("retryJob", projectId, { job: what.job }, {})
   }
 }

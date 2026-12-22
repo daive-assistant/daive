@@ -100,6 +100,7 @@ describe("the sandbox of the GitLab plugin", () => {
             [
               "approved",
               "change",
+              "child-pipeline-ends",
               "commits-pushed",
               "conflicts",
               "empty",
