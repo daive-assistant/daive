@@ -139,7 +139,7 @@ export interface DryRunsTabProps {
   readonly owner: string
   /** Its id in its owner. */
   readonly rule: string
-  /** The words of the event it starts on next ("Commits pushed"); its name when absent. */
+  /** The words of the event it starts on next ("Commits pushed"); its name when absent, none for a clock's. */
   readonly eventLabel?: string | undefined
 }
 
@@ -215,7 +215,7 @@ export const DryRunsTab = ({ owner, rule, eventLabel }: DryRunsTabProps) => {
   const total = AsyncResult.isSuccess(result) ? result.value.total : 0
   if (!shadow && total === 0) return null
 
-  const event = eventLabel ?? view.on[0] ?? ""
+  const event = eventLabel ?? view.on[0]
   const editor = editorOf(view)
   const lookUpTo = async (upTo: number) => {
     const exit = await seen({ payload: { owner, rule, upTo } })
@@ -294,12 +294,12 @@ export const DryRunsTab = ({ owner, rule, eventLabel }: DryRunsTabProps) => {
               </Banner>
             ) : justLooked && shadow ? (
               <p role="status" className="text-secondary">
-                {t("dryRuns.seenDone", { event })}
+                {event === undefined ? t("dryRuns.seenDoneTime") : t("dryRuns.seenDone", { event })}
               </p>
             ) : null}
             {result.value.total === 0 ? (
               <p className="flex flex-wrap items-center gap-x-2 text-secondary">
-                {t("dryRuns.empty", { event })}
+                {event === undefined ? t("dryRuns.emptyTime") : t("dryRuns.empty", { event })}
                 {editor === null ? null : (
                   <Button variant="link" iconEnd={ChevronRight} href={hrefOf(editor)}>
                     {t("dryRuns.lastWeek")}
