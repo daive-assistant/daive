@@ -31,6 +31,7 @@ import {
   first,
   GREETER,
   keyOf,
+  movableClock,
   taskLabelled,
   tasksWhen,
 } from "../../helpers.ts"
@@ -985,17 +986,22 @@ describe("the Claude Code tools a session may use", () => {
   )
 })
 
-/** Refused for want of quota, the limit resets in 400 ms: then it goes on. */
+const HOUR = 3_600_000
+/** The time of the app below: the limits reset when a test moves it (`limitResets`). */
+const time = movableClock()
+const limitResets = time.move(HOUR)
+
+/** Refused for want of quota, the limit resets in an hour: then it goes on. */
 const REFUSED_ONCE = conversation("refusedOnce", {
-  turns: [[step.say("working"), step.quota(400)], [step.say("all done")]],
+  turns: [[step.say("working"), step.quota(HOUR)], [step.say("all done")]],
 })
-/** Refused again and again, each time the limit resets in 300 ms. */
+/** Refused again and again, each time the limit resets in an hour. */
 const REFUSED_ALWAYS = conversation("refusedAlways", {
-  turns: [[step.quota(300)], [step.quota(300)], [step.quota(300)], [step.quota(300)]],
+  turns: [[step.quota(HOUR)], [step.quota(HOUR)], [step.quota(HOUR)], [step.quota(HOUR)]],
 })
-/** Refused for a long time. */
+/** Refused, and stopped before the limit resets. */
 const REFUSED_LONG = conversation("refusedLong", {
-  turns: [[step.say("hm"), step.quota(3_600_000)]],
+  turns: [[step.say("hm"), step.quota(HOUR)]],
 })
 /** Refused with no time to go on: the limit already reset. */
 const REFUSED_NO_TIME = conversation("refusedNoTime", { turns: [[step.quota(0)]] })
@@ -1011,7 +1017,7 @@ const QUICK_PAUSES = Layer.succeed(PauseTiming, {
 layer(
   Layer.provide(
     TestApp({ conversations: [REFUSED_ONCE, REFUSED_ALWAYS, REFUSED_LONG, REFUSED_NO_TIME] }),
-    QUICK_PAUSES,
+    Layer.merge(QUICK_PAUSES, time.layer),
   ),
   { excludeTestServices: true },
 )("a turn Claude Code refused for want of quota", (it) => {
@@ -1044,6 +1050,7 @@ layer(
         // Its process is closed, and its place with it.
         assert.isFalse(paused.live)
 
+        yield* limitResets
         // Then it resumes by itself, and the turn ends once: one TurnFinished in the conversation.
         const lines = yield* conversationOf(client.WatchSession({ id }))
         assert.deepStrictEqual(lines, [
@@ -1071,6 +1078,7 @@ layer(
       // Waiting, as during a turn: the refusal sent none of them on.
       assert.strictEqual(sessionStatusLookOf(held), "paused")
 
+      yield* limitResets
       const lines = yield* conversationOf(client.WatchSession({ id }))
       assert.deepStrictEqual(lines.slice(3), [
         "SessionNotice: core.sessions.quotaResumed",
@@ -1122,7 +1130,8 @@ layer(
       const latch = yield* Deferred.make<void>()
       hub.holdOpen = latch
       yield* Effect.gen(function* () {
-        // The limit resets: the pass that resumes it starts opening a process, held there.
+        yield* limitResets
+        // The pass that resumes it starts opening a process, held there.
         while (hub.opened.filter((one) => one.sessionId === id).length === before) {
           yield* Effect.sleep("5 millis")
         }
@@ -1174,6 +1183,10 @@ layer(
     Effect.gen(function* () {
       const client = yield* coreClient
       const id = yield* refusedBy("refusedAlways")
+      for (const refusals of [1, 2, 3]) {
+        yield* sessionWhen(id, (one) => one.pause?.refusals === refusals)
+        yield* limitResets
+      }
       const failed = yield* sessionWhen(id, (one) => one.status === "failed")
       assert.isNull(failed.pause ?? null)
       const entries = yield* client.WatchSession({ id }).pipe(
