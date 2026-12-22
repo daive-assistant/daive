@@ -15,7 +15,6 @@ import {
   Button,
   DataList,
   EditorLayout,
-  ErrorState,
   Field,
   FormActionBar,
   FormOutline,
@@ -23,12 +22,9 @@ import {
   type FormSectionStatus,
   Input,
   IssueList,
-  Page,
   PageHeader,
-  PageNotFound,
   PreviewCard,
   Select,
-  SkeletonText,
 } from "@daive/sdk/ui"
 import {
   catalogValueAtom,
@@ -52,7 +48,6 @@ import { Cause, Exit, Option } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
 import {
   CalendarClock,
-  FileQuestion,
   FolderGit2,
   History,
   ListChecks,
@@ -73,8 +68,15 @@ import { useAuthorDock } from "../components/AuthorDock.tsx"
 import { StartsSection } from "../components/editor/StartsSection.tsx"
 import { WhatSection } from "../components/editor/WhatSection.tsx"
 import { WhenSection } from "../components/editor/WhenSection.tsx"
+import {
+  Loading,
+  NotFound,
+  UnknownSchedule,
+  Unreadable,
+  useListStep,
+} from "../components/PageStates.tsx"
 import { SentenceField, useSentenceContext } from "../components/Sentence.tsx"
-import { type ScheduleWorld, useScheduleWorld } from "../components/world.ts"
+import { type ScheduleWorld, useSchedules, useScheduleWorld } from "../components/world.ts"
 import {
   createScheduleDraftAtom,
   discardScheduleDraftAtom,
@@ -84,7 +86,6 @@ import {
   promoteScheduleDraftAtom,
   saveScheduleAtom,
   scheduleDraftFileAtom,
-  schedulesAtom,
   writeScheduleDraftAtom,
 } from "../data/atoms.ts"
 import {
@@ -128,11 +129,6 @@ const reveal = (issue: Issue) => {
       .querySelector<HTMLElement>("input, textarea, [role=radio], [role=combobox]")
       ?.focus({ preventScroll: true })
   })
-}
-
-const useListStep = () => {
-  const t = useT(ScheduleMessages)
-  return { label: t("page.title"), href: hrefOf(listRoute()) }
 }
 
 /** What a new schedule's editor writes to while I type. */
@@ -677,62 +673,9 @@ const EditEditor = (props: EditorProps & { readonly entry: ScheduleEntry }) => {
   )
 }
 
-export const Loading = () => {
-  const t = useT(ScheduleMessages)
-  const label = t("editor.loading")
-  return (
-    <Page header={<PageHeader title={label} documentTitle={label} size="detail" />}>
-      <div role="status" aria-label={label}>
-        <SkeletonText lines={6} />
-      </div>
-    </Page>
-  )
-}
-
-const NotFound = ({
-  title,
-  description,
-}: {
-  readonly title: string
-  readonly description: string
-}) => {
-  const step = useListStep()
-  return (
-    <PageNotFound
-      title={title}
-      description={description}
-      icon={FileQuestion}
-      breadcrumb={[step]}
-      back={step}
-    />
-  )
-}
-
-/** No schedule has the name of the address: its file may be on another branch. */
-export const UnknownSchedule = ({ name }: { readonly name: string }) => {
-  const t = useT(ScheduleMessages)
-  return <NotFound title={t("list.unknown")} description={t("list.unknownHelp", { name })} />
-}
-
 const DraftGone = () => {
   const t = useT(ScheduleMessages)
   return <NotFound title={t("draft.goneTitle")} description={t("draft.goneHelp")} />
-}
-
-/** What could not be read, and never was: why, and nothing else to show. */
-export const Unreadable = ({ cause }: { readonly cause: Cause.Cause<unknown> }) => {
-  const t = useT(ScheduleMessages)
-  return (
-    <Page>
-      <ErrorState title={t("list.errorTitle")} message={<TextView text={causeTextOf(cause)} />} />
-    </Page>
-  )
-}
-
-/** The schedules as last read, kept through a failure. */
-export const useSchedules = () => {
-  const result = useAtomValue(schedulesAtom)
-  return { result, all: Option.getOrNull(AsyncResult.value(result)) }
 }
 
 /** `/p/schedules/s/:name/edit`: the form of a schedule of mine. */

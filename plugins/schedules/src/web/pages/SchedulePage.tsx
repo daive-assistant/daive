@@ -24,15 +24,15 @@ import { ActionTile } from "../components/ActionTile.tsx"
 import { History } from "../components/History.tsx"
 import { LastWeek } from "../components/LastWeek.tsx"
 import { NextTimes } from "../components/NextTimes.tsx"
+import { Loading, UnknownSchedule, Unreadable } from "../components/PageStates.tsx"
 import { StateBadge } from "../components/StateBadge.tsx"
 import { StateNotice } from "../components/StateNotice.tsx"
 import { useScheduleActions } from "../components/useScheduleActions.tsx"
-import { type ScheduleWorld, useScheduleWorld } from "../components/world.ts"
+import { type ScheduleWorld, useSchedules, useScheduleWorld } from "../components/world.ts"
 import { PLUGIN_ID, scheduleRunsAtom } from "../data/atoms.ts"
 import { labelOf } from "../model/label.ts"
 import { nextTimesOf } from "../model/state.ts"
 import { volumeOf } from "../model/volume.ts"
-import { Loading, UnknownSchedule, Unreadable, useSchedules } from "./ScheduleEditorPage.tsx"
 
 /** How many next times the page says. */
 const NEXT_TIMES = 5

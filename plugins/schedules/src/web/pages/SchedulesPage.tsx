@@ -34,7 +34,7 @@ import { Agenda } from "../components/Agenda.tsx"
 import { useDraftsBeingWritten } from "../components/AuthorDock.tsx"
 import { ScheduleList } from "../components/ScheduleList.tsx"
 import { SentenceField } from "../components/Sentence.tsx"
-import { type ScheduleWorld, useScheduleWorld } from "../components/world.ts"
+import { type ScheduleWorld, useSchedules, useScheduleWorld } from "../components/world.ts"
 import {
   agendaRunsAtom,
   discardScheduleDraftAtom,
@@ -44,7 +44,6 @@ import {
   schedulesAtom,
 } from "../data/atoms.ts"
 import { lastRunsOf } from "../model/lastRun.ts"
-import { useSchedules } from "./ScheduleEditorPage.tsx"
 
 /** From how many schedules a search helps. */
 const SEARCH_FROM = 6
