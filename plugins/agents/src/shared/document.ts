@@ -10,6 +10,7 @@ import {
   PlacementRule,
   TEXT_OUTPUT,
   textOutputSpec,
+  WorkspaceHint,
 } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 
@@ -108,6 +109,8 @@ export const AgentDocument = Schema.Struct({
   output: Schema.optionalKey(AgentOutputForm),
   /** The kinds of target it plugs onto; none: launched on a workspace. */
   bindings: Schema.Array(Binding),
+  /** The only workspaces it works in, as each machine finds them; every one without it. */
+  workspaces: Schema.optionalKey(Schema.Array(WorkspaceHint)),
   /** `Here` without one. */
   placement: Schema.optionalKey(PlacementRule),
   /** `local` without one. */

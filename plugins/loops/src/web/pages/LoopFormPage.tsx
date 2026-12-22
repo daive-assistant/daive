@@ -8,6 +8,7 @@ import {
   plan as planLaunch,
   type TargetSnapshot,
   type Workspace,
+  type WorkspaceHint,
 } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import {
@@ -41,6 +42,7 @@ import {
   usePageContext,
   useQuery,
   useShortcut,
+  WorkspacesField,
   workspacesAtom,
 } from "@daive/sdk/web"
 import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
@@ -94,6 +96,7 @@ import {
   type LoopForm,
   launchInputsOf,
   sameLoop,
+  startIn,
   suggestedLabel,
 } from "../model/form.ts"
 import { usualWorkspace } from "../model/list.ts"
@@ -189,17 +192,18 @@ const KeepDialog = ({
   readonly onOpenChange: (open: boolean) => void
   readonly suggested: string
   /** `null` once it is kept, else why not. */
-  readonly onKeep: (label: string) => Promise<ReactNode>
+  readonly onKeep: (label: string, workspaces: ReadonlyArray<WorkspaceHint>) => Promise<ReactNode>
 }) => {
   const t = useT(LoopsMessages)
   const [typed, setTyped] = useState<string | null>(null)
+  const [workspaces, setWorkspaces] = useState<ReadonlyArray<WorkspaceHint>>([])
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState<ReactNode>(null)
   const label = typed ?? suggested
   const keep = async () => {
     if (pending || label.trim() === "") return
     setPending(true)
-    setFailure(await onKeep(label))
+    setFailure(await onKeep(label, workspaces))
     setPending(false)
   }
   return (
@@ -241,6 +245,7 @@ const KeepDialog = ({
           />
         )}
       </Field>
+      <WorkspacesField value={workspaces} onChange={setWorkspaces} />
     </Dialog>
   )
 }
@@ -370,8 +375,8 @@ const LoopEditor = ({
   }
 
   /** Writes the loop under `label`: `null` once done, else why not. */
-  const write = async (label: string): Promise<ReactNode> => {
-    const document = documentOf({ ...form, label })
+  const write = async (label: string, only: ReadonlyArray<WorkspaceHint>): Promise<ReactNode> => {
+    const document = documentOf({ ...form, label, workspaces: only })
     const exit = await save({
       payload: { name: entry?.name ?? null, document, base: typed?.base ?? base },
     })
@@ -403,7 +408,7 @@ const LoopEditor = ({
       return
     }
     setPending("save")
-    setFailure(await write(form.label))
+    setFailure(await write(form.label, form.workspaces))
     setPending(null)
   }
 
@@ -741,7 +746,10 @@ export const KeptLoopPage = ({ params }: PageProps) => {
     <LoopEditor
       key={name}
       formKey={keptKey(name)}
-      initial={formOfDocument(entry.document, around.usual)}
+      initial={formOfDocument(
+        entry.document,
+        startIn(around.usual, entry.document, around.workspaces),
+      )}
       entry={entry}
       catalog={around.catalog}
       workspaces={around.workspaces}

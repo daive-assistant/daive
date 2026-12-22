@@ -2,7 +2,7 @@
  * A loop I keep: the values of the form under a name, one file of the project each, in git. Read
  * and written by the server, filled in by the form.
  */
-import { branchSlugOf, type Issue, issueOf, type Value } from "@daive/sdk/contracts"
+import { branchSlugOf, type Issue, issueOf, type Value, WorkspaceHint } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 import { LoopsMessages } from "../messages.ts"
 import { isPlan, planOf } from "./loop.ts"
@@ -24,7 +24,7 @@ export const LOOP_MODES = ["default", "acceptEdits", "plan", "auto"] as const
 
 /**
  * A loop kept in the project, in git: `<project>/loops/<name>.json`. It says what to do and until
- * when, never where: a folder is this machine's, picked when it is launched.
+ * when, and may name the only workspaces it works in; the folder itself is picked at each launch.
  */
 export const LoopDocument = Schema.Struct({
   version: Schema.Literal(DOCUMENT_VERSION),
@@ -41,6 +41,8 @@ export const LoopDocument = Schema.Struct({
   dollars: Schema.Number,
   mode: Schema.Literals(LOOP_MODES),
   isolated: Schema.Boolean,
+  /** The only workspaces it works in, as each machine finds them; every one without it. */
+  workspaces: Schema.optionalKey(Schema.Array(WorkspaceHint)),
 })
 export type LoopDocument = typeof LoopDocument.Type
 

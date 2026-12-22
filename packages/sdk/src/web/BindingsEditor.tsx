@@ -367,9 +367,10 @@ export interface RecommendedStagesProps {
   readonly onChange: (bindings: ReadonlyArray<Binding>) => void
 }
 
-const CHIP_ON =
+/** A chip that toggles, on and off. */
+export const CHIP_ON =
   "inline-flex items-center gap-1.5 rounded-lg bg-selected px-2.5 py-1 text-small font-medium text-accent ring-1 ring-focus/60 transition-colors focus-visible:outline-2 focus-visible:outline-focus"
-const CHIP_OFF =
+export const CHIP_OFF =
   "inline-flex items-center gap-1.5 rounded-lg bg-field px-2.5 py-1 text-small text-primary ring-1 ring-default transition-colors hover:bg-field-hover focus-visible:outline-2 focus-visible:outline-focus"
 
 /**

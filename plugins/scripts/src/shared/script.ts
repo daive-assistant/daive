@@ -9,6 +9,7 @@ import {
   literal,
   OutputSpec,
   PlacementRule,
+  WorkspaceHint,
 } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 
@@ -124,6 +125,8 @@ export const ScriptFile = Schema.Struct({
   outputs: Schema.Array(OutputSpec),
   /** The kinds of target it plugs onto; none: launched on a workspace. */
   bindings: Schema.Array(Binding),
+  /** The only workspaces it works in, as each machine finds them; every one without it. */
+  workspaces: Schema.optionalKey(Schema.Array(WorkspaceHint)),
   /** `Here` without one. */
   placement: Schema.optionalKey(PlacementRule),
   effects: Effects,
@@ -199,6 +202,7 @@ export const actionDefOfScript = (script: ScriptInfo): ActionDef => {
     outputs: script.file.outputs,
     bindings: script.file.bindings,
     ...(script.file.placement === undefined ? {} : { placement: script.file.placement }),
+    ...(script.file.workspaces === undefined ? {} : { workspaces: script.file.workspaces }),
     effects: script.file.effects,
     issues: script.issues,
     digest: script.digest,

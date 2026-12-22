@@ -57,6 +57,7 @@ export const SCRIPT_REFERENCE = `A script is a folder: \`script.json\` says what
 - inputs: [{ name, type, label: { literal }, required? }]. name: lower case, digits and _. type: "string", "text", "markdown", "number", "boolean", "branch", "url", "path", "date", or { target: "<kind>" }. Each reaches the program by name in its first argument.
 - outputs: [{ name, type, label: { literal }, description, required? }]: read from what the program returns, by name. description is in English. Never of type "file".
 - bindings: [{ kind, inputs? }]: the kinds of target it launches from (e.g. "gitlab.merge_request"); inputs maps an input to { from: "target" } (the target itself) or { from: "target", field: "<field>" }. None: it launches on a workspace.
+- workspaces: [{ "repo": "<host/path>" or null, "name": "<name>" }]: the only workspaces it is offered and launched in; only when the person asks for it. Leave it out for all of them.
 - placement: { _tag: "Here" } (the workspace's folder, the default), { _tag: "Isolated", name?: "<input>" } (a worktree of its own) or { _tag: "TargetBranch" } (a worktree on the target's branch).
 - effects: "read" (it changes nothing), "local" (it changes files here) or "external" (it reaches other services).
 - writes: ["<plugin>.<function>"]: the functions that write it calls without asking me each time, once I approved its folder. Only functions that write, as \`${toolOf("read_modules")}\` names them (\`function\`). Leave it out when it writes nothing.

@@ -131,6 +131,14 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     "toolPicker.give": (p: { tool: string }) => `Give ${p.tool} to the sessions`,
     "toolPicker.manage": "Manage",
     "toolPicker.loading": "Reading the tools",
+    "workspaces.label": "Works in",
+    "workspaces.all": "All my workspaces",
+    "workspaces.allHelp": "I pick one or more workspaces to keep it to them.",
+    "workspaces.onlyHelp": (p: { names: string }) =>
+      `Offered and launched only in ${p.names}, and on what belongs there.`,
+    "workspaces.missing": (p: { name: string }) => `${p.name} · not here`,
+    "workspaces.removeMissing": (p: { name: string }) =>
+      `Remove ${p.name}, which is not a workspace of this machine`,
     "bindings.launchFrom": (p: { kind: string }) => `Launch from: ${p.kind}`,
     "bindings.input": "Input",
     "bindings.value": "Its value at launch",

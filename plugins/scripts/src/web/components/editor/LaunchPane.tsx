@@ -1,7 +1,7 @@
-import { type PlacementRule, recommendable } from "@daive/sdk/contracts"
+import { type PlacementRule, recommendable, restrictedTo } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
 import { RadioGroup, Select } from "@daive/sdk/ui"
-import { BindingsEditor, RecommendedStages } from "@daive/sdk/web"
+import { BindingsEditor, RecommendedStages, WorkspacesField } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { ScriptMessages } from "../../../messages.ts"
@@ -116,6 +116,12 @@ export const LaunchPane = (panes: PaneProps) => {
         />
         {issues === undefined ? null : <p className="text-small text-danger">{issues}</p>}
       </section>
+      <WorkspacesField
+        value={draft.file.workspaces ?? []}
+        onChange={(workspaces) =>
+          change((current) => ({ ...current, file: restrictedTo(current.file, workspaces) }))
+        }
+      />
       {staged ? (
         <section className="flex flex-col gap-3" aria-label={t("editor.recommendHeading")}>
           <SubHeading>{t("editor.recommendHeading")}</SubHeading>

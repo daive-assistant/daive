@@ -10,6 +10,7 @@ import {
   guessSource,
   type InputSpec,
   type Issue,
+  isRestricted,
   issueOf,
   literal,
   type OutputForm,
@@ -591,6 +592,8 @@ export const sectionOfPath = (at: string | undefined): SectionId => {
   switch (parts[0]) {
     case "inputs":
       return "inputs"
+    case "workspaces":
+      return "targets"
     case "bindings":
       return parts[2] === "recommendAt" ||
         parts[2] === "recommendIn" ||
@@ -682,7 +685,7 @@ export const isFilled = (document: AgentDocument, section: SectionId): boolean =
     case "inputs":
       return document.inputs.length > 0
     case "targets":
-      return document.bindings.length > 0
+      return document.bindings.length > 0 || isRestricted(document)
     case "recommend":
       return document.bindings.some(recommendsAnywhere)
     case "placement":

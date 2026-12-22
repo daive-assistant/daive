@@ -20,14 +20,14 @@ export const SECTIONS: ReadonlyArray<Section> = ["code", "identity", "io", "laun
 
 /**
  * The fields each section shows an issue on. Identity holds the name, the description, the title,
- * the next-step button, the effects and the timeout; launch the bindings and the placement; writes
+ * the next-step button, the effects and the timeout; launch the bindings, the workspaces and the placement; writes
  * the functions it may call without asking me.
  */
 export const SECTION_FIELDS: Readonly<Record<Section, ReadonlyArray<string>>> = {
   code: ["code"],
   identity: ["name", "description", "title", "button", "effects", "timeout", "isolated"],
   io: ["inputs", "outputs"],
-  launch: ["bindings", "placement"],
+  launch: ["bindings", "workspaces", "placement"],
   writes: ["writes"],
 }
 

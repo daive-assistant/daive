@@ -10,6 +10,7 @@ import {
   issueText,
   literal,
   type OperationInfo,
+  restrictedTo,
   type SessionToolInfo,
   type TargetKindInfo,
   WORKSPACE_SOURCE_FIELDS,
@@ -36,6 +37,7 @@ import {
   OutputEditor,
   RecommendedStages,
   SessionToolsPicker,
+  WorkspacesField,
 } from "@daive/sdk/web"
 import { Info, Plus, ShieldAlert, TriangleAlert, X } from "lucide-react"
 import { type ReactNode, type RefObject, useId, useRef, useState } from "react"
@@ -471,6 +473,12 @@ export const TargetsSection = (props: SectionProps) => {
         inputChip={(name) => <PlaceholderChip name={name} />}
       />
       <Issues issues={props.issues.get("bindings")} />
+      <WorkspacesField
+        value={document.workspaces ?? []}
+        onChange={(workspaces) =>
+          change({ ...draft, document: restrictedTo(document, workspaces) }, "workspaces")
+        }
+      />
       <SubagentLine draft={draft} kinds={props.kinds} />
     </Anchor>
   )

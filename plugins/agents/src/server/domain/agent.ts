@@ -73,6 +73,7 @@ export const actionDefOf = (entry: AgentEntry): ActionDef | null => {
     ...(document.output === undefined ? {} : { output: document.output }),
     bindings: document.bindings,
     ...(document.placement === undefined ? {} : { placement: document.placement }),
+    ...(document.workspaces === undefined ? {} : { workspaces: document.workspaces }),
     effects: document.effects ?? DEFAULT_EFFECTS,
     issues: entry.issues,
     digest: entry.digest,

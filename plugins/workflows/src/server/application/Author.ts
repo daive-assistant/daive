@@ -56,6 +56,7 @@ The document (version 1):
 - version: 1. label: its title. description: one sentence of what it does, optional.
 - inputs: [{ name, type, label: { literal }, required? }]: what the person gives at launch, read as {{ input.<name> }}. name: lower case, digits and _.
 - bindings: [{ kind }]: the kinds of target it starts from (e.g. "gitlab.merge_request"), read as {{ target }} and {{ target.<field> }}. None: it starts on a workspace.
+- workspaces: [{ "repo": "<host/path>" or null, "name": "<name>" }]: the only workspaces it is offered and launched in; only when the person asks for it. Leave it out for all of them.
 - budget: dollars a run may spend before it asks the person (1 to 100, 10 without it). shared: true lets two runs act on the same target at once.
 - outputs: { "<name>": "{{ <reference> }}" }: what a run gives, optional.
 - steps: the steps, in order (${LIMITS.steps} at most, ${LIMITS.nesting} blocks inside each other at most).
@@ -194,6 +195,7 @@ export const AuthorTools = Layer.effectDiscard(
                 })),
                 targets: [...new Set(one.bindings.map((binding) => binding.kind))],
                 effects: one.effects,
+                ...(one.workspaces === undefined ? {} : { onlyIn: one.workspaces }),
                 problems: one.issues.length,
               },
             ]

@@ -1,4 +1,11 @@
-import { Binding, InputName, InputSpec, PlacementRule, Value } from "@daive/sdk/contracts"
+import {
+  Binding,
+  InputName,
+  InputSpec,
+  PlacementRule,
+  Value,
+  WorkspaceHint,
+} from "@daive/sdk/contracts"
 import { Schema } from "effect"
 
 /**
@@ -270,6 +277,8 @@ export const WorkflowDocument = Schema.Struct({
   inputs: Schema.optionalKey(Schema.Array(InputSpec)),
   /** The kinds of target it starts from, as an agent's. */
   bindings: Schema.optionalKey(Schema.Array(Binding)),
+  /** The only workspaces it works in, as each machine finds them; every one without it. */
+  workspaces: Schema.optionalKey(Schema.Array(WorkspaceHint)),
   placement: Schema.optionalKey(PlacementRule),
   /** Dollars a run may spend before it asks me; 10 without it. */
   budget: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
