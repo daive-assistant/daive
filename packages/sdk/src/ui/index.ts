@@ -186,6 +186,7 @@ export {
 export {
   CodeEditor,
   type CodeEditorProps,
+  type Completion,
   EditorBar,
   type EditorBarProps,
   PromptBlock,
@@ -238,12 +239,8 @@ export {
   type PathFieldProps,
   type PathVerdict,
 } from "./forms/PathField.tsx"
-export {
-  ReferenceField,
-  type ReferenceFieldProps,
-  type ReferenceGroup,
-  type ReferenceItem,
-} from "./forms/ReferenceField.tsx"
+export { ReferenceField, type ReferenceFieldProps } from "./forms/ReferenceField.tsx"
+export type { ReferenceGroup, ReferenceItem } from "./forms/ReferenceList.tsx"
 export {
   filterReferenceGroups,
   insertReference,

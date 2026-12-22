@@ -57,6 +57,12 @@ export const templateText = (over: Readonly<Record<string, unknown>> = {}): stri
     ...over,
   })
 
+/** The files of a Markdown template which says `text`. */
+export const markdownFiles = (text: string, over: Readonly<Record<string, unknown>> = {}) => ({
+  "template.json": templateText({ format: "markdown", ...over }),
+  "src/index.md": text,
+})
+
 /** A view which shows `words`, `imports` before it. */
 export const viewText = (words = "Hello", imports = ""): string =>
   `${imports}\nexport default function View() { return <p>${words}</p> }\n`

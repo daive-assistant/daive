@@ -1,12 +1,13 @@
 import { MyScripts } from "@daive/plugin-scripts/server"
-import { type Issue, isRequired, type Text } from "@daive/sdk/contracts"
+import { type Issue, isRequired, issueOf, type Text } from "@daive/sdk/contracts"
 import { SessionTools } from "@daive/sdk/server"
 import { Effect, Layer } from "effect"
 import { TemplatesMessages } from "../../messages.ts"
 import { dataIssues, inputsOf, scriptInputs } from "../../shared/issues.ts"
+import { parseMarkdown, renderMarkdown } from "../../shared/markdown.ts"
 import { TemplatesPlugin } from "../../shared/plugin.ts"
 import type { Problem } from "../../shared/rpcs.ts"
-import { isForm, type TemplateFile, type Values } from "../../shared/template.ts"
+import { isForm, isMarkdown, type TemplateFile, type Values } from "../../shared/template.ts"
 import { bytesOf, DATA_BYTES, Shown } from "./Shown.ts"
 import { Templates } from "./Templates.ts"
 
@@ -57,9 +58,11 @@ export const ConversationTools = Layer.effectDiscard(
                     shows: one.file.description,
                     inputs: inputsFor(one.file),
                     data:
-                      one.file.data === undefined
-                        ? "from you: pass `data`, in the shape of its samples"
-                        : `from the person's script ${one.file.data.script}`,
+                      one.file.data !== undefined
+                        ? `from the person's script ${one.file.data.script}`
+                        : isMarkdown(one.file)
+                          ? "none: its inputs hold everything"
+                          : "from you: pass `data`, in the shape of its samples",
                   },
                 ],
           ),
@@ -77,7 +80,7 @@ export const ConversationTools = Layer.effectDiscard(
               message: `No template is named ${name}: call templates_list.`,
             })),
           )
-          const { file } = folder
+          const { file, text } = folder
           if (file === null) return yield* fail(`The template ${name} cannot be read.`)
           if (isForm(file)) {
             return yield* fail(
@@ -96,6 +99,12 @@ export const ConversationTools = Layer.effectDiscard(
           let data: Values = passed ?? {}
           let run: string | null = null
           let forModel: Readonly<Record<string, unknown>> = {}
+          if (text !== null && folder.issues.length > 0) {
+            return yield* fail(`Its text has problems. ${saidOf(folder.issues)}`)
+          }
+          if (text !== null && file.data === undefined && passed !== undefined) {
+            return yield* fail(`${name} takes no data: its inputs hold everything.`)
+          }
           if (file.data !== undefined) {
             if (passed !== undefined) {
               return yield* fail(
@@ -103,7 +112,7 @@ export const ConversationTools = Layer.effectDiscard(
               )
             }
             const mine = yield* scripts.list
-            const wrong = dataIssues(file, mine)
+            const wrong = dataIssues(file, mine, text)
             const script = mine.find((one) => one.name === file.data?.script)
             if (script === undefined || wrong.length > 0) {
               return yield* fail(`Its data cannot be read. ${saidOf(wrong)}`)
@@ -125,6 +134,16 @@ export const ConversationTools = Layer.effectDiscard(
           if (bytesOf(data) > DATA_BYTES) {
             return yield* fail("Its data is too large to show: 2 MB at most.")
           }
+          const render = { template: name, title: file.label.trim() || name, inputs, data, run }
+          if (text !== null) {
+            const made = renderMarkdown(parseMarkdown(text), { inputs, data })
+            if (made._tag === "Failed") {
+              return yield* fail(`It gives no text. ${saidOf([issueOf(made.message)])}`)
+            }
+            const markdown = { text: made.text, digest: folder.digest }
+            const id = yield* shown.keepRender({ ...render, markdown })
+            return { shown: true, view: id, template: name, ...forModel }
+          }
           // Shown with its last compilation; one never compiled here (a teammate's) is, now.
           if ((yield* shown.current)[name] === undefined) {
             const made = yield* templates
@@ -136,14 +155,7 @@ export const ConversationTools = Layer.effectDiscard(
           }
           const compiled = (yield* shown.current)[name]
           if (compiled === undefined) return yield* fail(`The template ${name} is gone.`)
-          const id = yield* shown.keepRender({
-            template: name,
-            title: file.label.trim() || name,
-            inputs,
-            data,
-            run,
-            compiled,
-          })
+          const id = yield* shown.keepRender({ ...render, compiled })
           return { shown: true, view: id, template: name, ...forModel }
         }),
     })

@@ -19,9 +19,18 @@ import {
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Stream } from "effect"
-import { BOARD, BROKEN, FORM, FOUND, KINDS, REPORT, SHOW_TEMPLATE } from "../src/sandbox/index.ts"
+import {
+  BOARD,
+  BROKEN,
+  DESCRIPTION,
+  FORM,
+  FOUND,
+  KINDS,
+  REPORT,
+  SHOW_TEMPLATE,
+} from "../src/sandbox/index.ts"
 import { TemplatesPlugin } from "../src/shared/index.ts"
-import { refusal } from "./fixtures.ts"
+import { markdownFiles, refusal, writeTree } from "./fixtures.ts"
 
 /** The team's example project, which lists Templates and Scripts. */
 const TEAM = fileURLToPath(new URL("../../../examples/team", import.meta.url))
@@ -93,10 +102,10 @@ describe("Templates in the team's sandbox", () => {
     onReady(
       Effect.gen(function* () {
         const templates = yield* pluginClient(TemplatesPlugin)
-        const all = yield* until(templates.WatchTemplates(), (list) => list.length === 5)
+        const all = yield* until(templates.WatchTemplates(), (list) => list.length === 6)
         assert.deepStrictEqual(
           all.map((one) => [one.name, one.issues.length]).toSorted(),
-          [BOARD, FORM, KINDS, BROKEN, REPORT].map((name) => [name, 0]).toSorted(),
+          [BOARD, FORM, KINDS, BROKEN, REPORT, DESCRIPTION].map((name) => [name, 0]).toSorted(),
         )
         for (const name of [BOARD, FORM, KINDS, REPORT]) {
           assert.strictEqual((yield* templates.CompileTemplate({ name }))._tag, "Compiled", name)
@@ -108,7 +117,7 @@ describe("Templates in the team's sandbox", () => {
     ),
   )
 
-  it.live("shows two in a conversation, one with what a script gives", () =>
+  it.live("shows three in a conversation, one with what a script gives, one a text", () =>
     onReady(
       Effect.gen(function* () {
         const core = yield* coreClient
@@ -129,7 +138,7 @@ describe("Templates in the team's sandbox", () => {
         const views = events.flatMap((event) =>
           event._tag === "ToolResult" && calls.includes(event.id) ? [event.text] : [],
         )
-        assert.lengthOf(views, 2)
+        assert.lengthOf(views, 3)
         const shown = yield* Effect.forEach(views, (text) => {
           const { view } = JSON.parse(text) as { readonly view: string }
           return templates.ListRender({ id: view })
@@ -140,6 +149,24 @@ describe("Templates in the team's sandbox", () => {
         assert.strictEqual(shown[1]?.template, KINDS)
         assert.isNotNull(shown[1]?.run)
         assert.include(String(shown[1]?.data.kinds), "gitlab.merge_request")
+        assert.deepStrictEqual(shown[2]?.content as unknown, {
+          _tag: "Markdown",
+          text: [
+            "## What changes",
+            "",
+            "The total converts each amount before it adds them.",
+            "",
+            "## Review app",
+            "",
+            "There is none for this branch.",
+            "",
+            "### Features",
+            "",
+            "- [x] Two currencies",
+            "- [ ] Three currencies",
+            "",
+          ].join("\n"),
+        })
         // The model is told that it was shown, not what it holds.
         assert.notInclude(views[1] ?? "", "gitlab.merge_request")
       }),
@@ -281,6 +308,147 @@ describe("Templates in the team's sandbox", () => {
     ),
   )
 
+  it.live(
+    "a Markdown template gives its text at once: alone, in a workflow and from a script",
+    () =>
+      onReady(
+        Effect.gen(function* () {
+          const { home } = yield* (yield* sandboxClient).ListSandboxInfo()
+          const authored = join(home, "authored")
+          const file = (value: unknown) => JSON.stringify({ version: 1, ...(value as object) })
+          const output = (name: string) => ({
+            name,
+            type: "text",
+            label: { literal: name },
+            description: name,
+          })
+          const script = { description: "Of a test.", inputs: [], bindings: [], effects: "read" }
+          writeTree(join(authored, "scripts"), {
+            // It launches the template and reads its text.
+            "describe/script.json": file({ ...script, outputs: [output("said")] }),
+            "describe/script.ts": [
+              'import { actions, runs } from "daive:core"',
+              "export default async () => {",
+              `  const run = await actions.launch({ kind: "template", name: "${DESCRIPTION}" }, { inputs: { summary: "From a script" } })`,
+              "  const ended = await runs.wait(run.id)",
+              "  return { said: String(ended.outputs.markdown) }",
+              "}",
+              "",
+            ].join("\n"),
+            // It gives what others wrote.
+            "titles/script.json": file({ ...script, outputs: [output("title")] }),
+            "titles/script.ts": [
+              'import { targets } from "daive:core"',
+              'export default async () => ({ title: (await targets.get("team/api!42"))?.title ?? "" })',
+              "",
+            ].join("\n"),
+          })
+          writeTree(
+            join(authored, "templates", "titled"),
+            markdownFiles("> {{ data.title }}{{ inputs.title }}\n", { data: { script: "titles" } }),
+          )
+          writeTree(
+            join(authored, "templates", "twice"),
+            markdownFiles("{{ inputs.title }}{{ inputs.title }}"),
+          )
+          writeTree(join(authored, "workflows"), {
+            "describe.json": file({
+              label: "Describe",
+              steps: [
+                {
+                  id: "parse",
+                  kind: "code",
+                  code: [
+                    "export default () => ({ list: [{ name: 'Demo', checked: true }, { name: 'New', checked: false }] })",
+                  ],
+                  outputs: [
+                    {
+                      ...output("list"),
+                      type: { list: { record: { name: "string", checked: "boolean" } } },
+                    },
+                  ],
+                },
+                {
+                  id: "text",
+                  kind: "action",
+                  action: `template:${DESCRIPTION}`,
+                  inputs: { summary: "From a workflow", features: "{{ parse.list }}" },
+                },
+                {
+                  id: "say",
+                  kind: "code",
+                  code: ["export default (input) => ({ said: input.text.toUpperCase() })"],
+                  inputs: { text: "{{ text.markdown }}" },
+                  outputs: [output("said")],
+                },
+              ],
+              outputs: { said: "{{ say.said }}" },
+            }),
+          })
+
+          const gives = (kind: string, name: string, inputs: Run["request"]["inputs"] = {}) =>
+            Effect.gen(function* () {
+              const run = yield* over(yield* launched(kind, name, inputs))
+              assert.strictEqual(run.status, "succeeded", JSON.stringify(run.error))
+              return run
+            })
+          const alone = yield* gives("template", DESCRIPTION, { summary: "Alone" })
+          assert.include(alone.outputs.markdown, "## What changes\n\nAlone\n")
+          assert.isFalse(alone.readOutside)
+          assert.lengthOf(alone.waits, 0)
+          assert.deepStrictEqual(alone.outputForm?.form, { form: "fields" })
+
+          const workflow = yield* gives("workflow", "describe")
+          assert.include(workflow.outputs.said, "FROM A WORKFLOW")
+          assert.include(workflow.outputs.said, "- [X] DEMO\n- [ ] NEW\n")
+
+          const fromScript = yield* gives("script", "describe")
+          assert.include(fromScript.outputs.said, "From a script")
+
+          // What its script read outside is outside in its text too, for what comes next.
+          const titled = yield* gives("template", "titled", { title: "!" })
+          assert.isTrue(titled.readOutside)
+          assert.match(String(titled.outputs.markdown), /^> .+!\n$/)
+
+          // Too long, it fails and says why: its text is never cut.
+          const long = yield* over(
+            yield* launched("template", "twice", { title: "x".repeat(60_000) }),
+          )
+          assert.strictEqual(long.status, "failed")
+          assert.include(JSON.stringify(long.error), "templates.markdown.tooLong")
+        }),
+      ),
+  )
+
+  it.live("writes a text with me, checked without a compiler", () =>
+    onReady(
+      Effect.gen(function* () {
+        const templates = yield* pluginClient(TemplatesPlugin)
+        const { id, session } = yield* templates.CreateWithClaude({
+          id: newDraftId(Date.now(), Math.random()),
+          words: "The description of a merge request",
+          markdown: true,
+        })
+        const events = yield* turnOf(session)
+        const checks = events.flatMap((event) =>
+          event._tag === "ToolResult" && event.text.includes('"problems"') ? [event.text] : [],
+        )
+        assert.deepStrictEqual(
+          checks.map((one) => JSON.parse(one)),
+          [{ problems: [] }],
+        )
+        const source = yield* until(
+          templates.WatchSource({ subject: { draft: id } }),
+          (state) => state._tag === "Source",
+        )
+        assert.include(
+          source._tag === "Source" ? source.files.map((one) => one.path) : [],
+          "src/index.md",
+        )
+      }),
+    ),
+  )
+
   it.live("writes a draft with me, checked by the compiler", () =>
     onReady(
       Effect.gen(function* () {
@@ -289,6 +457,7 @@ describe("Templates in the team's sandbox", () => {
         const { id, session } = yield* templates.CreateWithClaude({
           id: newDraftId(Date.now(), Math.random()),
           words: "The numbers of my week",
+          markdown: false,
         })
         const events = yield* turnOf(session)
         const check = events.find(

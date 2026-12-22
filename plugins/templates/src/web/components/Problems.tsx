@@ -14,12 +14,16 @@ export interface Fix {
   readonly words: ReactNode
 }
 
-export const fixOfIssue = (issue: Issue): Fix => ({
-  path: issue.at !== undefined && isTemplatePath(issue.at) ? issue.at : TEMPLATE_FILE,
-  line: null,
-  column: null,
-  words: <TextView text={issueText(issue)} />,
-})
+/** An issue is at a file (`src/index.md`), at a place in one (`src/index.md:4:1`), or in the description. */
+export const fixOfIssue = (issue: Issue): Fix => {
+  const [, path = issue.at ?? "", line, column] = /^(.+):(\d+):(\d+)$/.exec(issue.at ?? "") ?? []
+  return {
+    path: isTemplatePath(path) ? path : TEMPLATE_FILE,
+    line: line === undefined ? null : Number(line),
+    column: column === undefined ? null : Number(column),
+    words: <TextView text={issueText(issue)} />,
+  }
+}
 
 export const fixOfProblem = (problem: Problem, view: string): Fix => ({
   path: problem.file ?? view,

@@ -15,7 +15,6 @@ import {
   SplitPane,
   TsEditor,
   type TsEditorCommand,
-  type TsEditorHandle,
   TwoStepButton,
   useDocumentTitle,
 } from "@daive/sdk/ui"
@@ -57,9 +56,10 @@ import { documentOf, exportFileOf } from "../../shared/frame.ts"
 import { dataIssues, readTemplateFile } from "../../shared/issues.ts"
 import { JSX_TYPES, LIBRARY_MODULE, LIBRARY_TYPES, REACT_TYPES } from "../../shared/library.ts"
 import type { Source, Subject } from "../../shared/rpcs.ts"
-import { TEMPLATE_FILE, VIEW_FILE } from "../../shared/template.ts"
+import { MARKDOWN_FILE, TEMPLATE_FILE, VIEW_FILE } from "../../shared/template.ts"
 import { useAuthorDock, useAuthorWriting } from "../components/Author.tsx"
 import { AddFileDialog, KeepSampleDialog, SaveDialog } from "../components/dialogs.tsx"
+import { type EditorHandle, MarkdownEditor } from "../components/MarkdownEditor.tsx"
 import { useNewTemplate } from "../components/NewTemplate.tsx"
 import { Preview, usePreview } from "../components/Preview.tsx"
 import { type Fix, fixOfIssue, fixOfProblem, Problems } from "../components/Problems.tsx"
@@ -195,6 +195,9 @@ const Editor = ({
   )
   const preview = usePreview(key, source.digest, file, texts)
 
+  const markdown = preview.text !== null
+  const main = markdown ? MARKDOWN_FILE : VIEW_FILE
+
   const [tab, setTab] = useState<string>(VIEW_FILE)
   const path = tab === SETTINGS || paths.includes(tab) ? tab : (paths[0] ?? SETTINGS)
   usePageContext({
@@ -213,10 +216,13 @@ const Editor = ({
     ...source.issues.map(fixOfIssue),
     ...(file === null || !AsyncResult.isSuccess(scriptsRead)
       ? []
-      : dataIssues(file, scripts).map(fixOfIssue)),
-    ...preview.problems.map((one) => fixOfProblem(one, VIEW_FILE)),
+      : dataIssues(file, scripts, preview.text).map(fixOfIssue)),
+    ...preview.problems.map((one) => fixOfProblem(one, main)),
   ]
-  const editor = useRef<TsEditorHandle | null>(null)
+  const editor = useRef<EditorHandle | null>(null)
+  const holdEditor = useCallback((handle: EditorHandle | null) => {
+    editor.current = handle
+  }, [])
   const [going, setGoing] = useState<Fix | null>(null)
   useEffect(() => {
     if (going === null || going.path !== path) return
@@ -244,7 +250,7 @@ const Editor = ({
     return null
   }
 
-  // "Save the template" for a draft, "Compile" for one of mine.
+  // "Save the template" for a draft, "Compile" for a view of mine; a text of mine is saved as I type.
   const compile = useAtomSet(compileAtom, { mode: "promiseExit" })
   const saveDraft = useAtomSet(saveDraftAtom, { mode: "promiseExit" })
   const discard = useAtomSet(discardDraftAtom, { mode: "promiseExit" })
@@ -256,6 +262,7 @@ const Editor = ({
       setDialog("save")
       return
     }
+    if (markdown) return void (await settled())
     setCompiling(true)
     const refusal = await settled()
     const exit = refusal === null ? await compile({ payload: { name } }) : null
@@ -315,7 +322,7 @@ const Editor = ({
     )
   }
 
-  const dock = useAuthorDock(subject, claude, settled)
+  const dock = useAuthorDock(subject, claude, markdown, settled)
   const [previewOpen, setPreviewOpen] = useState(() => window.innerWidth >= 1000)
   const place = placeOf(subject)
   const editable = tab !== SETTINGS && path !== SETTINGS
@@ -361,7 +368,7 @@ const Editor = ({
             label={t("editor.addFile")}
             onClick={() => setDialog("add")}
           />
-          {editable && path !== VIEW_FILE && path !== TEMPLATE_FILE ? (
+          {editable && path !== main && path !== TEMPLATE_FILE ? (
             <TwoStepButton
               key={path}
               label={t("editor.deleteFile", { path })}
@@ -370,7 +377,7 @@ const Editor = ({
               iconOnly
               onConfirm={async () => {
                 const refusal = await put(path, null)
-                if (refusal === null) setTab(VIEW_FILE)
+                if (refusal === null) setTab(main)
                 else setUnwritten(refusal)
               }}
             />
@@ -419,9 +426,17 @@ const Editor = ({
         </Banner>
       )}
       <div className="min-h-0 flex-1">
-        {editable ? (
+        {editable && path === MARKDOWN_FILE ? (
+          <MarkdownEditor
+            ref={holdEditor}
+            value={textOf(files, path) ?? ""}
+            onChange={(content) => type(path, content)}
+            file={file}
+            script={script}
+          />
+        ) : editable ? (
           <TsEditor
-            ref={editor}
+            ref={holdEditor}
             className="h-full"
             value={textOf(files, path) ?? ""}
             onChange={(content) => type(path, content)}
@@ -471,26 +486,30 @@ const Editor = ({
             >
               {t(previewOpen ? "editor.hidePreview" : "editor.showPreview")}
             </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={Download}
-              title={t("editor.exportHelp")}
-              disabledReason={preview.code === null ? t("editor.exportNothing") : undefined}
-              onClick={exportHtml}
-            >
-              {t("editor.export")}
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              icon={draft === null ? Hammer : Save}
-              shortcut="Mod+S"
-              pending={compiling}
-              onClick={() => void act()}
-            >
-              {draft === null ? t("editor.compile") : t("editor.save")}
-            </Button>
+            {markdown ? null : (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={Download}
+                title={t("editor.exportHelp")}
+                disabledReason={preview.code === null ? t("editor.exportNothing") : undefined}
+                onClick={exportHtml}
+              >
+                {t("editor.export")}
+              </Button>
+            )}
+            {markdown && draft === null ? null : (
+              <Button
+                variant="primary"
+                size="sm"
+                icon={draft === null ? Hammer : Save}
+                shortcut="Mod+S"
+                pending={compiling}
+                onClick={() => void act()}
+              >
+                {draft === null ? t("editor.compile") : t("editor.save")}
+              </Button>
+            )}
             <Menu
               aria-label={t("editor.more")}
               align="end"
@@ -524,7 +543,13 @@ const Editor = ({
             className="h-full"
             cover={NARROW}
             panes={[
-              { id: "code", min: 320, default: "fill", label: t("editor.code"), children: code },
+              {
+                id: "code",
+                min: 320,
+                default: "fill",
+                label: t(markdown ? "editor.text" : "editor.code"),
+                children: code,
+              },
               ...(previewOpen
                 ? [
                     {
@@ -561,6 +586,7 @@ const Editor = ({
         <AddFileDialog
           icon={Plus}
           taken={paths}
+          markdown={markdown}
           onDo={async (at) => {
             const refusal = await put(at, at.endsWith(".json") ? "{}\n" : "")
             if (refusal === null) setTab(at)

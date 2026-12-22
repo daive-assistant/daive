@@ -20,6 +20,7 @@ import {
   hrefOf,
   loadableOf,
   useHost,
+  useLaunch,
   usePageContext,
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
@@ -29,6 +30,7 @@ import {
   Copy,
   EllipsisVertical,
   FileTerminal,
+  FileText,
   LayoutTemplate,
   PenLine,
   SlidersHorizontal,
@@ -38,7 +40,13 @@ import {
 import { useState } from "react"
 import { TemplatesMessages } from "../../messages.ts"
 import { EXAMPLES } from "../../shared/examples.ts"
-import { isForm, type TemplateInfo, titleOf } from "../../shared/template.ts"
+import {
+  isForm,
+  isMarkdown,
+  TEMPLATE_KIND,
+  type TemplateInfo,
+  titleOf,
+} from "../../shared/template.ts"
 import { useDraftsBeingWritten } from "../components/Author.tsx"
 import {
   CreateDialog,
@@ -68,14 +76,17 @@ const TemplateCard = ({
 }) => {
   const t = useT(TemplatesMessages)
   const title = useText()(titleOf(info.name, info.file))
+  const launch = useLaunch()
   const { file } = info
+  const markdown = file !== null && isMarkdown(file)
+  const Icon = markdown ? FileText : LayoutTemplate
   return (
     <li className="min-w-0">
       <Card interactive padding="none" className="h-full">
         <div className="flex flex-1 flex-col gap-3 p-4">
           <div className="flex items-start gap-3">
             <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-tint-violet text-tint-violet-fg">
-              <LayoutTemplate aria-hidden className="size-4.5" />
+              <Icon aria-hidden className="size-4.5" />
             </span>
             <div className="min-w-0 flex-1">
               <h2 className="text-body font-semibold text-primary">
@@ -134,18 +145,26 @@ const TemplateCard = ({
               : file.description.trim() || t("card.noDescription")}
           </p>
           <ul className="mt-auto flex flex-wrap gap-x-3 gap-y-1 text-caption text-tertiary">
-            <li className="flex min-w-0 items-center gap-1">
-              {file?.data === undefined ? (
-                <Sparkles aria-hidden className="size-3.5 shrink-0" />
-              ) : (
-                <FileTerminal aria-hidden className="size-3.5 shrink-0" />
-              )}
-              <span className="truncate">
-                {file?.data === undefined
-                  ? t(file !== null && isForm(file) ? "card.form" : "card.fromClaude")
-                  : t("card.fromScript", { script: file.data.script })}
-              </span>
-            </li>
+            {markdown ? (
+              <li className="flex items-center gap-1">
+                <FileText aria-hidden className="size-3.5 shrink-0" />
+                {t("card.markdown")}
+              </li>
+            ) : null}
+            {markdown && file.data === undefined ? null : (
+              <li className="flex min-w-0 items-center gap-1">
+                {file?.data === undefined ? (
+                  <Sparkles aria-hidden className="size-3.5 shrink-0" />
+                ) : (
+                  <FileTerminal aria-hidden className="size-3.5 shrink-0" />
+                )}
+                <span className="truncate">
+                  {file?.data === undefined
+                    ? t(file !== null && isForm(file) ? "card.form" : "card.fromClaude")
+                    : t("card.fromScript", { script: file.data.script })}
+                </span>
+              </li>
+            )}
             <li className="flex items-center gap-1">
               <SlidersHorizontal aria-hidden className="size-3.5 shrink-0" />
               {t("card.inputs", { count: file?.inputs.length ?? 0 })}
@@ -157,8 +176,21 @@ const TemplateCard = ({
             <StateBadge state={info.state} />
           </span>
           {info.compiledAt === null ? null : (
-            <span className="ml-auto truncate text-caption text-tertiary">
+            <span className="truncate text-caption text-tertiary">
               {t("card.compiledAt")} <RelativeTime at={info.compiledAt} />
+            </span>
+          )}
+          {info.state === "problems" ? null : (
+            <span className="relative z-10 ml-auto">
+              <Button
+                size="sm"
+                aria-label={t("card.launchOf", { name: title })}
+                onClick={() =>
+                  launch({ targets: [], subject: { kind: TEMPLATE_KIND, name: info.name } })
+                }
+              >
+                {t("card.launch")}
+              </Button>
             </span>
           )}
         </div>
@@ -273,8 +305,8 @@ export const TemplatesPage = () => {
                   </Button>
                 }
                 secondary={
-                  <Button variant="secondary" onClick={() => void start(null)}>
-                    {t("new.blank")}
+                  <Button variant="secondary" onClick={() => void start({ blank: "view" })}>
+                    {t("new.blankView")}
                   </Button>
                 }
               />

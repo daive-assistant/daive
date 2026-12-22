@@ -8,6 +8,7 @@ const LOOKS = {
   compiled: { tone: "success", icon: CircleCheck },
   changed: { tone: "warning", icon: RefreshCw },
   never: { tone: "neutral", icon: CircleDashed },
+  ready: { tone: "success", icon: CircleCheck },
   problems: { tone: "danger", icon: CircleX },
 } as const
 

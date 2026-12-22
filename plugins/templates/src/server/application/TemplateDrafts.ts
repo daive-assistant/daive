@@ -137,7 +137,8 @@ export class TemplateDrafts extends Context.Service<
         yield* templates.refresh
         // Compiled as saved, when it can be: what it is shown with from now on. Its problems are
         // the editor's to show, and do not undo the save.
-        yield* templates.compile(name).pipe(Effect.ignore)
+        const { text } = yield* templates.read(name)
+        if (text === null) yield* templates.compile(name).pipe(Effect.ignore)
         return { name }
       })
 

@@ -10,7 +10,8 @@ import {
 } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 import { TemplatesMessages } from "../messages.ts"
-import { isTemplateInput, TemplateFile, type Values } from "./template.ts"
+import { markdownIssues } from "./markdown.ts"
+import { isMarkdown, isTemplateInput, TemplateFile, type Values } from "./template.ts"
 
 const decodeFile = Schema.decodeUnknownResult(Schema.fromJsonString(TemplateFile))
 
@@ -34,6 +35,9 @@ export const templateIssues = (file: TemplateFile): ReadonlyArray<Issue> => {
   const issues: Array<Issue> = []
   if (file.label.trim() === "") {
     issues.push(issueOf(TemplatesMessages.text("issue.labelEmpty"), "label"))
+  }
+  if (isMarkdown(file) && file.outputs !== undefined) {
+    issues.push(issueOf(TemplatesMessages.text("issue.markdownOutputs"), "outputs"))
   }
   const seen = new Set<string>()
   file.inputs.forEach((input, index) => {
@@ -103,10 +107,14 @@ export const scriptInputs = (
     }),
   )
 
-/** What is wrong with a template's data given my scripts of now; none without a script. */
+/**
+ * What is wrong with a template's data given my scripts of now; none without a script. `text`: that
+ * of a Markdown template (`null` for a view), which may read only what its script gives.
+ */
 export const dataIssues = (
   file: TemplateFile,
-  scripts: ReadonlyArray<Pick<MyScript, "name" | "inputs" | "issues" | "writes">>,
+  scripts: ReadonlyArray<Pick<MyScript, "name" | "inputs" | "outputs" | "issues" | "writes">>,
+  text: string | null,
 ): ReadonlyArray<Issue> => {
   if (file.data === undefined) return []
   const { script: name } = file.data
@@ -142,6 +150,13 @@ export const dataIssues = (
         ),
       )
     }
+  }
+  if (text !== null) {
+    // Its folder tells the others, which its script changes nothing to.
+    const told = new Set(markdownIssues(text, file, null).map((one) => JSON.stringify(one)))
+    issues.push(
+      ...markdownIssues(text, file, script).filter((one) => !told.has(JSON.stringify(one))),
+    )
   }
   return issues
 }

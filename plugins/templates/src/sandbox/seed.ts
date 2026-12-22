@@ -16,6 +16,9 @@ export const BOARD = "merge-requests"
 /** The example's form, which a workflow shows. */
 export const FORM = "deploy-options"
 
+/** The example's Markdown template: a text, which the next step of a workflow reads. */
+export const DESCRIPTION = "merge-request-description"
+
 /** One whose code a hand left broken: it does not compile, and says where. */
 export const BROKEN = "release-notes"
 
@@ -103,6 +106,7 @@ const SEEDED: Readonly<Record<string, TemplateFiles>> = {
   [BOARD]: exampleFiles("board"),
   [REPORT]: exampleFiles("report"),
   [FORM]: exampleFiles("form"),
+  [DESCRIPTION]: exampleFiles("description"),
   [BROKEN]: BROKEN_FILES,
 }
 

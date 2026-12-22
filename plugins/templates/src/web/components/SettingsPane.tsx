@@ -7,7 +7,7 @@ import { FileJson, TriangleAlert } from "lucide-react"
 import type { ReactNode } from "react"
 import { TemplatesMessages } from "../../messages.ts"
 import { mappingOf } from "../../shared/issues.ts"
-import type { TemplateFile } from "../../shared/template.ts"
+import { isMarkdown, type TemplateFile } from "../../shared/template.ts"
 import { type DescriptionChange, mappedData } from "../model/description.ts"
 
 const NONE = "*"
@@ -84,6 +84,7 @@ export const SettingsPane = ({
       </div>
     )
   }
+  const markdown = isMarkdown(file)
   const named = file.data?.script
   const script = scripts.find((one) => one.name === named)
   const mapping = script === undefined ? {} : mappingOf(file, script)
@@ -111,12 +112,18 @@ export const SettingsPane = ({
             />
           )}
         </Field>
-        <Group title={t("settings.data")} help={t("settings.dataHelp")}>
+        <Group
+          title={t("settings.data")}
+          help={t(markdown ? "settings.dataHelpMarkdown" : "settings.dataHelp")}
+        >
           <Select
             aria-label={t("settings.data")}
             value={named ?? NONE}
             options={[
-              { value: NONE, label: t("settings.noScript") },
+              {
+                value: NONE,
+                label: t(markdown ? "settings.noScriptMarkdown" : "settings.noScript"),
+              },
               ...scripts.map((one) => ({ value: one.name, label: text(one.label) })),
               ...(named === undefined || script !== undefined
                 ? []
@@ -128,7 +135,7 @@ export const SettingsPane = ({
             <>
               <div className="flex flex-wrap items-center gap-1.5 text-small text-secondary">
                 {script.outputs.length === 0 ? (
-                  t("settings.givesNothing")
+                  t(markdown ? "settings.givesNothingMarkdown" : "settings.givesNothing")
                 ) : (
                   <>
                     {t("settings.gives")}
@@ -186,8 +193,11 @@ export const SettingsPane = ({
           )}
           <div>{openFile}</div>
         </Group>
-        <Group title={t("settings.outputs")} help={t("settings.outputsHelp")}>
-          {file.outputs === undefined ? (
+        <Group
+          title={t("settings.outputs")}
+          help={t(markdown ? "settings.outputsMarkdown" : "settings.outputsHelp")}
+        >
+          {markdown ? null : file.outputs === undefined ? (
             <p className="text-small text-tertiary">{t("settings.outputsNone")}</p>
           ) : (
             <ul className="divide-y divide-subtle rounded-xl border border-default bg-raised">

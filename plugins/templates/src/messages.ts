@@ -6,20 +6,22 @@ export const TemplatesMessages = defineMessages("templates", {
     nav: "Templates",
     "page.title": "Templates",
     "page.description":
-      "Views and forms I write in React with Claude: they take inputs, read what my scripts give, and show in a conversation, in a workflow or in an HTML file.",
+      "Views and forms I write in React, and texts in Markdown, alone or with Claude: they take inputs, read what my scripts give, and show in a conversation, in a workflow or in an HTML file.",
     "page.error": "My templates could not be read",
     "page.examples": "Start from an example",
 
     "new.menu": "New template",
     "new.withClaude": "Create with Claude",
     "new.withClaudeHint": "I say what it shows, Claude writes it",
-    "new.blank": "Blank template",
-    "new.blankHint": "One input and an empty view",
+    "new.blankView": "Blank view",
+    "new.blankViewHint": "One input and an empty view, in React",
+    "new.blankMarkdown": "Blank Markdown",
+    "new.blankMarkdownHint": "One input and a text for what comes next",
     "new.failed": "The draft could not be made",
 
     "empty.title": "No template yet",
     "empty.description":
-      "A template draws data the way I want to read it: a board, a table, a report. Claude writes one with me and shows it in a conversation when I ask.",
+      "A template draws data the way I want to read it: a board, a table, a report; or it writes a text from it, for a merge request or a message. Claude writes one with me and shows it in a conversation when I ask.",
 
     "example.board": "Board of merge requests",
     "example.board.detail": "Columns by state, a card for each merge request",
@@ -30,6 +32,9 @@ export const TemplatesMessages = defineMessages("templates", {
 
     "example.form": "Form",
     "example.form.detail": "A few fields a workflow shows, and reads once I fill them in",
+    "example.description": "Merge request description",
+    "example.description.detail":
+      "A Markdown text with checkboxes and variables, for the next step",
 
     "draft.fromExample": (p: { name: string }) => `From the example ${p.name}`,
     "draft.fromTemplate": (p: { name: string }) => `A copy of ${p.name}`,
@@ -41,6 +46,8 @@ export const TemplatesMessages = defineMessages("templates", {
     "state.never": "Never compiled",
     "state.changed": "Changed since",
     "state.problems": "Has problems",
+    "state.ready": "Ready",
+    "state.readyHelp": "A run and a conversation read its text as it is now: nothing to compile.",
     "state.compiledHelp": "Conversations show its code as it is now.",
     "state.neverHelp":
       "Not compiled on this machine yet: it is when a conversation first shows it, or when I press Compile.",
@@ -57,7 +64,10 @@ export const TemplatesMessages = defineMessages("templates", {
     "card.inputs": (p: { count: number }) =>
       p.count === 0 ? "No input" : p.count === 1 ? "1 input" : `${p.count} inputs`,
     "card.form": "Form",
+    "card.markdown": "Markdown",
     "card.compiledAt": "Compiled",
+    "card.launch": "Launch",
+    "card.launchOf": (p: { name: string }) => `Launch ${p.name}`,
     "card.edit": "Edit",
     "card.editWithClaude": "Edit with Claude",
     "card.duplicate": "Duplicate",
@@ -70,7 +80,17 @@ export const TemplatesMessages = defineMessages("templates", {
     "delete.failed": "The template could not be deleted",
 
     "create.title": "Create with Claude",
+    "create.kind": "What it gives",
+    "create.view": "View",
+    "create.viewHint": "A view, a form or a page I look at, in React",
+    "create.markdown": "Markdown",
+    "create.markdownHint": "A text the next step of a workflow or a script reads",
     "create.words": "What should it show?",
+    "create.wordsMarkdown": "What should it say?",
+    "create.wordsMarkdownHelp":
+      "What the text is for, what it holds, and what changes from one time to the next. This is my first message.",
+    "create.wordsMarkdownPlaceholder":
+      "The description of a merge request: the review app, a checkbox per feature, and a table of its variables",
     "create.wordsHelp":
       "What it shows, what I want to pick, and where its data comes from if I know. This is my first message.",
     "create.wordsPlaceholder":
@@ -119,6 +139,11 @@ export const TemplatesMessages = defineMessages("templates", {
     "editor.conflict": (p: { path: string }) => `${p.path} changed on the disk while I was typing.`,
     "editor.takeTheirs": "Take that version",
     "editor.keepMine": "Keep mine",
+    "editor.addSampleHelp": "A sample: fixtures/name.json.",
+    "editor.addSampleBad": "A sample is fixtures/name.json",
+    "editor.text": "Text",
+    "editor.markdownHint": "{{ value }} · {{#if}} · {{#each}}",
+    "editor.completions": "What the text can read",
     "editor.saveShortcut": "Save or compile",
 
     "problems.title": (p: { count: number }) =>
@@ -147,6 +172,13 @@ export const TemplatesMessages = defineMessages("templates", {
     "settings.outputsNone": "None: it is a page, which only shows.",
     "settings.outputsHelp":
       "With outputs it is a form: a workflow shows it, waits for my answer, and reads what it gives.",
+    "settings.noScriptMarkdown": "No script: its inputs hold everything",
+    "settings.dataHelpMarkdown":
+      "One of my scripts gives its outputs, run each time the text is made. Without one, the text reads its inputs alone.",
+    "settings.givesNothingMarkdown":
+      "This script declares no output: the text can read nothing of it.",
+    "settings.outputsMarkdown":
+      "Its text, as the output markdown: the next step of a workflow or a script reads it.",
     "settings.openFile": "Open template.json",
     "settings.unreadable": "template.json cannot be read: fix its text first.",
 
@@ -176,12 +208,51 @@ export const TemplatesMessages = defineMessages("templates", {
     "preview.nothingDescription": "The preview shows as soon as the code compiles.",
     "preview.failed": "The compiler could not run",
 
+    "markdown.shown": "How the text shows",
+    "markdown.rendered": "Rendered",
+    "markdown.source": "Markdown",
+    "markdown.copy": "Copy the Markdown",
+    "markdown.empty": "The text is empty",
+    "markdown.emptyHelp": "It holds nothing with these values.",
+    "markdown.hasProblems": "The text has problems: a run would not start.",
+    "markdown.notMade": "It gives no text with these values",
+
+    "markdown.unclosedTag": "This {{ is never closed: end it with }}",
+    "markdown.unknownTag": (p: { tag: string }) =>
+      `{{${p.tag}}} is not something a template can hold: a value, #if, else, #each … as …, /if or /each`,
+    "markdown.else": "This {{else}} is in no {{#if}}, or it is the second one there",
+    "markdown.closesNothing": (p: { tag: string }) => `{{${p.tag}}} closes nothing open here`,
+    "markdown.neverClosed": (p: { tag: string; close: string }) =>
+      `{{${p.tag}}} is never closed: add {{${p.close}}}`,
+    "markdown.tooDeep": (p: { max: number }) => `More than ${p.max} blocks inside one another`,
+    "markdown.unknownRef": (p: { ref: string }) => `Nothing is named ${p.ref} here`,
+    "markdown.whole": (p: { head: string }) =>
+      `${p.head} holds all of them: name one, like ${p.head}.name`,
+    "markdown.noData": "It reads no script, so it has no data: use its inputs",
+    "markdown.notList": (p: { ref: string }) => `${p.ref} is not a list: {{#each}} needs one`,
+    "markdown.nameTaken": (p: { name: string }) =>
+      `${p.name} already names something here: give the item another name`,
+    "markdown.tooLong": (p: { max: number }) => `Its text is longer than ${p.max} characters`,
+    "markdown.tooManyTurns": (p: { max: number }) =>
+      `Its {{#each}} have too much to go through: ${p.max} items at most`,
+
+    "complete.inputs": "Its inputs",
+    "complete.data": "What its script gives",
+    "complete.item": (p: { name: string }) => `Each ${p.name}`,
+    "complete.blocks": "Blocks",
+    "complete.if": "Only when it holds",
+    "complete.else": "Otherwise",
+    "complete.each": "Once per item of a list",
+    "complete.close": "Closes the block",
+
     "frame.title": (p: { title: string }) => `View: ${p.title}`,
     "frame.failed": "The view stopped on an error",
 
     "render.notShown": "Nothing was shown.",
     "render.changed": "The template changed since: this view is as Claude showed it.",
     "render.gone": "The template is gone: this view is as Claude showed it.",
+    "render.changedMarkdown": "The template changed since: this text is as Claude showed it.",
+    "render.goneMarkdown": "The template is gone: this text is as Claude showed it.",
     "render.openTemplate": "Open the template",
     "render.openRun": "Open the run",
 
@@ -206,11 +277,20 @@ export const TemplatesMessages = defineMessages("templates", {
     "dock.suggestInput": "Add an input that filters what it shows",
     "dock.suggestSample": "Write a sample with many rows, and an empty one",
     "dock.suggestExplain": "Explain how this view works",
+    "dock.introDraftMarkdown":
+      "Say what this text is for. Claude writes its files here, the preview follows.",
+    "dock.suggestList": "Go through a list, one line per item",
+    "dock.suggestOptional": "Leave a part out when its value is empty",
+    "dock.suggestTextInput": "Add an input the text uses",
+    "dock.suggestTextSample": "Write a sample with everything, and an empty one",
+    "dock.suggestTextExplain": "Explain how this text is made",
+    "dock.placeholderMarkdown": "What should this text say?",
     "dock.placeholder": "What should this view show?",
     "dock.failed": "The conversation could not be opened",
 
-    kind: "Form or page",
-    kindPlural: "Forms and pages",
+    kind: "Template",
+    kindPlural: "Templates",
+    "output.markdown": "Markdown",
     "form.fill": (p: { title: string }) => `Fill in ${p.title}`,
     "form.read": (p: { title: string }) => `Read ${p.title}`,
     "form.continue": "Continue",
@@ -227,6 +307,9 @@ export const TemplatesMessages = defineMessages("templates", {
     "issue.noFile": "template.json is missing",
     "issue.unreadable": (p: { reason: string }) => `template.json cannot be read: ${p.reason}`,
     "issue.noView": "src/index.tsx is missing: it is the view",
+    "issue.noText": "src/index.md is missing: it is the text",
+    "issue.markdownOutputs":
+      "A Markdown template has one output, its text: take outputs out of template.json",
     "issue.link": (p: { path: string }) => `${p.path} is a link: Daive does not follow it`,
     "issue.tooLong": (p: { path: string }) => `${p.path} is too long: 512 KB at most`,
     "issue.tooMany": (p: { max: number }) => `More than ${p.max} files: the others are left out`,
@@ -262,6 +345,7 @@ export const TemplatesMessages = defineMessages("templates", {
     "refused.notWaiting": "This form is no longer waiting for an answer",
     "refused.outputs": "The form gave outputs that are not those it declares",
     "refused.outputsTooLarge": "The form gave too much: 256 KB at most",
+    "refused.markdown": "A Markdown template has nothing to compile",
     "refused.issues": "The template has problems to fix first",
     "refused.authorBusy": "Claude is writing this template: wait for the end of its turn",
   },

@@ -1,36 +1,10 @@
 import { Braces, Search } from "lucide-react"
-import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { cx } from "../internal/cx.ts"
 import { useT } from "../internal/i18n.tsx"
 import { ComponentsMessages } from "../messages.ts"
-import { TINT } from "../primitives/tones.ts"
-import type { LucideIcon, Tint } from "../types.ts"
-import {
-  filterReferenceGroups,
-  insertReference,
-  openReference,
-  referenceSegments,
-} from "./references.ts"
-
-/** A value the field can insert, by its path (`nodes.read.title`). */
-export interface ReferenceItem {
-  readonly path: string
-  /** Shown instead of the last part of the path. */
-  readonly label?: string | undefined
-  /** Its type in words ("Text", "List of numbers"), shown on the right. */
-  readonly type?: string | undefined
-}
-
-/** The values of one source: the launch, a node, the memory. */
-export interface ReferenceGroup {
-  readonly id: string
-  readonly label: string
-  readonly icon?: LucideIcon | undefined
-  readonly tint?: Tint | undefined
-  /** A word beside the label ("Linked", the node it comes after). */
-  readonly badge?: string | undefined
-  readonly items: ReadonlyArray<ReferenceItem>
-}
+import { type ReferenceGroup, useReferenceList } from "./ReferenceList.tsx"
+import { insertReference, openReference, referenceSegments } from "./references.ts"
 
 export interface ReferenceFieldProps {
   readonly value: string
@@ -81,18 +55,9 @@ export const ReferenceField = ({
   const segments = useMemo(() => referenceSegments(value, known), [value, known])
   const root = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
-  const list = useId()
   const [picking, setPicking] = useState<Picking | null>(null)
-  const [active, setActive] = useState(0)
   // The `{{` I closed the list on: it opens again on another one only.
   const [dismissed, setDismissed] = useState<number | null>(null)
-  const found = useMemo(
-    () => (picking === null ? [] : filterReferenceGroups(groups, picking.query)),
-    [groups, picking],
-  )
-  const paths = found.flatMap((group) => group.items.map((item) => item.path))
-  const index = Math.max(0, Math.min(active, paths.length - 1))
-
   const caret = useRef<number | null>(null)
   useEffect(() => {
     const at = caret.current
@@ -111,10 +76,6 @@ export const ReferenceField = ({
     return () => document.removeEventListener("pointerdown", onPointer, true)
   }, [picking])
 
-  const open = (next: Picking) => {
-    if (next.query !== picking?.query) setActive(0)
-    setPicking(next)
-  }
   const follow = (textarea: HTMLTextAreaElement) => {
     const typing = openReference(textarea.value, textarea.selectionStart)
     if (typing === null) setDismissed(null)
@@ -122,14 +83,14 @@ export const ReferenceField = ({
       if (picking?.typed === true) close()
       return
     }
-    open({ from: typing.from, to: textarea.selectionStart, typed: true, query: typing.query })
+    setPicking({ from: typing.from, to: textarea.selectionStart, typed: true, query: typing.query })
   }
   const toggle = () => {
     if (picking !== null) return close()
     const textarea = field.current
     const used =
       textarea !== null && (document.activeElement === textarea || textarea.selectionEnd > 0)
-    open({
+    setPicking({
       from: used ? textarea.selectionStart : value.length,
       to: used ? textarea.selectionEnd : value.length,
       typed: false,
@@ -144,35 +105,16 @@ export const ReferenceField = ({
     onChange(inserted.text)
   }
 
-  const onListKey = (event: KeyboardEvent) => {
-    const move = ({ ArrowDown: 1, ArrowUp: -1 } as Record<string, number>)[event.key]
-    if (move !== undefined) {
-      event.preventDefault()
-      if (paths.length > 0) setActive((index + move + paths.length) % paths.length)
-      return true
-    }
-    const path = paths[index]
-    if ((event.key === "Enter" || event.key === "Tab") && path !== undefined) {
-      event.preventDefault()
-      insert(path)
-      return true
-    }
-    if (event.key === "Escape") {
-      event.preventDefault()
-      event.stopPropagation()
+  const choices = useReferenceList({
+    groups,
+    query: picking?.query ?? null,
+    onPick: insert,
+    onLeave: () => {
       if (picking?.typed === true) setDismissed(picking.from)
       close()
       field.current?.focus()
-      return true
-    }
-    return false
-  }
-
-  let position = 0
-  const numbered = found.map((group) => ({
-    group,
-    items: group.items.map((item) => ({ item, position: position++ })),
-  }))
+    },
+  })
 
   return (
     <div ref={root} className={cx("relative", className)}>
@@ -226,8 +168,7 @@ export const ReferenceField = ({
             ? {
                 role: "combobox",
                 "aria-expanded": true,
-                "aria-controls": list,
-                "aria-activedescendant": `${list}-${index}`,
+                ...choices.owns,
               }
             : {})}
           onChange={(event) => {
@@ -237,7 +178,7 @@ export const ReferenceField = ({
           }}
           onSelect={(event) => follow(event.currentTarget)}
           onKeyDown={(event) => {
-            if (picking?.typed === true && onListKey(event)) return
+            if (picking?.typed === true && choices.onKey(event)) return
             if (event.key === "Enter" && !multiline) event.preventDefault()
           }}
           className="col-start-1 row-start-1 resize-none overflow-hidden bg-transparent py-1.5 pr-8 pl-2.5 break-words whitespace-pre-wrap text-transparent caret-accent outline-none [overflow-wrap:anywhere] selection:bg-accent/25 placeholder:text-tertiary"
@@ -269,83 +210,19 @@ export const ReferenceField = ({
                   // biome-ignore lint/a11y/noAutofocus: the list was just opened to search it
                   autoFocus
                   value={picking.query}
-                  onChange={(event) => open({ ...picking, query: event.target.value })}
-                  onKeyDown={onListKey}
+                  onChange={(event) => setPicking({ ...picking, query: event.target.value })}
+                  onKeyDown={choices.onKey}
                   placeholder={t("refsSearch")}
                   aria-label={t("refsSearch")}
                   role="combobox"
                   aria-expanded
-                  aria-controls={list}
-                  aria-activedescendant={`${list}-${index}`}
+                  {...choices.owns}
                   className="w-full bg-transparent text-body text-primary outline-none placeholder:text-tertiary"
                 />
               </label>
             </div>
           )}
-          <div
-            id={list}
-            role="listbox"
-            aria-label={t("refsInsert")}
-            className="min-h-0 flex-1 overflow-y-auto p-1.5"
-          >
-            {numbered.map(({ group, items }) => {
-              const Icon = group.icon
-              return (
-                // biome-ignore lint/a11y/useSemanticElements: a group of options of the listbox, where a fieldset has no place.
-                <section key={group.id} role="group" aria-label={group.label} className="pb-1">
-                  <h4 className="flex items-center gap-1.5 px-1.5 pt-1.5 pb-1 text-caption font-semibold text-secondary">
-                    {Icon === undefined ? null : (
-                      <span
-                        className={cx(
-                          "flex size-4 shrink-0 items-center justify-center rounded [&>svg]:size-2.5",
-                          TINT[group.tint ?? "zinc"],
-                        )}
-                      >
-                        <Icon aria-hidden />
-                      </span>
-                    )}
-                    <span className="truncate">{group.label}</span>
-                    {group.badge === undefined ? null : (
-                      <span className="rounded bg-accent-soft px-1 text-caption font-medium text-accent">
-                        {group.badge}
-                      </span>
-                    )}
-                  </h4>
-                  {items.map(({ item, position: at }) => (
-                    // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard goes through the field
-                    <div
-                      key={item.path}
-                      id={`${list}-${at}`}
-                      role="option"
-                      tabIndex={-1}
-                      aria-selected={at === index}
-                      data-index={at}
-                      onMouseMove={() => setActive(at)}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => insert(item.path)}
-                      className={cx(
-                        "flex cursor-pointer items-baseline gap-2 rounded-md py-1 pr-2 pl-7",
-                        at === index && "bg-selected",
-                      )}
-                    >
-                      <span className="shrink-0 font-mono text-mono-sm text-primary">
-                        {item.label ?? item.path.split(".").at(-1) ?? item.path}
-                      </span>
-                      {item.type === undefined ? null : (
-                        <span className="truncate text-caption text-tertiary">{item.type}</span>
-                      )}
-                      <span className="ml-auto truncate font-mono text-caption text-tertiary">
-                        {item.path}
-                      </span>
-                    </div>
-                  ))}
-                </section>
-              )
-            })}
-            {found.length === 0 && (
-              <p className="px-3 py-4 text-center text-small text-secondary">{t("refsNone")}</p>
-            )}
-          </div>
+          {choices.list}
         </div>
       )}
     </div>

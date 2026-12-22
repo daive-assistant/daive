@@ -52,7 +52,14 @@ export const SourceState = Schema.TaggedUnion({
 export type SourceState = typeof SourceState.Type
 export type Source = Extract<SourceState, { _tag: "Source" }>
 
-/** A view Claude showed in a conversation: what it was given then, and the code it showed with. */
+/** What a render shows: a view, with the code it showed with, or the text a Markdown template gave. */
+export const RenderContent = Schema.TaggedUnion({
+  View: { code: Code },
+  Markdown: { text: Schema.String },
+})
+export type RenderContent = typeof RenderContent.Type
+
+/** A template Claude showed in a conversation, or a run shows: what it was given then. */
 export const Render = Schema.Struct({
   template: TemplateName,
   title: Schema.String,
@@ -60,13 +67,11 @@ export const Render = Schema.Struct({
   data: Values,
   /** The run its data comes from. */
   run: Schema.NullOr(Schema.String),
-  /** When its code was compiled. */
-  compiledAt: Schema.Number,
   /** How its code stands to the template's of now. */
   now: Schema.Literals(["same", "changed", "gone"]),
   /** What it gives back when it is a form; `null`: it only shows. */
   outputs: Schema.NullOr(Schema.Array(OutputSpec)),
-  code: Code,
+  content: RenderContent,
 })
 export type Render = typeof Render.Type
 
@@ -160,7 +165,7 @@ export class TemplatesRpcs extends RpcGroup.make(
   }),
   /** "Create with Claude": the draft `id`, its author opened, my words sent to it. */
   Rpc.make("CreateWithClaude", {
-    payload: { id: Schema.String, words: Schema.String },
+    payload: { id: Schema.String, words: Schema.String, markdown: Schema.Boolean },
     success: Schema.Struct({ id: Schema.String, session: Schema.String }),
     error: Refused,
   }),

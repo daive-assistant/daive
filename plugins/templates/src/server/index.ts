@@ -4,7 +4,7 @@ import { defineServerPlugin } from "@daive/sdk/server"
 import { Effect, Layer } from "effect"
 import { TemplatesMessages } from "../messages.ts"
 import { TemplatesPlugin } from "../shared/plugin.ts"
-import { TemplatesRpcs } from "../shared/rpcs.ts"
+import { type RenderContent, TemplatesRpcs } from "../shared/rpcs.ts"
 import { TemplateAuthor } from "./application/Author.ts"
 import { Compiler } from "./application/Compiler.ts"
 import { ConversationTools } from "./application/ConversationTools.ts"
@@ -25,12 +25,20 @@ const Handlers = TemplatesRpcs.toLayer(
     const compiler = yield* Compiler
     const forms = yield* Forms
 
-    /** The view `id`, with the code it showed with, and how the template of now stands to it. */
+    /** The render `id`, with what it showed, and how the template of now stands to it. */
     const renderOf = (id: string) =>
       Effect.gen(function* () {
         const render = yield* shown.render(id)
-        const kept = yield* compiler.kept(render.compiled.key)
-        if (kept?.compilation._tag !== "Compiled") {
+        const { compiled, markdown } = render
+        const code =
+          compiled === undefined ? null : (yield* compiler.kept(compiled.key))?.compilation
+        const content: RenderContent | null =
+          markdown !== undefined
+            ? { _tag: "Markdown", text: markdown.text }
+            : code?._tag === "Compiled"
+              ? { _tag: "View", code: code.code }
+              : null
+        if (content === null) {
           return yield* new Refused({ message: TemplatesMessages.text("refused.render") })
         }
         const now = (yield* templates.list).find((one) => one.name === render.template)
@@ -40,15 +48,14 @@ const Handlers = TemplatesRpcs.toLayer(
           inputs: render.inputs,
           data: render.data,
           run: render.run,
-          compiledAt: render.compiled.at,
           outputs: render.outputs ?? null,
           now:
             now === undefined
               ? ("gone" as const)
-              : now.digest === render.compiled.digest
+              : now.digest === (markdown ?? compiled)?.digest
                 ? ("same" as const)
                 : ("changed" as const),
-          code: kept.compilation.code,
+          content,
         }
       })
 
@@ -78,7 +85,7 @@ const Handlers = TemplatesRpcs.toLayer(
       ListFormRender: ({ run }) => renderOf(renderOfRun(run)),
       AnswerForm: ({ run, answer }) => forms.answer(run, answer),
       OpenAuthor: (input) => author.open(input),
-      CreateWithClaude: ({ id, words }) => author.create(id, words),
+      CreateWithClaude: ({ id, words, markdown }) => author.create(id, words, markdown),
     })
   }),
 )

@@ -1,6 +1,6 @@
 # @daive/plugin-templates
 
-Rich views I write in React with Claude, in Daive: a board, a report, a table. They take inputs, read what one of my scripts gives, and show in a conversation or in an HTML file.
+Rich views I write in React with Claude, in Daive: a board, a report, a table. They take inputs, read what one of my scripts gives, and show in a conversation or in an HTML file. A template can also give a text in Markdown, for the next step of a workflow or for a script.
 
 This is an early version: what it offers may change from one release to the next. macOS and Linux, Node 22.18 or later.
 
