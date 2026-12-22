@@ -551,6 +551,13 @@ export const Editor = ({
     ),
   ])
   const dropUnread = useDropUnread()
+  /** Once kept: with the writes my save let leave without asking, whoever added them. */
+  const keptTitle = (kept: WorkflowEntry) => {
+    const writes = kept.document?.writes ?? []
+    return writes.length === 0
+      ? WorkflowsMessages.text("editor.kept")
+      : WorkflowsMessages.text("editor.keptAllowing", { writes: writes.join(", ") })
+  }
   const save = async () => {
     if (unread !== null) {
       host.toast({ tone: "danger", title: unread })
@@ -570,8 +577,8 @@ export const Editor = ({
     else onLeaving(false)
     host.toast(
       Exit.isFailure(exit)
-        ? { tone: "danger", title: WorkflowsMessages.text("bench.keepFailed") }
-        : { tone: "success", title: WorkflowsMessages.text("editor.kept") },
+        ? { tone: "danger", title: causeTextOf(exit.cause) }
+        : { tone: "success", title: keptTitle(exit.value) },
     )
   }
   const throwAway = async () => {
@@ -909,6 +916,7 @@ export const Editor = ({
   ) : selected === START ? (
     <LaunchInspector
       bench={id}
+      kept={made || dirty ? null : name}
       document={present}
       catalog={catalog}
       issues={byCard.get(START) ?? []}
@@ -1158,7 +1166,7 @@ export const Editor = ({
         onKept={(kept) => {
           setKeeping(false)
           navigate(workflowRoute(kept.name), { replace: true })
-          host.toast({ tone: "success", title: WorkflowsMessages.text("editor.kept") })
+          host.toast({ tone: "success", title: keptTitle(kept) })
         }}
       />
       <RunPicker open={picking} onOpenChange={setPicking} />

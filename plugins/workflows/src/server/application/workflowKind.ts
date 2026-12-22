@@ -15,6 +15,7 @@ import { FrozenCopies } from "./FrozenCopies.ts"
 import { Traces } from "./Traces.ts"
 import { DRAFT_PREFIX, draftOfName, WorkflowDrafts } from "./WorkflowDrafts.ts"
 import { WorkflowFiles } from "./WorkflowFiles.ts"
+import { WriteApprovals } from "./WriteApprovals.ts"
 
 const missing = (name: string) =>
   new RunFailed({ message: WorkflowsMessages.text("run.missing", { name }) })
@@ -33,6 +34,7 @@ export const makeWorkflowKind = Effect.gen(function* () {
   const drafts = yield* WorkflowDrafts
   const traces = yield* Traces
   const frozen = yield* FrozenCopies
+  const approvals = yield* WriteApprovals
   const catalog = yield* Catalog
   const events = yield* Events
   const runs = yield* Runs
@@ -176,6 +178,9 @@ export const makeWorkflowKind = Effect.gen(function* () {
         target,
         readTarget: (ref) => fieldsOf(ref, snapshot),
         nextEvent,
+        // A draft is approved by nothing: every write of a try asks.
+        allowedWrites:
+          copy.name === null ? new Set() : yield* approvals.allowed(copy.name, copy.document),
         readRun: (id) => runs.get(id).pipe(Effect.orElseSucceed(() => null)),
         runCode: Option.isNone(stepCode)
           ? null

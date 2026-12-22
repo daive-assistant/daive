@@ -2,20 +2,22 @@ import { type CatalogSnapshot, type Issue, issueText, restrictedTo } from "@daiv
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import { Field, FormSection, Input, IssueList, Textarea } from "@daive/sdk/ui"
 import { BindingsEditor, WorkspacesField } from "@daive/sdk/web"
-import { ArrowUpFromLine, Crosshair, Tag, TextCursorInput, Wallet } from "lucide-react"
+import { ArrowUpFromLine, Crosshair, Send, Tag, TextCursorInput, Wallet } from "lucide-react"
 import { WorkflowsMessages } from "../../messages.ts"
 import { DEFAULT_BUDGET, type WorkflowDocument } from "../../shared/document.ts"
 import { useCardLook } from "./canvasNodes.ts"
 import { type Change, FieldsEditor } from "./FieldsEditor.tsx"
 import { InspectorPanel } from "./InspectorPanel.tsx"
 import { OutputsEditor } from "./OutputsEditor.tsx"
+import { WritesEditor } from "./WritesEditor.tsx"
 
 /**
  * The workflow's own settings, on its Launch card: what it is, what it starts from, what I give it
- * at launch, what it gives once over, its budget.
+ * at launch, what it gives once over, which of its writes ask me, its budget.
  */
 export const LaunchInspector = ({
   bench,
+  kept,
   document,
   catalog,
   issues,
@@ -24,6 +26,8 @@ export const LaunchInspector = ({
 }: {
   /** The draft it edits. */
   readonly bench: string
+  /** The workflow it shows as it is kept, unchanged; `null`: a draft, or one I am changing. */
+  readonly kept: string | null
   readonly document: WorkflowDocument
   readonly catalog: CatalogSnapshot
   /** The problems of the workflow itself (`inputs.0.default`, `outputs.report`). */
@@ -33,9 +37,9 @@ export const LaunchInspector = ({
 }) => {
   const t = useT(WorkflowsMessages)
   const lookOf = useCardLook()
-  const issuesOf = (part: "inputs" | "outputs") =>
+  const issuesOf = (part: "inputs" | "outputs" | "writes") =>
     issues.filter((issue) => issue.at?.startsWith(`${part}.`) === true)
-  const statusOf = (part: "inputs" | "outputs") => {
+  const statusOf = (part: "inputs" | "outputs" | "writes") => {
     const count = issuesOf(part).length
     return count === 0 ? undefined : { issues: count }
   }
@@ -142,10 +146,27 @@ export const LaunchInspector = ({
           />
         </FormSection>
         <FormSection
+          id="launch-writes"
+          variant="step"
+          icon={Send}
+          step={5}
+          title={t("editor.writes")}
+          description={t("editor.writesHelp")}
+          status={statusOf("writes")}
+        >
+          <WritesEditor
+            kept={kept}
+            document={document}
+            catalog={catalog}
+            issues={issuesOf("writes")}
+            onChange={onChange}
+          />
+        </FormSection>
+        <FormSection
           id="launch-budget"
           variant="step"
           icon={Wallet}
-          step={5}
+          step={6}
           title={t("editor.budget")}
           description={t("editor.budgetHelp")}
         >

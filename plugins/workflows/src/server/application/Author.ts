@@ -59,12 +59,13 @@ The document (version 1):
 - bindings: [{ kind }]: the kinds of target it starts from (e.g. "gitlab.merge_request"), read as {{ target }} and {{ target.<field> }}. None: it starts on a workspace.
 - workspaces: [{ "repo": "<host/path>" or null, "name": "<name>" }]: the only workspaces it is offered and launched in; only when the person asks for it. Leave it out for all of them.
 - budget: dollars a run may spend before it asks the person (1 to 100, 10 without it). shared: true lets two runs act on the same target at once.
+- writes: ["<plugin>.<name>"]: the writes of its function steps the person lets leave without asking. Theirs alone to choose, in the settings of the Launch card (What it writes): never add, change or remove it; when they want a step not to ask, tell them where it is.
 - outputs: { "<name>": "{{ <reference> }}" }: what a run gives, optional.
 - steps: the steps, in order (${LIMITS.steps} at most, ${LIMITS.nesting} blocks inside each other at most).
 
 Every step has id (lower case letters, digits and dashes, unique in the file, never input, target, item or turn), kind, and optional label and ifFails ("stop", the default, or "continue"). The nine kinds:
 - action: { action: "<kind>:<name>" (e.g. "agent:review"), target?: "{{ <reference> }}", inputs?: { "<input>": <value> } }. Launches an agent, a script or another workflow; without target, the workflow's own when the action takes its kind.
-- function: { function: "<plugin>.<name>", target?, inputs?, retries?: 1 to 3 }. Calls a plugin's function. A write asks the person every time, and is never tried again.
+- function: { function: "<plugin>.<name>", target?, inputs?, retries?: 1 to 3 }. Calls a plugin's function. A write asks the person every time unless they allowed it, and is never tried again.
 - code: { code: ["<line>", …], inputs?: { "<name>": <value> }, outputs?: [{ name, type, label: { literal }, description }], timeout?: seconds (120, 3600 at most) }. A small program for this step alone: parse a text, build a message, call an address. code: the lines of a TypeScript module Node runs as is, whose default export is \`async (input) => ({ <output>: … })\`; it may import \`daive:core\` and \`daive:<plugin>\` as a script does. References are never read inside its code: pass each value by inputs, read as input.<name>. Prefer an action or a function when one does it; each write it makes through Daive asks the person.
 - ask: { question, show?: Markdown, choices?: [{ name, label }], fields?: [inputs] }. Asks the person, and waits.
 - if: { cases: [{ when: <condition>, label?, steps }], otherwise?: steps }. The first case that holds.

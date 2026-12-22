@@ -60,7 +60,7 @@ export interface ActionStep extends Common {
   readonly inputs?: { readonly [name: string]: Given }
 }
 
-/** Calls a plugin's function: a read, or a write that asks me every time. */
+/** Calls a plugin's function: a read, or a write, which asks me unless the workflow allows it. */
 export interface FunctionStep extends Common {
   readonly kind: "function"
   /** `<plugin>.<name>`: `gitlab.post_review`. */
@@ -319,6 +319,11 @@ export const WorkflowDocument = Schema.Struct({
   budget: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
   /** Not exclusive on its target. */
   shared: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The writes its **Function** steps make without asking me (`gitlab.add_labels`), once I approved
+   * the workflow as it is on this machine (`WriteApprovals`). Every other write asks each time.
+   */
+  writes: Schema.optionalKey(Schema.Array(Schema.String)),
   steps: Steps,
   /** Output name → one reference. */
   outputs: Schema.optionalKey(Schema.Record(InputName, Schema.String)),

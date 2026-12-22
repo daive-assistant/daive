@@ -395,6 +395,7 @@ const run = (w: World, document: WorkflowDocument, snapshot: CatalogSnapshot = c
       // An event about the target comes at once: the wait reads it again without a nap.
       nextEvent: () => Effect.void,
       runCode: w.runCode,
+      allowedWrites: new Set(document.writes ?? []),
     }),
   )
 

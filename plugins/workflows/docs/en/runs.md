@@ -7,11 +7,25 @@ A workflow's run launches each of its steps' actions as a run of its own, a chil
 A run asks me through Daive's own questions, at the head of its page and in **Needs me**, never a card of its own:
 
 - a question of an **Ask me** step, its children's questions included;
-- every write, every time, with exactly what leaves: no automation, permission mode or approval skips it;
+- every write, every time, with exactly what leaves, unless I [allowed it](#writes) in the workflow;
 - its budget reached;
 - after a restart, what was cut;
 - the code of a step that is not as I approved it, when nobody watched the launch: its card shows the code whole;
 - a target named by text written by others, when I did not launch the run myself.
+
+## Writes that do not ask {#writes}
+
+In the panel of **Launch**, **What it writes** lists each write the **Function** steps make (a label, a description), with **Ask me** or **Allow**. What I allow is kept in the workflow's file:
+
+```json
+{ "writes": ["gitlab.add_labels", "gitlab.update_description"] }
+```
+
+- My save approves it, for the workflow as it is, on this machine. An allowed write then leaves without a card, an automation's run included, and leaves its line in the run's log (`approved beforehand`).
+- Once the file changes otherwise (a `git pull`, an edit by hand), every write asks again until I press **Approve** there, or save it.
+- A try always asks, and a dry run sends nothing. The setting of GitLab or Linear that refuses writes still does.
+- The code of a **Code** step always asks. An action (a script, another workflow) follows its own settings.
+- A save is refused while Claude is changing a workflow that allows writes: it would approve what I have not seen.
 
 ## Its budget
 

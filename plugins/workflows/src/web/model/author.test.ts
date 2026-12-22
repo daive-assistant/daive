@@ -1,7 +1,8 @@
 import { draftLabelOf } from "@daive/sdk/contracts"
 import { describe, expect, it } from "@effect/vitest"
+import { authorWriting, draftsBeingWritten } from "../../shared/author.ts"
 import type { WorkflowDocument } from "../../shared/document.ts"
-import { authorWriting, changedSteps, draftsBeingWritten } from "./author.ts"
+import { changedSteps } from "./author.ts"
 
 const BEFORE: WorkflowDocument = {
   version: 1,
