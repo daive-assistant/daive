@@ -220,6 +220,23 @@ describe("Host.LaunchButton", () => {
     expect(container.querySelector('[data-testid="opened"]')?.textContent).toBe("")
   })
 
+  it("tells the caller the run it launched, for a page that tries an action in place", async () => {
+    const told: Array<string> = []
+    const container = await mount(
+      {
+        targets: [target],
+        subject: trial.subject,
+        prefill: { inputs: { goal: "green" } },
+        after: "stay",
+        onLaunched: (run) => told.push(run),
+      },
+      [],
+    )
+    expect(told).toEqual([])
+    await click(container)
+    expect(told).toEqual(["new"])
+  })
+
   it("opens the launch dialog on the same input when something is missing", async () => {
     const launched: Array<LaunchRequest> = []
     const input: LaunchInput = { targets: [target], subject: trial.subject, after: "stay" }

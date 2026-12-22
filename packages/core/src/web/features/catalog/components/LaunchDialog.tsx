@@ -290,6 +290,7 @@ const LaunchBody = ({
   pick,
   onRefresh,
   after,
+  onLaunched,
   prefilledStart,
   reuse,
 }: {
@@ -302,8 +303,9 @@ const LaunchBody = ({
   readonly setChoices: Dispatch<SetStateAction<Choices>>
   readonly pick: WorkspacePick | null
   readonly onRefresh: () => void
-  /** `LaunchInput.after`. */
+  /** `LaunchInput.after` and `LaunchInput.onLaunched`. */
   readonly after: LaunchInput["after"]
+  readonly onLaunched: LaunchInput["onLaunched"]
   /** `LaunchPrefill.start`: how "Launch" leaves the queue, when the caller said. */
   readonly prefilledStart: RunStart | undefined
   /** `LaunchInput.reuse`: sent with what I confirm; planned in the folder of the run it adopts. */
@@ -457,6 +459,7 @@ const LaunchBody = ({
     })
     if (Exit.isSuccess(exit)) {
       const run = exit.value.run
+      onLaunched?.(run.id)
       // Asked to start now, something took its folder or target meanwhile: it waits its turn.
       if (how?._tag === "Now" && run.status === "queued") {
         toast({ tone: "warning", title: t("queue.notStartedNow") })
@@ -979,6 +982,7 @@ const LaunchDialog = ({ input }: { readonly input: LaunchInput }) => {
       }
       onRefresh={refresh}
       after={input.after}
+      onLaunched={input.onLaunched}
       prefilledStart={input.prefill?.start}
       reuse={input.reuse ?? null}
     />
