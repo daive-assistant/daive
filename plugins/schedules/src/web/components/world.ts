@@ -15,9 +15,10 @@ import {
   workspacesAtom,
 } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
+import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { ScheduleEntry } from "../../shared/rpcs.ts"
-import { PLUGIN_ID } from "../data/atoms.ts"
+import { PLUGIN_ID, schedulesAtom } from "../data/atoms.ts"
 import { type ScheduleState, type StateContext, stateContextOf, stateOf } from "../model/state.ts"
 
 /** What the page reads besides the schedules: rules, catalog, workspaces, now and the zone. */
@@ -95,4 +96,10 @@ export const useScheduleWorld = (): ScheduleWorld => {
       }
     },
   }
+}
+
+/** The schedules as last read, kept through a failure. */
+export const useSchedules = () => {
+  const result = useAtomValue(schedulesAtom)
+  return { result, all: Option.getOrNull(AsyncResult.value(result)) }
 }
