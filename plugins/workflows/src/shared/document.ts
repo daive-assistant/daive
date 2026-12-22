@@ -2,6 +2,7 @@ import {
   Binding,
   InputName,
   InputSpec,
+  OutputSpec,
   PlacementRule,
   Value,
   WorkspaceHint,
@@ -68,6 +69,22 @@ export interface FunctionStep extends Common {
   readonly inputs?: { readonly [name: string]: Given }
   /** A read only: tried again after 10 s, 1 min, 5 min. On a write, an issue. */
   readonly retries?: 1 | 2 | 3
+}
+
+/**
+ * Runs a small program written here, for this step alone: `script.ts` of a script, without being
+ * one (`@daive/plugin-scripts`, `StepCode`). It reads what the steps before gave by its `inputs`
+ * only: a reference in its code is text like any other. Each write it makes asks me.
+ */
+export interface CodeStep extends Common {
+  readonly kind: "code"
+  /** Its lines: a whole TypeScript module, whose default export takes `(input, daive)`. */
+  readonly code: ReadonlyArray<string>
+  readonly inputs?: { readonly [name: string]: Given }
+  /** What it returns, by name. */
+  readonly outputs?: ReadonlyArray<OutputSpec>
+  /** In seconds; two minutes without it, an hour at most. */
+  readonly timeout?: number
 }
 
 /** A choice of an `ask` step. */
@@ -148,6 +165,7 @@ export interface RepeatStep extends Common {
 export type Step =
   | ActionStep
   | FunctionStep
+  | CodeStep
   | AskStep
   | WaitStep
   | IfStep
@@ -157,10 +175,11 @@ export type Step =
 
 export type StepKind = Step["kind"]
 
-/** The eight kinds of step, in the order the editor offers them. */
+/** The nine kinds of step, in the order the editor offers them. */
 export const STEP_KINDS: ReadonlyArray<StepKind> = [
   "action",
   "function",
+  "code",
   "ask",
   "if",
   "parallel",
@@ -198,6 +217,20 @@ export const FunctionStep: Schema.Codec<FunctionStep> = Schema.Struct({
   target: Schema.optionalKey(Schema.String),
   inputs: Schema.optionalKey(Inputs),
   retries: Schema.optionalKey(Schema.Literals([1, 2, 3])),
+})
+
+/** The longest a step's code may run, in seconds. */
+export const CODE_SECONDS = 3_600
+
+export const CodeStep: Schema.Codec<CodeStep, unknown> = Schema.Struct({
+  ...common,
+  kind: Schema.Literal("code"),
+  code: Schema.Array(Schema.String),
+  inputs: Schema.optionalKey(Schema.Record(InputName, Given)),
+  outputs: Schema.optionalKey(Schema.Array(OutputSpec)),
+  timeout: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: CODE_SECONDS })),
+  ),
 })
 
 export const AskStep: Schema.Codec<AskStep, unknown> = Schema.Struct({
@@ -259,6 +292,7 @@ export const RepeatStep: Schema.Codec<RepeatStep, unknown> = Schema.Struct({
 export const Step: Schema.Codec<Step, unknown> = Schema.Union([
   ActionStep,
   FunctionStep,
+  CodeStep,
   AskStep,
   WaitStep,
   IfStep,

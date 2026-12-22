@@ -14,6 +14,7 @@ export const WorkflowsMessages = defineMessages("workflows", {
     // The kinds of step, as the editor offers them
     "step.action": "Action",
     "step.function": "Function",
+    "step.code": "Code",
     "step.ask": "Ask me",
     "step.if": "If",
     "step.parallel": "In parallel",
@@ -124,6 +125,7 @@ export const WorkflowsMessages = defineMessages("workflows", {
       f.plural(p.count, { one: "1 branch", other: `${p.count} branches` }),
 
     // What the editor adds
+    "add.code": "Runs a few lines I write here, for this step alone",
     "add.ask": "Asks me a question, and waits for my answer",
     "add.wait": "Waits a time, or until something holds",
     "add.if": "Runs the first case that is true",
@@ -263,6 +265,19 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "bench.function": "Function",
     "bench.pickAction": "Pick an action",
     "bench.pickFunction": "Pick a function",
+    "bench.code": "Its code",
+    "bench.codeHelp":
+      "A TypeScript module, run as a script is: its default export takes what the step gets, and returns what it gives. Each write it makes through Daive asks me.",
+    "bench.codeGets": "Its code reads each one by its name, input.<name>.",
+    "bench.codeGives": "What it gives",
+    "bench.codeGivesHelp": "What its code returns, by name. The steps after it may read them.",
+    "bench.codeName": "Name",
+    "bench.codeValue": (p: { name: string }) => `The value of ${p.name}`,
+    "bench.codeAdd": "Add a value",
+    "bench.codeRemove": (p: { name: string }) => `Remove ${p.name}`,
+    "bench.codeNameWrong": "Lower case, digits and _, and not one that is there already.",
+    "bench.codeTimeout": "Stopped after, in seconds",
+    "bench.codeTimeoutHelp": "120 without one, 3600 at most.",
     "bench.question": "Question",
     "bench.show": "What it shows",
     "bench.waitFor": "Wait for",
@@ -391,6 +406,9 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "ask.maySent": (p: { step: string }) => `“${p.step}” may have been sent before Daive stopped.`,
     "ask.wasSent": "It was sent, go on",
     "ask.sendAgain": "Send it again",
+    "ask.codeCut": (p: { step: string }) =>
+      `Daive stopped while the code of “${p.step}” was running. Run it again?`,
+    "ask.runAgain": "Run it again",
     "ask.namedByOthers": (p: { target: string }) =>
       `Act on ${p.target}? It was named by text written by others.`,
     "ask.actOnIt": "Act on it",
@@ -422,6 +440,8 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "end.budget": "Stopped at its budget.",
     "end.outputWrong": (p: { name: string; reason: string }) =>
       `The output ${p.name} is not of the type the workflow gives. ${p.reason}`,
+    "dryRun.before": "Only writes through Daive are held. The code of a step runs for real.",
+    "dryRun.after": "What the code of a step did by itself was not held.",
     "run.missing": (p: { name: string }) => `The workflow ${p.name} is not in this project.`,
     "run.invalid": (p: { name: string }) =>
       `The workflow ${p.name} has problems: fix its file first.`,
@@ -478,9 +498,12 @@ export const WorkflowsMessages = defineMessages("workflows", {
       `${p.action} does not take a target of the kind ${p.kind}.`,
     "issue.conditionEmpty": "It needs a condition.",
     "issue.questionEmpty": "It needs a question to ask me.",
+    "issue.codeEmpty": "It needs its code.",
+    "issue.codeNoScripts":
+      "A step runs code with the plugin Scripts, which this project does not list.",
     "issue.fieldTaken": (p: { name: string }) => `Two fields are called ${p.name}.`,
     "issue.fieldReserved": (p: { name: string }) =>
-      `Every question gives ${p.name} already: call the field something else.`,
+      `The step gives ${p.name} already: call the field something else.`,
     "issue.outputEmpty": (p: { name: string }) => `${p.name} reads nothing yet.`,
     "issue.defaultWrong": (p: { name: string }) =>
       `The default of ${p.name} is not a value of its type.`,

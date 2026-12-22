@@ -547,7 +547,7 @@ export const Editor = ({
   const unread = useUnreadProblem([
     fieldsPlace(id, null),
     ...[...steps.values()].flatMap(({ step }) =>
-      step.kind === "ask" ? [fieldsPlace(id, step.id)] : [],
+      step.kind === "ask" || step.kind === "code" ? [fieldsPlace(id, step.id)] : [],
     ),
   ])
   const dropUnread = useDropUnread()

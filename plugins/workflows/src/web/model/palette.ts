@@ -14,7 +14,7 @@ const ACTION = "action:"
 const FUNCTION = "function:"
 const KIND = "kind:"
 
-const LOGIC = ["if", "parallel", "each", "repeat"] as const
+const LOGIC = ["code", "if", "parallel", "each", "repeat"] as const
 const WAITS = ["ask", "wait"] as const
 
 export const paletteOf = (

@@ -2,6 +2,7 @@ import type { LucideIcon, Tint } from "@daive/sdk/ui"
 import {
   Bot,
   Braces,
+  Code,
   GitBranch,
   Hourglass,
   ListChecks,
@@ -19,6 +20,7 @@ export const CARD_LOOKS: Readonly<
   start: { icon: Play, tint: "emerald" },
   action: { icon: Bot, tint: "violet" },
   function: { icon: Braces, tint: "rose" },
+  code: { icon: Code, tint: "violet" },
   ask: { icon: MessageCircleQuestionMark, tint: "amber" },
   wait: { icon: Hourglass, tint: "sky" },
   if: { icon: GitBranch, tint: "indigo" },

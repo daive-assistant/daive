@@ -21,7 +21,7 @@ import { Effect, Exit, Fiber, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import type { Step, WorkflowDocument } from "../../shared/document.ts"
 import { input, MR, output, catalog as sharedCatalog } from "../../shared/testFixtures.ts"
-import { BUDGET_KEY, runEngine, type WorkflowTarget } from "./engine.ts"
+import { BUDGET_KEY, type CodeOfStep, runEngine, type WorkflowTarget } from "./engine.ts"
 
 /** A run as the fake core holds it. */
 const runOf = (id: string, subject: Subject, patch: Partial<Run> = {}): Run => ({
@@ -152,6 +152,8 @@ interface WorldOptions {
   readonly beforeValues?: (key: string) => RunStepValues | null
   /** Other runs, as `readRun` reads them: those of an earlier try, an adopted one. */
   readonly runs?: ReadonlyArray<Run>
+  /** What a step's code gives; it echoes its inputs without one. `null`: no Scripts. */
+  readonly code?: ((code: CodeOfStep) => Readonly<Record<string, Value>>) | null
   /** The prefix of its children's ids: `child` by default. */
   readonly ids?: string
 }
@@ -332,11 +334,27 @@ const world = (options: WorldOptions = {}) => {
   const readRun = (id: string) =>
     Effect.sync(
       () =>
-        childById(id)?.timeline.at(-1) ?? (options.runs ?? []).find((one) => one.id === id) ?? null,
+        (id === run.id ? run : undefined) ??
+        childById(id)?.timeline.at(-1) ??
+        (options.runs ?? []).find((one) => one.id === id) ??
+        null,
     )
+  const codes: Array<CodeOfStep> = []
+  const { code = (one: CodeOfStep) => ({ out: JSON.stringify(one.inputs) }) } = options
+  const runCode =
+    code === null
+      ? null
+      : (one: CodeOfStep) =>
+          Effect.gen(function* () {
+            codes.push(one)
+            yield* one.starting
+            return code(one)
+          })
   return {
     scope,
     readRun,
+    runCode,
+    codes,
     lines,
     children,
     asked,
@@ -376,6 +394,7 @@ const run = (w: World, document: WorkflowDocument, snapshot: CatalogSnapshot = c
       readTarget: w.readTarget,
       // An event about the target comes at once: the wait reads it again without a nap.
       nextEvent: () => Effect.void,
+      runCode: w.runCode,
     }),
   )
 
@@ -737,6 +756,43 @@ describe("the engine", () => {
       const resent = world({ lines: w.lines, answer: () => ({ choice: "again", values: {} }) })
       expect(Exit.isSuccess(yield* run(resent, doc([write])))).toBe(true)
       expect(resent.calls).toHaveLength(1)
+    }),
+  )
+
+  it.effect("runs a step's code on what it is given, and asks before running it after a cut", () =>
+    Effect.gen(function* () {
+      const parse: Step = {
+        id: "parse",
+        kind: "code",
+        // A reference in the code is text of the code: only `inputs` reads.
+        code: ["export default () => ({ out: '{{ input.list }}' })"],
+        inputs: { items: "{{ input.list }}", said: "On {{ target.label }}" },
+        outputs: [output("out", "string")],
+      }
+      const document = doc([parse], { outputs: { said: "{{ parse.out }}" } })
+      const w = world({ inputs: INPUTS })
+      expect(Exit.isSuccess(yield* run(w, document))).toBe(true)
+      expect(w.codes[0]?.step).toEqual(parse)
+      expect(w.codes[0]?.inputs.items).toEqual(INPUTS.list)
+      expect(w.outputs.said).toBe(JSON.stringify(w.codes[0]?.inputs))
+
+      // Its head, its inputs, then its start: cut there, what it did is not known.
+      const cut = world({ inputs: INPUTS, cutAt: 3 })
+      expect(Exit.isFailure(yield* run(cut, document))).toBe(true)
+      const skip = () => ({ choice: "skip", values: {} })
+      const skipped = world({ inputs: INPUTS, lines: cut.lines, answer: skip })
+      yield* run(skipped, doc([parse]))
+      expect(skipped.asked).toEqual(["parse:cut"])
+      expect(skipped.codes).toHaveLength(0)
+      expect(skipped.heads().get("parse")?.state).toBe("skipped")
+      const again = () => ({ choice: "again", values: {} })
+      const rerun = world({ inputs: INPUTS, lines: cut.lines, answer: again })
+      expect(Exit.isSuccess(yield* run(rerun, document))).toBe(true)
+      expect(rerun.codes).toHaveLength(1)
+
+      // A project without Scripts has nothing to run it with.
+      const none = world({ inputs: INPUTS, code: null })
+      expect(Exit.isFailure(yield* run(none, document))).toBe(true)
     }),
   )
 

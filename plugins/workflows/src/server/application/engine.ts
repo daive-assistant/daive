@@ -16,6 +16,7 @@ import {
   type LabelledRef,
   launchableIn,
   literal,
+  lowestTrust,
   parseFilter,
   parseSubjectKey,
   type Run,
@@ -37,6 +38,7 @@ import {
   type AskStep,
   allSteps,
   type BlockStep,
+  type CodeStep,
   DEFAULT_AT_ONCE,
   DEFAULT_BUDGET,
   type EachStep,
@@ -89,6 +91,12 @@ export const STEPS_WAIT = "steps"
  * text written by others: a replay reads it back instead of asking again.
  */
 const ACTS = "act"
+
+/**
+ * What a code's head keeps in `took` once its process started: cut there, what it did is not
+ * known, and a replay asks me instead of running it again in silence.
+ */
+const RAN = "ran"
 
 /** How often a wait on a state reads its target again, when no event about it woke it before. */
 export const WAIT_EVERY_MS = 2 * 60_000
@@ -156,6 +164,19 @@ export interface EngineInput {
   readonly nextEvent: (ref: TargetRef, since: number) => Effect.Effect<void>
   /** Another run as it is now (a kept step's, an adopted one); `null` when it cannot be read. */
   readonly readRun: (id: string) => Effect.Effect<Run | null>
+  /** Runs the code of a step (`StepCode` of Scripts); `null` in a project without Scripts. */
+  readonly runCode: ((code: CodeOfStep) => Effect.Effect<CodeOutputs, RunFailed>) | null
+}
+
+type CodeOutputs = Readonly<Record<string, Value>>
+
+/** The code of a step as it begins: the step, its key in the run, and what it is given. */
+export interface CodeOfStep {
+  readonly step: CodeStep
+  readonly key: string
+  readonly inputs: Readonly<Record<string, Value>>
+  /** Run just before its process starts. */
+  readonly starting: Effect.Effect<void>
 }
 
 /** How a leaf ended: done with its outputs, kept from another run, or skipped. */
@@ -203,7 +224,7 @@ const formOf = (title: Text, choices: ReadonlyArray<{ name: string; label: Text 
  */
 export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
   Effect.gen(function* () {
-    const { scope, document, catalog, target, readTarget, nextEvent, readRun } = input
+    const { scope, document, catalog, target, readTarget, nextEvent, readRun, runCode } = input
     const heads = new Map(yield* scope.steps.all)
     const outputs = new Map<string, Readonly<Record<string, TrustedValue>>>()
     /** Writes a dry run held back: what reads them stops the try. */
@@ -373,8 +394,8 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
             )
       })
 
-    /** Every input of an action or a function, resolved; an empty one fills nothing. */
-    const inputsOf = (frame: Frame, step: ActionStep | FunctionStep) =>
+    /** Every input of an action, a function or a code, resolved; an empty one fills nothing. */
+    const inputsOf = (frame: Frame, step: ActionStep | FunctionStep | CodeStep) =>
       Effect.gen(function* () {
         const given: Record<string, Trusted> = {}
         for (const [name, one] of Object.entries(step.inputs ?? {})) {
@@ -553,6 +574,8 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
           catalog.functions.find((one) => one.id === step.function)?.effect === "write"
         // A dry run's writes were held: none of them left, so none is kept.
         if (write && !writes) return null
+        // Nor is a code's result: what it wrote was held too.
+        if (step.kind === "code" && !writes) return null
         const values = yield* Effect.option(scope.steps.valuesOf(reuse.run, key))
         // Values that cannot be read run the step again, except a write: never sent twice.
         if (Option.isNone(values) && !write) return null
@@ -900,6 +923,59 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         return { _tag: "done", outputs: called.outputs }
       })
 
+    // ——— Code ———
+
+    const codeBody = (
+      step: CodeStep,
+      frame: Frame,
+      key: string,
+      mine: RunStepHead | undefined,
+    ): Effect.Effect<Outcome, StepFailure> =>
+      Effect.gen(function* () {
+        const failed = (message: Text) => new StepFailure({ message, state: "failed" })
+        if (runCode === null) return yield* failed(text("issue.codeNoScripts"))
+        const inputs = yield* inputsOf(frame, step)
+        const print = printOf(step, catalog, valuesOf(inputs, target === null ? [] : [target.ref]))
+        if (mine === undefined) {
+          const kept = yield* keepOrRun(key, step, frame, print, inputs)
+          if (kept !== null) return kept
+        }
+        const head = yield* begin(key, step, frame, mine, inputs, print)
+        const given = yield* runCode({
+          step,
+          key,
+          inputs: Object.fromEntries(
+            Object.entries(inputs).map(([name, one]) => [name, one.value]),
+          ),
+          starting: put({ ...(heads.get(key) ?? head), took: RAN }),
+        }).pipe(Effect.mapError((error) => failed(error.message)))
+        // What it gives is no safer than what it was given, or than what the run read by now.
+        const now = yield* readRun(scope.run.id)
+        const trust = lowestTrust([
+          ...Object.values(inputs).map((one) => one.trust),
+          now === null || now.readOutside ? "outside" : "own",
+        ])
+        return {
+          _tag: "done",
+          outputs: Object.fromEntries(
+            Object.entries(given).map(([name, value]) => [name, { value, trust }]),
+          ),
+        }
+      })
+
+    /** A code cut while it ran: whether I say to run it again, or to go on without it. */
+    const codeAgain = (step: Step, key: string) =>
+      Effect.map(
+        ask(
+          `${key}:cut`,
+          formOf(text("ask.codeCut", { step: step.label ?? step.id }), [
+            choice("again", text("ask.runAgain")),
+            choice("skip", text("ask.skipIt")),
+          ]),
+        ),
+        (answer) => answer?.choice === "again",
+      )
+
     // ——— Questions of the workflow ———
 
     const askBody = (
@@ -1092,6 +1168,8 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
           return actionBody(step, frame, key, mine)
         case "function":
           return functionBody(step, frame, key, mine)
+        case "code":
+          return codeBody(step, frame, key, mine)
         case "ask":
           return askBody(step, frame, key, mine)
         case "wait":
@@ -1116,6 +1194,11 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         if (mine?.state === "sending" && !(yield* sentOrAgain(step, key))) {
           outputs.set(key, {})
           yield* end(key, { state: "done", detail: text("step.sentKept") })
+          return
+        }
+        if (step.kind === "code" && mine?.took === RAN && !(yield* codeAgain(step, key))) {
+          outputs.set(key, {})
+          yield* end(key, { state: "skipped" })
           return
         }
         const exit = yield* Effect.exit(leaf(step, frame, key, mine))

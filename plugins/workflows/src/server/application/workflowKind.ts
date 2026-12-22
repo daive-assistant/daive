@@ -1,3 +1,4 @@
+import { StepCode } from "@daive/plugin-scripts/server"
 import type { CatalogSnapshot, RunStepValues, TargetRef, Trust } from "@daive/sdk/contracts"
 import { BUILTIN_FIELDS } from "@daive/sdk/contracts"
 import { type ActionKind, Catalog, Events, RunFailed, type RunScope, Runs } from "@daive/sdk/server"
@@ -35,6 +36,8 @@ export const makeWorkflowKind = Effect.gen(function* () {
   const catalog = yield* Catalog
   const events = yield* Events
   const runs = yield* Runs
+  // Scripts, when the project lists it: what runs a step's code.
+  const stepCode = yield* Effect.serviceOption(StepCode)
 
   /**
    * The drafts as actions, checked as the workflows are, with the workflows of the project beside
@@ -174,6 +177,21 @@ export const makeWorkflowKind = Effect.gen(function* () {
         readTarget: (ref) => fieldsOf(ref, snapshot),
         nextEvent,
         readRun: (id) => runs.get(id).pipe(Effect.orElseSucceed(() => null)),
+        runCode: Option.isNone(stepCode)
+          ? null
+          : ({ step, key, inputs, starting }) =>
+              stepCode.value.run(scope, {
+                // A draft's code is approved by nothing: what I try is not yet what I keep.
+                approvedAs: copy.name === null ? null : `${copy.name}/${step.id}`,
+                step: key,
+                title: step.label ?? step.id,
+                code: step.code.join("\n"),
+                inputs,
+                outputs: step.outputs ?? [],
+                target: target?.ref ?? null,
+                ...(step.timeout === undefined ? {} : { timeout: step.timeout }),
+                starting,
+              }),
       })
       const bench = copy.bench
       yield* bench === null
@@ -185,8 +203,13 @@ export const makeWorkflowKind = Effect.gen(function* () {
     kind: WORKFLOW_KIND,
     label: WorkflowsMessages.text("kind"),
     plural: WorkflowsMessages.text("kindPlural"),
-    // Its writes go through the core's doors, and its children are dry runs of their own.
+    // Its writes go through the core's doors, and its children are dry runs of their own. The code
+    // of a step runs for real, as a script's does.
     dryRuns: true,
+    dryRunNotice: {
+      before: WorkflowsMessages.text("dryRun.before"),
+      after: WorkflowsMessages.text("dryRun.after"),
+    },
     definitions: files.defs.pipe(Stream.map((all) => all.flatMap((one) => one.def ?? []))),
     // The drafts of the bench: I alone launch them, by its buttons; never a step of another run.
     unlisted: draftDefs.pipe(Stream.map((all) => all.flatMap((one) => one.def ?? []))),
