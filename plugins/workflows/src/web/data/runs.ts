@@ -10,6 +10,7 @@ import { DaiveClient, reconnecting, runAtom, watchStream } from "@daive/sdk/web"
 import { Option, Stream } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
 import { withAsks } from "../model/asks.ts"
+import { copyIsKept } from "../model/copy.ts"
 import { WorkflowsClient } from "./atoms.ts"
 
 /** The heads of a run, by key. */
@@ -70,11 +71,19 @@ const stepByKey = Atom.family((both: string) => {
 /** The head and the values of the step `key` of `run` (`ReadRunStep`), read when it is asked. */
 export const stepAtom = (run: string, key: string) => stepByKey(`${run}${SEP}${key}`)
 
-const workflowByRun = Atom.family((run: string) =>
-  WorkflowsClient.query("ReadRunWorkflow", { run }),
-)
+const workflowByRun = Atom.family((run: string) => {
+  const copy = WorkflowsClient.query("ReadRunWorkflow", { run })
+  return Atom.make((get) => {
+    const read = get(runAtom(run))
+    const status = AsyncResult.isSuccess(read) ? read.value.status : null
+    return copyIsKept(status, get(stepsByRun(run))) ? get(copy) : AsyncResult.initial(true)
+  })
+})
 
-/** The frozen copy of the workflow `run` runs (`ReadRunWorkflow`). */
+/**
+ * The frozen copy of the workflow `run` runs (`ReadRunWorkflow`), asked once the run has written
+ * it (`copyIsKept`): its page opens as I launch it, and the read is never made twice.
+ */
 export const runWorkflowAtom = (run: string) => workflowByRun(run)
 
 /** What every kind of target makes of `text`: a reference (`team/api!42`), an address. */
