@@ -79,7 +79,7 @@ const ScriptRow = ({
           </span>
           <span className="line-clamp-1 text-small text-secondary">{script.description}</span>
           <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption text-tertiary">
-            <span>{t("promote.inputs", { count: script.inputs.length })}</span>
+            <span>{t("list.parameters", { count: parametersOf(script).length })}</span>
             <span className="inline-flex items-center gap-1">
               <Effects aria-hidden className="size-3" />
               {t(`effects.${script.effects}`)}

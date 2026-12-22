@@ -159,7 +159,7 @@ export const DefinitionForm = ({
         <Heading help={t("form.parametersHelp")}>{t("form.parameters")}</Heading>
         {parameters.length === 0 ? (
           <p className="rounded-lg border border-dashed border-subtle px-3 py-2.5 text-small text-tertiary">
-            {t("form.parametersEmpty")}
+            {t(script === null ? "form.parametersUnknown" : "form.parametersEmpty")}
           </p>
         ) : (
           <ul className="flex flex-col divide-y divide-subtle overflow-hidden rounded-lg border border-subtle">

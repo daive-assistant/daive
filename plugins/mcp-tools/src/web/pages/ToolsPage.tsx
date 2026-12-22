@@ -7,6 +7,7 @@ import {
   Card,
   EmptyState,
   GroupLabel,
+  IconButton,
   KindIcon,
   List,
   ListSkeleton,
@@ -41,6 +42,7 @@ import {
 } from "lucide-react"
 import { useState } from "react"
 import { ToolsMessages } from "../../messages.ts"
+import { parametersOf } from "../../shared/modelView.ts"
 import type { ToolEntry, ToolsState } from "../../shared/rpcs.ts"
 import { ExamplesDialog } from "../components/ExamplesDialog.tsx"
 import { PromoteDialog } from "../components/PromoteDialog.tsx"
@@ -164,7 +166,7 @@ const Suggestions = ({
                   <TextView text={script.label} />
                 </span>
                 <span className="truncate text-caption text-tertiary">
-                  {t("promote.inputs", { count: script.inputs.length })}
+                  {t("list.parameters", { count: parametersOf(script).length })}
                 </span>
               </span>
               <Button
@@ -223,10 +225,18 @@ export const ToolsPage = () => {
       {t("page.fromExample")}
     </Button>
   )
+  // Its words leave the header first when the page is narrow: its description keeps its place.
   const writeButton = (
-    <Button variant="ghost" icon={PenLine} href={writeScriptHref()}>
-      {t("page.write")}
-    </Button>
+    <>
+      <span className="hidden @[1000px]:contents">
+        <Button variant="ghost" icon={PenLine} href={writeScriptHref()}>
+          {t("page.write")}
+        </Button>
+      </span>
+      <span className="contents @[1000px]:hidden">
+        <IconButton icon={PenLine} label={t("page.write")} href={writeScriptHref()} />
+      </span>
+    </>
   )
   const suggestions =
     ready === null ? null : (

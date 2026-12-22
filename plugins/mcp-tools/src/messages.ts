@@ -74,8 +74,6 @@ export const ToolsMessages = defineMessages("mcp-tools", {
     "promote.submit": "Promote",
     "promote.cancel": "Cancel",
     "promote.done": (p: { name: string }) => `Claude can now call ${p.name}`,
-    "promote.inputs": (p: { count: number }, f) =>
-      p.count === 0 ? "No input" : counted(f, p.count, "input", "inputs"),
     "promote.noOutput": "Gives back no value",
 
     "effects.read": "Reads only",
@@ -87,7 +85,7 @@ export const ToolsMessages = defineMessages("mcp-tools", {
     "form.parametersHelp":
       "They are the script's inputs, and their type comes from the script. I say here what Claude reads to fill them.",
     "form.parametersEmpty": "The script has no input: Claude calls it without giving it anything.",
-    "form.parameterFallback": (p: { text: string }) => `Otherwise, Claude reads: ${p.text}`,
+    "form.parametersUnknown": "Its script is not there: I do not know what it takes.",
     "form.optional": "optional",
     "form.default": "default",
     "form.targetNote": "What the script works on",
@@ -126,7 +124,6 @@ export const ToolsMessages = defineMessages("mcp-tools", {
     "preview.help": "Exactly what Claude Code receives of this MCP Tool.",
     "preview.readable": "Readable",
     "preview.json": "JSON",
-    "preview.name": "Name",
     "preview.description": "Description",
     "preview.descriptionEmpty": "No description yet: Claude will not know when to call it.",
     "preview.parameters": "Parameters",
@@ -183,23 +180,12 @@ export const ToolsMessages = defineMessages("mcp-tools", {
     "tool.recent": "Recent calls",
     "tool.recentNone": "Claude has not called it yet.",
     "tool.openRun": "Open the run",
-    "tool.openSession": "Open the session",
     "tool.script": "Its script",
     "tool.outputs": "Gives back",
     "tool.noOutputs": "No value",
     "tool.writes": "Writes without a card",
     "tool.scriptGone": (p: { script: string }) =>
       `The script ${p.script} does not exist, or no longer.`,
-    "tool.file": "Its file",
-
-    "call.queued": "Up next",
-    "call.preparing": "Preparing",
-    "call.running": "Running",
-    "call.waiting": "Waiting",
-    "call.succeeded": "Answered",
-    "call.failed": "Failed",
-    "call.cancelled": "Stopped",
-    "call.interrupted": "Interrupted",
 
     "try.title": "Try it",
     "try.help":
@@ -211,7 +197,6 @@ export const ToolsMessages = defineMessages("mcp-tools", {
     "try.looking": "Looking for it",
     "try.unset": "Not given",
     "try.jsonInvalid": "This is not JSON.",
-    "try.dirty": "I save the definition first: this runs the saved one's script.",
     "try.running": "Running",
     "try.answer": "What it gave back",
     "try.noOutput": "It succeeded and gave back no value.",
