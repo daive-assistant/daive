@@ -133,12 +133,16 @@ export const makeScriptKind = Effect.gen(function* () {
           ScriptMessages.text("guard.tooDeep", { depth: SCRIPT_LIMITS.maxDepth }),
         )
       }
+      const byTool = [scope.run, ...chain.runs].some(
+        ({ launchedBy }) => launchedBy._tag === "Session" && launchedBy.tool !== undefined,
+      )
       while (true) {
         const now = yield* read(name)
         const writes = writesOf(now.script.file)
         const admission = admissionOf({
           behind: scope.behind,
           gesture: scope.run.grant.gesture,
+          byTool,
           approved: yield* approvals.isApproved(name, now.fingerprints),
           writes: writes.length > 0,
         })

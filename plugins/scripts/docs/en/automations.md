@@ -7,6 +7,7 @@ A script is launched by me, by an automation (a rule of the **Automations** page
 | Me, from the launch dialog, or a firing I released | It starts. The writes it declares do not ask. | When it declares writes, a card shows them and the files that changed: my yes approves the folder and starts it. When it declares none, it starts, and my launch approves the folder. |
 | Claude, from a card in a session, that I launched (`core_launch`) | It starts. The writes it declares do not ask. | It starts and approves nothing: every write asks. My yes on the card is a yes to this launch, not to the folder: Claude may have just rewritten it. |
 | A step of a run of mine (`scripts.run`, `actions.launch`) | It starts. The writes it declares do not ask. | It starts and approves nothing: every write asks. |
+| Claude, by calling a tool that runs it (an MCP Tool, a template it shows), or a step of that run | It starts. The writes it declares do not ask. | The run waits on a card until I say yes: Claude may have just written it. |
 | An automation or a plugin alone, or a step of its run | It starts. The writes it declares do not ask. | The run waits on a card until I say yes. The card names who started it. |
 
 A script Claude launches never starts alone: a card in the conversation shows what will run, and I may correct it before I launch. Claude cannot launch a test of a script, an action kept out of the lists, or one of my agents (an agent works in the conversation, as a subagent). It can stop only the runs it launched, never one I launched myself.
