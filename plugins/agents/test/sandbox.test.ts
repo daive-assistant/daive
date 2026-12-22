@@ -34,7 +34,7 @@ import {
 } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, FileSystem, Stream } from "effect"
+import { Effect, FileSystem, Schedule, Stream } from "effect"
 import sandbox, {
   BILLING,
   CONFLICTS_CUE,
@@ -302,7 +302,15 @@ describe("the agents plugin in the sandbox", () => {
               ["review", "review", MERGE_REQUEST.id],
             ],
           )
-          const review = offered.find((one) => one.key === "review")
+          // Its branch is known once GitLab's plugin published the merge request.
+          const review = yield* core.ListSessionSubagents({ id: started.sessions[0] ?? "" }).pipe(
+            Effect.map((all) => all.find((one) => one.key === "review")),
+            Effect.repeat({
+              until: (one) => one !== undefined && one.where.wants !== null,
+              schedule: Schedule.spaced("50 millis"),
+            }),
+            Effect.timeout("30 seconds"),
+          )
           // As a run, the review gets the merge request's branch in a worktree of its own.
           assert.deepStrictEqual(
             [review?.where.wants, review?.where.apart, review?.shadowed],
