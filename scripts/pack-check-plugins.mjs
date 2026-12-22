@@ -209,8 +209,8 @@ const program = Effect.gen(function* () {
 
 Effect.runPromise(program).then(
   (answer) => {
-    console.log(JSON.stringify(answer))
-    process.exit(0)
+    // Once it is written whole: on a pipe, an exit cuts what is over its 64 KB.
+    process.stdout.write(`${JSON.stringify(answer)}\n`, () => process.exit(0))
   },
   (error) => {
     console.error(String(error))
