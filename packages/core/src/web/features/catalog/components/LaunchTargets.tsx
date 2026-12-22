@@ -46,7 +46,7 @@ import {
   valuesOf,
 } from "../model/launchModel.ts"
 import { fieldsOf } from "./launchFields.ts"
-import { SubjectTile } from "./SubjectLook.tsx"
+import { SubjectTile } from "./SubjectTile.tsx"
 
 const isValue = Schema.is(Value)
 

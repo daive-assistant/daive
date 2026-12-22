@@ -1,4 +1,5 @@
 import { cx } from "../internal/cx.ts"
+import type { Tint } from "../types.ts"
 
 /**
  * The colors an action's next-step button may take (`ButtonLook.color`), by name: the theme's
@@ -48,6 +49,22 @@ export const BUTTON_COLOR_FACE: Readonly<Record<ButtonColorName, string>> = {
   pink: "bg-button-pink text-button-pink-fg",
   fuchsia: "bg-button-fuchsia text-button-fuchsia-fg",
   graphite: "bg-button-graphite text-button-graphite-fg",
+}
+
+/** The tint of a color: the action that took it, as a tile or an icon, wherever it is listed. */
+export const BUTTON_COLOR_TINT: Readonly<Record<ButtonColorName, Tint>> = {
+  violet: "violet",
+  indigo: "indigo",
+  blue: "blue",
+  sky: "sky",
+  teal: "teal",
+  emerald: "emerald",
+  amber: "amber",
+  orange: "orange",
+  red: "red",
+  pink: "pink",
+  fuchsia: "fuchsia",
+  graphite: "zinc",
 }
 
 /** Its hover and its press, while the button is usable (`Button`'s `primary` look). */

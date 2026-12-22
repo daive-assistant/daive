@@ -16,6 +16,7 @@ import {
   type MentionProvider,
   navigate,
   sessionAtom,
+  subjectLookOf,
   workspacesAtom,
 } from "@daive/sdk/web"
 import { AsyncResult, Atom } from "effect/reactivity"
@@ -149,14 +150,13 @@ export const runMentionOf = ({
             : on === null
               ? null
               : text(CatalogWebMessages.text("draft.on", { target: on.label }))
-        const icon = looked.get(subject.kind)?.value.icon
         return {
           key: subjectKey(subject),
           title: launchable.label,
           meta: [text(kindLabelOf(catalog.value, subject)), subject.name, where]
             .filter((one) => one !== null)
             .join(" · "),
-          ...(icon === undefined ? {} : { icon }),
+          icon: subjectLookOf(looked, launchable).icon,
           insert: "",
           run: () => onPick({ subject, targets: on === null ? [] : [on] }),
         }

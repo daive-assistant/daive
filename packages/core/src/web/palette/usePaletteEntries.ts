@@ -9,6 +9,7 @@ import {
   routeOf,
   useCoreRoutes,
   usePath,
+  useSubjectLook,
   workspacesAtom,
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
@@ -39,7 +40,6 @@ import {
   launch,
   newSession as openNewSession,
   paletteLaunchables,
-  useKindLook,
 } from "../features/catalog/index.ts"
 import {
   markNotificationsReadAtom,
@@ -96,7 +96,7 @@ export const usePaletteEntries = (close: () => void): PaletteEntries => {
   const unread = useAtomValue(unreadCountAtom)
   const markRead = useAtomSet(markNotificationsReadAtom)
   const catalog = useAtomValue(catalogAtom)
-  const lookOf = useKindLook()
+  const lookOf = useSubjectLook()
   const plugins = useAtomValue(pluginsAtom)
   const info = useAtomValue(appInfoAtom)
   const reloadPlugin = useAtomSet(reloadPluginAtom)
@@ -206,7 +206,7 @@ export const usePaletteEntries = (close: () => void): PaletteEntries => {
         {
           id: `launch:${launchable.subject.kind}:${launchable.subject.name}`,
           label: t("cmdLaunch", { action: label }),
-          icon: lookOf(launchable.subject.kind).icon,
+          icon: lookOf(launchable.subject).icon,
           detail: description === "" ? undefined : description,
           kind: t("kindAction"),
           run: then(() => launch({ targets: [], subject: launchable.subject })),

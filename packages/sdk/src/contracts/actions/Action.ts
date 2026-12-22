@@ -151,10 +151,11 @@ export type ButtonDisplay = typeof ButtonDisplay.Type
 /**
  * How the next-step button shows an action when it recommends it on a target: a shorter label
  * ("Rebase" rather than its name "Rebase a branch"), an icon (a branch rather than ▶), a color
- * (sky rather than violet), and whether it shows both or one alone. Menus, the palette and the
- * launch dialog keep its name. `icon` is a lucide icon's name (`git-branch`): one the web does not
- * draw shows ▶. `color` is the name of a button color of the theme (`sky`): one the web does not
- * know shows violet.
+ * (sky rather than violet), and whether it shows both or one alone. Menus, the palette, the lists
+ * and the launch dialog keep its name, and show its icon and color in place of its kind's. `icon`
+ * is a lucide icon's name (`git-branch`): one the web does not draw shows ▶ on the button, its
+ * kind's icon elsewhere. `color` is the name of a button color of the theme (`sky`): one the web
+ * does not know shows violet on the button, its kind's color elsewhere.
  */
 export const ButtonLook = Schema.Struct({
   label: Schema.optionalKey(Text),

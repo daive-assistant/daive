@@ -10,10 +10,16 @@ import {
   Section,
   SkeletonRow,
 } from "@daive/sdk/ui"
-import { hrefOf, loadableOf, runMarkOf, StateMark, VerdictBadge } from "@daive/sdk/web"
+import {
+  hrefOf,
+  loadableOf,
+  runMarkOf,
+  StateMark,
+  useSubjectLook,
+  VerdictBadge,
+} from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { History, MessagesSquare } from "lucide-react"
-import { useSubjectLook } from "../../catalog/index.ts"
 import { ranHereAtom, ranHereKey } from "../data/runs.ts"
 import { RunsWebMessages } from "../messages.ts"
 import { isPlainSession, ranHereRows, runRoute } from "../model/runsModel.ts"

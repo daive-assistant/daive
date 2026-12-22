@@ -1,6 +1,12 @@
-import type { Text } from "@daive/sdk/contracts"
+import { launchableIn, type Subject, type Text } from "@daive/sdk/contracts"
 import { rankOptions } from "@daive/sdk/ui"
-import type { MentionItem } from "@daive/sdk/web"
+import {
+  type ActionLook,
+  type Contributed,
+  catalogValueAtom,
+  type MentionItem,
+  subjectLookOf,
+} from "@daive/sdk/web"
 import { AsyncResult, Atom } from "effect/reactivity"
 import { Ban, Bot } from "lucide-react"
 import { sessionSubagentsAtom } from "../../data/sessions.ts"
@@ -24,9 +30,12 @@ const NO_ITEMS: ReadonlyArray<CoreMentionItem> = []
 export const subagentMentionOf = ({
   session,
   text,
+  looks,
 }: {
   readonly session: string
   readonly text: (text: Text) => string
+  /** Read when the list is computed: the looks of the kinds, as the plugins give them now. */
+  readonly looks: () => ReadonlyMap<string, Contributed<ActionLook>>
 }): CoreMentionProvider => ({
   id: "core.subagents",
   prefix: SUBAGENT_PREFIX,
@@ -36,6 +45,9 @@ export const subagentMentionOf = ({
     Atom.make((get): AsyncResult.AsyncResult<ReadonlyArray<MentionItem>, unknown> => {
       const offered = get(sessionSubagentsAtom(session))
       if (!AsyncResult.isSuccess(offered)) return AsyncResult.map(offered, () => NO_ITEMS)
+      const catalog = get(catalogValueAtom)
+      const iconOf = (subject: Subject) =>
+        subjectLookOf(looks(), (catalog && launchableIn(catalog, subject)) ?? { subject }).icon
       const ranked = rankOptions(
         offered.value.map((info) => ({
           info,
@@ -59,6 +71,7 @@ export const subagentMentionOf = ({
                   key: info.key,
                   title: label,
                   meta: info.description,
+                  icon: iconOf(info.subject),
                   insert: subagentInsertOf(info.key),
                 },
         ),

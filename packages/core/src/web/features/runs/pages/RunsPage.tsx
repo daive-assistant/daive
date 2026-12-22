@@ -17,12 +17,13 @@ import {
   hrefOf,
   loadableOf,
   navigate,
+  useKindLook,
   usePageContext,
   useQuery,
 } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { Play } from "lucide-react"
-import { kindLabelOf, useKindLook } from "../../catalog/index.ts"
+import { kindLabelOf } from "../../catalog/index.ts"
 import { QueueBlock, QueueControls } from "../components/QueueBlock.tsx"
 import { RunRow } from "../components/RunRow.tsx"
 import { useNow } from "../components/useNow.ts"

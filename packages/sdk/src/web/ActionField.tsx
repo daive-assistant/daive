@@ -1,4 +1,4 @@
-import { Lock, TriangleAlert, Zap } from "lucide-react"
+import { Lock, TriangleAlert } from "lucide-react"
 import { useId } from "react"
 import {
   type ActionValue,
@@ -25,7 +25,6 @@ import {
   Field,
   Input,
   IssueList,
-  type LucideIcon,
   Select,
   type SelectOption,
   Switch,
@@ -34,6 +33,7 @@ import {
 import { NumberValue } from "./EventConditions.tsx"
 import { SdkWebMessages } from "./messages.ts"
 import { useActionLooks } from "./slots.tsx"
+import { subjectLookOf } from "./subjectLook.ts"
 
 const ORIGIN_KEYS = {
   fixed: "actionField.inputs.fixed",
@@ -172,9 +172,6 @@ const InputRow = <T extends ActionValue>({
   )
 }
 
-/** How a kind of action looks in the list: its icon. */
-export type KindLook = (kind: string) => { readonly icon: LucideIcon }
-
 /**
  * The action an automation or a schedule launches, among those that plug onto the target of each
  * event picked (a workspace for none), then its inputs: each comes from the target or its default,
@@ -190,7 +187,6 @@ export const ActionField = <T extends ActionValue>({
   hasEvents,
   issues,
   kindLabel,
-  kindLook,
 }: {
   readonly value: T
   readonly onChange: (next: T) => void
@@ -204,14 +200,10 @@ export const ActionField = <T extends ActionValue>({
   readonly issues: ReadonlyArray<Text>
   /** The label of a kind of action, the group its actions are listed under. */
   readonly kindLabel: (kind: string) => string
-  /** The look of a kind of action; the look its plugin gives (`actionLooks`) when left out. */
-  readonly kindLook?: KindLook | undefined
 }) => {
   const t = useT(SdkWebMessages)
   const text = useText()
   const actionLooks = useActionLooks()
-  const lookOf: KindLook =
-    kindLook ?? ((kind) => ({ icon: actionLooks.get(kind)?.value.icon ?? Zap }))
   const inputsId = useId()
   const offered = launchables === null ? [] : offeredLaunchables(launchables, entities)
   const chosen =
@@ -224,7 +216,7 @@ export const ActionField = <T extends ActionValue>({
       value: subjectKey(launchable.subject),
       label: text(launchable.label),
       description: text(launchable.description),
-      icon: lookOf(launchable.subject.kind).icon,
+      icon: subjectLookOf(actionLooks, launchable).icon,
       group: kindLabel(launchable.subject.kind),
     })),
     // The one it launches, no longer offered (gone, or not on these events): shown, not picked.

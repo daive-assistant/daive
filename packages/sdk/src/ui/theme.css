@@ -24,7 +24,8 @@
  *               text-t (fg on soft) bg-t-soft border-t-line bg-t-dot / text-t-dot; text-on-danger,
  *               text-on-waiting
  *   tints       bg-tint-x text-tint-x-fg ring-tint-x-line, x ∈ violet sky emerald amber rose
- *               fuchsia indigo zinc (and lime aqua lilac stone, kept as names of four of them)
+ *               fuchsia indigo blue teal orange red pink zinc (and lime aqua lilac stone, kept as
+ *               names of four of them)
  *   buttons     bg-button-x text-button-x-fg bg-button-x-hover bg-button-x-pressed, x ∈ violet
  *               indigo blue sky teal emerald amber orange red pink fuchsia graphite (an action's
  *               next-step button; violet is the primary's)
@@ -167,6 +168,21 @@
   --color-tint-indigo: var(--daive-tint-indigo);
   --color-tint-indigo-fg: var(--daive-tint-indigo-fg);
   --color-tint-indigo-line: var(--daive-tint-indigo-line);
+  --color-tint-blue: var(--daive-tint-blue);
+  --color-tint-blue-fg: var(--daive-tint-blue-fg);
+  --color-tint-blue-line: var(--daive-tint-blue-line);
+  --color-tint-teal: var(--daive-tint-teal);
+  --color-tint-teal-fg: var(--daive-tint-teal-fg);
+  --color-tint-teal-line: var(--daive-tint-teal-line);
+  --color-tint-orange: var(--daive-tint-orange);
+  --color-tint-orange-fg: var(--daive-tint-orange-fg);
+  --color-tint-orange-line: var(--daive-tint-orange-line);
+  --color-tint-red: var(--daive-tint-red);
+  --color-tint-red-fg: var(--daive-tint-red-fg);
+  --color-tint-red-line: var(--daive-tint-red-line);
+  --color-tint-pink: var(--daive-tint-pink);
+  --color-tint-pink-fg: var(--daive-tint-pink-fg);
+  --color-tint-pink-line: var(--daive-tint-pink-line);
   --color-tint-zinc: var(--daive-tint-zinc);
   --color-tint-zinc-fg: var(--daive-tint-zinc-fg);
   --color-tint-zinc-line: var(--daive-tint-zinc-line);
@@ -520,6 +536,21 @@
   --daive-tint-indigo: var(--color-indigo-50);
   --daive-tint-indigo-fg: var(--color-indigo-600);
   --daive-tint-indigo-line: var(--color-indigo-100);
+  --daive-tint-blue: var(--color-blue-50);
+  --daive-tint-blue-fg: var(--color-blue-600);
+  --daive-tint-blue-line: var(--color-blue-100);
+  --daive-tint-teal: var(--color-teal-50);
+  --daive-tint-teal-fg: var(--color-teal-600);
+  --daive-tint-teal-line: var(--color-teal-100);
+  --daive-tint-orange: var(--color-orange-50);
+  --daive-tint-orange-fg: var(--color-orange-600);
+  --daive-tint-orange-line: var(--color-orange-100);
+  --daive-tint-red: var(--color-red-50);
+  --daive-tint-red-fg: var(--color-red-600);
+  --daive-tint-red-line: var(--color-red-100);
+  --daive-tint-pink: var(--color-pink-50);
+  --daive-tint-pink-fg: var(--color-pink-600);
+  --daive-tint-pink-line: var(--color-pink-100);
   --daive-tint-zinc: var(--color-zinc-100);
   --daive-tint-zinc-fg: var(--color-zinc-600);
   --daive-tint-zinc-line: var(--color-zinc-200);
@@ -715,6 +746,21 @@
   --daive-tint-indigo: color-mix(in oklab, var(--color-indigo-500) 15%, var(--color-zinc-900));
   --daive-tint-indigo-fg: var(--color-indigo-300);
   --daive-tint-indigo-line: color-mix(in oklab, var(--color-indigo-500) 28%, var(--color-zinc-900));
+  --daive-tint-blue: color-mix(in oklab, var(--color-blue-500) 15%, var(--color-zinc-900));
+  --daive-tint-blue-fg: var(--color-blue-300);
+  --daive-tint-blue-line: color-mix(in oklab, var(--color-blue-500) 28%, var(--color-zinc-900));
+  --daive-tint-teal: color-mix(in oklab, var(--color-teal-500) 15%, var(--color-zinc-900));
+  --daive-tint-teal-fg: var(--color-teal-300);
+  --daive-tint-teal-line: color-mix(in oklab, var(--color-teal-500) 28%, var(--color-zinc-900));
+  --daive-tint-orange: color-mix(in oklab, var(--color-orange-500) 15%, var(--color-zinc-900));
+  --daive-tint-orange-fg: var(--color-orange-300);
+  --daive-tint-orange-line: color-mix(in oklab, var(--color-orange-500) 28%, var(--color-zinc-900));
+  --daive-tint-red: color-mix(in oklab, var(--color-red-500) 15%, var(--color-zinc-900));
+  --daive-tint-red-fg: var(--color-red-300);
+  --daive-tint-red-line: color-mix(in oklab, var(--color-red-500) 28%, var(--color-zinc-900));
+  --daive-tint-pink: color-mix(in oklab, var(--color-pink-500) 15%, var(--color-zinc-900));
+  --daive-tint-pink-fg: var(--color-pink-300);
+  --daive-tint-pink-line: color-mix(in oklab, var(--color-pink-500) 28%, var(--color-zinc-900));
   --daive-tint-zinc: var(--color-zinc-800);
   --daive-tint-zinc-fg: var(--color-zinc-300);
   --daive-tint-zinc-line: var(--color-zinc-700);

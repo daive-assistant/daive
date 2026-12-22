@@ -9,10 +9,11 @@ import {
   receiptMarkOf,
   runMarkOf,
   StateMark,
+  useSubjectLook,
   VerdictBadge,
 } from "@daive/sdk/web"
 import { Folder } from "lucide-react"
-import { TargetChip, useSubjectLook } from "../../catalog/index.ts"
+import { TargetChip } from "../../catalog/index.ts"
 import { RunsWebMessages } from "../messages.ts"
 import { durationOf, runRoute } from "../model/runsModel.ts"
 import { DryRunBadge, ExitBadge, LimitBadge, ReadOutsideBadge } from "./RunBadges.tsx"

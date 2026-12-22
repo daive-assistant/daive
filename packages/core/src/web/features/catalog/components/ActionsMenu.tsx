@@ -4,13 +4,14 @@ import {
   type CatalogSnapshot,
   launchableIn,
   type MenuItem,
+  type Subject,
   subjectKey,
   type TargetRef,
   type Text,
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { IconButton, Menu, type MenuEntry } from "@daive/sdk/ui"
-import { hrefOf } from "@daive/sdk/web"
+import { hrefOf, type SubjectLook, useSubjectLook } from "@daive/sdk/web"
 import { AsyncResult } from "effect/reactivity"
 import { Zap } from "lucide-react"
 import { useState } from "react"
@@ -19,7 +20,6 @@ import { useMenuContext, useWatchedTargets } from "../data/useCatalog.ts"
 import { CatalogWebMessages } from "../messages.ts"
 import { needTexts } from "../model/launchModel.ts"
 import { filterMenu, menuOf, needsWorkspace, sharedReasons } from "../model/menuModel.ts"
-import { type SubjectLook, useKindLook } from "./SubjectLook.tsx"
 
 type Show = (text: Text) => string
 
@@ -63,7 +63,7 @@ const entriesOf = (
   menu: ActionMenu,
   targets: ReadonlyArray<TargetRef>,
   catalog: CatalogSnapshot,
-  lookOf: (kind: string) => SubjectLook,
+  lookOf: (subject: Subject) => SubjectLook,
   recommended: string,
   show: Show,
   noted: boolean,
@@ -73,7 +73,7 @@ const entriesOf = (
     : [
         { type: "label" as const, key: "recommended", label: recommended, tone: "accent" as const },
         ...menu.recommended.map((item) =>
-          itemEntry(item, targets, catalog, lookOf(item.subject.kind), "r:", show, noted),
+          itemEntry(item, targets, catalog, lookOf(item.subject), "r:", show, noted),
         ),
       ]),
   ...menu.groups.flatMap(
@@ -83,7 +83,7 @@ const entriesOf = (
         : [{ type: "separator" as const, key: `s:${group.kind}` }]),
       { type: "label", key: `g:${group.kind}`, label: <TextView text={group.label} /> },
       ...group.items.map((item) =>
-        itemEntry(item, targets, catalog, lookOf(item.subject.kind), "", show, noted),
+        itemEntry(item, targets, catalog, lookOf(item.subject), "", show, noted),
       ),
     ],
   ),
@@ -91,10 +91,11 @@ const entriesOf = (
 
 /**
  * `Host.ActionsMenu`: a quiet icon that lights up on hover, opening a panel that says what it
- * launches on, with a filter on top. Each action is one line with its kind's icon in its tint; its
- * description shows on the active one. The recommended ones come first; a disabled action stays,
- * greyed, with its reason; when one reason greys several, it is said once on top with what lifts
- * it ("Add a workspace"). Choosing one opens the launch dialog. No icon at all when no action
+ * launches on, with a filter on top. Each action is one line with its icon in its color, its kind's
+ * unless I picked others (`useSubjectLook`); its description shows on the active one. The
+ * recommended ones come first; a disabled action stays, greyed, with its reason; when one reason
+ * greys several, it is said once on top with what lifts it ("Add a workspace"). Choosing one opens
+ * the launch dialog. No icon at all when no action
  * applies to this kind of target.
  */
 export const ActionsMenu = ({
@@ -112,7 +113,7 @@ export const ActionsMenu = ({
 }) => {
   const t = useT(CatalogWebMessages)
   const show = useText()
-  const lookOf = useKindLook()
+  const lookOf = useSubjectLook()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
   const catalog = useMenuContext()

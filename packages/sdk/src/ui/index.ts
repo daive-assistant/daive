@@ -407,6 +407,7 @@ export {
 } from "./primitives/ButtonColorPicker.tsx"
 export {
   BUTTON_COLOR_FACE,
+  BUTTON_COLOR_TINT,
   BUTTON_COLORS,
   type ButtonColor,
   type ButtonColorName,
