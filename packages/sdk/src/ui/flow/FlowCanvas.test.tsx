@@ -76,9 +76,29 @@ describe("FlowCanvas", () => {
   })
 })
 
+describe("a canvas whose page places the cards", () => {
+  it("selects the focused card with Enter, and leaves the arrows to the page", async () => {
+    const picked: Array<ReadonlyArray<string>> = []
+    const container = await canvas({ onSelect: (ids) => picked.push(ids) })
+    const card = container.querySelector<HTMLElement>('.react-flow__node[data-id="b"]')
+    const press = (key: string) =>
+      card?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))
+    press("ArrowRight")
+    expect(picked).toEqual([])
+    press("Enter")
+    expect(picked).toEqual([["b"]])
+  })
+
+  it("tells the state of a card while a try runs", async () => {
+    const container = await canvas({ nodes: [node("a", 0, { status: "waiting" }), node("b", 400)] })
+    expect(container.querySelector('[data-status="waiting"]')).not.toBeNull()
+    expect(container.querySelectorAll("[data-status]")).toHaveLength(1)
+  })
+})
+
 describe("the lines", () => {
   const positions = positionsOf(nodes, edges)
-  const pointed = { selected: null, hovered: null }
+  const pointed = { selected: null, hovered: null, connects: true }
 
   it("put a + in the middle of a line that takes a card, named by its ends", () => {
     const lines = linesOf(nodes, edges, positions, true, {
@@ -97,8 +117,37 @@ describe("the lines", () => {
     const lines = linesOf(nodes, edges, positions, true, {
       selected: "ab",
       hovered: null,
+      connects: true,
       insert: null,
     })
     expect(lines.find((line) => line.id === "ab")?.selected).toBe(true)
+  })
+
+  it("are the page's when it takes no connection: none is picked nor removed by hand", () => {
+    const lines = linesOf(nodes, edges, positions, true, {
+      ...pointed,
+      connects: false,
+      insert: null,
+    })
+    expect(lines.some((line) => line.selectable || line.deletable || line.focusable)).toBe(false)
+  })
+})
+
+describe("adding on a line", () => {
+  it("opens the menu of what can be added, after the exit the line leaves", async () => {
+    const added: Array<unknown> = []
+    const container = await canvas({
+      palette: [
+        { type: "ask", label: "Ask", description: "", group: "All", icon: Circle, tint: "zinc" },
+      ],
+      onAdd: (type, _position, from) => added.push([type, from]),
+    })
+    // happy-dom measures nothing: xyflow draws no line, but the canvas takes the exit's "+".
+    const plus = container.querySelector<HTMLButtonElement>('button[data-exit="next"]')
+    plus?.click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const option = container.querySelector<HTMLElement>("[role=option]")
+    option?.click()
+    expect(added).toEqual([["ask", { source: "c", exit: "next" }]])
   })
 })

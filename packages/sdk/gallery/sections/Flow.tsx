@@ -323,8 +323,18 @@ function BlocksSample() {
           frames={frames}
           selected={selected}
           onSelect={setSelected}
-          onInsert={(edge) => {
-            setSteps((all) => put(all, { id: `notify-${added}`, kind: "notify", blocks: [] }, edge))
+          palette={[
+            {
+              type: "notify",
+              ...looks.notify,
+              description: t("flowScriptHelp"),
+              group: t("flowActions"),
+            },
+          ]}
+          onAdd={(_type, _position, from) => {
+            const line = edges.find((edge) => edge.source === (from?.source ?? steps.at(-2)?.id))
+            if (line === undefined) return
+            setSteps((all) => put(all, { id: `notify-${added}`, kind: "notify", blocks: [] }, line))
             setAdded((count) => count + 1)
           }}
           onMoveTo={(id, edge) =>

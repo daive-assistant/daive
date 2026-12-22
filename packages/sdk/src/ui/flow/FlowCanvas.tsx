@@ -3,7 +3,6 @@ import {
   Background,
   BackgroundVariant,
   type Connection,
-  type FitViewOptions,
   MiniMap,
   type OnConnectEnd,
   type OnEdgesChange,
@@ -18,6 +17,7 @@ import { Maximize, Wand, ZoomIn, ZoomOut } from "lucide-react"
 import {
   type DragEvent,
   type FocusEvent,
+  type KeyboardEvent,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -48,8 +48,10 @@ import {
   homeViewport,
   INPUT_TOP,
   layout,
+  MIN_ZOOM,
   positionsOf,
   spotAfter,
+  wholeViewport,
 } from "./layout.ts"
 import {
   type ExitRef,
@@ -84,7 +86,10 @@ export interface FlowCanvasProps {
   readonly paletteSearch?: RefObject<HTMLInputElement | null> | undefined
   /** Cards dragged or moved by the keyboard, once let go: one gesture, one call. */
   readonly onMove?: ((moves: Readonly<Record<string, XY>>) => void) | undefined
-  /** An exit now leads to `target`: in place of its former target, unless it takes several. */
+  /**
+   * An exit now leads to `target`: in place of its former target, unless it takes several. Absent:
+   * the page draws the lines (a tree of steps), and none is made nor removed by hand.
+   */
   readonly onConnect?: ((source: string, exit: string, target: string) => void) | undefined
   /**
    * Cards and connections removed in one gesture. The connections of a removed card are not
@@ -96,13 +101,14 @@ export interface FlowCanvasProps {
         readonly edges: ReadonlyArray<FlowEdge>
       }) => void)
     | undefined
-  /** A card of `type` to add at `position`, connected after `from` when there is one. */
-  readonly onAdd?: ((type: string, position: XY, from?: ExitRef) => void) | undefined
   /**
-   * The "+" in the middle of a line that takes a card (`FlowEdge.insert`), at `anchor`: the page
-   * offers what to put there. Absent: no "+" on the lines.
+   * A card of `type` to add at `position`, connected after `from` when there is one. An exit that
+   * already leads somewhere by a line that takes a card (`FlowEdge.insert`: its "+", or an item
+   * dropped on it): the card goes in the middle of that line.
    */
-  readonly onInsert?: ((edge: FlowEdge, anchor: DOMRect) => void) | undefined
+  readonly onAdd?: ((type: string, position: XY, from?: ExitRef) => void) | undefined
+  /** Each new value opens the quick-add menu after that exit, for a shortcut that adds a card. */
+  readonly addFrom?: { readonly from: ExitRef; readonly key: number } | null | undefined
   /**
    * A card dragged alone and let go on a line that takes a card: it moves there, in place of
    * where it was. The page places it again; `onMove` is not called for that gesture.
@@ -121,11 +127,15 @@ export interface FlowCanvasProps {
 
 const NODE_TYPES = { card: FlowCard }
 const EDGE_TYPES = { line: FlowLine }
+/** How far the "+" of an exit reaches out of its card. */
+const PLUS_REACH = 44
 const DELETE_KEYS = ["Delete", "Backspace"]
 /** The width the palette takes on the left of the canvas, margins included. */
 const PALETTE_WIDTH = 256 + 12
 /** From this width, the palette of an empty graph shows unfolded unless I folded it. */
 const ROOMY_CANVAS = 960
+/** Under this width, the minimap would cover the cards it is there to find: it does not show. */
+const MINIMAP_CANVAS = 768
 /** The room kept between a card brought into view and the edges of the canvas. */
 const MARGIN = 24
 /** The zoom below which the cards are hard to read: brought into view, cards come back above it. */
@@ -133,11 +143,6 @@ const READABLE = 0.6
 
 /** What a run is first shown around: what runs, waits for me, or went wrong. */
 const FOCUSED: ReadonlyArray<FlowStatus> = ["running", "waiting", "failed", "interrupted"]
-
-const fitOptions = (covered: number): FitViewOptions => ({
-  padding: { top: "48px", right: "48px", bottom: "64px", left: `${covered + 48}px` },
-  maxZoom: 1,
-})
 
 interface Menu {
   readonly from: ExitRef
@@ -178,7 +183,7 @@ function Flow({
   onConnect,
   onDelete,
   onAdd,
-  onInsert,
+  addFrom = null,
   onMoveTo,
   onTidyUp,
   flashed = null,
@@ -206,25 +211,29 @@ function Flow({
   const [ready, setReady] = useState(false)
   const withPalette = edit && palette.length > 0
   const covered = withPalette && paletteShown ? PALETTE_WIDTH : 0
+  const adds = withPalette && onAdd !== undefined
   const chosen = useMemo(() => new Set(selected), [selected])
 
   const positions = useMemo(() => positionsOf(nodes, edges), [nodes, edges])
   const shown = useMemo(() => ({ ...positions, ...dragged }), [positions, dragged])
   const cards = useMemo(
-    () => cardsOf(nodes, edges, shown, chosen, edit, flashed),
-    [nodes, edges, shown, chosen, edit, flashed],
+    () => cardsOf(nodes, edges, shown, chosen, edit, flashed, onMove !== undefined),
+    [nodes, edges, shown, chosen, edit, flashed, onMove],
   )
   const lines = useMemo(
     () =>
       linesOf(nodes, edges, shown, edit, {
         selected: dropEdge?.id ?? selectedEdge,
         hovered: hoveredEdge,
-        insert: onInsert === undefined ? null : (from, to) => t("flowInsert", { from, to }),
+        connects: onConnect !== undefined,
+        insert: adds ? (from, to) => t("flowInsert", { from, to }) : null,
       }),
-    [nodes, edges, shown, selectedEdge, hoveredEdge, dropEdge, edit, onInsert, t],
+    [nodes, edges, shown, selectedEdge, hoveredEdge, dropEdge, edit, onConnect, adds, t],
   )
   const boxes = useMemo(() => frameBoxes(frames, nodes, shown), [frames, nodes, shown])
-  const help = edit ? t("flowNodeHelpEdit") : t("flowNodeHelpView")
+  // The page places the cards: the arrows are its own, and only Enter and Space are left to say.
+  const placed = edit && onMove === undefined
+  const help = t(placed ? "flowNodeHelpPlaced" : edit ? "flowNodeHelpEdit" : "flowNodeHelpView")
   const aria = useMemo(
     (): Partial<AriaLabelConfig> => ({
       "node.a11yDescription.default": help,
@@ -275,12 +284,14 @@ function Flow({
             ? from - start
             : Math.min(0, to - (start + size))
       }
-      const dx = shift(at.x * zoom + x, CARD_WIDTH * zoom, covered + MARGIN, box.width - MARGIN)
+      // With the "+" of its exits, which stick out on its right.
+      const across = CARD_WIDTH + (adds ? PLUS_REACH : 0)
+      const dx = shift(at.x * zoom + x, across * zoom, covered + MARGIN, box.width - MARGIN)
       const dy = shift(at.y * zoom + y, cardHeight(node) * zoom, MARGIN, box.height - MARGIN)
       if (dx === 0 && dy === 0 && scale === 1) return
       void flow.setViewport({ x: x + dx, y: y + dy, zoom }, { duration: 300 })
     },
-    [nodes, positions, flow, covered, edit],
+    [nodes, positions, flow, covered, edit, adds],
   )
 
   useLayoutEffect(() => {
@@ -306,7 +317,11 @@ function Flow({
     if (only === null) return
     reveal(only)
     requestAnimationFrame(() => {
-      if (document.activeElement !== document.body) return
+      const focused = document.activeElement
+      const onCard =
+        focused?.matches(".react-flow__node") === true &&
+        wrapper.current?.contains(focused) === true
+      if (focused !== document.body && !onCard) return
       wrapper.current
         ?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(only)}"]`)
         ?.focus({ preventScroll: true })
@@ -355,20 +370,38 @@ function Flow({
     )
     const focus = whole >= READABLE ? {} : { nodes: flashed.ids.map((id) => ({ id })) }
     requestAnimationFrame(
-      () => void flow.fitView({ ...fitOptions(covered), ...focus, maxZoom: zoom, duration: 400 }),
+      () =>
+        void flow.fitView({
+          padding: { top: "48px", right: "48px", bottom: "64px", left: `${covered + 48}px` },
+          ...focus,
+          maxZoom: zoom,
+          duration: 400,
+        }),
     )
   }, [flashed, nodes, positions, covered, flow])
+
+  /** The whole graph in view, its frames included. */
+  const showWhole = (duration: number) => {
+    const box = wrapper.current?.getBoundingClientRect()
+    if (box === undefined || box.width === 0) return
+    const canvas = { width: box.width, height: box.height, left: covered }
+    void flow.setViewport(wholeViewport(nodes, positions, Object.values(boxes), canvas), {
+      duration,
+    })
+  }
+  // Read by the effects below as it is when their delay ends.
+  const shownWhole = useRef(showWhole)
+  useEffect(() => {
+    shownWhole.current = showWhole
+  })
 
   const overviewIn = useRef(overview)
   useEffect(() => {
     if (overview === overviewIn.current) return
     overviewIn.current = overview
-    const settled = window.setTimeout(
-      () => void flow.fitView({ ...fitOptions(covered), duration: 400 }),
-      200,
-    )
+    const settled = window.setTimeout(() => shownWhole.current(400), 200)
     return () => window.clearTimeout(settled)
-  }, [overview, flow, covered])
+  }, [overview])
 
   // A run that ends with nothing to follow shows whole: the way it went.
   const live = nodes.some((node) => node.status === "running" || node.status === "waiting")
@@ -380,28 +413,42 @@ function Flow({
     if (edit || !ended.current || selected.length > 0) return
     const settled = window.setTimeout(() => {
       ended.current = false
-      void flow.fitView({ ...fitOptions(covered), duration: 300 })
+      shownWhole.current(300)
     }, 200)
     return () => window.clearTimeout(settled)
-  }, [live, edit, selected, flow, covered])
+  }, [live, edit, selected])
 
-  const actions = useMemo(
-    (): FlowActions => ({
+  const actions = useMemo((): FlowActions => {
+    const quickAdd = (from: ExitRef, anchor: DOMRect) =>
+      openMenu(from, spotAfter(nodes, positions, from), {
+        x: anchor.right + 8,
+        y: anchor.top - 16,
+      })
+    return {
       mode,
-      quickAdd:
-        onAdd === undefined || palette.length === 0
-          ? null
-          : (from, anchor) =>
-              openMenu(from, spotAfter(nodes, positions, from), {
-                x: anchor.right + 8,
-                y: anchor.top - 16,
-              }),
-      disconnect: (edge) => onDelete?.({ nodes: [], edges: [edge] }),
-      insert: onInsert ?? null,
+      quickAdd: adds ? quickAdd : null,
+      disconnect:
+        onConnect === undefined ? null : (edge) => onDelete?.({ nodes: [], edges: [edge] }),
+      insert: adds
+        ? (edge, anchor) => quickAdd({ source: edge.source, exit: edge.exit }, anchor)
+        : null,
       hoverEdge,
-    }),
-    [mode, nodes, positions, onDelete, onAdd, onInsert, palette.length, hoverEdge, openMenu],
-  )
+    }
+  }, [mode, nodes, positions, onDelete, onConnect, adds, hoverEdge, openMenu])
+
+  const addedFrom = useRef(addFrom)
+  useEffect(() => {
+    if (addFrom === addedFrom.current) return
+    addedFrom.current = addFrom
+    if (addFrom === null || actions.quickAdd === null) return
+    const { from } = addFrom
+    const card = wrapper.current?.querySelector(
+      `.react-flow__node[data-id="${CSS.escape(from.source)}"]`,
+    )
+    if (card == null) return
+    reveal(from.source)
+    actions.quickAdd(from, card.getBoundingClientRect())
+  }, [addFrom, actions, reveal])
 
   const onFocus = (event: FocusEvent) => {
     const target = event.target
@@ -415,6 +462,16 @@ function Flow({
           ? card?.getAttribute("data-id")
           : undefined
     if (node != null) reveal(node)
+  }
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (!placed || (event.key !== "Enter" && event.key !== " ")) return
+    const target = event.target
+    if (!(target instanceof Element) || !target.matches(".react-flow__node")) return
+    const id = target.getAttribute("data-id")
+    if (id === null) return
+    event.preventDefault()
+    select([id])
   }
 
   const onNodesChange: OnNodesChange<CardNode> = (changes) => {
@@ -516,20 +573,37 @@ function Flow({
     if (gone.size > 0 || cut.length > 0) onDelete?.({ nodes: [...gone], edges: cut })
   }
 
+  /** The line that takes a card under an item dragged from the palette. */
+  const lineUnder = (event: DragEvent) =>
+    dropEdgeAt(
+      nodes,
+      edges,
+      shown,
+      null,
+      flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }),
+    )
   const onDragOver = (event: DragEvent) => {
     if (!edit || !event.dataTransfer.types.includes(FLOW_DRAG_TYPE)) return
     event.preventDefault()
     event.dataTransfer.dropEffect = "move"
+    const line = lineUnder(event)
+    if (line?.id !== dropEdge?.id) setDropEdge(line)
   }
   const onDrop = (event: DragEvent) => {
     if (!edit) return
+    setDropEdge(null)
     const type = event.dataTransfer.getData(FLOW_DRAG_TYPE)
     const target = event.target instanceof Element ? event.target : null
     const onCanvas = target?.closest(".react-flow") && !target.closest(".react-flow__panel")
     if (type === "" || !onCanvas) return
     event.preventDefault()
     const at = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY })
-    onAdd?.(type, { x: at.x - CARD_WIDTH / 2, y: at.y - INPUT_TOP })
+    const line = lineUnder(event)
+    onAdd?.(
+      type,
+      { x: at.x - CARD_WIDTH / 2, y: at.y - INPUT_TOP },
+      ...(line === null ? [] : [{ source: line.source, exit: line.exit }]),
+    )
   }
   /** An item clicked in the palette goes in the middle of what I see, on a free spot. */
   const addInView = (type: string) => {
@@ -555,11 +629,13 @@ function Flow({
             node.status !== undefined && FOCUSED.includes(node.status) ? [node.id] : [],
           )
     if (!edit && !live && focus.length === 0 && nodes.some((node) => node.status !== undefined)) {
-      void flow.fitView({ ...fitOptions(covered), duration })
+      showWhole(duration)
       return
     }
     const frame = { width: box.width, height: box.height, left: covered }
-    void flow.setViewport(homeViewport(nodes, positions, frame, focus), { duration })
+    void flow.setViewport(homeViewport(nodes, positions, frame, focus, Object.values(boxes)), {
+      duration,
+    })
   }
 
   const homeOnceLaidOut = useRef(false)
@@ -589,6 +665,7 @@ function Flow({
           onDragOver={onDragOver}
           onDrop={onDrop}
           onFocus={onFocus}
+          onKeyDown={onKeyDown}
         >
           <ArrowMarkers scope={scope} />
           {withPalette &&
@@ -604,7 +681,7 @@ function Flow({
             ))}
           <Controls
             left={covered + 12}
-            fit={() => void flow.fitView({ ...fitOptions(covered), duration: 300 })}
+            fit={() => showWhole(300)}
             {...(edit && onTidyUp !== undefined ? { tidyUp } : {})}
           />
           <ReactFlow
@@ -633,11 +710,12 @@ function Flow({
             onEdgeMouseEnter={(_, edge) => hoverEdge(edge.id)}
             onEdgeMouseLeave={() => hoverEdge(null)}
             nodesDraggable={edit}
-            nodesConnectable={edit}
+            nodesConnectable={edit && onConnect !== undefined}
             // Read only inside a page that scrolls: the wheel scrolls the page, the buttons zoom.
             zoomOnScroll={edit}
             preventScrolling={edit}
             elementsSelectable
+            disableKeyboardA11y={placed}
             deleteKeyCode={edit ? DELETE_KEYS : null}
             selectionKeyCode="Shift"
             multiSelectionKeyCode="Shift"
@@ -648,7 +726,7 @@ function Flow({
               goHome(0)
               setReady(true)
             }}
-            minZoom={0.2}
+            minZoom={MIN_ZOOM}
             maxZoom={1.5}
             proOptions={{ hideAttribution: true }}
           >
@@ -658,15 +736,17 @@ function Flow({
               size={1.5}
               color="var(--flow-dots)"
             />
-            <MiniMap<CardNode>
-              pannable
-              zoomable
-              ariaLabel={t("flowMinimap")}
-              nodeColor={(node) => minimapColor(node.data.node)}
-              nodeStrokeColor={(node) => minimapColor(node.data.node)}
-              nodeStrokeWidth={36}
-              nodeBorderRadius={12}
-            />
+            {(width === 0 || width >= MINIMAP_CANVAS) && (
+              <MiniMap<CardNode>
+                pannable
+                zoomable
+                ariaLabel={t("flowMinimap")}
+                nodeColor={(node) => minimapColor(node.data.node)}
+                nodeStrokeColor={(node) => minimapColor(node.data.node)}
+                nodeStrokeWidth={36}
+                nodeBorderRadius={12}
+              />
+            )}
             {frames.length > 0 && (
               <ViewportPortal>
                 <Frames frames={frames} boxes={boxes} />
@@ -696,6 +776,8 @@ const cardsOf = (
   selected: ReadonlySet<string>,
   edit: boolean,
   flashed: FlowFlash | null,
+  /** The page keeps where I put a card; otherwise only a card that may go elsewhere is dragged. */
+  placed: boolean,
 ) =>
   nodes.map(
     (node): CardNode => ({
@@ -711,7 +793,7 @@ const cardsOf = (
       // Known from the geometry of the cards: xyflow has their size before measuring them.
       measured: { width: CARD_WIDTH, height: cardHeight(node) },
       selected: selected.has(node.id),
-      draggable: edit,
+      draggable: edit && (placed || (node.deletable !== false && node.hasInput)),
       connectable: edit,
       deletable: edit && node.deletable !== false && node.hasInput,
       ariaLabel: node.mark === undefined ? node.label : `${node.label}, ${node.mark.label}`,
@@ -732,6 +814,8 @@ export const linesOf = (
   pointed: {
     readonly selected: string | null
     readonly hovered: string | null
+    /** Whether a connection is made and removed by hand. */
+    readonly connects: boolean
     /** What the "+" of a line that takes a card says; `null`: no "+". */
     readonly insert: ((from: string, to: string) => string) | null
   },
@@ -741,7 +825,7 @@ export const linesOf = (
     const source = byId.get(edge.source)
     const target = byId.get(edge.target)
     const tone = toneOf(edge, target?.status, edit)
-    const editable = edit && edge.kind !== "join"
+    const editable = edit && pointed.connects && edge.kind !== "join"
     const exit = source?.exits.find((candidate) => candidate.id === edge.exit)
     const from =
       source !== undefined && source.exits.length > 1
@@ -797,7 +881,12 @@ function Frames({
             key={frame.id}
             data-flow-frame={frame.id}
             style={{ left: box.x, top: box.y, width: box.width, height: box.height }}
-            className="absolute rounded-2xl border border-dashed border-strong bg-sunken/50"
+            className={cx(
+              "absolute rounded-2xl border border-dashed transition-colors",
+              frame.selected === true
+                ? "border-accent bg-accent-soft/40"
+                : "border-strong bg-sunken/50",
+            )}
           >
             <div className="flex h-7 items-center gap-1.5 px-3 text-small font-medium text-secondary">
               {Icon !== undefined && (
@@ -833,7 +922,7 @@ function Controls({
   return (
     <div
       style={{ left }}
-      className="absolute bottom-3 z-10 flex items-center gap-0.5 rounded-xl border border-default bg-raised p-1 shadow-sm transition-[left]"
+      className="absolute bottom-3 z-10 flex items-center gap-0.5 rounded-xl border border-default bg-raised p-1 shadow-sm"
     >
       <ControlButton
         icon={ZoomOut}

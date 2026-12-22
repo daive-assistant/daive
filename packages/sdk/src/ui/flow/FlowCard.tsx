@@ -70,7 +70,8 @@ export function FlowCard({
   const { mode } = useFlow()
   const t = useT(ComponentsMessages)
   const Icon = node.icon
-  const status = mode === "view" ? (node.status ?? "pending") : undefined
+  // In the editor, only while a try of what I edit runs.
+  const status = node.status ?? (mode === "view" ? "pending" : undefined)
   const rows = node.exits.length > 1
   // xyflow measures the handles once: tell it when they change.
   const updateInternals = useUpdateNodeInternals()
@@ -233,12 +234,14 @@ function Exit({
             data-exit={exit.id}
             aria-label={label}
             title={label}
-            onClick={(event) =>
+            onClick={(event) => {
+              // Adding after a card does not select it.
+              event.stopPropagation()
               quickAdd(
                 { source: node.id, exit: exit.id },
                 event.currentTarget.getBoundingClientRect(),
               )
-            }
+            }}
             className={cx(
               focusRing,
               "pointer-events-auto flex size-5 items-center justify-center rounded-md border border-control bg-raised text-secondary shadow-xs transition hover:border-primary hover:bg-accent-soft hover:text-accent",
