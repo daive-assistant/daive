@@ -9,9 +9,9 @@ import {
 } from "@daive/sandbox/testing"
 import { dataSourceId } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, Schedule } from "effect"
 import { MANY } from "../src/sandbox/world.ts"
-import { LinearPlugin } from "../src/shared/index.ts"
+import { ISSUE_KIND, LinearPlugin } from "../src/shared/index.ts"
 
 /** The project of the example, whose sandbox these tests run (on a home of their own). */
 const PROJECT = fileURLToPath(new URL("../../../examples/linear", import.meta.url))
@@ -60,6 +60,18 @@ describe("the sandbox of the Linear plugin", () => {
       const item = (key: string) => all.items.find((one) => one.issue.key === key)
       assert.strictEqual(item("ENG-41")?.stage, "blocked")
       assert.deepStrictEqual(item("ENG-41")?.blockedBy, ["ENG-40"])
+      // Its blocker is one of its links in the core.
+      const [blocked, blocker] = [item("ENG-41")?.issue.id ?? "", item("ENG-40")?.issue.id ?? ""]
+      yield* core.ListLinks({ target: { kind: ISSUE_KIND, id: blocked } }).pipe(
+        Effect.repeat({
+          schedule: Schedule.spaced("20 millis"),
+          until: (links) =>
+            links.some(
+              ({ link }) => link.relation === "linear.blocked_by" && link.to.id === blocker,
+            ),
+        }),
+        Effect.timeout("10 seconds"),
+      )
       assert.strictEqual(item("ENG-44")?.stage, "refine")
       assert.strictEqual(item("ENG-1")?.stage, "triage")
       assert.strictEqual(item("ENG-7")?.stage, "started")

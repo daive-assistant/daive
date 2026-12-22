@@ -65,7 +65,10 @@ export type LinkEnd = { readonly ref: TargetRef } | { readonly reference: string
 
 /** A link a kind declares from one of its entities (`TargetKind.links`). */
 export interface LinkDecl {
-  /** `<plugin>.<name>`, or a core relation (`CORE_RELATIONS`). */
+  /**
+   * `<plugin>.<name>`, its name in lower case letters, digits and `_` (`tracker.blocked_by`), or a
+   * core relation (`CORE_RELATIONS`). Any other is dropped.
+   */
   readonly relation: string
   readonly to: LinkEnd
   readonly certainty: LinkCertainty

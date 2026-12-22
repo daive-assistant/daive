@@ -43,7 +43,7 @@ import { type Following, issueViewOf, MINE_VIEW, type Views, viewInfoOf } from "
 export const RELATIONS = {
   attachment: "linear.attachment",
   parent: "linear.parent",
-  blockedBy: "linear.blockedBy",
+  blockedBy: "linear.blocked_by",
 } as const
 
 /**
