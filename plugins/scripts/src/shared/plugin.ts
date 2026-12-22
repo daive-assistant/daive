@@ -1,15 +1,62 @@
-import { definePlugin, notice, tool } from "@daive/sdk/plugin"
+import { Effort, literal, MODEL_ALIASES } from "@daive/sdk/contracts"
+import { definePlugin, notice, setting, tool } from "@daive/sdk/plugin"
 import { Schema } from "effect"
 import { ScriptMessages } from "../messages.ts"
 import { ScriptRpcs } from "./rpcs.ts"
 
+/** The choice that leaves the model or the effort of the Author's sessions to Claude Code. */
+export const CLAUDE_CODE_CHOICE = "default"
+
 /**
  * The scripts plugin, declared once: its RPCs, which every side and the tests take by reference,
- * the notice of what a script tells me (`message`), and the tools of its Author
- * (`ScriptsPlugin.tools.check_script`), which only the sessions that name them get.
+ * how the sessions of its Author open (`settings`), the notice of what a script tells me
+ * (`message`), and the tools of its Author (`ScriptsPlugin.tools.check_script`), which only the
+ * sessions that name them get.
  */
 export const ScriptsPlugin = definePlugin("scripts", {
   rpcs: ScriptRpcs,
+  settings: {
+    // Aliases, never the id of a version: Claude Code reads each as its latest model.
+    authorModel: setting.select<typeof CLAUDE_CODE_CHOICE | (typeof MODEL_ALIASES)[number]>({
+      label: ScriptMessages.text("settings.authorModel"),
+      help: ScriptMessages.text("settings.authorModel.help"),
+      section: ScriptMessages.text("settings.author"),
+      options: [
+        { value: CLAUDE_CODE_CHOICE, label: ScriptMessages.text("choice.default") },
+        ...MODEL_ALIASES.map((value) => ({
+          value,
+          label: literal(`${value.charAt(0).toUpperCase()}${value.slice(1)}`),
+        })),
+      ],
+      default: CLAUDE_CODE_CHOICE,
+    }),
+    authorEffort: setting.select<typeof CLAUDE_CODE_CHOICE | Effort>({
+      label: ScriptMessages.text("settings.authorEffort"),
+      help: ScriptMessages.text("settings.authorEffort.help"),
+      section: ScriptMessages.text("settings.author"),
+      options: [
+        { value: CLAUDE_CODE_CHOICE, label: ScriptMessages.text("choice.default") },
+        ...Effort.literals.map((value) => ({
+          value,
+          label: ScriptMessages.text(`effort.${value}`),
+        })),
+      ],
+      default: CLAUDE_CODE_CHOICE,
+    }),
+    // Not `plan`: an author that only plans writes nothing. `auto` holds within my own mode, as
+    // for any session a plugin opens.
+    authorMode: setting.select({
+      label: ScriptMessages.text("settings.authorMode"),
+      help: ScriptMessages.text("settings.authorMode.help"),
+      section: ScriptMessages.text("settings.author"),
+      options: [
+        { value: "default", label: ScriptMessages.text("mode.default") },
+        { value: "acceptEdits", label: ScriptMessages.text("mode.acceptEdits") },
+        { value: "auto", label: ScriptMessages.text("mode.auto") },
+      ],
+      default: "acceptEdits",
+    }),
+  },
   notices: {
     message: notice({
       label: ScriptMessages.text("notice.message"),

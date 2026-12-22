@@ -195,8 +195,9 @@ describe("the doors of the scripts plugin", () => {
     assert.deepStrictEqual(using(/\bTriggers\b|\bRules\b|\bEvents\b/), [])
   })
 
-  it("reads no secret and no setting of a plugin", () => {
-    assert.deepStrictEqual(using(/PluginSettings|\.secret\(|Redacted\.value/), [])
+  it("reads no secret, and no setting but how its own Author's sessions open", () => {
+    assert.deepStrictEqual(using(/\.secret\(|Redacted\.value/), [])
+    assert.deepStrictEqual(using(/PluginSettings/), ["server/application/Author.ts"])
   })
 
   it("never imports the runtime: it mirrors the names of its calls", () => {
