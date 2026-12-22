@@ -189,6 +189,8 @@ export const uriOf = (path: string) => monaco.Uri.file(path)
 const PRESERVE = 200
 const BUNDLER = 100
 const FORCE = 3
+/** TypeScript's `JsxEmit.ReactJSX`: a `.tsx` file is checked against the `react/jsx-runtime` it is given. */
+const REACT_JSX = 4
 
 let compilerKey = ""
 let librariesKey = ""
@@ -213,6 +215,7 @@ export const configureTypeScript = (
     module: PRESERVE,
     moduleResolution: BUNDLER,
     moduleDetection: FORCE,
+    jsx: REACT_JSX,
     allowImportingTsExtensions: true,
     verbatimModuleSyntax: true,
     erasableSyntaxOnly: true,
