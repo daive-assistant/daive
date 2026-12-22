@@ -261,6 +261,21 @@ describe("the problems of my setup", () => {
     assert.isFalse(agentIssues({ ...fixCi, name: "" }).some(isEnvironmentIssue))
   })
 
+  it("names a variable the project lacks, which is no input to declare", () => {
+    const document = { ...fixCi, bindings: [], instructions: "{{ vars.team }} {{ vars.gone }}" }
+    assert.isFalse(agentIssues(document).some((one) => one.at === "instructions"))
+    const issues = environmentIssues(document, {
+      targetKinds: [],
+      operations: [],
+      variables: [{ name: "team" }],
+    })
+    assert.deepStrictEqual(
+      issues.map((one) => [one.code, one.params?.name]),
+      [["core.variables.issue.unknown", "gone"]],
+    )
+    assert.isTrue(issues.every(isEnvironmentIssue))
+  })
+
   it("takes any kind for a binding on every kind", () => {
     assert.deepStrictEqual(
       environmentIssues({ ...fixCi, bindings: [{ kind: "*" }] }, NO_CATALOG),

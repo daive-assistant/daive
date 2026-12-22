@@ -39,6 +39,12 @@ When a folder has to be asked about, the run waits and tells me. The card reads 
 
 **Run it** approves the folder as the card showed it, and starts the script. **Do not run** ends the run with that sentence. A folder that changed again while the card waited is asked again: what I approve is what runs.
 
+## A variable someone else changed {#variables}
+
+A script may read [the variables of the project](functions.md#the-variables-of-the-project). They live in git too, and a value decides what a script does: whom it asks for a review, where it posts. So a script is as I approved it only when its folder is, **and** every variable it uses has the value I saved or approved on this machine.
+
+When one has not, the table above treats the script as a changed one. The card shows the value of each such variable, and my yes is worth this run only: it approves no variable. **Approve** on the variable's page, in **Settings › Variables**, brings the script back to normal, and so does the value I had approved coming back.
+
 ## The writes a run may make
 
 A run gets the writes its folder declared when the run was admitted, read with the very files that were judged. What `script.json` says later gives the run nothing, and neither does anything the script says. A run I start again is judged again.

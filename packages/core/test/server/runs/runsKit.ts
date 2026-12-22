@@ -233,6 +233,7 @@ const NoSources = Layer.succeed(
     rows: () => Stream.concat(Stream.make([]), Stream.never),
     stores: Stream.concat(Stream.make([]), Stream.never),
     schemas: Stream.concat(Stream.make([]), Stream.never),
+    variables: Stream.concat(Stream.make([]), Stream.never),
     eventKinds: Stream.concat(Stream.make(CORE_EVENT_KINDS), Stream.never),
   }),
 )

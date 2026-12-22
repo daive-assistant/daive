@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "name": "reviewThreshold",
+  "description": "From how many files a change needs two reviews",
+  "type": { "type": "integer" },
+  "value": 12
+}

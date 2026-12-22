@@ -6,6 +6,7 @@ import {
   type OperationInfo,
   OUTPUT_LIMITS,
   type OutputSpec,
+  type ProjectVariable,
   Refused,
   type ResolvedInput,
   type Run,
@@ -97,6 +98,8 @@ interface Disk {
   issues: ScriptInfo["issues"]
   /** The writes their `script.json` declares. */
   writes: ReadonlyArray<string>
+  /** The variables of the project now, which every script imports. */
+  variables: ReadonlyArray<ProjectVariable>
 }
 
 /** A function of a plugin that writes, and one that reads. */
@@ -123,6 +126,7 @@ const infoOf = (name: string, disk: Disk): ScriptInfo => ({
   file: disk.writes.length === 0 ? FILE : { ...FILE, writes: disk.writes },
   digest: digestOfFingerprints(disk.folders[name] ?? []),
   issues: disk.issues,
+  ...(disk.variables.length === 0 ? {} : { variables: disk.variables.map((one) => one.name) }),
 })
 
 const fakeScripts = (disk: Disk) => {
@@ -182,7 +186,13 @@ const withKind = <A, E>(
   }) => Effect.Effect<A, E>,
 ) =>
   Effect.gen(function* () {
-    const disk: Disk = { folders: { ready: SAVED }, issues: [], writes: [], ...world.disk }
+    const disk: Disk = {
+      folders: { ready: SAVED },
+      issues: [],
+      writes: [],
+      variables: [],
+      ...world.disk,
+    }
     const executions: Array<ScriptExecution> = []
     const granted: Array<ReadonlyArray<string>> = []
     const kept: Array<string> = []
@@ -233,7 +243,18 @@ const withKind = <A, E>(
             }),
         }),
       ),
-      Layer.succeed(Catalog, fakeCatalog({ functions: FUNCTIONS }, [note])),
+      Layer.succeed(
+        Catalog,
+        Catalog.of({
+          ...fakeCatalog({}, [note]),
+          changes: Stream.unwrap(
+            Effect.sync(
+              () =>
+                fakeCatalog({ functions: FUNCTIONS, variables: disk.variables }, [note]).changes,
+            ),
+          ),
+        }),
+      ),
       Layer.succeed(Runs, fakeRuns(world.runs ?? [])),
       Layer.succeed(
         Workspaces,
@@ -448,6 +469,91 @@ describe("a run I launched", () => {
   )
 })
 
+describe("a script that uses variables of the project", () => {
+  const devs = (value: ReadonlyArray<string>, approved: boolean): ProjectVariable => ({
+    name: "backendDevs",
+    description: "",
+    type: { list: "string" },
+    value,
+    approved,
+    digest: value.join(),
+  })
+  const MINE = devs(["ada"], true)
+  const PULLED_VALUE = devs(["mallory"], false)
+  const writes = ["probe.post_note"]
+  const approved = { ready: SAVED }
+  const alone: Partial<Run> = { launchedBy: TRIGGER }
+
+  it.effect("starts alone, its writes approved, with the values as I approved them", () =>
+    withKind({ approved, disk: { writes, variables: [MINE] } }, ({ kind, executions, granted }) =>
+      Effect.gen(function* () {
+        const { scope, of } = launched("ready", { behind: "nobody" }, alone)
+        yield* start(kind, scope)
+        assert.deepStrictEqual(of("confirm"), [])
+        assert.deepStrictEqual(granted, [writes])
+        assert.deepStrictEqual(executions[0]?.variables, [MINE])
+      }),
+    ),
+  )
+
+  it.effect("waits for me once a value changed, shows it, and approves it for this run only", () =>
+    withKind(
+      { approved, disk: { writes, variables: [PULLED_VALUE] } },
+      ({ kind, executions, granted, files }) =>
+        Effect.gen(function* () {
+          const no = launched("ready", { behind: "nobody" }, alone)
+          assert.strictEqual(
+            failure(yield* Effect.exit(start(kind, no.scope))),
+            "scripts.guard.variablesRefused",
+          )
+          assert.deepStrictEqual(executions, [])
+          const card = JSON.stringify(no.of("confirm"))
+          assert.include(card, "scripts.guard.variables")
+          assert.include(card, "backendDevs")
+          assert.include(card, "mallory")
+
+          for (let time = 0; time < 2; time++) {
+            const yes = launched("ready", { behind: "nobody", confirms: ["allow"] }, alone)
+            yield* start(kind, yes.scope)
+            assert.strictEqual(yes.of("confirm").length, 1)
+          }
+          assert.deepStrictEqual(granted, [writes, writes])
+          assert.deepStrictEqual(executions[0]?.variables, [PULLED_VALUE])
+          // The folder was approved already, and a variable is never approved from here.
+          assert.strictEqual(files.writes.size, 0)
+        }),
+    ),
+  )
+
+  it.effect("asks again when a value moved while the card waited", () =>
+    withKind(
+      { approved, disk: { writes, variables: [PULLED_VALUE] } },
+      ({ kind, disk, executions }) =>
+        Effect.gen(function* () {
+          const later = devs(["eve"], false)
+          const { scope, of } = launched(
+            "ready",
+            {
+              behind: "nobody",
+              confirms: [
+                () => {
+                  disk.variables = [later]
+                  return "allow"
+                },
+                "allow",
+              ],
+            },
+            alone,
+          )
+          yield* start(kind, scope)
+          assert.strictEqual(of("confirm").length, 2)
+          assert.include(JSON.stringify(of("confirm")[1]), "eve")
+          assert.deepStrictEqual(executions[0]?.variables, [later])
+        }),
+    ),
+  )
+})
+
 describe("a test of what the editor shows", () => {
   const TEST: ScriptTest = {
     name: "~test-abc123",
@@ -456,6 +562,7 @@ describe("a test of what the editor shows", () => {
     folder: "/data/scripts/tests/abc123",
     fingerprints: PULLED,
     file: { ...FILE, title: "Ready", writes: ["probe.post_note"] },
+    variables: [],
     madeAt: 0,
   }
 

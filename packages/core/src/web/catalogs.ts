@@ -14,6 +14,7 @@ import { SessionsWebMessages } from "./features/sessions/index.ts"
 import { ClaudeWebMessages } from "./features/settings/index.ts"
 import { SettingsWebMessages } from "./features/settings/messages.ts"
 import { SyncWebMessages } from "./features/sync/index.ts"
+import { VariablesWebMessages } from "./features/variables/index.ts"
 import { WorkspacesWebMessages } from "./features/workspaces/index.ts"
 import { ShellMessages } from "./messages.ts"
 
@@ -30,6 +31,7 @@ export const shellCatalogs: ReadonlyArray<AnyCatalog> = [
   NotificationsWebMessages,
   SyncWebMessages,
   SchemasWebMessages,
+  VariablesWebMessages,
   CatalogWebMessages,
   RunsWebMessages,
   AutomationsWebMessages,

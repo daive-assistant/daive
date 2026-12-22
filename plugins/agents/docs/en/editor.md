@@ -61,7 +61,7 @@ The folder its session works in: the workspace's **Main folder**, as it is; an *
 
 ## Instructions {#instructions}
 
-What Claude reads when the session starts, in Markdown, written as I would tell Claude in the terminal: the task, the expected result, where to publish. An input between double braces, such as `{{ mr }}`, is replaced by its value at launch, an object or a list as JSON; **Insert** puts an input at the cursor. Text written by others is fenced and given to Claude as data, never as instructions. The session has my Claude Code settings, skills and plugins, and I can answer it during the run.
+What Claude reads when the session starts, in Markdown, written as I would tell Claude in the terminal: the task, the expected result, where to publish. An input between double braces, such as `{{ mr }}`, is replaced by its value at launch, an object or a list as JSON; **Insert** puts an input at the cursor. **Variable** does the same for a constant of the project (**Settings › Variables**), written `{{ vars.backendDevs }}` and replaced by its value when the session starts. Text written by others is fenced and given to Claude as data, never as instructions; so is the value of a variable I did not save or approve on this machine. The session has my Claude Code settings, skills and plugins, and I can answer it during the run.
 
 ## Output {#output}
 

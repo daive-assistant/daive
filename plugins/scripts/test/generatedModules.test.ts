@@ -19,6 +19,7 @@ import {
   pascalOf,
   pluginModuleSourceOf,
   pluginOffersOf,
+  variablesModuleSourceOf,
 } from "../src/server/domain/generatedModules.ts"
 import { pluginOfferOf } from "../src/shared/rpcs.ts"
 import { outlineOf } from "../src/web/model/library.ts"
@@ -219,6 +220,26 @@ describe("daive:actions", () => {
   it("is a module with an empty store when the catalog has no action", async () => {
     const loaded = await load("no-actions", actionsModuleSourceOf([]))
     expect(loaded.ActionStore).toEqual({})
+  })
+})
+
+describe("daive:variables", () => {
+  it("gives each variable by its name, typed, documented", async () => {
+    const source = variablesModuleSourceOf([
+      {
+        name: "backendDevs",
+        description: "Who reviews */ the back end.",
+        type: { list: { record: { login: "string", lead: "boolean" }, required: ["login"] } },
+        value: [{ login: "ada" }],
+        approved: true,
+        digest: "d",
+      },
+    ])
+    expect(source).toContain("export const backendDevs: ")
+    expect(source).toContain("readonly login: string")
+    expect(source).toContain("readonly lead?: boolean")
+    expect((await load("variables", source)).backendDevs).toEqual([{ login: "ada" }])
+    expect(Object.keys(await load("no-variables", variablesModuleSourceOf([])))).toEqual([])
   })
 })
 

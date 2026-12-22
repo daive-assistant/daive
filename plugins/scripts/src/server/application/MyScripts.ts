@@ -4,6 +4,7 @@ import { type MyScript, myScriptOf } from "../../shared/myScript.ts"
 import { Approvals } from "./Approvals.ts"
 import { checkedScripts, functionsNow } from "./declaredWrites.ts"
 import { Scripts } from "./Scripts.ts"
+import { isScriptApproved } from "./variables.ts"
 
 /**
  * My scripts, for the plugins that depend on Scripts: the one service it gives out. It reads and
@@ -33,7 +34,7 @@ export class MyScripts extends Context.Service<
         Stream.mapEffect((all) =>
           Effect.flatMap(functionsNow(catalog), (functions) =>
             Effect.forEach(all, (script) =>
-              Effect.map(approvals.isApprovedAs(script.name, script.digest), (approved) =>
+              Effect.map(isScriptApproved(approvals, catalog, script), (approved) =>
                 myScriptOf(script, functions, approved),
               ),
             ),

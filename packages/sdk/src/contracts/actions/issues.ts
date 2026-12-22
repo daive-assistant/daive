@@ -9,6 +9,7 @@ import {
 } from "../values/FieldType.ts"
 import { type Issue, issueOf } from "../values/Issue.ts"
 import { checkValue } from "../values/Value.ts"
+import { VariablesMessages } from "../variables/messages.ts"
 import type { Binding, Launchable, PlacementRule, Source } from "./Action.ts"
 import { BindingIssueMessages, DefIssueMessages, PlacementIssueMessages } from "./messages.ts"
 import { outputIssues } from "./Output.ts"
@@ -18,6 +19,8 @@ import type { InputSpec } from "./Specs.ts"
 export interface IssuesContext {
   /** The registered kinds of target: a kind no plugin of the project brings counts as unknown. */
   readonly kinds: ReadonlyArray<TargetKindInfo>
+  /** The names of the variables of the project; absent: those it names are not checked. */
+  readonly variables?: ReadonlyArray<string>
 }
 
 /** An input name: lower case first, then lower case, digits or `_`; never `daive_*` (the core's). */
@@ -63,6 +66,13 @@ export const launchableIssues = (
 
   // Its checks.
   if (launchable.checks !== undefined) issues.push(...checksIssues(launchable.checks))
+
+  // The variables it reads.
+  for (const name of launchable.variables ?? []) {
+    if (context.variables !== undefined && !context.variables.includes(name)) {
+      add(VariablesMessages.text("issue.unknown", { name }), "variables")
+    }
+  }
 
   // Placement of the launchable.
   placementIssues(launchable.placement, launchable.inputs, "placement", add)

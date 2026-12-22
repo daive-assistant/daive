@@ -248,6 +248,7 @@ describe("the approvals, as data", () => {
       change: { unseen: false, files: ["lib/helper.ts", "script.ts"] },
       editor: "/p/scripts/s/ready",
       writes: [LABELS],
+      variables: [],
       launchedBy: { _tag: "Trigger", trigger: "gitlab/pushed" },
     })
     assert.strictEqual(changed.operation, START_OPERATION)
@@ -273,6 +274,7 @@ describe("the approvals, as data", () => {
       change: { unseen: true, files: ["script.json", "script.ts"] },
       editor: "/p/scripts/s/ready",
       writes: [],
+      variables: [],
       launchedBy: { _tag: "Me" },
     })
     assert.strictEqual(keyOf(unseen.label), "scripts.guard.unseen")

@@ -4,6 +4,7 @@ import {
   OUTPUT_LIMITS,
   type OutputSpec,
   outputsSize,
+  type ProjectVariable,
   readTargets,
   type Text,
   type Value,
@@ -45,6 +46,8 @@ export interface Judged {
   readonly file: Pick<ScriptFile, "outputs" | "isolated">
   readonly folder: string
   readonly fingerprints: ReadonlyArray<FileFingerprint>
+  /** The variables its code imports, as judged: the run keeps these values to its end. */
+  readonly variables: ReadonlyArray<ProjectVariable>
   readonly packagesFrom?: string
   readonly inputs: Readonly<Record<string, Value>>
   readonly target: LabelledRef | null
@@ -122,6 +125,7 @@ export const makeExecution = Effect.gen(function* () {
           inputs: judged.inputs,
           target: judged.target,
           modules: yield* editorFiles.modules,
+          variables: judged.variables,
           dryRun: run.grant.shadow,
           call: judged.call,
           onLog: scope.log,

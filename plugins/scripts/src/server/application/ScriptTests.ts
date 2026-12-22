@@ -57,6 +57,8 @@ export interface ScriptTest {
   /** The copy as it was written: the only files its process loads, with their content. */
   readonly fingerprints: ReadonlyArray<FileFingerprint>
   readonly file: ScriptFile
+  /** The variables of the project its files import, by name. */
+  readonly variables: ReadonlyArray<string>
   /** When it was made, by this start of the server. */
   readonly madeAt: number
 }
@@ -218,6 +220,7 @@ export class ScriptTests extends Context.Service<
             folder,
             fingerprints: copy.fingerprints,
             file: input.file,
+            variables: copy.script.variables ?? [],
             madeAt: yield* Clock.currentTimeMillis,
           }
           yield* setTests(new Map([...held, [name, test]]))
@@ -261,6 +264,7 @@ export const testDefOf = (test: ScriptTest): ActionDef => {
     file: test.file,
     digest: digestOfFingerprints(test.fingerprints),
     issues: [],
+    variables: test.variables,
   }
   const { button: _button, ...def } = actionDefOfScript(info)
   const title = test.file.title?.trim() || test.script

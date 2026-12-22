@@ -4,8 +4,11 @@ import {
   type InputSpec,
   type PlacementRule,
   type PlannedInput,
+  type ProjectVariable,
   type Trust,
   textOf,
+  variableRef,
+  variableTrust,
   WORKSPACE_KIND,
 } from "@daive/sdk/contracts"
 import {
@@ -96,9 +99,15 @@ export const readPartsOf = (
   instructions: string,
   inputs: ReadonlyArray<Pick<PlannedInput, "name" | "value" | "trust" | "state">>,
   specs: ReadonlyArray<Pick<InputSpec, "name" | "type">> = [],
+  variables: ReadonlyArray<ProjectVariable> = [],
 ): ReadonlyArray<ReadPart> =>
   segmentsOf(instructions).map((part): ReadPart => {
     if ("text" in part) return part
+    const variable = variables.find((one) => variableRef(one.name) === part.input)
+    if (variable !== undefined) {
+      const value = textOf(variable.value, variable.type)
+      return { name: part.input, value, trust: variableTrust(variable) }
+    }
     const input = inputs.find((one) => one.name === part.input)
     if (input === undefined || input.state !== "ready") return { missing: part.input }
     const type = specs.find((one) => one.name === part.input)?.type

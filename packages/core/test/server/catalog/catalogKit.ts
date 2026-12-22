@@ -90,6 +90,7 @@ const sourcesLayer = (sources: Sources) =>
       eventKinds: SubscriptionRef.changes(sources.eventKinds),
       stores: SubscriptionRef.changes(sources.stores),
       schemas: Stream.concat(Stream.make([]), Stream.never),
+      variables: Stream.concat(Stream.make([]), Stream.never),
     }),
   )
 

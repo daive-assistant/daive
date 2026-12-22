@@ -41,6 +41,7 @@ const SLEEP_WAIT = "sleep"
 
 import { AgentStore } from "./AgentStore.ts"
 import { subagentSideOf } from "./subagentSide.ts"
+import { variablesFor } from "./variables.ts"
 
 const failed = (message: Text) => new RunFailed({ message })
 
@@ -242,11 +243,16 @@ export const makeAgentKind = Effect.gen(function* () {
       Stream.map((entries) => entries.flatMap((entry) => actionDefOf(entry) ?? [])),
     ),
     // An agent also works as a subagent inside a session that works on what it is bound to.
-    subagent: subagentSideOf(store),
+    subagent: subagentSideOf(store, catalog),
     start: (scope) =>
       Effect.gen(function* () {
         const document = yield* agentOf(scope)
-        const prompt = renderTemplate(document.instructions, scope.inputs, document.inputs).text
+        const prompt = renderTemplate(
+          document.instructions,
+          scope.inputs,
+          document.inputs,
+          yield* variablesFor(catalog, document),
+        ).text
         const since = yield* Clock.currentTimeMillis
         // What it listens to is read now, from my agents and the kinds of event of now.
         const agents = (yield* store.current).flatMap((entry) =>

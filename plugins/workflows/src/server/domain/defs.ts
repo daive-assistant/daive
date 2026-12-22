@@ -9,14 +9,16 @@ import {
   launchableIn,
   literal,
   type OutputSpec,
+  type ProjectVariable,
   parseSubjectKey,
   type Text,
+  variablesNamed,
 } from "@daive/sdk/contracts"
 import { Stream } from "effect"
 import { WorkflowsMessages } from "../../messages.ts"
 import { issuesOf } from "../../shared/check.ts"
 import { allSteps, LIMITS, type WorkflowDocument } from "../../shared/document.ts"
-import { knownAtEnd, knownRef, loneRef } from "../../shared/refs.ts"
+import { knownAtEnd, knownRef, loneRef, variablesUsed } from "../../shared/refs.ts"
 import type { WorkflowEntry } from "../../shared/rpcs.ts"
 
 /** The kind of action of the workflows: `workflow:<name>`. */
@@ -93,6 +95,19 @@ export const outputsOf = (
   })
 }
 
+/** The variables of the project `document` uses, as they are now. */
+export const usedOf = (
+  document: WorkflowDocument,
+  catalog: CatalogSnapshot,
+): ReadonlyArray<ProjectVariable> =>
+  variablesNamed(
+    catalog.variables,
+    variablesUsed(
+      document,
+      catalog.variables.map((one) => one.name),
+    ),
+  )
+
 /** The actions a workflow calls, by subject key, in order, each once. */
 const callsOf = (document: WorkflowDocument): ReadonlyArray<string> => [
   ...new Set(
@@ -128,6 +143,10 @@ const digestsOf = (
         file.name,
         fingerprint([
           file.digest,
+          // The core says those of a workflow it launches; here, those of one another calls.
+          ...(file.document === null ? [] : usedOf(file.document, catalog))
+            .filter((one) => !one.approved)
+            .map((one) => one.digest),
           ...calls.map((key) => {
             const sub = workflowOf(key)
             return sub === null
@@ -224,6 +243,10 @@ export const defsOf = (
     ]
     const entry: WorkflowEntry = { ...base, document, issues }
     if (named.length > 0) return { entry, def: null }
+    const variables = variablesUsed(
+      document,
+      catalog.variables.map((one) => one.name),
+    )
     const def: ActionDef = {
       name: file.name,
       label: literal(document.label.trim() === "" ? file.name : document.label),
@@ -235,6 +258,7 @@ export const defsOf = (
       ...(document.workspaces === undefined ? {} : { workspaces: document.workspaces }),
       effects: effectsOf(document, catalog),
       ...(document.shared === true ? {} : { exclusive: true }),
+      ...(variables.length === 0 ? {} : { variables }),
       issues,
       digest: digests.get(file.name) ?? file.digest,
     }

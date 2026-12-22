@@ -81,7 +81,7 @@ export const ScriptsPlugin = definePlugin("scripts", {
     }),
     read_modules: tool({
       description:
-        "Without `module`: the modules a script imports (daive:core, daive:actions, and one daive:<plugin> per plugin), and for each plugin its functions (name to import, id to declare in writes, what it does, whether it writes and so asks me unless declared, whether it takes a target) and its store's kinds of row. With `module` (e.g. daive:core, daive:gitlab): its types, as TypeScript, with each function's documentation.",
+        "Without `module`: the modules a script imports (daive:core, daive:actions, daive:variables, and one daive:<plugin> per plugin), and for each plugin its functions (name to import, id to declare in writes, what it does, whether it writes and so asks me unless declared, whether it takes a target) and its store's kinds of row. With `module` (e.g. daive:core, daive:gitlab): its types, as TypeScript, with each function's documentation.",
       parameters: Schema.Struct({
         module: Schema.optionalKey(
           Schema.String.annotate({ description: "A module's specifier, e.g. daive:gitlab." }),

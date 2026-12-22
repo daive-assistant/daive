@@ -1,3 +1,4 @@
+import { variableRoute } from "@daive/sdk/contracts"
 import { literal } from "@daive/sdk/i18n"
 import { type LoadedPlugin, type PluginPage, pluginRoute } from "@daive/sdk/web"
 import { assert, describe, it } from "@effect/vitest"
@@ -41,6 +42,14 @@ describe("the core routes", () => {
     assert.strictEqual(fresh?.route.frame, draft?.route.frame)
     assert.deepStrictEqual(routeFor(coreRoutes, "/settings/schemas/mine/finding")?.params, {
       name: "finding",
+    })
+  })
+
+  it("give the variables a tab of Settings, a page each, one named new included", () => {
+    assert.isDefined(routeFor(coreRoutes, "/settings/variables")?.route.settingsTab)
+    assert.isDefined(routeFor(coreRoutes, "/settings/variables/new"))
+    assert.deepStrictEqual(routeFor(coreRoutes, variableRoute("backendDevs"))?.params, {
+      name: "backendDevs",
     })
   })
 

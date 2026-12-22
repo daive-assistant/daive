@@ -86,6 +86,7 @@ const CATALOG: CatalogSnapshot = {
   launchables: [action("script", "count-open", "Count open"), action("agent", "rebase", "Rebase")],
   unlisted: [],
   schemas: [],
+  variables: [],
 }
 
 const info = (key: string, label: string, shadowed = false): SubagentInfo => ({

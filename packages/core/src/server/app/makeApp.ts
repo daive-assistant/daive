@@ -79,6 +79,7 @@ import {
 import { WouldDos } from "../shadow/index.ts"
 import { type DataSources, StoreLive, type StoreReads, type Stores } from "../store/index.ts"
 import { type Rules, type TriggerEngine, TriggersLive } from "../triggers/index.ts"
+import { VariableStore } from "../variables/index.ts"
 import { type Work, WorkLive } from "../work/index.ts"
 import {
   type BusyCheckouts,
@@ -202,6 +203,7 @@ export type CoreServices =
   | Radar
   | DryMerges
   | SchemaStore
+  | VariableStore
   | SchemaDrafts
   | SchemaAuthor
 
@@ -324,8 +326,8 @@ export const makeApp = <E1, E2>(
     Layer.provideMerge(
       CatalogLive.pipe(
         Layer.provideMerge(CatalogSourcesLive),
-        // The catalog lists the schemas I wrote.
-        Layer.provideMerge(SchemaStore.layer),
+        // The catalog lists the schemas I wrote and the variables of the project.
+        Layer.provideMerge(Layer.merge(SchemaStore.layer, VariableStore.layer)),
       ),
     ),
     // My reviews of the sessions read them whole, and git; so does the radar of collisions.

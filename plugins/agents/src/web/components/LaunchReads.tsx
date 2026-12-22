@@ -37,7 +37,12 @@ export const LaunchReads = ({
   const modelLabel = useModelLabel()
   const effortTag = useEffortTag()
   const [open, setOpen] = useState(false)
-  const parts = readPartsOf(document.instructions, plan.inputs, document.inputs)
+  const parts = readPartsOf(
+    document.instructions,
+    plan.inputs,
+    document.inputs,
+    catalog?.variables ?? [],
+  )
   const lines = document.instructions.split("\n").length
   const folded = !open && lines > FOLDED_LINES
   const summary = launchSummaryOf(document)

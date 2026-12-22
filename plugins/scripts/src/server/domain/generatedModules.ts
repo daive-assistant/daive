@@ -4,10 +4,13 @@ import {
   type DeclaredStore,
   isRequired,
   isTextKey,
+  JAVASCRIPT_WORDS,
   type Launchable,
   type OperationInfo,
   type OutputSpec,
+  type ProjectVariable,
   type Text,
+  VARIABLES_MODULE,
 } from "@daive/sdk/contracts"
 import { EDITOR_FILE_HEADER, inputsTypeOf, tsTypeOf } from "../../shared/declarations.ts"
 import {
@@ -134,59 +137,25 @@ export const ActionStore = ${sourceOfTree(store, "")} as const
 `
 }
 
-// --- daive:<plugin> ------------------------------------------------------------------------------
+// --- daive:variables -----------------------------------------------------------------------------
 
-/** Words a module may export but not declare: such a function is declared with a `_` and renamed. */
-const RESERVED_WORDS: ReadonlySet<string> = new Set([
-  "arguments",
-  "await",
-  "break",
-  "case",
-  "catch",
-  "class",
-  "const",
-  "continue",
-  "debugger",
-  "default",
-  "delete",
-  "do",
-  "else",
-  "enum",
-  "eval",
-  "export",
-  "extends",
-  "false",
-  "finally",
-  "for",
-  "function",
-  "if",
-  "implements",
-  "import",
-  "in",
-  "instanceof",
-  "interface",
-  "let",
-  "new",
-  "null",
-  "package",
-  "private",
-  "protected",
-  "public",
-  "return",
-  "static",
-  "super",
-  "switch",
-  "this",
-  "throw",
-  "true",
-  "try",
-  "typeof",
-  "var",
-  "void",
-  "while",
-  "with",
-  "yield",
-])
+/**
+ * `daive:variables`, for the editors: every variable of the project now, typed and documented. An
+ * execution gets one of its own, with the variables its code imports alone (`variablesProgramOf`).
+ */
+export const variablesModuleSourceOf = (variables: ReadonlyArray<ProjectVariable>): string => {
+  const constants = variables.map((one) => {
+    const doc = commentOf(one.description)
+    return `${doc === "" ? "" : `/** ${doc} */\n`}export const ${one.name}: ${tsTypeOf(one.type)} = JSON.parse(\n  ${JSON.stringify(JSON.stringify(one.value))},\n)\n`
+  })
+  return `${EDITOR_FILE_HEADER}
+// ${VARIABLES_MODULE}: the variables of the project (Settings › Variables), each imported by its name.
+// Read only: a run keeps the values it started with.
+
+${constants.length === 0 ? "export {}\n" : constants.join("\n")}`
+}
+
+// --- daive:<plugin> ------------------------------------------------------------------------------
 
 /** What a plugin's id must be to name a module (`daive:<id>`) and its file (`<id>.ts`). */
 const MODULE_ID = /^[a-z][a-z0-9-]{0,63}$/
@@ -238,7 +207,7 @@ const docOf = (info: OperationInfo): string => {
 
 /** The source of the function `info`, exported as `name`. */
 const functionOf = (info: OperationInfo, name: string): string => {
-  const declared = RESERVED_WORDS.has(name) ? `${name}_` : name
+  const declared = JAVASCRIPT_WORDS.has(name) ? `${name}_` : name
   const anyRequired = info.inputs.some((input) => isRequired(input) && input.default === undefined)
   const input = `input: ${inputsTypeOf(info.inputs, { received: false })}${anyRequired ? "" : " = {}"}`
   const outputs = `Promise<${outputsTypeOf(info.outputs)}>`

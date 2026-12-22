@@ -99,6 +99,7 @@ const snapshotOf = (
   launchables,
   unlisted: [],
   schemas: [],
+  variables: [],
 })
 
 const pluginOf = (id: string, name: string) =>
@@ -216,6 +217,7 @@ describe("the editors' files", () => {
           )
           assert.deepStrictEqual(yield* editor.modules, {
             actions: `${modulesFolder}/actions.ts`,
+            variables: `${modulesFolder}/variables.ts`,
             gitlab: `${modulesFolder}/gitlab.ts`,
           })
           assert.include(yield* fs.readFileString(`${modulesFolder}/actions.ts`), "Agent: {")
@@ -234,13 +236,20 @@ describe("the editors' files", () => {
           )
           // A run that starts as the catalog changes gets the modules of the catalog as it is.
           yield* SubscriptionRef.set(catalog, snapshotOf([], [review]))
-          assert.deepStrictEqual(Object.keys(yield* editor.modules), ["actions"])
+          assert.deepStrictEqual(Object.keys(yield* editor.modules), ["actions", "variables"])
           yield* SubscriptionRef.set(catalog, snapshotOf([readMr], [review]))
-          assert.deepStrictEqual(Object.keys(yield* editor.modules), ["actions", "gitlab"])
+          assert.deepStrictEqual(Object.keys(yield* editor.modules), [
+            "actions",
+            "variables",
+            "gitlab",
+          ])
           // GitLab gone from the catalog: its module goes, daive:actions stays.
           yield* SubscriptionRef.set(catalog, snapshotOf([], [review]))
           yield* waitFor(Effect.map(fs.exists(`${modulesFolder}/gitlab.ts`), (there) => !there))
-          assert.deepStrictEqual(yield* editor.modules, { actions: `${modulesFolder}/actions.ts` })
+          assert.deepStrictEqual(yield* editor.modules, {
+            actions: `${modulesFolder}/actions.ts`,
+            variables: `${modulesFolder}/variables.ts`,
+          })
           assert.deepStrictEqual(yield* editor.scriptModules, [])
         }),
       ),
@@ -362,6 +371,7 @@ describe("the editors' files", () => {
           "daive:core": [CORE_FILE],
           "daive:@functions": [FUNCTIONS_FILE],
           "daive:gitlab": [`${modulesFolder}/gitlab.ts`],
+          "daive:variables": [`${modulesFolder}/variables.ts`],
         })
         assert.isTrue(existsSync(CORE_FILE))
         assert.isTrue(existsSync(FUNCTIONS_FILE))
@@ -442,7 +452,7 @@ describe("the editors' files", () => {
         const types = yield* editor.types("ready")
         assert.deepStrictEqual(
           types.libraries.map((one) => one.specifier),
-          ["daive:@functions", "daive:actions", "daive:core", "daive:gitlab"],
+          ["daive:@functions", "daive:actions", "daive:core", "daive:gitlab", "daive:variables"],
         )
         const core = types.libraries.find((one) => one.specifier === "daive:core")
         assert.strictEqual(core?.path, CORE_FILE)

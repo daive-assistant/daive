@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "variables": {
+    "reviewThreshold": {
+      "digest": "a2bc58c294f588000fbffd076418d95740a67939a3991bfce677a1a1eb1e1ee5",
+      "value": 12,
+      "at": 0
+    },
+    "backendDevs": { "digest": "former", "value": ["ada", "linus", "grace"], "at": 0 }
+  }
+}

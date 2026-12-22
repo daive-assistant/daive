@@ -377,6 +377,32 @@ const TypeSelect = ({
   )
 }
 
+/** One type by itself, whatever it is: its select, and what it is made of under it. */
+export const TypeEditor = ({
+  label,
+  name,
+  type,
+  onChange,
+}: {
+  readonly label: string
+  /** Whose type it is, in words. */
+  readonly name: string
+  readonly type: FieldType
+  readonly onChange: (type: FieldType) => void
+}) => (
+  <div className="flex min-w-0 flex-col gap-3">
+    <TypeSelect label={label} type={type} depth={0} room={TYPE_LIMITS.fields} onChange={onChange} />
+    <TypeDetails
+      type={type}
+      name={name}
+      path={[]}
+      depth={0}
+      room={TYPE_LIMITS.fields - fieldsIn(type)}
+      onChange={onChange}
+    />
+  </div>
+)
+
 /** What a type is made of: the values of a choice, the items of a list, the fields of an object. */
 export const TypeDetails = ({
   type,

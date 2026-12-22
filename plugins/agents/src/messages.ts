@@ -339,6 +339,7 @@ export const AgentMessages = defineMessages("agents", {
     "placement.hint": "The workspace is picked at launch, or follows the target.",
 
     "instructions.insert": "Insert",
+    "instructions.variable": "Variable",
     "instructions.insertOf": (p: { name: string }) => `Insert ${p.name} in the instructions`,
     "instructions.file": "instructions",
     "instructions.hint": "Markdown · {{ input }}",

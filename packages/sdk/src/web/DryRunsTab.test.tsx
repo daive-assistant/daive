@@ -109,6 +109,7 @@ const CATALOG = {
   launchables: [],
   unlisted: [],
   schemas: [],
+  variables: [],
 } as unknown as CatalogSnapshot
 
 /** A server that says the rule and its dry runs, and keeps what it was asked. */

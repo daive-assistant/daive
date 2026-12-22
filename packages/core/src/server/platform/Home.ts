@@ -68,6 +68,8 @@ export class Home extends Context.Service<
     readonly authoredOf: (pluginId: string) => Effect.Effect<string, AuthoredFolderReserved>
     /** The folder of the schemas I write (`<authored>/schemas`), the core's own beside the plugins'. */
     readonly schemas: string
+    /** The folder of the project's variables (`<authored>/variables`), the core's own too. */
+    readonly variables: string
   }
 >()("@daive/core/server/platform/Home") {
   /** The home at `directory`, created when missing. */
@@ -125,6 +127,7 @@ export class Home extends Context.Service<
         return Home.of({
           directory,
           schemas: join(authored, SCHEMAS_FOLDER),
+          variables: join(authored, VARIABLES_FOLDER),
           file,
           remove,
           forget,
@@ -188,9 +191,12 @@ export const AUTHORED_FOLDER = "authored"
 /** The folder of a project that holds the schemas I write (`Home.schemas`). */
 export const SCHEMAS_FOLDER = "schemas"
 
+/** The folder of a project that holds its variables (`Home.variables`). */
+export const VARIABLES_FOLDER = "variables"
+
 /**
  * The folders of a project that a plugin's folder there may not be (`authoredOf`): its packages,
- * its own plugins, its seeds, its code, the core's schemas. A dot folder (git's, Daive's state) is refused too.
+ * its own plugins, its seeds, its code, the core's schemas and variables. A dot folder (git's, Daive's state) is refused too.
  */
 export const RESERVED_PROJECT_FOLDERS: ReadonlyArray<string> = [
   "node_modules",
@@ -198,6 +204,7 @@ export const RESERVED_PROJECT_FOLDERS: ReadonlyArray<string> = [
   "fixtures",
   "src",
   SCHEMAS_FOLDER,
+  VARIABLES_FOLDER,
 ]
 
 /**

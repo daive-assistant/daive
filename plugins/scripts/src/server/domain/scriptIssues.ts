@@ -18,6 +18,8 @@ export interface FolderFacts {
   readonly links?: ReadonlyArray<string>
   /** Its folders of packages (`node_modules/`), by path from the folder: none when absent. */
   readonly packages?: ReadonlyArray<string>
+  /** A file imports `daive:variables` other than by names (`VariableImports.otherwise`). */
+  readonly variablesWhole?: boolean
 }
 
 /** What the folder keeps from running: its program missing, a link, a folder of packages. */
@@ -31,6 +33,9 @@ export const folderIssues = (facts: FolderFacts): ReadonlyArray<Issue> => [
   ...(facts.packages ?? []).map((path) =>
     issueOf(ScriptMessages.text("issue.packages", { path }), "code"),
   ),
+  ...(facts.variablesWhole === true
+    ? [issueOf(ScriptMessages.text("issue.variablesWhole"), "code")]
+    : []),
 ]
 
 /** The reason of a folder with no `script.json`. */

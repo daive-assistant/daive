@@ -1,3 +1,4 @@
+import type { Value } from "@daive/sdk/contracts"
 import { CORE_SCRIPT_MODULE, SCRIPT_MODULE_PREFIX } from "../../shared/script.ts"
 
 /**
@@ -174,3 +175,26 @@ export const modulesOf = (
   ...Object.fromEntries(Object.entries(given).map(([id, file]) => [id, urlOfFile(file)])),
   ...runtime,
 })
+
+/** The `daive:variables` of one execution, in its temporary folder. */
+export const VARIABLES_FILE = "daive-variables.mjs"
+
+/**
+ * The source of `daive:variables` for one execution: `variables` and no other, each a constant
+ * nothing can change, whatever its depth.
+ */
+export const variablesProgramOf = (
+  variables: ReadonlyArray<{ readonly name: string; readonly value: Value }>,
+): string =>
+  `// Written by Daive for one execution: the variables its code imports, as they were at its start.
+const constant = (value) => {
+  if (typeof value === "object" && value !== null) Object.values(value).forEach(constant)
+  return Object.freeze(value)
+}
+${variables
+  .map(
+    ({ name, value }) =>
+      `export const ${name} = constant(JSON.parse(${JSON.stringify(JSON.stringify(value))}))\n`,
+  )
+  .join("")}export {}
+`

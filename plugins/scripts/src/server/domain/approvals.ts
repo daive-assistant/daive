@@ -2,7 +2,9 @@ import {
   CORE_RULES_OWNER,
   type LaunchedBy,
   type OperationPreview,
+  type ProjectVariable,
   type Text,
+  textOf,
 } from "@daive/sdk/contracts"
 import type { RunBehind } from "@daive/sdk/server"
 import { ScriptMessages } from "../../messages.ts"
@@ -64,7 +66,10 @@ export interface Start {
   readonly gesture: boolean
   /** Claude started it with no card, by calling a tool that launched it or a run it is a step of. */
   readonly byTool: boolean
-  /** Its folder, as it would run, is as I approved it on this machine. */
+  /**
+   * Its folder, as it would run, is as I approved it on this machine, and so is each variable of
+   * the project it uses.
+   */
   readonly approved: boolean
   /** Its `script.json` declares writes it would make without asking me. */
   readonly writes: boolean
@@ -103,6 +108,19 @@ export const admissionOf = ({ behind, gesture, byTool, approved, writes }: Start
 /** Whether Claude launched one of `runs` (a run and those above it) by calling a tool. */
 export const startedByTool = (runs: ReadonlyArray<{ readonly launchedBy: LaunchedBy }>): boolean =>
   runs.some(({ launchedBy }) => launchedBy._tag === "Session" && launchedBy.tool !== undefined)
+
+/** The most of a variable's value a card shows, in characters. */
+const VALUE_SHOWN = 500
+
+/** Each of `variables` with its value of now, for the card of a script that uses it. */
+const variableFacts = (variables: ReadonlyArray<ProjectVariable>): ReadonlyArray<Fact> =>
+  variables.map((one) => {
+    const value = textOf(one.value, one.type)
+    return {
+      label: ScriptMessages.text("guard.variable", { name: one.name }),
+      value: value.length > VALUE_SHOWN ? `${value.slice(0, VALUE_SHOWN)}…` : value,
+    }
+  })
 
 /** The most file names a card or a sentence lists. */
 export const FILES_SHOWN = 12
@@ -185,6 +203,8 @@ export const startedByOf = (by: LaunchedBy): Fact | null => {
 export interface StartCard {
   readonly name: string
   readonly change: Change
+  /** The variables it uses that are not as I approved them. */
+  readonly variables: ReadonlyArray<ProjectVariable>
   /** The page of its editor. */
   readonly editor: string
   /** The writes it declares: after my yes, each leaves without asking me. */
@@ -196,14 +216,21 @@ export interface StartCard {
 /**
  * The card a run waits on when its script is not as I approved it: who started it when I did not,
  * what changed, by file, each write it would make without asking me, and a link to its editor. Yes
- * approves all of it, as the card read it, and starts the script; no ends the run.
+ * approves the folder, as the card read it, and starts the script; no ends the run. A variable that
+ * changed is shown with its value: yes lets this run use it, and approves it for no other (only I
+ * do, in Settings › Variables).
  */
 export const startPreview = (card: StartCard): OperationPreview => {
   const { name, change } = card
   const files = filesLine(change.files)
-  const label: Text = ScriptMessages.text(change.unseen ? "guard.unseen" : "guard.changed", {
-    name,
-  })
+  const label: Text = ScriptMessages.text(
+    change.unseen
+      ? "guard.unseen"
+      : change.files.length === 0 && card.variables.length > 0
+        ? "guard.variables"
+        : "guard.changed",
+    { name },
+  )
   const startedBy = startedByOf(card.launchedBy)
   return {
     operation: START_OPERATION,
@@ -217,6 +244,7 @@ export const startPreview = (card: StartCard): OperationPreview => {
       ...(change.files.length === 0
         ? []
         : [{ label: ScriptMessages.text("guard.files"), value: files }]),
+      ...variableFacts(card.variables),
       ...card.writes.map((write) => ({
         label: ScriptMessages.text("guard.write", { label: write.label }),
         value: write.function,
@@ -241,18 +269,26 @@ const fenced = (code: string): string => {
  */
 export const stepPreview = (card: {
   readonly title: string
+  /** Its code is as I approved it: only a variable it uses is not. */
+  readonly approved: boolean
   readonly unseen: boolean
   readonly code: string
+  readonly variables: ReadonlyArray<ProjectVariable>
   readonly launchedBy: LaunchedBy
 }): OperationPreview => {
   const startedBy = startedByOf(card.launchedBy)
   return {
     operation: STEP_OPERATION,
-    label: ScriptMessages.text(card.unseen ? "guard.stepUnseen" : "guard.stepChanged", {
-      name: card.title,
-    }),
+    label: ScriptMessages.text(
+      card.approved
+        ? "guard.stepVariables"
+        : card.unseen
+          ? "guard.stepUnseen"
+          : "guard.stepChanged",
+      { name: card.title },
+    ),
     target: null,
     text: fenced(card.code),
-    facts: startedBy === null ? [] : [startedBy],
+    facts: [...(startedBy === null ? [] : [startedBy]), ...variableFacts(card.variables)],
   }
 }

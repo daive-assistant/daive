@@ -24,6 +24,7 @@ const catalog = (more: Partial<CatalogSnapshot> = {}): CatalogSnapshot => ({
   functions: [],
   stores: [],
   schemas: [FINDING],
+  variables: [],
   tools: [],
   launchables: [],
   unlisted: [],
@@ -155,6 +156,16 @@ describe("the schemas of a catalog", () => {
       catalog({
         schemas: [FINDING, report],
         launchables: [action({ list: copyOf(FINDING) })],
+        variables: [
+          {
+            name: "known",
+            description: "",
+            type: { list: copyOf(FINDING) },
+            value: [],
+            approved: true,
+            digest: "d",
+          },
+        ],
       }),
     ).get("schemas.finding")
     assert.deepStrictEqual(
@@ -162,6 +173,7 @@ describe("the schemas of a catalog", () => {
       [
         ["agent:review", "output", "findings[]", "same"],
         ["schema:schemas.report", "field", "worst", "behind"],
+        ["variable:known", "field", "[]", "same"],
       ],
     )
   })

@@ -97,6 +97,7 @@ export {
 export * from "./stillFilled.ts"
 export * from "./subjectLook.ts"
 export * from "./TargetListFrame.tsx"
+export { TypeEditor } from "./TypeFields.tsx"
 export * from "./targetList.ts"
 export * from "./typeWords.ts"
 export * from "./unread.ts"

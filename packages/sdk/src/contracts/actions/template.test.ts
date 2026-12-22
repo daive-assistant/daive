@@ -28,6 +28,24 @@ describe("renderTemplate", () => {
     assert.deepStrictEqual(issues, [])
   })
 
+  it("reads a variable of the project, fenced until I approved its value", () => {
+    const devs = (approved: boolean) => ({
+      name: "devs",
+      description: "",
+      type: { list: "string" } as const,
+      value: ["ada", "grace"],
+      approved,
+      digest: "d",
+    })
+    const render = (approved: boolean) =>
+      renderTemplate("Ask:\n{{ vars.devs }}", [own("devs", "no")], [], [devs(approved)]).text
+    assert.strictEqual(render(true), "Ask:\n- ada\n- grace")
+    assert.include(render(false), UNTRUSTED_NOTICE)
+    const { text, issues } = renderTemplate("{{ vars.gone }}", [own("gone", "no")])
+    assert.strictEqual(text, "{{ vars.gone }}")
+    assert.lengthOf(issues, 1)
+  })
+
   it("never inlines a value written by others: it goes fenced, after the notice", () => {
     const { text } = renderTemplate("Read:\n{{body}}\nEnd", [
       {

@@ -8,6 +8,7 @@ import { routes as schemasRoutes } from "../features/schemas/routes.ts"
 import { routes as sessionsRoutes } from "../features/sessions/routes.ts"
 import { routes as settingsRoutes } from "../features/settings/routes.ts"
 import { routes as syncRoutes } from "../features/sync/routes.ts"
+import { routes as variablesRoutes } from "../features/variables/routes.ts"
 import { routes as workspacesRoutes } from "../features/workspaces/routes.ts"
 import { ShellMessages } from "../messages.ts"
 
@@ -32,6 +33,7 @@ export const coreRoutes: ReadonlyArray<CoreRoute> = [
   ...notificationsRoutes,
   ...syncRoutes,
   ...schemasRoutes,
+  ...variablesRoutes,
   ...runsRoutes,
   ...automationsRoutes,
 ]

@@ -18,6 +18,8 @@ A workflow is a tree of steps, never a free graph: what is drawn is what runs. I
 
 What a step gave flows to the next ones by a **reference**: `{{ review.findings }}` alone is the value itself, typed; inside a text, it is text. Seen from outside, a **For each** is the list of what its items gave.
 
+`{{ vars.backendDevs }}` is a constant of the project (**Settings › Variables**), offered with the values of the steps. A run keeps the values it started with, a restart included; an agent or a script it launches reads them at its own start. When a variable it uses has a value I did not approve on this machine, [the writes I allowed](runs.md#writes) ask me again. A step named `vars` keeps its name and its meaning: the workflow then reads no variable until I rename the step.
+
 ## Where workflows live
 
 Each workflow is a JSON file of the project, `workflows/<name>.json`, kept in git with the code. The file is the source of truth: I can edit it by hand, and Daive reads it again at once. A file that does not read as a workflow, or that calls an action the project does not have, is listed with its problem and never launched. Positions on the canvas are computed, never stored: a diff shows only what the workflow does.

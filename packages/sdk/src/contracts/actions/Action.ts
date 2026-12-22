@@ -277,6 +277,12 @@ export const ActionDef = Schema.Struct({
    * only copies it.
    */
   waitsAlone: Schema.optionalKey(Text),
+  /**
+   * The variables of the project it reads, by name. The core lists where each is used, keeps an
+   * action that names one that is not there from starting, and makes its digest say that one is not
+   * as I approved it. Absent: none.
+   */
+  variables: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type ActionDef = typeof ActionDef.Type
 
@@ -364,6 +370,8 @@ export const Launchable = Schema.Struct({
   checks: Schema.optionalKey(Checks),
   /** `ActionDef.waitsAlone`; absent when nothing holds a run started alone. */
   waitsAlone: Schema.optionalKey(Text),
+  /** `ActionDef.variables`; absent for an action that reads none. */
+  variables: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type Launchable = typeof Launchable.Type
 
@@ -399,4 +407,7 @@ export const launchableOfAction = (
   ...(def.tools === undefined || def.tools.length === 0 ? {} : { tools: def.tools }),
   ...(def.checks === undefined ? {} : { checks: def.checks }),
   ...(def.waitsAlone === undefined ? {} : { waitsAlone: def.waitsAlone }),
+  ...(def.variables === undefined || def.variables.length === 0
+    ? {}
+    : { variables: def.variables }),
 })

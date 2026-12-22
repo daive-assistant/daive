@@ -23,6 +23,8 @@ export const ScriptMessages = defineMessages("scripts", {
     "issue.noProgram": (p: { file: string }) => `The file ${p.file} is missing.`,
     "issue.link": (p: { path: string }) =>
       `${p.path} is a link: the folder holds its own files, so that what runs is what I approved.`,
+    "issue.variablesWhole":
+      "Import variables by their names from daive:variables, as in import { name }, so that Daive knows which the script uses.",
     "issue.packages": (p: { path: string }) =>
       `${p.path} holds packages: install them in the project, whose node_modules a script uses.`,
     /** `reason`: a nested Text, or the parser's words as a literal. */
@@ -71,7 +73,15 @@ export const ScriptMessages = defineMessages("scripts", {
       `I never ran the code of the step ${p.name} on this machine.`,
     "guard.stepRefused": "Not started: I said no to its code.",
     "guard.waitsAlone":
-      "The script's folder was never approved here, or changed: its runs will wait for me.",
+      "The script's folder, or a variable it uses, was never approved here, or changed: its runs will wait for me.",
+    // Its folder is as I approved it, but not a variable of the project it imports.
+    "guard.variables": (p: { name: string }) =>
+      `The script ${p.name} uses variables that are not as I approved them.`,
+    "guard.stepVariables": (p: { name: string }) =>
+      `The code of the step ${p.name} uses variables that are not as I approved them.`,
+    /** `name`: the variable's; its value stands beside. */
+    "guard.variable": (p: { name: string }) => `${p.name} is now`,
+    "guard.variablesRefused": "Not started: I said no to the variables it uses.",
     "guard.changedRefused": "Not started: the script changed since I last ran or saved it.",
     "guard.unseenRefused": "Not started: I never ran or saved this script on this machine.",
     "guard.files": "Files",

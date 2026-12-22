@@ -8,9 +8,11 @@ import {
   type Issue,
   issueText,
   type OperationInfo,
+  type ProjectVariable,
   restrictedTo,
   type SessionToolInfo,
   type TargetKindInfo,
+  variableRef,
   WORKSPACE_SOURCE_FIELDS,
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
@@ -24,6 +26,7 @@ import {
   IconButton,
   Input,
   List,
+  Menu,
   movedTo,
   RadioGroup,
   Select,
@@ -39,7 +42,7 @@ import {
   useStillFilled,
   WorkspacesField,
 } from "@daive/sdk/web"
-import { Info, Plus, ShieldAlert, TriangleAlert, X } from "lucide-react"
+import { Braces, Info, Plus, ShieldAlert, TriangleAlert, X } from "lucide-react"
 import { type ReactNode, type RefObject, useId, useRef, useState } from "react"
 import { AgentMessages } from "../../../messages.ts"
 import { type Autonomy, MODELS, nameOf } from "../../../shared/document.ts"
@@ -98,6 +101,8 @@ export interface SectionProps {
   readonly operations: ReadonlyArray<OperationInfo>
   /** The tools plugins offer to actions, named in `tools` like operations. */
   readonly offered: ReadonlyArray<SessionToolInfo>
+  /** The variables of the project, which the instructions may read. */
+  readonly variables: ReadonlyArray<ProjectVariable>
 }
 
 /** The issues of a field as one line, for a `Field`'s `error` (a paragraph). */
@@ -503,11 +508,16 @@ export const InstructionsSection = ({
   const { draft, change, touch } = props
   const document = draft.document
   const counts = countsOf(document.instructions)
-  const insert = (name: string) => {
+  const caret = useRef({ start: 0, end: 0 })
+  /** Where the caret is in the instructions; at their end while I am elsewhere. */
+  const caretOf = () => {
     const area = editor.current
     const focused = area !== null && area === globalThis.document?.activeElement
     const start = focused ? area.selectionStart : document.instructions.length
-    const end = focused ? area.selectionEnd : start
+    return { start, end: focused ? area.selectionEnd : start }
+  }
+  const insert = (name: string, { start, end } = caretOf()) => {
+    const area = editor.current
     const next = insertAt(document.instructions, start, end, name)
     change(setField(draft, "instructions", next.text), "instructions")
     requestAnimationFrame(() => {
@@ -523,7 +533,7 @@ export const InstructionsSection = ({
   const flagged = all.some((issue) => issue.code === UNKNOWN_INPUT)
   return (
     <Anchor field="instructions" className="flex flex-col gap-2">
-      {document.inputs.length === 0 ? null : (
+      {document.inputs.length === 0 && props.variables.length === 0 ? null : (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-small text-secondary">{t("instructions.insert")}</span>
           {document.inputs.map((input) => (
@@ -539,6 +549,26 @@ export const InstructionsSection = ({
               <PlaceholderChip name={input.name} />
             </button>
           ))}
+          {props.variables.length === 0 ? null : (
+            <Menu
+              aria-label={t("instructions.variable")}
+              // The menu takes the focus: the caret is read as it opens.
+              onOpenChange={(open) => {
+                if (open) caret.current = caretOf()
+              }}
+              items={props.variables.map((one) => ({
+                key: one.name,
+                label: one.name,
+                ...(one.description === "" ? {} : { description: one.description }),
+                onSelect: () => insert(variableRef(one.name), caret.current),
+              }))}
+              trigger={
+                <Button size="sm" variant="secondary" icon={Braces}>
+                  {t("instructions.variable")}
+                </Button>
+              }
+            />
+          )}
         </div>
       )}
       <CodeEditor
@@ -547,7 +577,10 @@ export const InstructionsSection = ({
         value={document.instructions}
         onChange={(value) => change(setField(draft, "instructions", value), "instructions")}
         onBlur={() => touch("instructions")}
-        placeholders={document.inputs.map((one) => one.name)}
+        placeholders={[
+          ...document.inputs.map((one) => one.name),
+          ...props.variables.map((one) => variableRef(one.name)),
+        ]}
         minLines={10}
         invalid={own.length > 0 || flagged}
         aria-label={t("section.instructions")}

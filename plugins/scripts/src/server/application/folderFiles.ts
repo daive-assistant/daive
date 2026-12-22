@@ -56,7 +56,10 @@ export const folderFingerprintsOf = (
   path: Path.Path,
   dir: string,
 ): Effect.Effect<ReadonlyArray<FileFingerprint>> =>
-  Effect.map(folderReadingOf(fs, path, dir, []), (reading) => reading.fingerprints)
+  Effect.map(
+    folderReadingOf(fs, path, dir, () => false),
+    (reading) => reading.fingerprints,
+  )
 
 /** One reading of a folder: each file's fingerprint, and the text of those asked for. */
 export interface FolderReading {
@@ -66,7 +69,7 @@ export interface FolderReading {
 }
 
 /**
- * The fingerprints of `dir` (`folderFingerprintsOf`), with the text of each file of `wanted`: the
+ * The fingerprints of `dir` (`folderFingerprintsOf`), with the text of each file `wanted` takes, by its path: the
  * very bytes its fingerprint was made from, so that what is read of a file is what was judged,
  * even when the file changes meanwhile. `aside`: names of its root that are not the folder's at all
  * (Daive's own files in a draft), never read.
@@ -75,7 +78,7 @@ export const folderReadingOf = (
   fs: FileSystem.FileSystem,
   path: Path.Path,
   dir: string,
-  wanted: ReadonlyArray<string>,
+  wanted: (path: string) => boolean,
   aside: ReadonlyArray<string> = [],
 ): Effect.Effect<FolderReading> =>
   Effect.gen(function* () {
@@ -108,7 +111,7 @@ export const folderReadingOf = (
           } else {
             const bytes = yield* fs.readFile(at).pipe(Effect.orElseSucceed(() => null))
             found.push({ path: inFolder, hash: bytes === null ? "unread" : sha256(bytes) })
-            if (bytes !== null && wanted.includes(inFolder)) {
+            if (bytes !== null && wanted(inFolder)) {
               texts.set(inFolder, new TextDecoder().decode(bytes))
             }
           }

@@ -167,7 +167,8 @@ const useBreadcrumb = () => {
   return [{ label: t("page.title"), href: hrefOf(listRoute()) }]
 }
 
-type EditorCatalog = Pick<CatalogSnapshot, "targetKinds" | "operations" | "tools">
+type EditorCatalog = Pick<CatalogSnapshot, "targetKinds" | "operations" | "tools"> &
+  Partial<Pick<CatalogSnapshot, "variables">>
 
 /** Whether the file of a draft says what the editor holds. */
 const isSameAs = (entry: AgentEntry, document: AgentDocument): boolean =>
@@ -427,6 +428,7 @@ const Editor = ({
     kinds,
     operations: catalog.operations,
     offered: catalog.tools.filter((one) => one.offered),
+    variables: catalog.variables ?? [],
   }
   const statusOf = (section: SectionId): FormSectionStatus => {
     const issues = bySection.get(section) ?? 0

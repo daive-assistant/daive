@@ -29,12 +29,16 @@ An **action** is what you launch. Its kind says what a launch does:
 A plugin may bring a kind of action (`Catalog.registerActionKind`); its manifest lists each one in
 `actionKinds`. A plugin of targets brings none.
 
+An action may use the [variables of the project](/daive/docs/concepts/projects/#variables). Its kind
+names them (`ActionDef.variables`) and reads their values from the catalog (`CatalogSnapshot.variables`).
+Daive then refuses to launch it when one is missing, and an automation that starts it alone asks you
+again when one has a value you did not approve. Only you approve a value: a plugin reads `approved`.
+
 What can be done with a target is offered twice: an **operation** is a tool a session calls
 (`Catalog.registerOperation`), and a **function** is a call of a run's code, such as a script's
 (`Catalog.registerFunction`). One of `effect: "write"` asks you before every call, with a preview
 of what would leave. One exception, for a function alone: a write that a script names in its
-`script.json` leaves without asking once you approved the script's folder, as long as the folder
-does not change.
+`script.json` leaves without asking once you approved the script's folder, as long as neither the folder nor a variable it uses changes.
 
 ## Runs
 

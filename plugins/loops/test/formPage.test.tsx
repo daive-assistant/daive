@@ -146,6 +146,7 @@ const open = async () => {
           launchables: [launchableOfAction(LOOP_KIND, LOOP_DEF)],
           unlisted: [],
           schemas: [],
+          variables: [],
         })
       case "WatchWorkspaces":
         return live([SHOP])
