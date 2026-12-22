@@ -1,7 +1,10 @@
 import {
   type DrawnOutput,
-  isLabelledRef,
+  type FieldType,
+  isListType,
+  isRecordType,
   type OutputSpec,
+  readsAsTarget,
   TEXT_OUTPUT,
   textOf,
   type Value,
@@ -13,15 +16,29 @@ export const textOutputOf = (outputs: Readonly<Record<string, Value>>): string |
   return typeof text === "string" ? text : null
 }
 
-/** Whether `value` is a list of objects: what a table shows, a column per key. */
+/** The type of the items of a list, when it is known. */
+export const itemTypeOf = (type: FieldType | undefined): FieldType | undefined =>
+  type !== undefined && isListType(type) ? type.list : undefined
+
+/** The type of the field `name` of an object, when it is known. */
+export const fieldTypeOf = (type: FieldType | undefined, name: string): FieldType | undefined =>
+  type !== undefined && isRecordType(type) && Object.hasOwn(type.record, name)
+    ? type.record[name]
+    : undefined
+
+/** Whether `value`, of `type` when it is known, is a list of objects: what a table shows, a column per key. */
 export const isRecordList = (
   value: Value | undefined,
+  type?: FieldType,
 ): value is ReadonlyArray<Readonly<Record<string, Value>>> =>
   Array.isArray(value) &&
   value.length > 0 &&
   value.every(
     (item) =>
-      typeof item === "object" && item !== null && !Array.isArray(item) && !isLabelledRef(item),
+      typeof item === "object" &&
+      item !== null &&
+      !Array.isArray(item) &&
+      !readsAsTarget(item, itemTypeOf(type)),
   )
 
 /** The columns of a list of objects: every key, in the order they first appear. */
@@ -30,8 +47,8 @@ export const columnsOf = (
 ): ReadonlyArray<string> => [...new Set(rows.flatMap((row) => Object.keys(row)))]
 
 /** A value in one cell of a Markdown table: on one line, its `|` escaped. */
-const cellOf = (value: Value | undefined): string =>
-  (value === undefined || value === null ? "" : textOf(value))
+const cellOf = (value: Value | undefined, type: FieldType | undefined): string =>
+  (value === undefined || value === null ? "" : textOf(value, type))
     .replaceAll("\n", " ")
     .replaceAll("|", "\\|")
 
@@ -39,18 +56,22 @@ const cellOf = (value: Value | undefined): string =>
  * A value as Markdown, under its heading: text as is, a list one `- item` per line, a list of
  * objects as a table, a target by its label, another object as a JSON block, nothing as `—`.
  */
-export const markdownOfValue = (value: Value | undefined): string => {
+export const markdownOfValue = (value: Value | undefined, type?: FieldType): string => {
   if (value === undefined || value === null || value === "") return "—"
-  if (isRecordList(value)) {
+  if (isRecordList(value, type)) {
     const columns = columnsOf(value)
+    const row = itemTypeOf(type)
     return [
       `| ${columns.join(" | ")} |`,
       `| ${columns.map(() => "---").join(" | ")} |`,
-      ...value.map((row) => `| ${columns.map((column) => cellOf(row[column])).join(" | ")} |`),
+      ...value.map(
+        (one) =>
+          `| ${columns.map((column) => cellOf(one[column], fieldTypeOf(row, column))).join(" | ")} |`,
+      ),
     ].join("\n")
   }
-  if (Array.isArray(value) || typeof value !== "object" || isLabelledRef(value)) {
-    return textOf(value)
+  if (Array.isArray(value) || typeof value !== "object" || readsAsTarget(value, type)) {
+    return textOf(value, type)
   }
   return `\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\``
 }
@@ -66,7 +87,7 @@ export const markdownOfOutput = (
 ): string => {
   if (drawn.form.form === "text") return textOutputOf(outputs) ?? ""
   return drawn.specs
-    .map((spec) => `## ${labelOf(spec)}\n\n${markdownOfValue(outputs[spec.name])}`)
+    .map((spec) => `## ${labelOf(spec)}\n\n${markdownOfValue(outputs[spec.name], spec.type)}`)
     .join("\n\n")
 }
 

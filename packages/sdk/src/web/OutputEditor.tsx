@@ -1,52 +1,19 @@
-import { Plus, TriangleAlert, X } from "lucide-react"
+import { TriangleAlert } from "lucide-react"
 import {
-  type FieldType,
   type Issue,
-  isRequired,
   issueText,
   type OutputForm,
   type OutputSpec,
   TEXT_OUTPUT,
   textOutputSpec,
 } from "../contracts/index.ts"
-import { literal } from "../i18n/index.ts"
 import { TextView, useT, useText } from "../i18n/react.tsx"
-import {
-  Banner,
-  Button,
-  Field,
-  IconButton,
-  Input,
-  RadioGroup,
-  Select,
-  Switch,
-} from "../ui/index.ts"
+import { Banner, Field, Input, RadioGroup } from "../ui/index.ts"
 import { SdkWebMessages } from "./messages.ts"
 import { OutputView } from "./OutputView.tsx"
 import { sampleOutputsOf } from "./output.ts"
-
-/** The types an output's row offers; another (a choice, a record) shows as set in the file. */
-const OUTPUT_TYPES = [
-  "string",
-  "text",
-  "markdown",
-  "number",
-  "boolean",
-  "date",
-  "url",
-  "list",
-] as const
-type OutputType = (typeof OUTPUT_TYPES)[number]
-
-const typeOfChoice = (choice: OutputType): FieldType =>
-  choice === "list" ? { list: "string" } : choice
-
-const choiceOfType = (type: FieldType): OutputType | null => {
-  if (typeof type === "string") {
-    return (OUTPUT_TYPES as ReadonlyArray<string>).includes(type) ? (type as OutputType) : null
-  }
-  return "list" in type && type.list === "string" ? "list" : null
-}
+import { SpecsEditor } from "./SpecsEditor.tsx"
+import { useUnreadSchema } from "./unread.ts"
 
 /**
  * The card the form stands for: `none`, `fields`, `text`. A view (a presenter's template, from a
@@ -55,43 +22,51 @@ const choiceOfType = (type: FieldType): OutputType | null => {
 const choiceOf = (form: OutputForm | undefined): "none" | "fields" | "text" =>
   form === undefined ? "none" : form.form === "view" ? "fields" : form.form
 
-/** A name for a new field, not taken yet: `field`, `field_2`… */
-const freeName = (outputs: ReadonlyArray<OutputSpec>): string => {
-  const taken = new Set(outputs.map((one) => one.name))
-  for (let index = 1; ; index += 1) {
-    const name = index === 1 ? "field" : `field_${index}`
-    if (!taken.has(name)) return name
-  }
-}
-
 export interface OutputEditorProps {
   readonly form: OutputForm | undefined
   readonly outputs: ReadonlyArray<OutputSpec>
   /** The action's issues about its output (`output`, `outputs.<i>.<field>`). */
   readonly issues?: ReadonlyArray<Issue> | undefined
-  readonly onChange: (form: OutputForm | undefined, outputs: ReadonlyArray<OutputSpec>) => void
+  /** `typing` as `SpecsEditor` says it. */
+  readonly onChange: (
+    form: OutputForm | undefined,
+    outputs: ReadonlyArray<OutputSpec>,
+    typing: string | null,
+  ) => void
+  /** Where a JSON Schema of its fields that does not read yet is kept (`SpecsEditor`). */
+  readonly place: string
 }
 
 /**
  * The output of an action, as every action editor edits it: none, fields, or a text. A form that
  * names a view keeps it, and its fields are edited as fields; the core checks them at save.
  */
-export const OutputEditor = ({ form, outputs, issues = [], onChange }: OutputEditorProps) => {
+export const OutputEditor = ({
+  form,
+  outputs,
+  issues = [],
+  onChange,
+  place,
+}: OutputEditorProps) => {
   const t = useT(SdkWebMessages)
   const show = useText()
   const selected = choiceOf(form)
+  const [, setUnread] = useUnreadSchema(place)
 
   const choose = (choice: string) => {
     if (choice === selected) return
-    if (choice === "none") return onChange(undefined, [])
+    // Its fields go, and with them the JSON that was to change them.
+    setUnread(null)
+    if (choice === "none") return onChange(undefined, [], null)
     if (choice === "fields") {
       return onChange(
         { form: "fields" },
         outputs.filter((one) => one.name !== TEXT_OUTPUT),
+        null,
       )
     }
     const kept = outputs.find((one) => one.name === TEXT_OUTPUT)
-    return onChange({ form: "text" }, [textOutputSpec(kept?.description)])
+    return onChange({ form: "text" }, [textOutputSpec(kept?.description)], null)
   }
 
   const options = [
@@ -122,12 +97,14 @@ export const OutputEditor = ({ form, outputs, issues = [], onChange }: OutputEdi
         </Banner>
       ))}
       {selected === "none" ? null : selected === "text" ? (
-        <TextOutput outputs={outputs} onChange={(next) => onChange(form, next)} />
+        <TextOutput outputs={outputs} onChange={(next) => onChange(form, next, "0.description")} />
       ) : (
-        <OutputRows
-          outputs={outputs}
+        <SpecsEditor
+          kind="outputs"
+          place={place}
+          specs={outputs}
           issues={issues}
-          onChange={(next) => onChange(form ?? { form: "fields" }, next)}
+          onChange={(next, typing) => onChange(form ?? { form: "fields" }, next, typing)}
         />
       )}
       {selected === "none" || outputs.length === 0 || form === undefined ? null : (
@@ -167,132 +144,5 @@ const TextOutput = ({
         />
       )}
     </Field>
-  )
-}
-
-/**
- * The fields of an output, one per line: its name in mono, its label, its type, "Required", ×,
- * and under it what Claude reads.
- */
-const OutputRows = ({
-  outputs,
-  issues,
-  onChange,
-}: {
-  readonly outputs: ReadonlyArray<OutputSpec>
-  readonly issues: ReadonlyArray<Issue>
-  readonly onChange: (outputs: ReadonlyArray<OutputSpec>) => void
-}) => {
-  const t = useT(SdkWebMessages)
-  const show = useText()
-  const issuesAt = (path: string) => issues.filter((issue) => issue.at === path)
-  const replace = (index: number, spec: OutputSpec) =>
-    onChange(outputs.map((one, at) => (at === index ? spec : one)))
-  return (
-    <div className="flex flex-col gap-2">
-      {outputs.length === 0 ? null : (
-        <ul className="divide-y divide-subtle rounded-lg border border-default">
-          {outputs.map((spec, index) => {
-            const at = `outputs.${index}`
-            const rowIssues = [
-              ...issuesAt(`${at}.name`),
-              ...issuesAt(`${at}.label`),
-              ...issuesAt(`${at}.description`),
-              ...issuesAt(`${at}.type`),
-            ]
-            const choice = choiceOfType(spec.type)
-            return (
-              <li key={index} className="flex flex-col gap-1.5 px-3 py-2.5">
-                <div className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_minmax(0,9rem)_auto_auto] items-center gap-2">
-                  <Input
-                    size="sm"
-                    aria-label={t("outputEditor.fieldName")}
-                    className="font-mono"
-                    spellCheck={false}
-                    autoComplete="off"
-                    invalid={issuesAt(`${at}.name`).length > 0}
-                    value={spec.name}
-                    onChange={(event) => replace(index, { ...spec, name: event.target.value })}
-                  />
-                  <Input
-                    size="sm"
-                    aria-label={t("outputEditor.labelOf", { name: spec.name })}
-                    placeholder={t("outputEditor.fieldLabel")}
-                    value={"literal" in spec.label ? spec.label.literal : show(spec.label)}
-                    onChange={(event) =>
-                      replace(index, { ...spec, label: literal(event.target.value) })
-                    }
-                  />
-                  <Select<OutputType | "other">
-                    size="sm"
-                    aria-label={t("outputEditor.typeOf", { name: spec.name })}
-                    disabled={choice === null}
-                    value={choice ?? "other"}
-                    onChange={(next) => {
-                      if (next !== "other") replace(index, { ...spec, type: typeOfChoice(next) })
-                    }}
-                    options={[
-                      ...OUTPUT_TYPES.map((one) => ({
-                        value: one,
-                        label: t(`outputEditor.type.${one}`),
-                      })),
-                      ...(choice === null
-                        ? [{ value: "other" as const, label: t("outputEditor.type.other") }]
-                        : []),
-                    ]}
-                  />
-                  <Switch
-                    checked={isRequired(spec)}
-                    label={
-                      <span className="text-small text-secondary">
-                        {t("outputEditor.required")}
-                      </span>
-                    }
-                    onChange={(required) => replace(index, { ...spec, required })}
-                  />
-                  <IconButton
-                    icon={X}
-                    size="sm"
-                    label={t("outputEditor.remove", { name: spec.name })}
-                    onClick={() => onChange(outputs.filter((_, at) => at !== index))}
-                  />
-                </div>
-                <Input
-                  size="sm"
-                  aria-label={t("outputEditor.descriptionOf", { name: spec.name })}
-                  placeholder={t("outputEditor.fieldDescription")}
-                  value={spec.description}
-                  onChange={(event) => replace(index, { ...spec, description: event.target.value })}
-                />
-                {rowIssues.map((issue, at) => (
-                  <p key={`${issue.code}-${at}`} className="text-small text-danger">
-                    <TextView text={issueText(issue)} />
-                  </p>
-                ))}
-              </li>
-            )
-          })}
-        </ul>
-      )}
-      <Button
-        variant="secondary"
-        size="sm"
-        icon={Plus}
-        className="w-fit"
-        onClick={() =>
-          onChange([
-            ...outputs,
-            {
-              name: freeName(outputs),
-              type: "string",
-              label: literal(""),
-              description: "",
-            },
-          ])
-        }
-      >
-        {t("outputEditor.addField")}
-      </Button>
-    </div>
   )
 }

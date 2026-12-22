@@ -39,6 +39,8 @@ export * from "./eventGroups.ts"
 export * from "./events.ts"
 export * from "./eventWhere.ts"
 export * from "./eventWords.ts"
+export * from "./FieldRows.tsx"
+export * from "./FieldsInput.tsx"
 export * from "./FilterDialog.tsx"
 export * from "./GoLiveDialog.tsx"
 export * from "./host.tsx"
@@ -69,6 +71,7 @@ export * from "./SessionDock.tsx"
 export * from "./SessionToolsPicker.tsx"
 export * from "./SightChanges.tsx"
 export * from "./SightView.tsx"
+export * from "./SpecsEditor.tsx"
 export * from "./StateMark.tsx"
 export * from "./saveQueue.ts"
 export * from "./seen.tsx"
@@ -77,9 +80,20 @@ export * from "./shell.ts"
 export * from "./showing.ts"
 export * from "./slots.tsx"
 export * from "./sources.ts"
+export {
+  type Entry,
+  freeName,
+  type NameProblem,
+  nameProblem,
+  typedName,
+  withType,
+} from "./specs.ts"
+export * from "./stillFilled.ts"
 export * from "./subjectLook.ts"
 export * from "./TargetListFrame.tsx"
 export * from "./targetList.ts"
+export * from "./typeWords.ts"
+export * from "./unread.ts"
 export * from "./usePageContext.tsx"
 export * from "./WorkRow.tsx"
 export { WorkspacesField, type WorkspacesFieldProps } from "./WorkspacesField.tsx"
