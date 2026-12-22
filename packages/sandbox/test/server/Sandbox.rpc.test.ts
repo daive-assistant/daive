@@ -55,7 +55,10 @@ import {
   KEPT_FILE,
   VISITORS_FILE,
 } from "../fixtures/project/plugins/greeter/src/sandbox/index.ts"
-import { AUTHORED_FILE } from "../fixtures/project/plugins/greeter/src/server/index.ts"
+import {
+  AUTHORED_FILE,
+  CLAUDE_DIRECTORY_FILE,
+} from "../fixtures/project/plugins/greeter/src/server/index.ts"
 
 /** The project of the sandbox's tests: the plugin `greeter`, and the seed `visited`. */
 const PROJECT = join(import.meta.dirname, "..", "fixtures", "project")
@@ -336,6 +339,22 @@ describe("the sandbox", () => {
         assert.strictEqual(
           yield* fs.readFileString(join(userHome, "greet-calls.jsonl")),
           `${JSON.stringify(["hello", "there"])}\n`,
+        )
+      }).pipe(Effect.provide(sandbox({ home })), Effect.scoped)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("gives a plugin Claude Code's folder under its own home, never the person's", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "daive-sandbox-test-" }),
+      )
+      yield* Effect.gen(function* () {
+        yield* (yield* sandboxClient).ListSandboxInfo()
+        assert.strictEqual(
+          yield* fs.readFileString(join(home, "data", "greeter", CLAUDE_DIRECTORY_FILE)),
+          join(isolatedUserHome(home), ".claude"),
         )
       }).pipe(Effect.provide(sandbox({ home })), Effect.scoped)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

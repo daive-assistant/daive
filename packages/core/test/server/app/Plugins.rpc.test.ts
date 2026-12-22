@@ -5,7 +5,7 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, describe, layer } from "@effect/vitest"
 import { Effect, FileSystem, Layer, Logger, References } from "effect"
 import { HttpServer } from "effect/http"
-import { Home } from "../../../src/server/platform/index.ts"
+import { Home, isolatedUserHome } from "../../../src/server/platform/index.ts"
 import { Plugins } from "../../../src/server/plugins/index.ts"
 import { accessHeaders, coreClient, pluginClient, TestApp } from "../../../src/testing/index.ts"
 import { Greeter } from "../../fixtures/plugins/greeter/src/shared/plugin.ts"
@@ -109,6 +109,8 @@ layer(App, { excludeTestServices: true })("plugins over WebSocket", (it) => {
           dataDirectory: join(home.directory, "data", "greeter"),
           // Under the test's home, never in a project; made only once the plugin writes there.
           authoredDirectory: join(home.directory, "authored", "greeter"),
+          // Claude Code's folder too, never the person's.
+          claudeDirectory: join(isolatedUserHome(home.directory), ".claude"),
           plugins: ["broken", "greeter", "misnamed", "needs-broken", "quiet", "fixtures"],
         })
         // Its file is in its data folder, as the core keeps its own.

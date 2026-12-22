@@ -32,6 +32,7 @@ import { EventKinds, Events } from "../events/index.ts"
 import { NoticeKinds, NotificationCenter } from "../notifications/index.ts"
 import {
   AppInfo,
+  claudeFolderOf,
   Home,
   LoopbackGates,
   PLUGINS_DATA_FOLDER,
@@ -440,6 +441,7 @@ export const PluginEnvLive = Layer.effect(
             directory: plugin.directory,
             dataDirectory,
             authoredDirectory,
+            claudeDirectory: claudeFolderOf(childEnv.forClaudeCode),
             mode: info.mode,
           }),
           Context.add(Sdk.PluginFiles, files),

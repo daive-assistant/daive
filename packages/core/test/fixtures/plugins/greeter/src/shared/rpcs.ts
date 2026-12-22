@@ -8,6 +8,7 @@ export const About = Schema.Struct({
   mode: Schema.String,
   dataDirectory: Schema.String,
   authoredDirectory: Schema.String,
+  claudeDirectory: Schema.NullOr(Schema.String),
   /** The ids of the plugins of the project, as its `Plugins` facet says them. */
   plugins: Schema.Array(Schema.String),
 })

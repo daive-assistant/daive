@@ -84,6 +84,14 @@ export class PluginContext extends Context.Service<
      * for itself (`src`, `plugins`, `fixtures`, `node_modules`) is refused at load.
      */
     readonly authoredDirectory: string
+    /**
+     * The folder where Claude Code keeps its own files (its skills, its plugins) for the sessions
+     * Daive opens, `null` when their environment names none: the person's in the real app, one
+     * under their own temporary home in a sandbox and in tests, never the person's there. It may
+     * not exist, and what it holds is Claude Code's or the person's: a plugin writes there only
+     * what the person asks it to.
+     */
+    readonly claudeDirectory: string | null
     readonly mode: AppMode
   }
 >()("@daive/sdk/server/PluginContext") {}
