@@ -1,5 +1,5 @@
-/** The team's scripts beside MCP Tools: GitLab, Scripts and this plugin, from their folders. */
+/** The team's scripts beside MCP Tools: GitLab, Linear, Scripts and this plugin, from their folders. */
 export default {
   name: "mcp-tools-test",
-  plugins: ["../../../../gitlab", "../../../../scripts", "../../.."],
+  plugins: ["../../../../gitlab", "../../../../linear", "../../../../scripts", "../../.."],
 }
