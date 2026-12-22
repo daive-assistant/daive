@@ -1,1 +1,7 @@
+export * from "./agent.ts"
+export * from "./author.ts"
 export * from "./plugin.ts"
+export * from "./rpcs.ts"
+export * from "./rules.ts"
+export * from "./skill.ts"
+export * from "./startingPoints.ts"
