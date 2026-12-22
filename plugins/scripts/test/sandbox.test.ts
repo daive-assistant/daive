@@ -95,6 +95,20 @@ const offered = (name: string) =>
     )
   })
 
+/**
+ * The catalog once it shows that the folder of the script `name` is no longer as I approved it: a
+ * launch planned before is refused, its script having changed since.
+ */
+const changedSeen = (name: string) =>
+  Effect.gen(function* () {
+    const core = yield* coreClient
+    return yield* until(core.WatchCatalog(), (it: CatalogSnapshot) =>
+      it.launchables.some(
+        (one) => subjectKey(one.subject) === `script:${name}` && one.waitsAlone !== undefined,
+      ),
+    )
+  })
+
 /** The workspace `api` the core's `ready` seed adds, as a target. */
 const workspaceRead = Effect.gen(function* () {
   const core = yield* coreClient
@@ -778,6 +792,7 @@ describe("my actions, as Claude finds them in a session I opened", () => {
           // Changed on disk since I approved it (the session rewrote it, a pull).
           const program = join(home, "authored", "scripts", READY_FOR_REVIEW.name, "script.ts")
           writeFileSync(program, `${READY_FOR_REVIEW.code}// Changed by Claude.\n`)
+          yield* changedSeen(READY_FOR_REVIEW.name)
           const approvedBefore = JSON.stringify(approvalsOn(home))
           const session = yield* core.CreateSession({ workspace: workspace?.id ?? "" })
           yield* core.SendToSession({
