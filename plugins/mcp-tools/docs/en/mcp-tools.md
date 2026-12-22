@@ -37,7 +37,7 @@ A call launches the script as any other run: it has its page, its log and its re
 
 - a script [as I approved it](../../../scripts/docs/en/index.md) starts, and the writes it declares leave without a card of their own;
 - a write it does not declare asks me, under the call;
-- a script that is **not as I approved it** asks me at every call, with a card that says so. My yes is for that call and approves nothing. If the script changes while the card waits, nothing runs.
+- a script that is **not as I approved it** waits, before it starts, on a card that lists the files that changed. My yes approves the script as the card read it. If a script changes while a tool's own card waits, nothing runs.
 
 A tool that acts outside shows a card with what Claude gives it and what the script may write without another card. My yes is never kept for the next call.
 

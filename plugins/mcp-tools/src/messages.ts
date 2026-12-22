@@ -50,7 +50,7 @@ export const ToolsMessages = defineMessages("mcp-tools", {
     "list.toAccept": "To accept",
     "list.scriptChanged": "Script changed",
     "list.scriptChangedHelp":
-      "Its script is not as I approved it: every call asks me first, until I approve it in Scripts.",
+      "Its script is not as I approved it: a call asks me to approve it before it starts.",
     "list.parameters": (p: { count: number }, f) =>
       p.count === 0 ? "No parameter" : counted(f, p.count, "parameter", "parameters"),
     "list.calls": (p: { count: number }, f) => counted(f, p.count, "call", "calls"),
@@ -134,7 +134,7 @@ export const ToolsMessages = defineMessages("mcp-tools", {
     "preview.guard.writes": "Asks me before every call. Refused in a session nobody is behind.",
     "preview.guard.confirm": "Asks me before every call.",
     "preview.guard.unapproved":
-      "Asks me before every call while its script is not as I approved it.",
+      "Its script is not as I approved it: a call asks me to approve it before it starts.",
     "preview.guard.free": "Runs without asking me. A write its script makes still asks.",
     "preview.guard.outside": "Its answer is read as text written by others.",
     "preview.guard.run": "Each call is a run of the script, with its page and its log.",
@@ -172,7 +172,7 @@ export const ToolsMessages = defineMessages("mcp-tools", {
     "tool.accepted": (p: { name: string }) => `${p.name} accepted`,
     "tool.scriptChanged": "Its script is not as I approved it",
     "tool.scriptChangedHelp":
-      "Every call asks me first, until I approve the script: I save it in Scripts, or launch it myself.",
+      "A call asks me to approve it before it starts. I can approve it now: I save it in Scripts, or launch it myself.",
     "tool.definition": "Definition",
     "tool.usedBy": "Who has it",
     "tool.usedByEverywhere": "All my sessions have it, whether an action names it or not.",
@@ -232,7 +232,6 @@ export const ToolsMessages = defineMessages("mcp-tools", {
 
     "palette.group": "MCP Tools",
 
-    "card.unapproved": "This script is not as I approved it",
     "card.writes": "Writes without another card",
     "card.allow": "Run it",
 
