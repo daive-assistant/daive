@@ -912,6 +912,9 @@ importers:
 
   plugins/workflows:
     devDependencies:
+      '@daive/plugin-scripts':
+        specifier: workspace:*
+        version: link:../scripts
       '@daive/sandbox':
         specifier: workspace:*
         version: link:../../packages/sandbox

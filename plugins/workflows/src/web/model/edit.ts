@@ -163,6 +163,14 @@ export const freshId = (document: WorkflowDocument, base: string): string => {
   }
 }
 
+/** What the code of a new step starts from. */
+const NEW_CODE: ReadonlyArray<string> = [
+  "// `input` holds what this step gets; what it returns is what the step gives.",
+  "export default async function (input) {",
+  "  return {}",
+  "}",
+]
+
 /** A new step of `kind`, with an id free in `document` and what its kind needs to be one. */
 export const newStep = (document: WorkflowDocument, kind: StepKind, base: string = kind): Step => {
   const id = freshId(document, base)
@@ -171,6 +179,8 @@ export const newStep = (document: WorkflowDocument, kind: StepKind, base: string
       return { id, kind, action: "" }
     case "function":
       return { id, kind, function: "" }
+    case "code":
+      return { id, kind, code: NEW_CODE }
     case "ask":
       return { id, kind, question: "" }
     case "wait":

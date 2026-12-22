@@ -561,6 +561,13 @@ export const summaryOf = (step: Step): Text | null => {
       return written(step.action)
     case "function":
       return written(step.function)
+    case "code":
+      // Its first line that says something: a comment tells what it does.
+      return written(
+        step.code
+          .map((line) => line.trim().replace(/^\/\/\s*/, ""))
+          .find((line) => line !== "" && !line.startsWith("import ")),
+      )
     case "ask":
       return written(step.question)
     case "wait":

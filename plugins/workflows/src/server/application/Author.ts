@@ -47,7 +47,7 @@ export const AUTHOR_TOOLS = [
 ] as const
 
 /**
- * What the Author reads of a workflow's file, in English (a model reads it): its fields, its eight
+ * What the Author reads of a workflow's file, in English (a model reads it): its fields, its nine
  * kinds of step, its references and its conditions. An author gets no tool of the core: what it
  * needs of Daive is here and in its tools.
  */
@@ -62,9 +62,10 @@ The document (version 1):
 - outputs: { "<name>": "{{ <reference> }}" }: what a run gives, optional.
 - steps: the steps, in order (${LIMITS.steps} at most, ${LIMITS.nesting} blocks inside each other at most).
 
-Every step has id (lower case letters, digits and dashes, unique in the file, never input, target, item or turn), kind, and optional label and ifFails ("stop", the default, or "continue"). The eight kinds:
+Every step has id (lower case letters, digits and dashes, unique in the file, never input, target, item or turn), kind, and optional label and ifFails ("stop", the default, or "continue"). The nine kinds:
 - action: { action: "<kind>:<name>" (e.g. "agent:review"), target?: "{{ <reference> }}", inputs?: { "<input>": <value> } }. Launches an agent, a script or another workflow; without target, the workflow's own when the action takes its kind.
 - function: { function: "<plugin>.<name>", target?, inputs?, retries?: 1 to 3 }. Calls a plugin's function. A write asks the person every time, and is never tried again.
+- code: { code: ["<line>", …], inputs?: { "<name>": <value> }, outputs?: [{ name, type, label: { literal }, description }], timeout?: seconds (120, 3600 at most) }. A small program for this step alone: parse a text, build a message, call an address. code: the lines of a TypeScript module Node runs as is, whose default export is \`async (input) => ({ <output>: … })\`; it may import \`daive:core\` and \`daive:<plugin>\` as a script does. References are never read inside its code: pass each value by inputs, read as input.<name>. Prefer an action or a function when one does it; each write it makes through Daive asks the person.
 - ask: { question, show?: Markdown, choices?: [{ name, label }], fields?: [inputs] }. Asks the person, and waits.
 - if: { cases: [{ when: <condition>, label?, steps }], otherwise?: steps }. The first case that holds.
 - parallel: { branches: [{ label, steps }] }. Its branches at once.

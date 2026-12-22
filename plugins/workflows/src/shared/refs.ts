@@ -282,6 +282,18 @@ const ownValues = (
         })),
       ]
     }
+    case "code":
+      return [
+        ...base,
+        ...(step.outputs ?? []).map((output) => ({
+          name: output.name,
+          label: labelOf(output.label, output.name),
+          type: output.type,
+          sure: isRequired(output),
+          // What it was given, or read by itself, may be anybody's.
+          trust: "outside" as Trust,
+        })),
+      ]
     case "ask":
       return [
         ...base,
@@ -681,6 +693,12 @@ const rewriteStep = (step: Step, by: Rewrite): Step => {
         ...(step.target === undefined ? {} : { target: by.text(step.target) }),
         ...(step.inputs === undefined ? {} : { inputs: rewriteRecord(step.inputs, by) }),
       }
+    case "code":
+      return {
+        ...step,
+        id,
+        ...(step.inputs === undefined ? {} : { inputs: rewriteRecord(step.inputs, by) }),
+      }
     case "ask":
       return {
         ...step,
@@ -818,6 +836,8 @@ const readsOf = (
     case "action":
     case "function":
       return { given: [step.target ?? "", ...Object.values(step.inputs ?? {})], conditions: [] }
+    case "code":
+      return { given: Object.values(step.inputs ?? {}), conditions: [] }
     case "ask":
       return { given: [step.question, step.show ?? ""], conditions: [] }
     case "wait":

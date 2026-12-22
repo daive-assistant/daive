@@ -29,8 +29,16 @@ import {
   SegmentedControl,
   Select,
 } from "@daive/sdk/ui"
-import { ConditionsField, type FilterWords, StillRead } from "@daive/sdk/web"
-import { ArrowDownToLine, LifeBuoy, ListChecks, Plus, TextCursorInput, Trash2 } from "lucide-react"
+import { ConditionsField, type FilterWords, SpecsEditor, StillRead } from "@daive/sdk/web"
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  LifeBuoy,
+  ListChecks,
+  Plus,
+  TextCursorInput,
+  Trash2,
+} from "lucide-react"
 import { type ReactNode, useMemo, useRef, useState } from "react"
 import { WorkflowsMessages } from "../../messages.ts"
 import type { Step, WorkflowDocument } from "../../shared/document.ts"
@@ -42,6 +50,7 @@ import {
   knownAt,
   knownInside,
   type Ref,
+  refText,
   type Trusted,
   targetKindOf,
   waitGrammarOf,
@@ -50,8 +59,9 @@ import { addChoice, updateStep } from "../model/edit.ts"
 import { answerReaders, labelAnswer } from "../model/fields.ts"
 import { targetGivenOf } from "../model/given.ts"
 import { titleOf } from "../model/graph.ts"
+import { CodeInputs, CodeOf } from "./CodeStep.tsx"
 import { useCardLook } from "./canvasNodes.ts"
-import { type Change, FieldsEditor, useStillRead } from "./FieldsEditor.tsx"
+import { type Change, FieldsEditor, fieldsPlace, useStillRead } from "./FieldsEditor.tsx"
 import { GivenField, TextWithValues } from "./GivenField.tsx"
 
 /** A condition's text as a tree for the editor; an empty tree for a text it cannot read. */
@@ -201,8 +211,12 @@ export const StepEditor = ({
   bench,
   siblings,
 }: StepEditorProps) => {
-  // A field of a question tells its own, on its row.
-  const own = issues.filter((issue) => issue.at?.startsWith(`${at}.fields.`) !== true)
+  // A field of a question, an output of a code, tells its own, on its row.
+  const own = issues.filter(
+    (issue) =>
+      issue.at?.startsWith(`${at}.fields.`) !== true &&
+      issue.at?.startsWith(`${at}.outputs.`) !== true,
+  )
   const t = useT(WorkflowsMessages)
   const text = useText()
   // A repeat's condition is read after each turn: what its steps gave is known too.
@@ -270,6 +284,8 @@ export const StepEditor = ({
           </Field>
         )
       }
+      case "code":
+        return <CodeOf step={step} onChange={onChange} />
       case "ask":
         return (
           <>
@@ -485,6 +501,7 @@ export const StepEditor = ({
     }
   })()
 
+  const code = step.kind === "code"
   const calls = step.kind === "action" || step.kind === "function"
   const fn =
     step.kind === "function" ? catalog.functions.find((one) => one.id === step.function) : undefined
@@ -596,11 +613,52 @@ export const StepEditor = ({
           )}
         </Part>
       ) : null}
-      {calls ? (
+      {step.kind === "code" ? (
+        <>
+          <Part
+            id="step-gets"
+            icon={ArrowDownToLine}
+            step={2}
+            title={t("editor.gets")}
+            description={t("bench.codeGets")}
+          >
+            <CodeInputs step={step} known={known} onChange={onChange} />
+          </Part>
+          <Part
+            id="step-gives"
+            icon={ArrowUpFromLine}
+            step={3}
+            title={t("bench.codeGives")}
+            description={t("bench.codeGivesHelp")}
+          >
+            <SpecsEditor
+              kind="outputs"
+              place={fieldsPlace(bench, step.id)}
+              specs={step.outputs ?? []}
+              issues={issues}
+              at={`${at}.outputs`}
+              reserved={["ok", "error"]}
+              refOf={(path) => refText(`${step.id}.${path.join(".")}`)}
+              onChange={(next, typing) =>
+                onEdit(
+                  (now) =>
+                    updateStep(now, step.id, (one) => {
+                      if (one.kind !== "code") return one
+                      const { outputs: _outputs, ...rest } = one
+                      return next.length === 0 ? rest : { ...rest, outputs: next }
+                    }),
+                  typing === null ? null : `output:${step.id}:${typing}`,
+                )
+              }
+            />
+          </Part>
+        </>
+      ) : null}
+      {calls || code ? (
         <Part
           id="step-fails"
           icon={LifeBuoy}
-          step={3}
+          step={code ? 4 : 3}
           title={t("bench.ifFails")}
           description={t("editor.failsHelp")}
         >

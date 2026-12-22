@@ -6,7 +6,7 @@ A workflow is written on a canvas, and tried there: each step can run for real b
 
 The steps go from left to right, from the **Launch** card on. A step is a card: its icon, its title, the action it calls. A block (**If**, **In parallel**, **For each**, **Repeat**) is a card with one exit per part (a case and **Otherwise**, a branch, **Each item**, **Each turn**) and the frame at its right holds the steps of its parts. Its last exit, **After**, is what comes once the whole block is over.
 
-- **Add a node** (`t`) opens the palette: my actions, the plugins' functions, and the logic. A click adds after the card picked; a node dragged goes on the line it is dropped on. The `+` of a line or of an exit adds right there.
+- **Add a node** (`t`) opens the palette: my actions, the plugins' functions, the forms and pages of Templates, and the logic. A click adds after the card picked; a node dragged goes on the line it is dropped on. The `+` of a line or of an exit adds right there.
 - A card dragged onto another line moves there, with what it holds. The drawing is computed: there is nothing to arrange.
 - `…` on a card's panel puts it in a block, moves it earlier or later; the panel also duplicates and deletes it.
 - **{ }** shows the JSON of the workflow, which I can edit and apply. The few things the panels have no field for (where a workflow's folder comes from) are written there.

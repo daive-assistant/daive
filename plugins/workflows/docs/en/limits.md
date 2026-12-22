@@ -14,9 +14,9 @@ There is no free graph: no « on failure » or « on timeout » outputs, no goin
 
 **Wait until** waits for a state it reads again, never for an event: an event that passed while the machine slept, or before the wait began, would be lost. To start a workflow when something happens, an automation launches it.
 
-## No transformation step
+## A reference does not compute
 
-A workflow has no step that computes: no expressions, no merge, no shared memory. A reference passes a value as it is. A computation is a script, launched as a step.
+There are no expressions, no merge, no shared memory: a reference passes a value as it is. A computation is a **Code** step, or a script when several workflows need it.
 
 ## A write is never sent twice
 

@@ -46,7 +46,7 @@ export interface WorkflowDef {
 
 const RANK: Readonly<Record<Effects, number>> = { read: 0, local: 1, external: 2 }
 
-/** The strongest effect of its steps: an action's own, a function's write is `external`. */
+/** The strongest effect of its steps: an action's own; a function's write and any code are `external`. */
 export const effectsOf = (document: WorkflowDocument, catalog: CatalogSnapshot): Effects => {
   let strongest: Effects = "read"
   for (const { step } of allSteps(document.steps)) {
@@ -57,6 +57,9 @@ export const effectsOf = (document: WorkflowDocument, catalog: CatalogSnapshot):
     } else if (step.kind === "function") {
       const fn = catalog.functions.find((one) => one.id === step.function)
       effect = fn?.effect === "write" ? "external" : "read"
+    } else if (step.kind === "code") {
+      // My code may do anything: nothing says it only reads.
+      effect = "external"
     }
     if (RANK[effect] > RANK[strongest]) strongest = effect
   }

@@ -138,6 +138,7 @@ export const fatesOf = (input: FatesInput): Readonly<Record<string, Fate>> => {
     switch (step.kind) {
       case "action":
       case "function":
+      case "code":
       case "ask":
       case "wait": {
         const own = ownFate(step, key)

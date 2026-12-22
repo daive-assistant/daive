@@ -52,6 +52,12 @@ import {
 /** What every question gives besides its fields (`ask.choice`): no field takes one of these names. */
 export const ANSWERED: ReadonlyArray<string> = ["ok", "error", "choice"]
 
+/** What every step gives, beside a code's outputs: none of them takes one of these names. */
+const GIVEN_BY_ALL: ReadonlyArray<string> = ["ok", "error"]
+
+/** The kind of action whose plugin runs a step's code. */
+const CODE_RUNS_BY = "script"
+
 /** A word about a step: it blocks nothing. */
 export interface Advice {
   readonly step: string
@@ -215,7 +221,7 @@ export const issuesOf = (
 
   /** The workflow's inputs, or a question's fields: a name each, not one `taken` already. */
   const checkFields = (
-    specs: ReadonlyArray<InputSpec>,
+    specs: ReadonlyArray<Pick<InputSpec, "name" | "type" | "default">>,
     at: string,
     taken: ReadonlyArray<string> = [],
   ) => {
@@ -298,6 +304,18 @@ export const issuesOf = (
         checkInputs(known, step.inputs, fn.inputs, new Set(), at)
         break
       }
+      case "code":
+        if (step.code.every((line) => line.trim() === "")) {
+          add(text("issue.codeEmpty"), `${at}.code`)
+        }
+        if (!catalog.actionKinds.some((one) => one.kind === CODE_RUNS_BY)) {
+          add(text("issue.codeNoScripts"), `${at}.code`)
+        }
+        for (const [input, given] of Object.entries(step.inputs ?? {})) {
+          checkGiven(known, given, `${at}.inputs.${input}`)
+        }
+        checkFields(step.outputs ?? [], `${at}.outputs`, GIVEN_BY_ALL)
+        break
       case "ask":
         if (step.question.trim() === "") add(text("issue.questionEmpty"), `${at}.question`)
         checkGiven(known, step.question, `${at}.question`)
