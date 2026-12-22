@@ -11,12 +11,12 @@ import { coreClient, HeldSessions, Scripted, TestApp } from "../../../src/testin
 import {
   conversation as conversationOf,
   eventually,
-  FIXTURE_PLUGINS,
   keyOf,
   taskLabelled,
   tasksWhen,
   threadWhen,
 } from "../../helpers.ts"
+import { SESSION_FOLDER } from "../../sessionFolder.ts"
 
 /*
  * The tasks of a session over RPC (spec 04, steps 3 and 5): what they are, what Claude waits on, a
@@ -180,7 +180,7 @@ layer(TestApp({ conversations: [WAITS, NESTS, MANY, REPORTS, THREADED, PRINTS] }
           const client = yield* coreClient
           const { id } = yield* (yield* HeldSessions).create({
             grant: ME_GRANT,
-            cwd: FIXTURE_PLUGINS,
+            cwd: SESSION_FOLDER,
           })
           // A session that never worked has none, and says so at once.
           const none = yield* tasksWhen(client.WatchSessionTasks({ id }), () => true)
@@ -236,7 +236,7 @@ layer(TestApp({ conversations: [WAITS, NESTS, MANY, REPORTS, THREADED, PRINTS] }
         const client = yield* coreClient
         const { id } = yield* (yield* HeldSessions).create({
           grant: ME_GRANT,
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
         })
         yield* client.SendToSession({ id, text: "/conversation tasks-nest" })
         const started = yield* tasksWhen(
@@ -289,7 +289,7 @@ layer(TestApp({ conversations: [WAITS, NESTS, MANY, REPORTS, THREADED, PRINTS] }
         const hub = yield* Scripted
         const { id } = yield* (yield* HeldSessions).create({
           grant: ME_GRANT,
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
         })
         yield* client.SendToSession({ id, text: "/conversation tasks-thread" })
         const started = yield* tasksWhen(
@@ -357,7 +357,7 @@ layer(TestApp({ conversations: [WAITS, NESTS, MANY, REPORTS, THREADED, PRINTS] }
           const hub = yield* Scripted
           const { id } = yield* (yield* HeldSessions).create({
             grant: ME_GRANT,
-            cwd: FIXTURE_PLUGINS,
+            cwd: SESSION_FOLDER,
           })
           // What slows it down, as each change of the session tells it.
           const delays = yield* client.WatchSessions().pipe(
@@ -415,7 +415,7 @@ layer(TestApp({ conversations: [WAITS, NESTS, MANY, REPORTS, THREADED, PRINTS] }
         const hub = yield* Scripted
         const { id } = yield* (yield* HeldSessions).create({
           grant: ME_GRANT,
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
         })
         yield* client.SendToSession({ id, text: "/conversation work-under-way" })
         for (const cue of [WORK_CHECKS_END, WORK_TESTS_END]) {
@@ -456,7 +456,7 @@ layer(TestApp({ conversations: [WAITS, NESTS, MANY, REPORTS, THREADED, PRINTS] }
           const client = yield* coreClient
           const { id } = yield* (yield* HeldSessions).create({
             grant: ME_GRANT,
-            cwd: FIXTURE_PLUGINS,
+            cwd: SESSION_FOLDER,
           })
           yield* client.SendToSession({ id, text: "/conversation tasks-many" })
           yield* conversationOf(client.WatchSession({ id }))
@@ -482,7 +482,7 @@ layer(TestApp({ conversations: [WAITS, NESTS, MANY, REPORTS, THREADED, PRINTS] }
           yield* (yield* Secrets).set("core", "printed", Redacted.make(PRINTED_SECRET))
           const { id } = yield* (yield* HeldSessions).create({
             grant: ME_GRANT,
-            cwd: FIXTURE_PLUGINS,
+            cwd: SESSION_FOLDER,
           })
           yield* client.SendToSession({ id, text: "/conversation tasks-prints" })
           const started = yield* tasksWhen(

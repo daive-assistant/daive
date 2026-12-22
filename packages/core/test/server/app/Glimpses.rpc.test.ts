@@ -5,7 +5,8 @@ import { Effect, Fiber, Redacted, Stream } from "effect"
 import { GLIMPSE_EVERY_MS } from "../../../src/server/sessions/index.ts"
 import { Secrets } from "../../../src/server/settings/index.ts"
 import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
-import { FIXTURE_PLUGINS, first } from "../../helpers.ts"
+import { first } from "../../helpers.ts"
+import { SESSION_FOLDER } from "../../sessionFolder.ts"
 
 /*
  * `WatchGlimpses` over the WebSocket, with the scripted Claude Code (spec 10, step 3): the last
@@ -66,7 +67,7 @@ layer(TestApp({ conversations: [BUSY] }), { excludeTestServices: true })(
           yield* (yield* Secrets).set("core", "glimpsed", Redacted.make(LEAKED))
           const { id } = yield* (yield* HeldSessions).create({
             grant: ME_GRANT,
-            cwd: FIXTURE_PLUGINS,
+            cwd: SESSION_FOLDER,
           })
           const watched = yield* glimpsesWhen(endsWith(id, "I did not keep it")).pipe(
             Effect.forkChild,
@@ -99,7 +100,7 @@ layer(TestApp({ conversations: [BUSY] }), { excludeTestServices: true })(
           const client = yield* coreClient
           const { id } = yield* (yield* HeldSessions).create({
             grant: ME_GRANT,
-            cwd: FIXTURE_PLUGINS,
+            cwd: SESSION_FOLDER,
           })
           yield* client.SendToSession({ id, text: "/conversation glimpsing" })
           yield* glimpsesWhen(endsWith(id, "I did not keep it"))

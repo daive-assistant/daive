@@ -19,17 +19,10 @@ import {
   TestApp,
 } from "../../../src/testing/index.ts"
 import { Tally } from "../../fixtures/plugins/tally/src/shared/plugin.ts"
-import {
-  conversation as conversationOf,
-  eventually,
-  FIXTURE_PLUGINS,
-  first,
-  keyOf,
-  TALLY,
-} from "../../helpers.ts"
+import { conversation as conversationOf, eventually, first, keyOf, TALLY } from "../../helpers.ts"
+import { SESSION_FOLDER } from "../../sessionFolder.ts"
 
-/** A folder that exists and that git knows, for sessions to work in. */
-const FOLDER = FIXTURE_PLUGINS
+const FOLDER = SESSION_FOLDER
 
 const TICKS = dataSourceId("tally", "ticks", "all")
 

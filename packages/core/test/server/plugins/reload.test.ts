@@ -52,7 +52,8 @@ import {
   pluginClient,
   TestApp,
 } from "../../../src/testing/index.ts"
-import { conversation as conversationOf, eventually, FIXTURE_PLUGINS } from "../../helpers.ts"
+import { conversation as conversationOf, eventually } from "../../helpers.ts"
+import { SESSION_FOLDER } from "../../sessionFolder.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
 
@@ -400,7 +401,7 @@ describe("a plugin reloaded", () => {
           )
 
         const { id } = yield* (yield* HeldSessions).create({
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
           grant: ME_GRANT,
         })
         yield* client.SendToSession({ id, text: "/conversation greets" })
@@ -441,7 +442,7 @@ describe("a plugin reloaded", () => {
       Effect.gen(function* () {
         const client = yield* coreClient
         const { id } = yield* (yield* HeldSessions).create({
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
           grant: ME_GRANT,
         })
         yield* client.SendToSession({ id, text: "/conversation wakes" })
@@ -603,7 +604,7 @@ describe("a plugin reloaded", () => {
       Effect.gen(function* () {
         const client = yield* coreClient
         const { id } = yield* (yield* HeldSessions).create({
-          cwd: FIXTURE_PLUGINS,
+          cwd: SESSION_FOLDER,
           grant: ME_GRANT,
         })
         held.release = yield* Deferred.make<void>()

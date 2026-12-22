@@ -34,9 +34,9 @@ import {
   taskLabelled,
   tasksWhen,
 } from "../../helpers.ts"
+import { SESSION_FOLDER } from "../../sessionFolder.ts"
 
-/** A folder that exists and that git knows, for sessions to work in. */
-const FOLDER = FIXTURE_PLUGINS
+const FOLDER = SESSION_FOLDER
 
 /** Thirty blocks of forty words: 150 drafts in a burst. */
 const CHATTY = conversation("chatty", {
@@ -618,7 +618,10 @@ layer(TestApp({ conversations: CONVERSATIONS }), { excludeTestServices: true })(
       it.effect("lists its folder, searches its project, and follows ../", () =>
         Effect.gen(function* () {
           const client = yield* coreClient
-          const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: FOLDER })
+          const { id } = yield* (yield* HeldSessions).create({
+            grant: ME_GRANT,
+            cwd: FIXTURE_PLUGINS,
+          })
 
           // `@` alone: the session's folder, folders first.
           const top = yield* client.ListSessionPaths({ id, query: "" })
