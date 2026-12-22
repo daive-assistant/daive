@@ -336,6 +336,17 @@ function Flow({
     if (narrowed && only !== null) reveal(only)
   }, [width, only, reveal])
 
+  // The page laid the graph out again and the selected card went elsewhere (moved on a line, an
+  // undo): the canvas follows it. A card I place myself stays under my pointer.
+  const spot = only === null ? undefined : positions[only]
+  const stood = useRef({ id: only, x: spot?.x, y: spot?.y })
+  useEffect(() => {
+    const before = stood.current
+    stood.current = { id: only, x: spot?.x, y: spot?.y }
+    if (only === null || only !== before.id || onMove !== undefined) return
+    if (spot?.x !== before.x || spot?.y !== before.y) reveal(only)
+  }, [only, spot?.x, spot?.y, onMove, reveal])
+
   // Cards that flash out of view: the canvas moves so that they show.
   const flashedIn = useRef(flashed)
   useEffect(() => {
