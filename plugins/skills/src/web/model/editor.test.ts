@@ -8,9 +8,14 @@ import {
   folderOf,
   insertAt,
   isDirty,
+  isFilled,
   isPortable,
+  SECTIONS,
+  STEP_IDS,
+  STEPS,
   stateOfDraft,
   stateOfNew,
+  stepOf,
   withName,
 } from "./editor.ts"
 
@@ -39,6 +44,25 @@ describe("a draft's state", () => {
 })
 
 describe("the skill editor's model", () => {
+  it("shows every section in one step, and only one", () => {
+    const shown = STEP_IDS.flatMap((step): ReadonlyArray<string> => STEPS[step])
+    expect(shown.toSorted()).toEqual([...SECTIONS].toSorted())
+    for (const section of SECTIONS) expect(STEPS[stepOf(section)]).toContain(section)
+  })
+
+  it("knows a section I left as it was from one that says something", () => {
+    const fresh = stateOfNew(NO_FIELDS, "")
+    expect(SECTIONS.filter((section) => isFilled(fresh, section))).toEqual([])
+    expect(SECTIONS.filter((section) => isFilled(existing, section))).toEqual([
+      "identity",
+      "instructions",
+    ])
+    const manual = { ...NO_FIELDS, disableModelInvocation: true, allowedTools: [" "] }
+    expect(SECTIONS.filter((section) => isFilled(stateOfNew(manual, " \n"), section))).toEqual([
+      "invocation",
+    ])
+  })
+
   it("saves a new skill in the folder of its name, a rename in the new one", () => {
     const fresh = stateOfNew({ ...NO_FIELDS, name: "deploy" }, "")
     expect(folderOf(fresh, fresh)).toBe("deploy")
