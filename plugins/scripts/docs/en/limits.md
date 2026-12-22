@@ -15,6 +15,8 @@ It is as trusted as a script of the project's `package.json`. Read a colleague's
 
 The guards of Daive protect from accidents and from code I never saw running alone. They are not a barrier against a script written to defeat them.
 
+The code of a workflow's step ([code in a step](../../../workflows/docs/en/code.md)) runs the same way, and all of this holds for it.
+
 ## What Daive does around it
 
 | Guard | What it does |

@@ -69,9 +69,10 @@ import type { ScriptCall } from "./ScriptRunner.ts"
 
 /**
  * Whose state a run keeps: `own`, the script's own file; `copy`, a copy of it held in memory for
- * this run alone, which it reads and changes without touching the script's (a test).
+ * this run alone, which it reads and changes without touching the script's (a test); `empty`, one
+ * that starts with nothing and is forgotten at its end (the code of a step, which has no file).
  */
-export type StateKept = "own" | "copy"
+export type StateKept = "own" | "copy" | "empty"
 
 /** What `ScriptCalls.open` answers the calls of. */
 export interface CallsOf {
@@ -80,6 +81,10 @@ export interface CallsOf {
   /** The functions whose write leaves without asking me, as the run was admitted. */
   readonly writes: ReadonlyArray<string>
   readonly state: StateKept
+  /** What its notices and its questions to Claude call it; `script` without one. */
+  readonly title?: string
+  /** What the runs it launches are steps of, `<step>#<n>`: `script` without one. */
+  readonly step?: string
 }
 
 /** A state held in memory, as a file of it reads and writes. */
@@ -99,7 +104,11 @@ interface Calling {
   readonly script: string
   /** The functions whose write leaves without asking me: those its folder declared when admitted. */
   readonly writes: ReadonlySet<string>
-  /** How many runs it launched so far: its steps are `script#<n>`. */
+  /** What its notices and its questions to Claude call it. */
+  readonly title: string
+  /** What the runs it launches are steps of: `<step>#<n>`. */
+  readonly step: string
+  /** How many runs it launched so far. */
   readonly steps: Ref.Ref<number>
   /** Its calls Daive holds now. */
   readonly held: Ref.Ref<Held>
@@ -222,7 +231,7 @@ export class ScriptCalls extends Context.Service<
           yield* notifications
             .notify(ScriptsPlugin.notices.message, {
               title: ScriptMessages.text("notice.title", {
-                script: calling.script,
+                script: calling.title,
                 title: notice.title,
               }),
               ...(notice.body === null ? {} : { body: literal(notice.body) }),
@@ -268,7 +277,7 @@ export class ScriptCalls extends Context.Service<
           const trust: Trust = run.readOutside ? "outside" : "own"
           // What a script passes on is scrubbed as what it keeps: a child's run keeps its inputs.
           const inputs = yield* scrubbed(args.inputs as Readonly<Record<string, Value>>)
-          const step = `script#${yield* Ref.updateAndGet(calling.steps, (count) => count + 1)}`
+          const step = `${calling.step}#${yield* Ref.updateAndGet(calling.steps, (count) => count + 1)}`
           const child = yield* calling.scope.children
             .launch({
               subject,
@@ -527,7 +536,7 @@ export class ScriptCalls extends Context.Service<
                 const prompt = yield* redactor.scrub(args.prompt)
                 const schema =
                   args.schema === undefined ? undefined : yield* scrubbed(args.schema as Value)
-                return yield* asks.ask(calling.scope, calling.script, {
+                return yield* asks.ask(calling.scope, calling.title, {
                   ...args,
                   prompt,
                   ...(schema === undefined ? {} : { schema }),
@@ -563,6 +572,8 @@ export class ScriptCalls extends Context.Service<
         const calling: Calling = {
           scope,
           script: of.script,
+          title: of.title ?? of.script,
+          step: of.step ?? "script",
           writes: new Set(of.writes),
           steps: yield* Ref.make(0),
           held: yield* Ref.make<Held>({ calls: 0, asks: 0 }),
@@ -571,10 +582,12 @@ export class ScriptCalls extends Context.Service<
             of.state === "own"
               ? stateFile(of.script)
               : yield* Effect.cached(
-                  Effect.flatMap(
-                    Effect.flatMap(stateFile(of.script), (file) => file.read),
-                    heldState,
-                  ),
+                  of.state === "empty"
+                    ? heldState(STATE_SPEC.empty)
+                    : Effect.flatMap(
+                        Effect.flatMap(stateFile(of.script), (file) => file.read),
+                        heldState,
+                      ),
                 ),
         }
         const isAsk = (ask: ToolAsk) => ask.tool === CALLS.ask

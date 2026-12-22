@@ -1,21 +1,5 @@
-import {
-  isListType,
-  type LabelledRef,
-  OUTPUT_LIMITS,
-  type OutputSpec,
-  outputsSize,
-  readTargets,
-  type Text,
-  type Value,
-} from "@daive/sdk/contracts"
-import {
-  type ActionKind,
-  Catalog,
-  RunFailed,
-  type RunScope,
-  Runs,
-  Workspaces,
-} from "@daive/sdk/server"
+import type { Text } from "@daive/sdk/contracts"
+import { type ActionKind, Catalog, RunFailed, type RunScope, Runs } from "@daive/sdk/server"
 import { Effect, Path, Stream } from "effect"
 import { ScriptMessages } from "../../messages.ts"
 import type { FileFingerprint } from "../../shared/folderDigest.ts"
@@ -28,42 +12,20 @@ import {
   timeoutOf,
   writesOf,
 } from "../../shared/script.ts"
-import { admissionOf, startPreview } from "../domain/approvals.ts"
+import { admissionOf, startedByTool, startPreview } from "../domain/approvals.ts"
 import { chainProblem } from "../domain/calls.ts"
 import { scriptEditorRoute } from "../domain/routes.ts"
 import { testIdOf } from "../domain/tests.ts"
 import { Approvals } from "./Approvals.ts"
 import { ancestorsOf } from "./ancestors.ts"
 import { checkedScripts, functionsNow, withWritesIssues } from "./declaredWrites.ts"
-import { EditorFiles } from "./EditorFiles.ts"
+import { type Judged, makeExecution } from "./execution.ts"
 import { digestOfFingerprints } from "./folderFiles.ts"
 import { ScriptCalls } from "./ScriptCalls.ts"
-import { type ScriptCall, ScriptRunner } from "./ScriptRunner.ts"
 import { Scripts } from "./Scripts.ts"
 import { ScriptTests } from "./ScriptTests.ts"
 
-/** The most of what a script returned beside its outputs that its log keeps, in characters. */
-const RETURNED_LOGGED = 16_384
-
 const failed = (message: Text) => new RunFailed({ message })
-
-/** What a script returned that is not one of its `outputs`, as one line of its log; `null`: none. */
-export const returnedLine = (
-  returned: Value | undefined,
-  outputs: ReadonlyArray<OutputSpec>,
-): string | null => {
-  if (returned === undefined || returned === null) return null
-  const declared = new Set(outputs.map((one) => one.name))
-  const rest =
-    typeof returned === "object" && !Array.isArray(returned)
-      ? Object.fromEntries(Object.entries(returned).filter(([name]) => !declared.has(name)))
-      : returned
-  if (typeof rest === "object" && !Array.isArray(rest) && Object.keys(rest).length === 0) {
-    return null
-  }
-  const text = JSON.stringify(rest)
-  return `returned ${text.length > RETURNED_LOGGED ? `${text.slice(0, RETURNED_LOGGED)}…` : text}`
-}
 
 /**
  * The `script` kind of action: its definitions are the scripts' folders; a run executes the
@@ -95,13 +57,11 @@ export const returnedLine = (
  */
 export const makeScriptKind = Effect.gen(function* () {
   const scripts = yield* Scripts
-  const editorFiles = yield* EditorFiles
-  const runner = yield* ScriptRunner
+  const executed = yield* makeExecution
   const calls = yield* ScriptCalls
   const approvals = yield* Approvals
   const catalog = yield* Catalog
   const runs = yield* Runs
-  const workspaces = yield* Workspaces
   const tests = yield* ScriptTests
   const path = yield* Path.Path
 
@@ -134,9 +94,7 @@ export const makeScriptKind = Effect.gen(function* () {
           ScriptMessages.text("guard.tooDeep", { depth: SCRIPT_LIMITS.maxDepth }),
         )
       }
-      const byTool = [scope.run, ...chain.runs].some(
-        ({ launchedBy }) => launchedBy._tag === "Session" && launchedBy.tool !== undefined,
-      )
+      const byTool = startedByTool([scope.run, ...chain.runs])
       while (true) {
         const now = yield* read(name)
         const writes = writesOf(now.script.file)
@@ -187,89 +145,18 @@ export const makeScriptKind = Effect.gen(function* () {
       }
     })
 
-  /** What the script gave, each target it named by a text as one the catalog knows. */
-  const resolveTargets = (
-    outputs: ReadonlyArray<OutputSpec>,
-    given: Readonly<Record<string, Value>>,
-    unparsed: Readonly<Record<string, string>>,
-  ) =>
-    Effect.gen(function* () {
-      const resolved: Record<string, Value> = {}
-      for (const [name, value] of Object.entries(given)) {
-        const spec = outputs.find((one) => one.name === name)
-        if (spec === undefined) {
-          resolved[name] = value
-          continue
-        }
-        const read = yield* readTargets(spec.type, value, catalog.parse)
-        const [unknown] = read.unknown
-        if (unknown !== undefined) {
-          return yield* failed(
-            ScriptMessages.text("output.unparsed", { name: `${name}.${unknown.at}` }),
-          )
-        }
-        resolved[name] = read.value
-      }
-      for (const [name, text] of Object.entries(unparsed)) {
-        const spec = outputs.find((one) => one.name === name)
-        const refs: ReadonlyArray<LabelledRef> = (yield* catalog.parse(text)).map((summary) => ({
-          kind: summary.ref.kind,
-          id: summary.ref.id,
-          label: summary.label,
-        }))
-        const [first] = refs
-        if (first === undefined) {
-          return yield* failed(ScriptMessages.text("output.unparsed", { name }))
-        }
-        resolved[name] = spec !== undefined && isListType(spec.type) ? [...refs] : first
-      }
-      return resolved
-    })
-
   /** One execution of a script's folder, as judged, and the outputs its run then gives. */
   const execute = (
     scope: RunScope,
-    judged: {
-      readonly name: string
-      readonly file: ScriptFile
-      readonly folder: string
-      readonly fingerprints: ReadonlyArray<FileFingerprint>
-      readonly packagesFrom?: string
-      readonly call: ScriptCall
-    },
+    judged: Omit<Judged, "inputs" | "target" | "timeout"> & { readonly file: ScriptFile },
   ) =>
     Effect.gen(function* () {
-      const run = scope.run
-      const workspaceDir = yield* workspaces.get(run.placement.workspace).pipe(
-        Effect.map((workspace) => workspace.path),
-        Effect.orElseSucceed(() => scope.cwd),
-      )
-      const result = yield* runner
-        .execute({
-          name: judged.name,
-          file: judged.file,
-          folder: judged.folder,
-          files: judged.fingerprints,
-          ...(judged.packagesFrom === undefined ? {} : { packagesFrom: judged.packagesFrom }),
-          cwd: scope.cwd,
-          place: { runId: run.id, workspaceDir, checkoutDir: scope.cwd },
-          inputs: Object.fromEntries(scope.inputs.map((input) => [input.name, input.value])),
-          target: Object.values(run.targets).flat()[0] ?? null,
-          modules: yield* editorFiles.modules,
-          dryRun: run.grant.shadow,
-          call: judged.call,
-          onLog: scope.log,
-          timeout: timeoutOf(judged.file),
-        })
-        .pipe(Effect.mapError((ended) => failed(ended.message)))
-
-      const outputs = yield* resolveTargets(judged.file.outputs, result.outputs, result.unparsed)
-      // Said here with a sentence: past its limit the core takes an output for a bug of the kind.
-      if (outputsSize(outputs) > OUTPUT_LIMITS.json) {
-        return yield* failed(ScriptMessages.text("output.tooLarge", { bytes: OUTPUT_LIMITS.json }))
-      }
-      const rest = returnedLine(result.returned, judged.file.outputs)
-      if (rest !== null) yield* scope.log(rest)
+      const outputs = yield* executed(scope, {
+        ...judged,
+        inputs: Object.fromEntries(scope.inputs.map((input) => [input.name, input.value])),
+        target: Object.values(scope.run.targets).flat()[0] ?? null,
+        timeout: timeoutOf(judged.file),
+      })
       for (const [name, value] of Object.entries(outputs)) yield* scope.output(name, value)
     })
 

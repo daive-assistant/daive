@@ -59,8 +59,17 @@ describe("the doors of the scripts plugin", () => {
     assert.deepStrictEqual(using(/ChildProcess\.make\(/), ["server/application/childRun.ts"])
     assert.deepStrictEqual(using(/\brunChild\(/), ["server/application/ScriptRunner.ts"])
     assert.deepStrictEqual(using(/^import .*"node:child_process"/m), [])
-    // The runner is executed by the kind alone, after its guards.
-    assert.deepStrictEqual(using(/\.execute\(/), ["server/application/scriptKind.ts"])
+    // The runner is executed in one file, called by the kind and by a step's code, each after its
+    // guard: the same table (`admissionOf`).
+    assert.deepStrictEqual(using(/\.execute\(/), ["server/application/execution.ts"])
+    assert.deepStrictEqual(using(/\bmakeExecution\b/), [
+      "server/application/StepCode.ts",
+      "server/application/execution.ts",
+      "server/application/scriptKind.ts",
+    ])
+    for (const file of ["StepCode.ts", "scriptKind.ts"]) {
+      assert.strictEqual(count(`server/application/${file}`, /\badmissionOf\(/g), 1)
+    }
   })
 
   it("calls a plugin's function through the run's scope, in one file", () => {
@@ -79,7 +88,13 @@ describe("the doors of the scripts plugin", () => {
     assert.deepStrictEqual(calls.match(/approv\w*/gi), ["approved"])
     assert.deepStrictEqual(using(/approved: true/), ["server/application/ScriptCalls.ts"])
     // What was judged is what is handed over: the kind opens the calls, with the admission's writes.
-    assert.deepStrictEqual(using(/\bcalls\.open\(/), ["server/application/scriptKind.ts"])
+    // A step's code declares none: its every write asks.
+    assert.deepStrictEqual(using(/\bcalls\.open\(/), [
+      "server/application/StepCode.ts",
+      "server/application/scriptKind.ts",
+    ])
+    assert.strictEqual(count("server/application/StepCode.ts", /calls\.open\(/g), 1)
+    assert.strictEqual(count("server/application/StepCode.ts", /writes: \[\],/g), 1)
     assert.match(
       codeOf(join(SRC, "server/application/scriptKind.ts")),
       /const \{ script, fingerprints, writes \} = yield\* admitted\(scope\)/,
@@ -103,12 +118,10 @@ describe("the doors of the scripts plugin", () => {
     assert.strictEqual(count("server/application/scriptKind.ts", /calls\.open\(/g), 2)
     // It offers none itself, and shows no preview of its own for one.
     assert.deepStrictEqual(using(/registerOperation|registerFunction|\.confirm\(/), [
+      "server/application/StepCode.ts",
       "server/application/scriptKind.ts",
     ])
-    assert.strictEqual(
-      count("server/application/scriptKind.ts", /registerOperation|registerFunction/g),
-      0,
-    )
+    assert.deepStrictEqual(using(/registerOperation|registerFunction/), [])
   })
 
   it("writes the approvals in one service, called by a save and by the kind alone", () => {
@@ -127,16 +140,18 @@ describe("the doors of the scripts plugin", () => {
       "server/application/Approvals.ts",
       "server/domain/approvals.ts",
     ])
-    // Who holds the service: the kind, the RPC handlers, and what other plugins read my scripts
+    // Who holds the service: the kind, a step's code (its own launch, or my yes), the RPC handlers, and what other plugins read my scripts
     // with, which asks it whether a script is approved and no more. Never what answers a script's
     // calls.
     assert.deepStrictEqual(using(/\bApprovals\b/), [
       "server/application/Approvals.ts",
       "server/application/MyScripts.ts",
+      "server/application/StepCode.ts",
       "server/application/scriptKind.ts",
       "server/index.ts",
     ])
     assert.deepStrictEqual(using(/\.approve\(/), [
+      "server/application/StepCode.ts",
       "server/application/scriptKind.ts",
       "server/index.ts",
     ])
@@ -165,7 +180,7 @@ describe("the doors of the scripts plugin", () => {
     // It is all Scripts gives out.
     assert.match(
       handlers,
-      /layer: Layer\.mergeAll\(Handlers, Kind, AuthorTools, MyScripts\.layer\)\.pipe\(\s*Layer\.provide\(Internal\)/,
+      /layer: Layer\.mergeAll\(Handlers, Kind, AuthorTools, MyScripts\.layer, StepCode\.layer\)\.pipe\(\s*Layer\.provide\(Internal\)/,
     )
     // What answers a script's calls never reaches them (its one `approved` is told above).
     assert.notMatch(codeOf(join(SRC, "server/application/ScriptCalls.ts")), /approv(?!ed: true)/i)

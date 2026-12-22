@@ -17,6 +17,7 @@ import { ScriptDrafts } from "./application/ScriptDrafts.ts"
 import { ScriptRunner } from "./application/ScriptRunner.ts"
 import { Scripts } from "./application/Scripts.ts"
 import { ScriptTests } from "./application/ScriptTests.ts"
+import { StepCode } from "./application/StepCode.ts"
 import { registerScriptKind } from "./application/scriptKind.ts"
 import { saveApprovalOf } from "./domain/approvals.ts"
 
@@ -90,11 +91,13 @@ const Handlers = ScriptRpcs.toLayer(
 const Kind = Layer.effectDiscard(registerScriptKind)
 
 export { MyScripts } from "./application/MyScripts.ts"
+export { StepCode, type StepCodeRun } from "./application/StepCode.ts"
 
 /**
  * The plugin's own services, shared by its handlers and its kind. Provided to them, never given
  * out: a plugin that depends on Scripts, or uses it, gets none of them (an approval, a process
- * started past the guard), only `MyScripts`, which reads.
+ * started past the guard), only `MyScripts`, which reads, and `StepCode`, which runs the code of a
+ * step behind the scripts' own guard.
  */
 const Internal = Layer.mergeAll(ScriptCalls.layer, ScriptTests.layer).pipe(
   Layer.provideMerge(Layer.mergeAll(Asks.layer, Approvals.layer, ScriptRunner.layer)),
@@ -108,8 +111,10 @@ const Internal = Layer.mergeAll(ScriptCalls.layer, ScriptTests.layer).pipe(
  * complete a script with, the `script` kind of action, whose runs execute a script's program in a
  * process of its own, the answers to what that program asks Daive, and the approvals that decide
  * which script starts with nobody watching, and which of its writes leave without asking me. The
- * plugins that depend on it read my scripts (`MyScripts`).
+ * plugins that depend on it read my scripts (`MyScripts`) and run the code of a step (`StepCode`).
  */
 export default defineServerPlugin(ScriptsPlugin, {
-  layer: Layer.mergeAll(Handlers, Kind, AuthorTools, MyScripts.layer).pipe(Layer.provide(Internal)),
+  layer: Layer.mergeAll(Handlers, Kind, AuthorTools, MyScripts.layer, StepCode.layer).pipe(
+    Layer.provide(Internal),
+  ),
 })
