@@ -34,6 +34,7 @@ import {
   navigate,
   type PageProps,
   SessionDock,
+  useActionLinks,
   useAutosave,
   useDraftPage,
   useHost,
@@ -533,6 +534,7 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
   const t = useT(ScriptMessages)
   const text = useText()
   const host = useHost()
+  const links = useActionLinks(SCRIPT_KIND)
   const launch = useLaunch()
   const isNew = savedName === null
   const draftId = draft?.id ?? null
@@ -1014,6 +1016,12 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
             icon: Copy,
             href: hrefOf(newRoute({ from: savedName })),
           },
+          ...links.map((link) => ({
+            key: link.id,
+            label: text(link.label),
+            ...(link.icon === undefined ? {} : { icon: link.icon }),
+            href: hrefOf(link.route(savedName)),
+          })),
         ]),
   ]
 

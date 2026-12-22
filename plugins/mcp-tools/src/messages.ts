@@ -13,6 +13,7 @@ export const ToolsMessages = defineMessages("mcp-tools", {
       "My scripts Claude can call during a session: I promote a script, say when to use it, and choose who has it.",
     "page.error": "I could not read my MCP Tools.",
     "page.promote": "Promote a script",
+    "script.promote": "Promote to an MCP Tool",
     "page.fromExample": "Start from an example",
     "page.write": "Write a script with Claude",
     "page.folder": (p: { path: string }) =>

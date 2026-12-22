@@ -1,3 +1,4 @@
+import { SCRIPT_KIND } from "@daive/plugin-scripts/shared"
 import { literal } from "@daive/sdk/contracts"
 import { defineWebPlugin, type PaletteItem } from "@daive/sdk/web"
 import { AsyncResult, Atom } from "effect/reactivity"
@@ -8,7 +9,7 @@ import { toolsAtom, toolsBadgeAtom } from "./data/atoms.ts"
 import { filterTools, labelOf } from "./model/tools.ts"
 import { ToolPage } from "./pages/ToolPage.tsx"
 import { ToolsPage } from "./pages/ToolsPage.tsx"
-import { toolRoute } from "./routes.ts"
+import { promoteRoute, toolRoute } from "./routes.ts"
 
 /** The palette's entries for `query`: the tools that match it. */
 const searchTools = Atom.family((query: string) =>
@@ -36,6 +37,15 @@ export default defineWebPlugin(ToolsPlugin, {
   ],
   navigation: [
     { label: ToolsMessages.text("nav"), icon: Wrench, order: 50, badge: toolsBadgeAtom },
+  ],
+  actionLinks: [
+    {
+      id: "mcp-tools.promote",
+      kind: SCRIPT_KIND,
+      label: ToolsMessages.text("script.promote"),
+      icon: Wrench,
+      route: promoteRoute,
+    },
   ],
   palette: [
     {
