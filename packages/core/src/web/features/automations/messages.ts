@@ -256,6 +256,8 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "issue.emptyValue": (p: { field: string }) => `The condition on “${p.field}” needs a value.`,
     "issue.action": "I pick the action it launches.",
     "issue.actionGone": "The action it launches is not known to Daive now.",
+    "issue.inputWrong": (p: { input: string }) =>
+      `“${p.input}” has a value to fix: a field in it is missing or wrong.`,
     "issue.elsewhere": (p: { workspaces: string }) =>
       `The action it launches only runs in ${p.workspaces}.`,
     "issue.actionNotOffered":

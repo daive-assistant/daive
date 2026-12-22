@@ -7,6 +7,7 @@ import {
   literal,
   ME_GRANT,
   type Need,
+  type OutputSpec,
   type PermissionMode,
   type Rule,
   type Run,
@@ -1141,6 +1142,45 @@ describe("a function a run's body calls", () => {
           [[], ["OperationFailed:core.targets.writeNotLogged"]],
         )
         assert.notInclude(yield* logs.read(run.id), "write acme.move")
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+
+  it.live("takes for made the output that is a target, never an object that looks like one", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        const said = { kind: "bug", id: "8", label: "Off by one" }
+        const made = { kind: "acme.issue", id: "8", label: "#8" }
+        const output = (name: string, type: OutputSpec["type"]): OutputSpec => ({
+          name,
+          type,
+          label: literal(name),
+          description: name,
+        })
+        yield* registerAcme(
+          acmeKind(
+            [
+              onIssue("find", {
+                outputs: [
+                  output("finding", { record: { kind: "string", id: "string", label: "string" } }),
+                  output("made", { target: "acme.issue" }),
+                ],
+              }),
+            ],
+            {
+              find: (scope) =>
+                Effect.andThen(scope.output("finding", said), scope.output("made", made)),
+            },
+          ),
+        )
+        const run = yield* (yield* Launcher).launch(
+          yield* requestFor({ kind: "acme", name: "find" }, [ISSUE], workspaces),
+          ME,
+        )
+        const done = yield* runEnded(run.id)
+        assert.deepStrictEqual(done.outputs, { finding: said, made })
+        assert.deepStrictEqual(done.produced, [made])
       }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
     }),
   )

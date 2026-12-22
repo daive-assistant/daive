@@ -116,8 +116,8 @@ import {
 import {
   againOf,
   asksMe,
+  declaredInputOf,
   durationOf,
-  inputLabelOf,
   isUnknownRun,
   movesOf,
   printedOf,
@@ -429,7 +429,8 @@ const RunInputs = ({ run }: { readonly run: Run }) => {
     <AsideBlock title={t("inputs")}>
       <dl className="divide-y divide-subtle overflow-hidden rounded-lg border border-subtle">
         {run.inputs.map((input) => {
-          const label = inputLabelOf(catalog, run.subject, input.name)
+          const declared = declaredInputOf(catalog, run.subject, input.name)
+          const label = declared?.label ?? null
           return (
             <div key={input.name} className="flex min-w-0 flex-col gap-1 px-3 py-2">
               <dt className="flex min-w-0 items-center gap-2 text-small">
@@ -453,7 +454,7 @@ const RunInputs = ({ run }: { readonly run: Run }) => {
               </dt>
               <dd className="min-w-0 break-words text-primary">
                 <Markdown
-                  source={valueText(input.value)}
+                  source={valueText(input.value, declared?.type)}
                   variant="compact"
                   fold={{ maxHeight: 120 }}
                 />
@@ -767,7 +768,7 @@ const RunBody = ({ run }: { readonly run: Run }) => {
             aria-label={t("outputs")}
             items={Object.entries(run.outputs).map(([name, value]) => ({
               key: name,
-              value: valueText(value),
+              value: valueText(value, run.declared?.find((spec) => spec.name === name)?.type),
             }))}
           />
         </Section>

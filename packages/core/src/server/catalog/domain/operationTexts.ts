@@ -13,7 +13,7 @@ export const OPERATION_TEXTS = {
   targetGone: (id: string) =>
     `The target ${id} could not be read: it may be gone, or its source did not answer.`,
   inputMissing: (name: string) => `The input "${name}" is required.`,
-  inputInvalid: (name: string) => `The input "${name}" does not have the expected type.`,
+  inputInvalid: (name: string, reason: string) => `The input "${name}" is invalid: ${reason}`,
   timedOut: "It did not answer within 30 seconds.",
   timedOutWrite:
     "It did not answer within 30 seconds. It writes outside: it may have been done, in part. Check its target before calling it again.",

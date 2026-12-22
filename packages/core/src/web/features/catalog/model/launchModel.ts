@@ -13,6 +13,7 @@ import {
   isDaivePage,
   isRestricted,
   isStepIn,
+  issuePlace,
   issueText,
   type Launchable,
   LaunchMessages,
@@ -118,7 +119,8 @@ export const valuesOf = (plan: LaunchPlan): Readonly<Record<string, Value>> =>
 export const fieldIssuesOf = (plan: LaunchPlan): Readonly<Record<string, Text>> => {
   const issues: Record<string, Text> = {}
   for (const need of plan.needs) {
-    if (need._tag === "Input" && need.issue !== null) issues[need.name] = issueText(need.issue)
+    if (need._tag !== "Input" || need.issue === null) continue
+    issues[issuePlace(need.name, need.issue)] ??= issueText(need.issue)
   }
   for (const input of plan.inputs) {
     if (input.note !== null && !(input.name in issues)) issues[input.name] = input.note

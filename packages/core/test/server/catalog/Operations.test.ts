@@ -227,6 +227,40 @@ describe("the operations", () => {
     ),
   )
 
+  it.live("reads the targets its input names, inside an object and a list too", () =>
+    withCatalog(() =>
+      Effect.gen(function* () {
+        const given: Array<unknown> = []
+        yield* (yield* withForge).registerOperation(
+          "forge",
+          readMr({
+            inputs: [
+              {
+                name: "pairs",
+                label: literal("Pairs"),
+                type: { record: { about: { list: { target: MR } } } },
+              },
+            ],
+            run: (item, input) =>
+              Effect.sync(() => {
+                given.push(input.pairs)
+                return { title: item.id }
+              }),
+          }),
+        )
+        const tool = yield* toolNamed("forge_read_merge_request")
+        const target = `${MR}:42`
+        yield* tool.handler({ target, pairs: { about: [`${MR}:7`] } }, callOf())
+        assert.containSubset(given, [{ about: [{ kind: MR, id: "7" }] }])
+        const wrong = yield* Effect.flip(
+          tool.handler({ target, pairs: { about: ["nope"] } }, callOf()),
+        )
+        assert.include(wrong.message, "pairs.about.0")
+        assert.lengthOf(given, 1)
+      }).pipe(Effect.scoped),
+    ),
+  )
+
   it.live("marks the session and fences as outside what it returns of an outside target", () =>
     withCatalog(() =>
       Effect.gen(function* () {

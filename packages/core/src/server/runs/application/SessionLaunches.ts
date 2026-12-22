@@ -28,6 +28,7 @@ import { englishReader, LAUNCH_TEXTS, needsEnglish } from "../domain/launchTexts
 import { cardAsks, launchableFromSession, workspaceTargetOf } from "../domain/sessionRuns.ts"
 import { LinkedSessions } from "../ports/LinkedSessions.ts"
 import { Launcher } from "./Launcher.ts"
+import { namedInputs } from "./namedInputs.ts"
 import { RunStore } from "./RunStore.ts"
 
 /** What Claude asks of `core_launch`, decoded. */
@@ -137,7 +138,7 @@ export class SessionLaunches extends Context.Service<
             label: found?._tag === "Found" ? found.snapshot.label : ref.id,
           })
         }
-        const inputs = { ...(args.inputs ?? {}) }
+        const inputs = yield* namedInputs(launchable.inputs, args.inputs ?? {}, catalog.parse)
         const here = hereOf(session)
         const planned: Array<LaunchDraft["planned"][number]> = []
         for (const request of requestsOf(launchable, targets, inputs, session)) {

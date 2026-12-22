@@ -1,15 +1,11 @@
 import {
   isEnded,
-  isListType,
-  type LabelledRef,
-  type Launchable,
   type LaunchRequest,
   type Run,
   requestsOf,
   type Session,
   subjectKey,
   type Text,
-  type Value,
 } from "@daive/sdk/contracts"
 import type { SessionCall, ToolLaunch, ToolRun } from "@daive/sdk/server"
 import { Clock, Context, Effect, Layer, Option, Stream, SubscriptionRef } from "effect"
@@ -23,6 +19,7 @@ import {
   workspaceTargetOf,
 } from "../domain/sessionRuns.ts"
 import { Launcher } from "./Launcher.ts"
+import { namedInputs } from "./namedInputs.ts"
 import { RunLog } from "./RunLog.ts"
 import { RunStore } from "./RunStore.ts"
 
@@ -72,35 +69,6 @@ export class ToolLaunches extends Context.Service<
       const english = englishReader()
       const failed = (message: Text): Failed => ({ message: english.englishOf(message) })
 
-      /** `value`, a reference or a URL written for a `{ target }` input, as the target it names. */
-      const targetNamed = (value: Value) =>
-        Effect.gen(function* () {
-          if (typeof value !== "string") return value
-          const [found] = yield* catalog.parse(value)
-          if (found === undefined) {
-            return yield* Effect.fail({ message: LAUNCH_TEXTS.unknownTarget(value) })
-          }
-          return {
-            kind: found.ref.kind,
-            id: found.ref.id,
-            label: found.label,
-          } satisfies LabelledRef
-        })
-
-      const inputsOf = (launchable: Launchable, given: Readonly<Record<string, Value>>) =>
-        Effect.gen(function* () {
-          const inputs: Record<string, Value> = { ...given }
-          for (const { name, type } of launchable.inputs) {
-            const value = inputs[name]
-            const scalar = isListType(type) ? type.list : type
-            if (value === undefined || typeof scalar !== "object" || !("target" in scalar)) continue
-            inputs[name] = Array.isArray(value)
-              ? yield* Effect.forEach(value as ReadonlyArray<Value>, targetNamed)
-              : yield* targetNamed(value)
-          }
-          return inputs
-        })
-
       const requestFor = (session: Session, launch: ToolLaunch) =>
         Effect.gen(function* () {
           const key = subjectKey(launch.subject)
@@ -113,7 +81,7 @@ export class ToolLaunches extends Context.Service<
           const [request] = requestsOf(
             launchable,
             target === null ? [] : [{ ...target, label: target.id }],
-            yield* inputsOf(launchable, launch.inputs ?? {}),
+            yield* namedInputs(launchable.inputs, launch.inputs ?? {}, catalog.parse),
             session,
           )
           return request ?? (yield* Effect.fail({ message: LAUNCH_TEXTS.noAction(key) }))

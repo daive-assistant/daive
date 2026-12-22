@@ -5,13 +5,13 @@ import {
   type GateRun,
   type GateState,
   isEnded,
-  isLabelledRef,
   isLiteral,
   type PlanChange,
   type Preferences,
   type QuotaYield,
   type ResolvedInput,
   type Run,
+  readsAsTarget,
   subjectKey,
   type Text,
   type Value,
@@ -216,7 +216,7 @@ const shown = (value: Value | undefined): string =>
     ? ""
     : typeof value === "string"
       ? value
-      : isLabelledRef(value)
+      : readsAsTarget(value)
         ? value.label
         : JSON.stringify(value)
 
