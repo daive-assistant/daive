@@ -428,6 +428,7 @@ export {
 export { CopyButton, type CopyButtonProps } from "./primitives/CopyButton.tsx"
 export { CopyChip, type CopyChipProps } from "./primitives/CopyChip.tsx"
 export { foldText, moveActive, rankOptions } from "./primitives/comboboxOptions.ts"
+export { DaiveLoader } from "./primitives/DaiveLoader.ts"
 export { DateField, type DateFieldProps } from "./primitives/DateField.tsx"
 export { downloadText } from "./primitives/download.ts"
 export { FilterButton, type FilterButtonProps } from "./primitives/FilterButton.tsx"

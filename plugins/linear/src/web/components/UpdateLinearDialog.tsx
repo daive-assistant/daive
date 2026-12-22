@@ -1,9 +1,9 @@
 import { TextView, useT } from "@daive/sdk/i18n/react"
-import { Button, Checkbox, Dialog, StatusBadge } from "@daive/sdk/ui"
+import { Button, Checkbox, DaiveLoader, Dialog, StatusBadge } from "@daive/sdk/ui"
 import { causeTextOf } from "@daive/sdk/web"
 import { useAtomSet } from "@effect/atom-react"
 import { Exit } from "effect"
-import { CircleCheck, CircleHelp, CircleX, LoaderCircle, RefreshCw } from "lucide-react"
+import { CircleCheck, CircleHelp, CircleX, RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { LinearMessages } from "../../messages.ts"
 import { type ChangeResult, gapToOf, type IssueChange, type IssueItem } from "../../shared/index.ts"
@@ -42,7 +42,7 @@ const OutcomeBadge = ({ outcome }: { readonly outcome: Outcome }) => {
     return (
       <StatusBadge
         tone="working"
-        icon={LoaderCircle}
+        icon={DaiveLoader}
         spinning
         label={t("behind.sending")}
         iconOnly

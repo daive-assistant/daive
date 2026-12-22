@@ -14,6 +14,7 @@ import {
   Banner,
   Button,
   Chip,
+  DaiveLoader,
   EmptyState,
   FilterButton,
   List,
@@ -46,7 +47,6 @@ import {
   FolderGit2,
   GitBranch,
   History,
-  LoaderCircle,
   type LucideIcon,
   MessagesSquare,
   Play,
@@ -76,7 +76,7 @@ import {
 const FILTERS = {
   all: { label: "tabAll", icon: undefined },
   waiting: { label: "tabWaiting", icon: ShieldQuestionMark },
-  working: { label: "tabWorking", icon: LoaderCircle },
+  working: { label: "tabWorking", icon: DaiveLoader },
   done: { label: "tabDone", icon: CircleCheck },
 } as const satisfies Readonly<
   Record<ListTab, { readonly label: string; readonly icon: LucideIcon | undefined }>

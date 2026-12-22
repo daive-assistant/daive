@@ -1,13 +1,7 @@
 import type { ReloadNote } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
-import {
-  CircleX,
-  Clock,
-  LoaderCircle,
-  type LucideIcon,
-  RefreshCw,
-  TriangleAlert,
-} from "lucide-react"
+import { DaiveLoader } from "@daive/sdk/ui"
+import { CircleX, Clock, type LucideIcon, RefreshCw, TriangleAlert } from "lucide-react"
 import { SessionsWebMessages } from "../../messages.ts"
 
 const LOOKS: Readonly<
@@ -17,7 +11,7 @@ const LOOKS: Readonly<
   kept: { icon: TriangleAlert, tone: "text-warning" },
   held: { icon: Clock, tone: "text-secondary" },
   failed: { icon: CircleX, tone: "text-danger" },
-  reloading: { icon: LoaderCircle, tone: "text-secondary" },
+  reloading: { icon: DaiveLoader, tone: "text-secondary" },
 }
 
 /**
@@ -46,7 +40,7 @@ export const ReloadChip = ({ note }: { readonly note: ReloadNote }) => {
     <p className="mt-0.5 ml-5 flex min-w-0 items-center gap-1.5 text-caption">
       <Icon
         aria-hidden
-        className={`size-3 shrink-0 ${tone} ${note.outcome === "reloading" ? "animate-spin motion-reduce:animate-none" : ""}`}
+        className={`size-3 shrink-0 ${tone} ${note.outcome === "reloading" ? "animate-rock motion-reduce:animate-none" : ""}`}
       />
       <span className={`shrink-0 ${tone}`}>{words}</span>
       {note.error === null || note.outcome === "reloaded" ? null : (

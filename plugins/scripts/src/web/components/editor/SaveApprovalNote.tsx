@@ -1,8 +1,8 @@
 import { useT, useText } from "@daive/sdk/i18n/react"
-import { Button, Chip, Popover } from "@daive/sdk/ui"
+import { Button, Chip, DaiveLoader, Popover } from "@daive/sdk/ui"
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react"
 import { AsyncResult, Atom } from "effect/reactivity"
-import { Files, LoaderCircle, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react"
+import { Files, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react"
 import { useEffect, useRef } from "react"
 import { ScriptMessages } from "../../../messages.ts"
 import type { DeclaredWrite, SaveApproval } from "../../../shared/rpcs.ts"
@@ -85,7 +85,7 @@ export const SaveApprovalNote = ({
   if (!AsyncResult.isSuccess(result)) {
     return (
       <span role="status" className="flex h-7 items-center px-2 text-tertiary">
-        <LoaderCircle aria-hidden className="size-3.5 animate-spin" />
+        <DaiveLoader aria-hidden className="size-3.5 animate-rock" />
         <span className="sr-only">{t("approval.loading")}</span>
       </span>
     )

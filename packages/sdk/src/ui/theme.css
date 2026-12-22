@@ -332,7 +332,8 @@
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 
-  --animate-spin: daive-spin 900ms linear infinite;
+  /* What works (`DaiveLoader`): the "D" rocks on its round side, right to left and back. */
+  --animate-rock: daive-rock 720ms cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
   --animate-pulse: daive-pulse 1.2s ease-in-out infinite;
   --animate-pop-in: daive-pop-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
   --animate-pop-out: daive-pop-out 120ms cubic-bezier(0.7, 0, 0.84, 0);
@@ -347,9 +348,13 @@
   /* The light that runs round a working edge (`WorkingEdge`). */
   --animate-edge-turn: daive-edge-turn 3.2s linear infinite;
 
-  @keyframes daive-spin {
+  /* Rolls without slipping: 24deg on a radius of 9.25/24 of its width moves it by 16.1%. */
+  @keyframes daive-rock {
+    from {
+      transform: translateX(16.1%) rotate(24deg);
+    }
     to {
-      transform: rotate(360deg);
+      transform: translateX(-16.1%) rotate(-24deg);
     }
   }
   @keyframes daive-pulse {
@@ -824,6 +829,30 @@
   }
 }
 
+/* The loader blinks while it rocks (`DaiveLoader`), whatever variant sets `animate-rock`. */
+.daive-loader-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [class*="animate-rock"] .daive-loader-eyes {
+    animation: daive-blink 2.88s ease-in-out infinite;
+  }
+}
+
+@keyframes daive-blink {
+  0%,
+  42%,
+  50%,
+  100% {
+    transform: scaleY(1);
+  }
+  46% {
+    transform: scaleY(0.1);
+  }
+}
+
 /* Where the light is on a working edge (`WorkingEdge`): an angle, so that it can turn. */
 @property --daive-edge-angle {
   syntax: "<angle>";
@@ -832,8 +861,8 @@
 }
 
 /*
- * Reduced motion: no transform, opacity transitions of 120 ms at most, spinners pulse
- * instead of spinning, smooth scrolling becomes instant.
+ * Reduced motion: no transform, opacity transitions of 120 ms at most, loaders pulse
+ * instead of rocking, smooth scrolling becomes instant.
  */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -845,7 +874,7 @@
     transition-duration: 0ms !important;
   }
 
-  .animate-spin {
+  .animate-rock {
     animation: daive-pulse 1.2s ease-in-out infinite;
   }
 

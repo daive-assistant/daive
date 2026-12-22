@@ -1,5 +1,5 @@
 import { useT } from "@daive/sdk/i18n/react"
-import { AvatarStack, type Tone, Tooltip } from "@daive/sdk/ui"
+import { AvatarStack, DaiveLoader, type Tone, Tooltip } from "@daive/sdk/ui"
 import {
   BadgeCheck,
   CircleCheck,
@@ -12,7 +12,6 @@ import {
   GitCompareArrows,
   GitMerge,
   Hourglass,
-  LoaderCircle,
   type LucideIcon,
   MessageSquare,
   MessageSquareWarning,
@@ -68,7 +67,7 @@ export const STAGE_TEXT: Readonly<Record<StageLook["tone"], string>> = {
 const PIPELINE_ICONS: Readonly<Record<PipelineStatus, { icon: LucideIcon; className: string }>> = {
   success: { icon: CircleCheck, className: "text-success-dot" },
   failed: { icon: CircleX, className: "text-danger-dot" },
-  running: { icon: LoaderCircle, className: "text-info-dot motion-safe:animate-spin" },
+  running: { icon: DaiveLoader, className: "text-info-dot motion-safe:animate-rock" },
   pending: { icon: Clock, className: "text-waiting-dot" },
   manual: { icon: CirclePlay, className: "text-tertiary" },
   canceled: { icon: CircleSlash, className: "text-tertiary" },

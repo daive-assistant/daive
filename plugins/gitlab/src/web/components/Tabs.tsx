@@ -2,6 +2,7 @@ import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
 import {
   Button,
   CopyButton,
+  DaiveLoader,
   Duration,
   EmptyState,
   ErrorState,
@@ -19,7 +20,6 @@ import {
   CircleX,
   Clock,
   GitCommitHorizontal,
-  LoaderCircle,
   type LucideIcon,
   ShieldAlert,
   TriangleAlert,
@@ -42,7 +42,7 @@ import { FailedJobsButton } from "./FailedJobs.tsx"
 const PIPELINE_LOOKS: Readonly<Record<PipelineStatus, { icon: LucideIcon; className: string }>> = {
   success: { icon: CircleCheck, className: "text-success-dot" },
   failed: { icon: CircleX, className: "text-danger-dot" },
-  running: { icon: LoaderCircle, className: "text-info-dot motion-safe:animate-spin" },
+  running: { icon: DaiveLoader, className: "text-info-dot motion-safe:animate-rock" },
   pending: { icon: Clock, className: "text-waiting-dot" },
   manual: { icon: CirclePlay, className: "text-tertiary" },
   canceled: { icon: CircleSlash, className: "text-tertiary" },
@@ -74,7 +74,7 @@ const JOB_LOOKS: Readonly<
   success: { icon: CircleCheck, className: "text-success-dot" },
   failed: { icon: CircleX, className: "text-danger-dot" },
   allowedFailure: { icon: TriangleAlert, className: "text-waiting-dot" },
-  running: { icon: LoaderCircle, className: "text-info-dot motion-safe:animate-spin" },
+  running: { icon: DaiveLoader, className: "text-info-dot motion-safe:animate-rock" },
   skipped: { icon: CircleSlash, className: "text-tertiary" },
   other: { icon: CircleSlash, className: "text-tertiary" },
 }
@@ -231,7 +231,7 @@ export const PipelineTab = ({ reference }: { readonly reference: string }) => {
             )}
             {summary.running === 0 ? null : (
               <span className="inline-flex items-center gap-1 text-info">
-                <LoaderCircle aria-hidden className="size-3.5" />
+                <DaiveLoader aria-hidden className="size-3.5" />
                 {t("pipelineTab.running", { count: summary.running })}
               </span>
             )}

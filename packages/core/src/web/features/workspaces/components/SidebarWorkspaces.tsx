@@ -1,8 +1,9 @@
 import { useT } from "@daive/sdk/i18n/react"
+import { DaiveLoader } from "@daive/sdk/ui"
 import { Link, routeOf, usePath } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { LoaderCircle, ShieldQuestionMark, TriangleAlert } from "lucide-react"
+import { ShieldQuestionMark, TriangleAlert } from "lucide-react"
 import { sessionsAtom } from "../../sessions/index.ts"
 import { workspacesAtom } from "../data/workspaces.ts"
 import { WorkspacesWebMessages } from "../messages.ts"
@@ -52,10 +53,10 @@ export const SidebarWorkspaces = () => {
                   className="size-3 shrink-0 text-waiting-dot"
                 />
               ) : counts.working > 0 ? (
-                <LoaderCircle
+                <DaiveLoader
                   role="img"
                   aria-label={t("working", { count: counts.working })}
-                  className="size-3 shrink-0 animate-spin text-working-dot motion-reduce:animate-none"
+                  className="size-3 shrink-0 animate-rock text-working-dot motion-reduce:animate-none"
                 />
               ) : null}
             </Link>

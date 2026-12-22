@@ -1,8 +1,9 @@
-import { CircleCheck, Hand, Info, LoaderCircle, TriangleExclamationPoint, X } from "lucide-react"
+import { CircleCheck, Hand, Info, TriangleExclamationPoint, X } from "lucide-react"
 import type { ReactNode } from "react"
 import { cx } from "../internal/cx.ts"
 import { useT } from "../internal/i18n.tsx"
 import { ComponentsMessages } from "../messages.ts"
+import { DaiveLoader } from "../primitives/DaiveLoader.ts"
 import { IconButton } from "../primitives/IconButton.tsx"
 import { TONE_DOT_TEXT, TONE_LINE, TONE_SOFT } from "../primitives/tones.ts"
 import type { LucideIcon, Tone } from "../types.ts"
@@ -10,7 +11,7 @@ import type { LucideIcon, Tone } from "../types.ts"
 const ICONS: Readonly<Record<Tone, LucideIcon>> = {
   info: Info,
   neutral: Info,
-  working: LoaderCircle,
+  working: DaiveLoader,
   waiting: Hand,
   warning: TriangleExclamationPoint,
   success: CircleCheck,
@@ -60,7 +61,7 @@ export const Banner = ({
         className={cx(
           "mt-0.5 size-4 shrink-0",
           TONE_DOT_TEXT[tone],
-          tone === "working" && "animate-spin",
+          tone === "working" && "animate-rock",
         )}
       />
       {actions === undefined ? (

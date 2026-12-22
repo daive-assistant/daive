@@ -1,5 +1,5 @@
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
-import { Button, RelativeTime } from "@daive/sdk/ui"
+import { Button, DaiveLoader, RelativeTime } from "@daive/sdk/ui"
 import { hrefOf } from "@daive/sdk/web"
 import {
   ArrowRight,
@@ -14,7 +14,6 @@ import {
   Hand,
   HelpCircle,
   ListChecks,
-  LoaderCircle,
   type LucideIcon,
   MessageSquare,
   PenLine,
@@ -32,7 +31,7 @@ const ICONS: Readonly<Record<Blocker["_tag"], LucideIcon>> = {
   draft: PenLine,
   conflicts: GitCompareArrows,
   pipelineFailed: TriangleAlert,
-  pipelineRunning: LoaderCircle,
+  pipelineRunning: DaiveLoader,
   pipelineMissing: CircleDashed,
   threads: MessageSquare,
   approvals: UserRoundPlus,
@@ -110,7 +109,7 @@ const BlockerLine = ({
       <Icon
         aria-hidden
         className={`size-4 shrink-0 ${strong ? "text-danger-dot" : "text-waiting-dot"} ${
-          blocker._tag === "pipelineRunning" ? "motion-safe:animate-spin" : ""
+          blocker._tag === "pipelineRunning" ? "motion-safe:animate-rock" : ""
         }`}
       />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">

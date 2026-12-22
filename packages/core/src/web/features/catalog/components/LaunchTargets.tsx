@@ -15,7 +15,7 @@ import {
 } from "@daive/sdk/contracts"
 import { literal } from "@daive/sdk/i18n"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
-import { Banner, Button, Dialog, SchemaFields, serverNow, toast } from "@daive/sdk/ui"
+import { Banner, Button, DaiveLoader, Dialog, SchemaFields, serverNow, toast } from "@daive/sdk/ui"
 import { failureTextOf } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit, Schema } from "effect"
@@ -25,7 +25,6 @@ import {
   CircleCheck,
   CircleDashed,
   Hourglass,
-  LoaderCircle,
   Play,
   TriangleAlert,
 } from "lucide-react"
@@ -95,12 +94,12 @@ const TargetRow = ({
   const t = useT(CatalogWebMessages)
   const { row } = line
   const Icon =
-    row._tag === "Ready" ? CircleCheck : row._tag === "Reading" ? LoaderCircle : CircleAlert
+    row._tag === "Ready" ? CircleCheck : row._tag === "Reading" ? DaiveLoader : CircleAlert
   return (
     <li className="flex min-w-0 items-start gap-2 py-1.5" data-testid="batch-target">
       <Icon
         aria-hidden
-        className={`mt-0.5 size-4 shrink-0 ${row._tag === "Ready" ? "text-success" : row._tag === "Reading" ? "animate-spin text-tertiary" : "text-waiting"}`}
+        className={`mt-0.5 size-4 shrink-0 ${row._tag === "Ready" ? "text-success" : row._tag === "Reading" ? "animate-rock text-tertiary" : "text-waiting"}`}
       />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-2">

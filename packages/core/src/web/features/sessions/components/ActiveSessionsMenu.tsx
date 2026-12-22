@@ -5,7 +5,7 @@ import {
   type Text,
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
-import { IconButton, Popover, toast } from "@daive/sdk/ui"
+import { DaiveLoader, IconButton, Popover, toast } from "@daive/sdk/ui"
 import {
   Countdown,
   failureTextOf,
@@ -22,7 +22,7 @@ import {
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit } from "effect"
-import { ChevronDown, LoaderCircle, MessagesSquare, X } from "lucide-react"
+import { ChevronDown, MessagesSquare, X } from "lucide-react"
 import { useState } from "react"
 import { closeSessionAtom, openSessionsAtom } from "../data/sessions.ts"
 import { SessionsWebMessages } from "../messages.ts"
@@ -158,9 +158,9 @@ export const ActiveSessionsMenu = () => {
             }`}
           >
             {summary.working > 0 ? (
-              <LoaderCircle
+              <DaiveLoader
                 aria-hidden
-                className="size-3.5 animate-spin text-working-dot motion-reduce:animate-none"
+                className="size-3.5 animate-rock text-working-dot motion-reduce:animate-none"
               />
             ) : (
               <MessagesSquare aria-hidden className="size-3.5 text-tertiary" />

@@ -1,6 +1,6 @@
 import type { RanCommand, RunningCommand, Text } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
-import { Button, CopyButton, IconButton, LogView, toast } from "@daive/sdk/ui"
+import { Button, CopyButton, DaiveLoader, IconButton, LogView, toast } from "@daive/sdk/ui"
 import type { CodeOf } from "@daive/sdk/ui/content"
 import { failureTextOf } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
@@ -9,7 +9,6 @@ import {
   CircleCheck,
   CircleStop,
   CircleX,
-  LoaderCircle,
   type LucideIcon,
   Play,
   SquareTerminal,
@@ -244,9 +243,9 @@ export const LiveCommandCard = ({
   const body = (
     <div className="flex min-w-0 flex-col gap-2">
       <header className="flex min-w-0 items-center gap-2 text-small">
-        <LoaderCircle
+        <DaiveLoader
           aria-hidden
-          className="size-3.5 shrink-0 animate-spin text-working-dot motion-reduce:animate-none"
+          className="size-3.5 shrink-0 animate-rock text-working-dot motion-reduce:animate-none"
         />
         <span role="status" className="min-w-0 flex-1 truncate font-medium text-secondary">
           {t("shellRunning")}

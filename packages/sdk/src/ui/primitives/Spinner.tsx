@@ -1,6 +1,6 @@
-import { LoaderCircle } from "lucide-react"
 import type { ReactNode } from "react"
 import { cx } from "../internal/cx.ts"
+import { DaiveLoader } from "./DaiveLoader.ts"
 
 const SIZES = { 14: "size-3.5", 16: "size-4", 20: "size-5" } as const
 
@@ -14,10 +14,10 @@ export interface SpinnerProps {
   readonly className?: string
 }
 
-/** `LoaderCircle` turning (it pulses instead under reduced motion). */
+/** `DaiveLoader` rocking (it pulses instead under reduced motion). */
 export const Spinner = ({ size = 16, label, className }: SpinnerProps) => {
   const icon = (
-    <LoaderCircle aria-hidden className={cx("shrink-0 animate-spin", SIZES[size], className)} />
+    <DaiveLoader aria-hidden className={cx("shrink-0 animate-rock", SIZES[size], className)} />
   )
   if (label === undefined) return icon
   return (

@@ -5,6 +5,7 @@ import { useT } from "../internal/i18n.tsx"
 import { ComponentsMessages } from "../messages.ts"
 import { Tooltip } from "../overlay/Tooltip.tsx"
 import { Button } from "../primitives/Button.tsx"
+import { DaiveLoader } from "../primitives/DaiveLoader.ts"
 import type { LucideIcon } from "../types.ts"
 
 /** The tints of a group label: v0's Tower groups (answer orange, fix red, review violet). */
@@ -160,6 +161,7 @@ export const RefreshButton = ({
   readonly size?: "sm" | "md" | undefined
 }) => {
   const t = useT(ComponentsMessages)
+  const Icon = refreshing ? DaiveLoader : RefreshCw
   return (
     <Button
       variant="secondary"
@@ -169,9 +171,9 @@ export const RefreshButton = ({
       aria-busy={refreshing || undefined}
     >
       <span className="flex items-center gap-1.5">
-        <RefreshCw
+        <Icon
           aria-hidden
-          className={cx("size-3.5 shrink-0", refreshing && "motion-safe:animate-spin")}
+          className={cx("size-3.5 shrink-0", refreshing && "motion-safe:animate-rock")}
         />
         {label ?? t("refresh")}
       </span>

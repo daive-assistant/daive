@@ -1,5 +1,5 @@
 import { useT } from "@daive/sdk/i18n/react"
-import { Chip, PriorityIcon, TONE_DOT_TEXT, type Tone, tintOf } from "@daive/sdk/ui"
+import { Chip, DaiveLoader, PriorityIcon, TONE_DOT_TEXT, type Tone, tintOf } from "@daive/sdk/ui"
 import type { StageLook } from "@daive/sdk/web"
 import {
   Ban,
@@ -13,7 +13,6 @@ import {
   GitPullRequest,
   Hourglass,
   Inbox,
-  LoaderCircle,
   type LucideIcon,
   PencilLine,
 } from "lucide-react"
@@ -53,7 +52,7 @@ export const STEP_LOOKS: Readonly<
   Record<StepId, { readonly icon: LucideIcon; readonly tone: Tone }>
 > = {
   needsMe: { icon: CircleAlert, tone: "waiting" },
-  working: { icon: LoaderCircle, tone: "working" },
+  working: { icon: DaiveLoader, tone: "working" },
   upNext: { icon: Hourglass, tone: "neutral" },
   review: { icon: GitPullRequest, tone: "info" },
   started: { icon: CircleDot, tone: "working" },

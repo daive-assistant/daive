@@ -1,18 +1,10 @@
 import { Handle, type Node, type NodeProps, Position, useUpdateNodeInternals } from "@xyflow/react"
-import {
-  Check,
-  CirclePause,
-  CircleSlash,
-  Hand,
-  LoaderCircle,
-  type LucideIcon,
-  Plus,
-  X,
-} from "lucide-react"
+import { Check, CirclePause, CircleSlash, Hand, type LucideIcon, Plus, X } from "lucide-react"
 import { useEffect } from "react"
 import { cx, focusRing } from "../internal/cx.ts"
 import { useT } from "../internal/i18n.tsx"
 import { ComponentsMessages } from "../messages.ts"
+import { DaiveLoader } from "../primitives/DaiveLoader.ts"
 import { TINT, TONE_PILL } from "../primitives/tones.ts"
 import { useFlow } from "./context.ts"
 import { CARD_WIDTH, cardHeight, exitTop, INPUT_TOP } from "./layout.ts"
@@ -44,7 +36,7 @@ const FRAMES: Record<FlowStatus, string> = {
 }
 
 const BADGES: Record<Exclude<FlowStatus, "pending">, { icon: LucideIcon; color: string }> = {
-  running: { icon: LoaderCircle, color: "bg-working-dot [&>svg]:animate-spin" },
+  running: { icon: DaiveLoader, color: "bg-working-dot [&>svg]:animate-rock" },
   waiting: { icon: Hand, color: "bg-waiting-dot" },
   done: { icon: Check, color: "bg-success-dot" },
   failed: { icon: X, color: "bg-danger-dot" },

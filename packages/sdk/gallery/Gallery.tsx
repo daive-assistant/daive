@@ -20,7 +20,6 @@ import {
   GitBranch,
   GitMerge,
   Hand,
-  LoaderCircle,
   MessagesSquare,
   Moon,
   OctagonPause,
@@ -46,6 +45,7 @@ import {
   CodeBlock,
   CopyButton,
   CountBadge,
+  DaiveLoader,
   Dialog,
   EmptyState,
   ErrorState,
@@ -470,20 +470,14 @@ const Badges = ({ t }: { readonly t: T }) => (
     ))}
     <Demo label="StatusBadge">
       <StatusBadge tone="neutral" icon={CircleDashed} label={t("statusNew")} />
-      <StatusBadge tone="working" icon={LoaderCircle} label={t("statusWorking")} spinning />
+      <StatusBadge tone="working" icon={DaiveLoader} label={t("statusWorking")} spinning />
       <StatusBadge tone="waiting" icon={Hand} label={t("statusWaiting")} />
       <StatusBadge tone="neutral" icon={Circle} label={t("statusIdle")} />
       <StatusBadge tone="danger" icon={CircleX} label={t("statusFailed")} />
       <StatusBadge tone="success" icon={CircleCheck} label={t("statusSucceeded")} />
       <StatusBadge tone="waiting" icon={CirclePause} label={t("statusInterrupted")} />
       <StatusBadge tone="waiting" icon={OctagonPause} label="OK" hint={t("verdictHint")} />
-      <StatusBadge
-        tone="working"
-        icon={LoaderCircle}
-        label={t("statusWorking")}
-        spinning
-        iconOnly
-      />
+      <StatusBadge tone="working" icon={DaiveLoader} label={t("statusWorking")} spinning iconOnly />
       <StatusBadge tone="neutral" icon={Ban} label={t("statusIdle")} iconOnly />
     </Demo>
     <Demo label="CountBadge · StatusDot · Kbd">
@@ -820,9 +814,7 @@ const Lists = ({ t }: { readonly t: T }) => {
     {
       key: "docs",
       title: t("rowDocs"),
-      status: (
-        <StatusBadge tone="working" icon={LoaderCircle} label={t("statusWorking")} spinning />
-      ),
+      status: <StatusBadge tone="working" icon={DaiveLoader} label={t("statusWorking")} spinning />,
       at: NOW - 38 * MINUTE,
       group: t("today"),
     },
