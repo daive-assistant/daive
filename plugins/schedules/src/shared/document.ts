@@ -151,7 +151,9 @@ export const scheduleIssues = (
     const wrong = whenIssue(document.when, zone, now)
     if (wrong !== null) issues.push(issueOf(wrong, "when"))
   }
-  if (parseSubjectKey(document.action) === null) {
+  if (document.action === "") {
+    issues.push(issueOf(ScheduleMessages.text("issue.noAction"), "action"))
+  } else if (parseSubjectKey(document.action) === null) {
     issues.push(
       issueOf(ScheduleMessages.text("issue.action", { action: document.action }), "action"),
     )

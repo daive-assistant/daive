@@ -3,15 +3,17 @@ import { AsyncResult, Atom } from "effect/reactivity"
 import { CalendarClock, CirclePause, Plus } from "lucide-react"
 import { ScheduleMessages } from "../messages.ts"
 import { SchedulesPlugin } from "../shared/plugin.ts"
+import { newRoute, pauseRoute, scheduleRoute } from "../shared/routes.ts"
 import { foldName } from "../shared/sentence.ts"
 import { ProposalCard } from "./components/ProposalCard.tsx"
-import { labelOf } from "./components/ScheduleList.tsx"
 import { PLUGIN_ID, schedulesAtom, schedulesBadgeAtom } from "./data/atoms.ts"
+import { labelOf } from "./model/label.ts"
+import { ScheduleDraftPage, ScheduleEditPage } from "./pages/ScheduleEditorPage.tsx"
+import { SchedulePage } from "./pages/SchedulePage.tsx"
 import { SchedulesPage } from "./pages/SchedulesPage.tsx"
-import { schedulesRoute } from "./routes.ts"
 
 /**
- * The palette's schedules, for what I type: New schedule (the line, focused), then Open and Pause
+ * The palette's schedules, for what I type: New schedule, then Open and Pause
  * of each schedule whose label or name holds it (Pause only of those on here).
  */
 const searchSchedules = Atom.family((query: string) =>
@@ -23,7 +25,7 @@ const searchSchedules = Atom.family((query: string) =>
         title: ScheduleMessages.text("palette.new"),
         icon: Plus,
         keywords: ["new", "schedule", "create"],
-        href: schedulesRoute(null, { write: true }),
+        href: newRoute(),
       }
       const found = entries.filter(
         (entry) =>
@@ -40,7 +42,7 @@ const searchSchedules = Atom.family((query: string) =>
             title: ScheduleMessages.text("palette.open", { label }),
             icon: CalendarClock,
             keywords: [label, entry.name],
-            href: schedulesRoute(entry.name),
+            href: scheduleRoute(entry.name),
           }
           if (entry.here?.on !== true || entry.document === null) return [open]
           return [
@@ -50,7 +52,7 @@ const searchSchedules = Atom.family((query: string) =>
               title: ScheduleMessages.text("palette.pause", { label }),
               icon: CirclePause,
               keywords: [label, entry.name, "pause"],
-              href: schedulesRoute(entry.name, { pause: true }),
+              href: pauseRoute(entry.name),
             },
           ]
         }),
@@ -60,9 +62,9 @@ const searchSchedules = Atom.family((query: string) =>
 )
 
 /**
- * The web side of the schedules: one page, `/p/schedules`, and its entry in the menu, its badge
- * the count of « Asks first again » and « Needs my approval ». A schedule opens there by its name
- * (`?name=`), which is also its rule's `editor`. The palette offers New schedule, Open and Pause.
+ * The web side of the schedules: the list and the week ahead, a page for each schedule (its rule's
+ * `editor`), the editor of one of mine and of a new one's draft. Its entry in the menu counts
+ * « Asks first again » and « Needs my approval ». The palette offers New schedule, Open and Pause.
  */
 export default defineWebPlugin(SchedulesPlugin, {
   // Claude's proposal shows as a card at once: the person creates it, or opens it, from there.
@@ -72,8 +74,38 @@ export default defineWebPlugin(SchedulesPlugin, {
       open: true,
       label: ScheduleMessages.text("tool.proposeSchedule"),
     },
+    [daiveToolName(PLUGIN_ID, "find_actions")]: {
+      label: ScheduleMessages.text("tool.findActions"),
+    },
+    [daiveToolName(PLUGIN_ID, "find_workspaces")]: {
+      label: ScheduleMessages.text("tool.findWorkspaces"),
+    },
+    [daiveToolName(PLUGIN_ID, "check_schedule")]: {
+      label: ScheduleMessages.text("tool.checkSchedule"),
+    },
   },
-  pages: [{ path: "/", component: SchedulesPage, title: ScheduleMessages.text("page.title") }],
+  pages: [
+    { path: "/", component: SchedulesPage, title: ScheduleMessages.text("page.title") },
+    // One page: a new schedule's editor stays as it is when its draft is made and gets its address.
+    {
+      path: "/new",
+      component: ScheduleDraftPage,
+      title: ScheduleMessages.text("editor.newTitle"),
+      frame: "draft",
+    },
+    {
+      path: "/d/:id",
+      component: ScheduleDraftPage,
+      title: ScheduleMessages.text("editor.newTitle"),
+      frame: "draft",
+    },
+    { path: "/s/:name", component: SchedulePage, title: ScheduleMessages.text("page.title") },
+    {
+      path: "/s/:name/edit",
+      component: ScheduleEditPage,
+      title: ScheduleMessages.text("page.title"),
+    },
+  ],
   navigation: [
     {
       label: ScheduleMessages.text("nav"),

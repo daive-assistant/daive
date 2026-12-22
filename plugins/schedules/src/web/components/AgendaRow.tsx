@@ -1,6 +1,6 @@
 import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import { StatusBadge } from "@daive/sdk/ui"
-import { RunStatusBadge } from "@daive/sdk/web"
+import { Link, RunStatusBadge } from "@daive/sdk/web"
 import {
   CircleCheck,
   CircleSlash,
@@ -10,7 +10,15 @@ import {
   TriangleAlert,
 } from "lucide-react"
 import { ScheduleMessages } from "../../messages.ts"
+import { scheduleRoute } from "../../shared/routes.ts"
 import type { AgendaRow as Row, Usual } from "../model/agenda.ts"
+import { ActionTile } from "./ActionTile.tsx"
+import { clockOf } from "./time.ts"
+import type { ScheduleWorld } from "./world.ts"
+
+/** The column of the times: every line of every day starts its name at the same place. */
+export const AGENDA_TIME =
+  "w-10 shrink-0 whitespace-nowrap text-right text-small tabular-nums text-secondary"
 
 /** The key of a line of the agenda, stable while it stays. */
 export const rowKeyOf = (row: Row): string => `${row._tag}:${row.name}:${row.at}`
@@ -31,7 +39,8 @@ const UsuallyOff = ({ usual }: { readonly usual: Usual }) => {
 }
 
 /** What a line says after its label: how it went, or when it comes. */
-const Outcome = ({ row, now }: { readonly row: Row; readonly now: number }) => {
+const Outcome = ({ row, world }: { readonly row: Row; readonly world: ScheduleWorld }) => {
+  const { now } = world
   const t = useT(ScheduleMessages)
   const text = useText()
   const f = useFormatters()
@@ -40,7 +49,7 @@ const Outcome = ({ row, now }: { readonly row: Row; readonly now: number }) => {
       const run = row.run
       const late = row.firing.due?.lateMinutes ?? 0
       return (
-        <span className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="flex min-w-0 flex-wrap items-center justify-end gap-2">
           {run === null ? null : (
             <RunStatusBadge status={run.status} forMe={run.waitingForMe} paused={run.paused} />
           )}
@@ -81,12 +90,12 @@ const Outcome = ({ row, now }: { readonly row: Row; readonly now: number }) => {
         <StatusBadge
           tone="warning"
           icon={CircleSlash}
-          label={t("agenda.missed", { n: row.count, until: f.time(row.until) })}
+          label={t("agenda.missed", { n: row.count, until: clockOf(row.until, world) })}
         />
       )
     case "Next":
       return (
-        <span className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="flex min-w-0 flex-wrap items-center justify-end gap-2">
           <span className="text-secondary">{f.distance(row.at, now)}</span>
           {row.usuallyOff === undefined ? null : <UsuallyOff usual={row.usuallyOff} />}
         </span>
@@ -101,49 +110,44 @@ const Outcome = ({ row, now }: { readonly row: Row; readonly now: number }) => {
 }
 
 /**
- * One line of the agenda: its time (or `↻` for a frequent schedule held on one line), its
- * schedule's label, how it went or when it comes. A button: it opens its run when there is one,
- * else its schedule. `dimmed`: another schedule is open, this line stays only for its time.
+ * One line of the agenda: its time (or a mark for a frequent schedule held on one line), what it
+ * runs, its schedule's name, then how it went or when it comes. A link: to its run when there is
+ * one, else to its schedule.
  */
 export const AgendaRow = ({
   row,
-  now,
-  selected,
-  dimmed,
-  onOpen,
+  action,
+  world,
 }: {
   readonly row: Row
-  readonly now: number
-  readonly selected: boolean
-  readonly dimmed: boolean
-  readonly onOpen: (row: Row) => void
+  /** The action of its schedule, for its tile; `null` when unknown. */
+  readonly action: string | null
+  readonly world: ScheduleWorld
 }) => {
   const t = useT(ScheduleMessages)
-  const f = useFormatters()
-  const folded = row._tag === "RanMany"
+  const to =
+    row._tag === "Ran" && row.run !== null ? `/runs/${row.run.id}` : scheduleRoute(row.name)
   return (
     <li>
-      <button
-        type="button"
-        data-agenda-row={rowKeyOf(row)}
-        aria-current={selected ? "true" : undefined}
-        onClick={() => onOpen(row)}
-        className={`flex w-full min-w-0 items-center gap-3 rounded-md px-2 py-1.5 text-left text-small hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus ${
-          selected ? "bg-selected" : ""
-        } ${dimmed ? "opacity-50" : ""}`}
+      <Link
+        to={to}
+        className="flex min-w-0 items-center gap-4 px-4 py-2.5 transition-colors hover:bg-hover/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
       >
-        <span className="w-12 shrink-0 font-mono text-secondary">
-          {folded ? (
-            <Repeat2 aria-label={t("agenda.often")} className="size-3.5" />
+        <span className={AGENDA_TIME}>
+          {row._tag === "RanMany" ? (
+            <Repeat2 aria-label={t("agenda.often")} className="ml-auto size-4" />
           ) : (
-            f.time(row.at)
+            clockOf(row.at, world)
           )}
         </span>
-        <span className="w-40 shrink-0 truncate font-medium text-primary">{row.label}</span>
-        <span className="min-w-0 flex-1">
-          <Outcome row={row} now={now} />
+        <ActionTile action={action} world={world} size={28} />
+        <span className="min-w-0 flex-1 truncate text-body font-medium text-primary">
+          {row.label}
         </span>
-      </button>
+        <span className="flex min-w-0 shrink justify-end text-small">
+          <Outcome row={row} world={world} />
+        </span>
+      </Link>
     </li>
   )
 }

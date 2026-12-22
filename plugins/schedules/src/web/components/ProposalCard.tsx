@@ -25,11 +25,11 @@ import { useState } from "react"
 import { ScheduleMessages } from "../../messages.ts"
 import { NEW_SESSION, textOf } from "../../shared/document.ts"
 import { ProposeScheduleInput } from "../../shared/plugin.ts"
+import { newRoute, scheduleRoute } from "../../shared/routes.ts"
 import { createScheduleAtom, schedulesAtom } from "../data/atoms.ts"
 import { documentOf, proposalOf, sentenceOfProposal } from "../model/proposal.ts"
 import { startLineOf } from "../model/startLine.ts"
 import { volumeOf } from "../model/volume.ts"
-import { schedulesRoute } from "../routes.ts"
 import { LastWeek, MissedLine } from "./LastWeek.tsx"
 import { useScheduleWorld } from "./world.ts"
 
@@ -123,10 +123,7 @@ export const ProposalCard = ({ use }: ToolCardProps) => {
         ]),
   ]
 
-  const open = () =>
-    navigate(
-      schedulesRoute(null, { write: true, say: sentenceOfProposal(input, proposal, labelOf) }),
-    )
+  const open = () => navigate(newRoute({ say: sentenceOfProposal(input, proposal, labelOf) }))
 
   const onCreate = async () => {
     if (document === null) return
@@ -147,7 +144,7 @@ export const ProposalCard = ({ use }: ToolCardProps) => {
       refusal !== null
         ? refusal.message
         : isConnectionLost(Cause.squash(exit.cause))
-          ? ScheduleMessages.text("form.offline")
+          ? ScheduleMessages.text("form.notCreated")
           : failureTextOf(exit),
     )
   }
@@ -233,7 +230,7 @@ export const ProposalCard = ({ use }: ToolCardProps) => {
               variant="secondary"
               size="sm"
               icon={SquarePen}
-              href={hrefOf(schedulesRoute(savedName))}
+              href={hrefOf(scheduleRoute(savedName))}
               aria-label={`${t("proposal.openSaved")} · ${label}`}
             >
               {t("proposal.openSaved")}
