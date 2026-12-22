@@ -3,9 +3,9 @@ import { useMemo } from "react"
 import type { RunHeads } from "../data/runs.ts"
 
 /**
- * What the run and its children ask of me, as the core's cards (`Host.RunWaits`): the run's own
- * (the budget, a paused child, a write that may have left), and each working child's, a
- * sub-workflow's questions included, read on the child.
+ * What a try and its children ask of me, as the core's cards (`Host.RunWaits`): the run's own (its
+ * questions, the budget, a paused child, a write that may have left), and each working child's, a
+ * sub-workflow's questions included, read on the child. A run's own page has them already.
  */
 export const RunAsks = ({
   run,

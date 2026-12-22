@@ -3,15 +3,18 @@ import {
   type RunStepState,
   type TrustedValue,
   textOf,
+  type Value,
   type WorkState,
 } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
-import { AsyncContent, KeyValueGrid, Skeleton } from "@daive/sdk/ui"
+import { AsyncContent, Skeleton } from "@daive/sdk/ui"
 import { hrefOf, loadableOf, StateMark } from "@daive/sdk/web"
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react"
+import { ChevronDown } from "lucide-react"
 import { type ReactNode, useEffect } from "react"
 import { WorkflowsMessages } from "../../messages.ts"
 import { stepAtom } from "../data/runs.ts"
+import { itemWords } from "../model/items.ts"
 import type { CardLook } from "./canvasNodes.ts"
 import { InspectorPanel } from "./InspectorPanel.tsx"
 
@@ -27,12 +30,55 @@ export const STEP_WORK_STATE: Readonly<Record<RunStepState, WorkState>> = {
   stopped: "stopped",
 }
 
-const valuesOf = (values: Readonly<Record<string, TrustedValue>> | undefined) =>
-  Object.entries(values ?? {}).map(([key, one]) => ({
-    key,
-    value: one.value === null ? "—" : textOf(one.value),
-  }))
+/** A value whole: text as it is, the rest as JSON one reads. */
+const wholeOf = (value: Value): string =>
+  typeof value === "object" && value !== null ? JSON.stringify(value, null, 2) : textOf(value)
 
+/** One value, by its name: in a few words, and whole once unfolded when there is more. */
+const ValueRow = ({
+  name,
+  value,
+  tone,
+}: {
+  readonly name: string
+  readonly value: Value
+  readonly tone: "input" | "output"
+}) => {
+  const t = useT(WorkflowsMessages)
+  const words = Array.isArray(value)
+    ? [t("run.items", { count: value.length }), itemWords(value[0])]
+        .filter((one) => one !== null && one !== "")
+        .join(" · ")
+    : (itemWords(value) ?? "—")
+  const whole = value === null ? "" : wholeOf(value)
+  const line = (
+    <>
+      <span className={tone === "input" ? "shrink-0 text-accent" : "shrink-0 text-success"}>
+        {name}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-primary">{words}</span>
+    </>
+  )
+  if (whole === words || value === null) {
+    return <div className="flex items-baseline gap-3 px-2.5 py-1.5">{line}</div>
+  }
+  return (
+    <details className="group">
+      <summary className="flex cursor-pointer list-none items-baseline gap-3 px-2.5 py-1.5 transition-colors duration-fast hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus [&::-webkit-details-marker]:hidden">
+        {line}
+        <ChevronDown
+          aria-hidden
+          className="size-3.5 shrink-0 self-center text-tertiary transition-transform duration-fast group-open:rotate-180"
+        />
+      </summary>
+      <pre className="max-h-72 overflow-auto border-t border-subtle bg-sunken/50 px-2.5 py-2 break-words whitespace-pre-wrap text-secondary">
+        {whole}
+      </pre>
+    </details>
+  )
+}
+
+/** What a step was given, or what it gave, by name. */
 export const Values = ({
   title,
   values,
@@ -43,14 +89,18 @@ export const Values = ({
   readonly tone: "input" | "output"
 }) => {
   const t = useT(WorkflowsMessages)
-  const items = valuesOf(values)
+  const items = Object.entries(values ?? {})
   return (
-    <section className="flex flex-col gap-1.5">
+    <section className="flex flex-col gap-1.5" aria-label={title}>
       <h4 className="text-caption font-medium text-tertiary uppercase">{title}</h4>
       {items.length === 0 ? (
         <p className="text-small text-tertiary">{t("panel.nothing")}</p>
       ) : (
-        <KeyValueGrid items={items} tone={tone} aria-label={title} />
+        <div className="divide-y divide-subtle overflow-hidden rounded-lg border border-default font-mono text-mono-sm">
+          {items.map(([name, one]) => (
+            <ValueRow key={name} name={name} value={one.value} tone={tone} />
+          ))}
+        </div>
       )}
     </section>
   )

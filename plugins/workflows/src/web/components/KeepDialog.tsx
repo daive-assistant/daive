@@ -34,6 +34,8 @@ export interface KeepDialogProps {
   readonly lastCostUsd: number | null
   /** Before it is written: what the bench still holds unwritten is written first. */
   readonly before: () => Promise<boolean>
+  /** The draft is about to go; `false`: it was not kept. */
+  readonly onLeaving: (leaving: boolean) => void
   readonly onKept: (entry: WorkflowEntry) => void
 }
 
@@ -52,6 +54,7 @@ export const KeepDialog = ({
   triedOn,
   lastCostUsd,
   before,
+  onLeaving,
   onKept,
 }: KeepDialogProps) => {
   const t = useT(WorkflowsMessages)
@@ -87,9 +90,11 @@ export const KeepDialog = ({
     const ask = askables
       .filter((one) => asked.has(`${one.step}.${one.input.name}`))
       .map((one) => ({ step: one.step, input: one.input.name }))
+    onLeaving(true)
     const exit = await keep({ payload: { id: bench, name, label, ask } })
     setPending(false)
     if (Exit.isFailure(exit)) {
+      onLeaving(false)
       setFailure(<TextView text={causeTextOf(exit.cause)} />)
       return
     }

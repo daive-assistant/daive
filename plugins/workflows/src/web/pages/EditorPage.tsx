@@ -188,6 +188,8 @@ export const EditorPage = ({ params }: PageProps) => {
   const gone = useRef(new Set<string>())
   const isGone = watched?._tag === "Gone"
   if (isGone) gone.current.add(id)
+  // Kept or thrown away from here: the page goes elsewhere in a moment.
+  const leaving = useRef<string | null>(null)
   const savedAs = watched?._tag === "Gone" ? watched.savedAs : null
   useEffect(() => {
     if (savedAs !== null) navigate(workflowRoute(savedAs), { replace: true })
@@ -203,7 +205,7 @@ export const EditorPage = ({ params }: PageProps) => {
     if (elsewhere !== null) navigate(benchRoute(elsewhere), { replace: true })
   }, [elsewhere])
 
-  if (isGone) return savedAs === null ? <DraftGone /> : <Loading />
+  if (isGone) return savedAs === null && leaving.current !== id ? <DraftGone /> : <Loading />
   if (elsewhere !== null) return <Loading />
   if (name !== null) {
     if (AsyncResult.isFailure(workflows)) {
@@ -224,7 +226,7 @@ export const EditorPage = ({ params }: PageProps) => {
     const error = AsyncResult.isFailure(result)
       ? Option.getOrUndefined(Cause.findErrorOption(result.cause))
       : undefined
-    if (error instanceof Refused) return <DraftGone />
+    if (error instanceof Refused) return leaving.current === id ? <Loading /> : <DraftGone />
     return (
       <ErrorState
         size="page"
@@ -260,7 +262,11 @@ export const EditorPage = ({ params }: PageProps) => {
         setMade(id)
         onMade()
       }}
-      onDiscarded={() => gone.current.add(id)}
+      onLeaving={(going) => {
+        leaving.current = going ? id : null
+        if (going) gone.current.add(id)
+        else gone.current.delete(id)
+      }}
     />
   )
 }

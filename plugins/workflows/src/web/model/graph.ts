@@ -494,7 +494,7 @@ const dressOf = (
         : failed > 0
           ? { text: text("run.failed", { count: failed }), tone: "danger" }
           : null,
-    detail: text("run.progress", { done, working }),
+    detail: done + working === 0 ? null : text("run.progress", { done, working }),
   }
 }
 

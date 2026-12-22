@@ -1,4 +1,4 @@
-import { type Text, textOf, type WorkState } from "@daive/sdk/contracts"
+import type { Text, WorkState } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import { Badge, Button, SegmentedProgress, type Tone } from "@daive/sdk/ui"
 import { type LaunchInput, StateMark, useHost } from "@daive/sdk/web"
@@ -8,7 +8,13 @@ import { memo, useMemo, useState } from "react"
 import { WorkflowsMessages } from "../../messages.ts"
 import { type ItemAtoms, makeItemAtoms } from "../data/items.ts"
 import { runHeadsAtom, stepAtom } from "../data/runs.ts"
-import { type ItemRow, type ItemState, type ItemsShown, underItem } from "../model/items.ts"
+import {
+  type ItemRow,
+  type ItemState,
+  type ItemsShown,
+  itemWords,
+  underItem,
+} from "../model/items.ts"
 
 /** How an item's state shows: the states of every thing of Daive, and a word of its own. */
 const ITEM_MARK: Readonly<Record<ItemState, { readonly state: WorkState; readonly word?: Text }>> =
@@ -31,15 +37,6 @@ const ITEM_TONE: Readonly<Record<ItemState, Tone>> = {
   stopped: "warning",
   done: "success",
   pending: "neutral",
-}
-
-/** What an item is, in a few words: its value as text, cut. */
-const itemWords = (value: unknown): string | null => {
-  if (value === null || value === undefined) return null
-  const words = textOf(value as never)
-    .replace(/\s+/g, " ")
-    .trim()
-  return words.length > 120 ? `${words.slice(0, 119)}…` : words
 }
 
 interface RowProps {

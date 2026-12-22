@@ -1,4 +1,4 @@
-import type { RunStepView, Text } from "@daive/sdk/contracts"
+import { type RunStepView, type Text, textOf, type Value } from "@daive/sdk/contracts"
 
 /**
  * The items of an `each` as screen 3 lists them, pure: one row per item, told by the heads under
@@ -188,3 +188,21 @@ export const sameCounts = (a: ItemCounts, b: ItemCounts): boolean =>
   a.working === b.working &&
   a.done === b.done &&
   a.total === b.total
+
+/** The fields of a record that say what it is, the best first. */
+const NAMING = ["title", "label", "name", "body", "text", "message", "question"]
+
+/** What an item is, in a few words: a record by the field that names it, else its value, cut. */
+export const itemWords = (value: Value | undefined): string | null => {
+  if (value === null || value === undefined) return null
+  const record =
+    typeof value === "object" && !Array.isArray(value)
+      ? (value as Readonly<Record<string, unknown>>)
+      : null
+  const named =
+    record === null ? undefined : NAMING.find((name) => typeof record[name] === "string")
+  const words = (named === undefined ? textOf(value) : String(record?.[named]))
+    .replace(/\s+/g, " ")
+    .trim()
+  return words.length > 120 ? `${words.slice(0, 119)}…` : words
+}

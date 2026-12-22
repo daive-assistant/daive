@@ -349,7 +349,8 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "run.progress": (p: { done: number; working: number }) =>
       `${p.done} done · ${p.working} working`,
     "run.failed": (p: { count: number }) => `${p.count} failed`,
-    "run.needsMe": (p: { count: number }) => `${p.count} needs me`,
+    "run.needsMe": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "1 needs me", other: `${p.count} need me` }),
     "run.pending": "pending",
     "run.items": (p: { count: number }, f: Formatters) =>
       f.plural(p.count, { one: "1 item", other: `${p.count} items` }),
@@ -368,7 +369,7 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "panel.kept": "Kept from",
     "panel.gets": "Gets",
     "panel.gave": "Gave",
-    "panel.nothing": "Nothing yet.",
+    "panel.nothing": "Nothing.",
     "panel.error": "Could not read this step.",
     "panel.close": "Close",
     "panel.notStarted": "Not started yet.",
