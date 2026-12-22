@@ -162,9 +162,7 @@ export const Preview = ({
   const text = useText()
   const fields = useMemo(() => inputFieldsOf(file?.inputs ?? []), [file])
   const { shown, code } = preview
-  const issues = Object.fromEntries(
-    shown.issues.map((one) => [(one.at ?? "").split(".")[0] ?? "", text(issueText(one))]),
-  )
+  const issues = Object.fromEntries(shown.issues.map((one) => [one.at ?? "", text(issueText(one))]))
   return (
     <section
       aria-label={t("editor.preview")}

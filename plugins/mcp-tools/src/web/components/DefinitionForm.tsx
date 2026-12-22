@@ -2,12 +2,13 @@ import type { MyScript } from "@daive/plugin-scripts/shared"
 import { type Issue, issueText } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { Banner, Combobox, Field, Input, Switch, Textarea } from "@daive/sdk/ui"
+import { useTypeWords } from "@daive/sdk/web"
 import { Globe, Hand, Info, Quote, Send } from "lucide-react"
 import type { ReactNode } from "react"
 import { ToolsMessages } from "../../messages.ts"
 import { fallbackOf, mustGive, parametersOf, targetParameterOf } from "../../shared/modelView.ts"
 import { declaredOf, TOOL_LIMITS, type ToolDocument } from "../../shared/tool.ts"
-import { type Draft, typeLabelOf } from "../model/tools.ts"
+import type { Draft } from "../model/tools.ts"
 
 const Heading = ({
   children,
@@ -81,6 +82,7 @@ export const DefinitionForm = ({
   readonly narrow?: boolean | undefined
 }) => {
   const t = useT(ToolsMessages)
+  const typeWords = useTypeWords()
   const text = useText()
   const { document } = draft
   const declared = declaredOf(document)
@@ -178,9 +180,9 @@ export const DefinitionForm = ({
                     <code className="font-mono text-mono-sm font-medium text-primary">
                       {input.name}
                     </code>
-                    <code className="min-w-0 truncate font-mono text-mono-sm text-code-type">
-                      {typeLabelOf(input.type)}
-                    </code>
+                    <span className="min-w-0 truncate text-caption text-secondary">
+                      {typeWords(input.type)}
+                    </span>
                     {mustGive(input) ? null : (
                       <span className="text-caption text-tertiary">{t("form.optional")}</span>
                     )}

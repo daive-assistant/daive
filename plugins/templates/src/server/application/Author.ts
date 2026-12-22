@@ -1,5 +1,11 @@
 import { MyScripts } from "@daive/plugin-scripts/server"
-import { draftLabelOf, draftOfLabel, type Issue, type Refused } from "@daive/sdk/contracts"
+import {
+  draftLabelOf,
+  draftOfLabel,
+  type Issue,
+  type Refused,
+  TYPE_GUIDE,
+} from "@daive/sdk/contracts"
 import { authorSessions, Sessions, SessionTools } from "@daive/sdk/server"
 import { Context, Effect, Layer } from "effect"
 import { blankFiles, EXAMPLES } from "../../shared/examples.ts"
@@ -24,9 +30,11 @@ const EXAMPLE = EXAMPLES[1].files.map((one) => `--- ${one.path}\n${one.content}`
 export const AUTHOR_INSTRUCTIONS = `You write a template of Daive with the person: a view in React that shows data well (a board, a table, a report). Your working directory is its folder. The person sees an editor and a live preview beside this conversation, which follow the files as you write them: write the files, never paste them in a message.
 
 The folder:
-- \`${TEMPLATE_FILE}\`: { "version": 1, "label": "<short title>", "description": "<one sentence: what it shows>", "inputs": [{ "name": "<lower case, digits, _>", "type": <type>, "label": { "literal": "<Label>" }, "help"?: { "literal": "…" }, "required"?: false, "default"?: <value> }], "data"?: { "script": "<name of one of the person's scripts>", "inputs"?: { "<script input>": "<template input>" } } }. Types: "string", "text", "markdown", "number", "boolean", "date", "url", "path", "branch", { "choice": ["a", "b"] }, or { "list": <one of them> }.
+- \`${TEMPLATE_FILE}\`: { "version": 1, "label": "<short title>", "description": "<one sentence: what it shows>", "inputs": [{ "name": "<lower case, digits, _>", "type": <type>, "label": { "literal": "<Label>" }, "help"?: { "literal": "…" }, "required"?: false, "default"?: <value> }], "data"?: { "script": "<name of one of the person's scripts>", "inputs"?: { "<script input>": "<template input>" } } }. A template takes no target.
 - \`${VIEW_FILE}\`: its default export is the view, a component of { inputs, data }. Other files may stand beside it under \`src/\` (.tsx, .ts, .css, .json).
 - \`${FIXTURES_FOLDER}/<name>.json\`: samples, { "inputs": {…}, "data": {…} }, which show the view without running anything. Write at least one, realistic, and one for the empty case.
+
+The type of an input: ${TYPE_GUIDE}
 
 Its data: with "data", the declared outputs of that script, by name, when it is shown; without, what Claude passes when it shows the template in a conversation. Everything may be missing: a view says so with Empty, and never throws.
 

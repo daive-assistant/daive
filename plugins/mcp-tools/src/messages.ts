@@ -196,8 +196,6 @@ export const ToolsMessages = defineMessages("mcp-tools", {
     "try.targetNone": "I know nothing by this reference.",
     "try.targetNeeded": "I say what it works on first.",
     "try.looking": "Looking for it",
-    "try.unset": "Not given",
-    "try.jsonInvalid": "This is not JSON.",
     "try.running": "Running",
     "try.answer": "What it gave back",
     "try.noOutput": "It succeeded and gave back no value.",

@@ -14,7 +14,6 @@ import {
   pickable,
   promotable,
   toLookAt,
-  typeLabelOf,
   usersOf,
 } from "./tools.ts"
 
@@ -154,16 +153,6 @@ describe("who has a tool, and its calls", () => {
     expect([...calls].map(([name, of]) => [name, of.map((one) => one.run.id)])).toEqual([
       ["a", ["1"]],
     ])
-  })
-})
-
-describe("types in a few characters", () => {
-  it("say what a JSON reader would", () => {
-    expect(typeLabelOf("string")).toBe("string")
-    expect(typeLabelOf({ choice: ["a", "b"] })).toBe('"a" | "b"')
-    expect(typeLabelOf({ target: "x.thing" })).toBe("x.thing")
-    expect(typeLabelOf({ list: "string" })).toBe("string[]")
-    expect(typeLabelOf({ list: { record: { a: "string" } } })).toBe("object[]")
   })
 })
 

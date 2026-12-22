@@ -99,7 +99,7 @@ export const previewOf = (given: GivenTool, args: MadeToolArgs): OperationPrevie
       const value = args[input.name]
       return value === undefined || value === null
         ? []
-        : [{ label: literal(input.name), value: textOf(value) }]
+        : [{ label: literal(input.name), value: textOf(value, input.type) }]
     }),
     // What my yes lets leave: the script's declared writes ask nothing more once it is approved.
     ...(given.script.approved && given.script.writes.length > 0
