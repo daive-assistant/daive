@@ -212,6 +212,8 @@ export const TemplatesMessages = defineMessages("templates", {
     "issue.mappingUnknown": (p: { from: string }) => `The template has no input named ${p.from}`,
     "issue.scriptUnknown": (p: { name: string }) => `No script is named ${p.name} in this project`,
     "issue.scriptIssues": (p: { name: string }) => `The script ${p.name} has problems of its own`,
+    "issue.scriptWrites": (p: { name: string }) =>
+      `The script ${p.name} writes without asking: a template only takes the data of one that reads`,
     "issue.scriptInputUnknown": (p: { name: string; input: string }) =>
       `The script ${p.name} has no input named ${p.input}`,
     "issue.scriptInputMissing": (p: { name: string; input: string }) =>
