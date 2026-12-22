@@ -1,4 +1,5 @@
 import {
+  alwaysAt,
   type CatalogSnapshot,
   type FieldType,
   type FilterField,
@@ -16,6 +17,7 @@ import {
   type Text,
   type Trust,
   textOf,
+  typeAt,
   VARIABLES_HEAD,
   type Value,
   variableImportsOf,
@@ -23,7 +25,11 @@ import {
   variablesReferenced,
   variableTrust,
 } from "@daive/sdk/contracts"
+
 import { allSteps, childrenOf, type Given, type Step, type WorkflowDocument } from "./document.ts"
+
+/** What a path reads under a value: the SDK's, the same as in a Markdown template. */
+export { valueAt } from "@daive/sdk/contracts"
 
 /**
  * The threads between steps, without a language: a reference `{{ head.path }}` reads a value the
@@ -98,24 +104,6 @@ export const EMPTY: Trusted = { value: null, trust: "own" }
 
 const isRecordValue = (value: Value): value is { readonly [key: string]: Value } =>
   typeof value === "object" && value !== null && !Array.isArray(value)
-
-/**
- * The value at `path` under `value`. A field of a record is that field; on a list, a field of its
- * records is that field of each (rule 3), and `count` its length. What is not there is `null`.
- */
-export const valueAt = (value: Value, path: ReadonlyArray<string>): Value => {
-  const [field, ...rest] = path
-  if (field === undefined) return value
-  if (Array.isArray(value)) {
-    if (field === "count" && !value.some((one) => isRecordValue(one) && "count" in one)) {
-      return valueAt(value.length, rest)
-    }
-    // A list in each of them is one list of all (`findings.tags`), as its type says (`typeAt`).
-    return value.flatMap((one) => valueAt(one, path))
-  }
-  if (isRecordValue(value)) return valueAt(value[field] ?? null, rest)
-  return null
-}
 
 /**
  * The value `given` stands for, each reference read by `read` (`null`: nothing, rule 1); its trust
@@ -413,40 +401,6 @@ export const levelsOf = (
     }
   }
   return null
-}
-
-/** The type at `path` under a value of `type` (rule 3, `count`), `null` when there is none. */
-export const typeAt = (type: FieldType, path: ReadonlyArray<string>): FieldType | null => {
-  const [field, ...rest] = path
-  if (field === undefined) return type
-  if (isListType(type)) {
-    const item = type.list
-    const within =
-      (isRecordType(item) && Object.hasOwn(item.record, field)) ||
-      (isListType(item) && field !== "count")
-    if (!within) return field === "count" ? typeAt("integer", rest) : null
-    const inner = typeAt(item, path)
-    return inner === null ? null : isListType(inner) ? inner : { list: inner }
-  }
-  if (isRecordType(type)) {
-    const inner = Object.hasOwn(type.record, field) ? type.record[field] : undefined
-    return inner === undefined ? null : typeAt(inner, rest)
-  }
-  return null
-}
-
-/** Whether a value of `type` always holds what `path` reads in it (`typeAt`): no field left out on the way. */
-const alwaysAt = (type: FieldType, path: ReadonlyArray<string>): boolean => {
-  const [field, ...rest] = path
-  if (field === undefined) return true
-  if (isListType(type)) {
-    // The number of items is always there; a field of each is when each of them holds it.
-    const counts = field === "count" && !(isRecordType(type.list) && "count" in type.list.record)
-    return counts || alwaysAt(type.list, path)
-  }
-  if (!isRecordType(type)) return true
-  const inner = Object.hasOwn(type.record, field) ? type.record[field] : undefined
-  return inner !== undefined && isRequiredField(type, field) && alwaysAt(inner, rest)
 }
 
 /** What `ref` reads among `known`: the longest known prefix, then the path under it. */

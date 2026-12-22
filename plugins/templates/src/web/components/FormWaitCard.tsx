@@ -69,10 +69,10 @@ export const FormWaitCard = ({
         </Banner>
       ) : !AsyncResult.isSuccess(read) ? (
         <Skeleton className="h-60 w-full rounded-xl" />
-      ) : (
+      ) : read.value.content._tag !== "View" ? null : (
         <div className="overflow-hidden rounded-xl border border-default bg-raised">
           <TemplateFrame
-            code={read.value.code}
+            code={read.value.content.code}
             title={read.value.title}
             inputs={read.value.inputs}
             data={read.value.data}

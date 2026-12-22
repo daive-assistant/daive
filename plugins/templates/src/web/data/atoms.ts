@@ -59,6 +59,10 @@ export const previewAtom = Atom.family((key: string) => {
   return TemplatesClient.query("ListPreview", { subject: subjectOf(subject.join(" ")), digest })
 })
 
+/** What a Markdown template has instead: nothing to compile. */
+export const noPreviewAtom: typeof previewAtom extends (key: string) => infer A ? A : never =
+  Atom.readable(() => AsyncResult.initial())
+
 /** What a run of a form or a page shows, and my answer to it. */
 export const formRenderAtom = Atom.family((run: string) =>
   TemplatesClient.query("ListFormRender", { run }),

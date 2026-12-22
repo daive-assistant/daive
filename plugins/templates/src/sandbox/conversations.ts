@@ -1,7 +1,7 @@
 import { conversation, step } from "@daive/sdk/sandbox"
 import { exampleFiles } from "../shared/examples.ts"
 import { TemplatesPlugin } from "../shared/plugin.ts"
-import { KINDS, REPORT } from "./seed.ts"
+import { DESCRIPTION, KINDS, REPORT } from "./seed.ts"
 
 /** What Claude found, as the template « Report » takes it. */
 export const FOUND = {
@@ -26,8 +26,8 @@ export const FOUND = {
 } as const
 
 /**
- * Claude shows two templates in a conversation (`/conversation show-template`): a report with what
- * it found, then one whose data a script of mine gives, run at once.
+ * Claude shows three templates in a conversation (`/conversation show-template`): a report with what
+ * it found, one whose data a script of mine gives, run at once, then a text in Markdown.
  */
 export const SHOW_TEMPLATE = conversation("show-template", {
   turns: [
@@ -41,7 +41,31 @@ export const SHOW_TEMPLATE = conversation("show-template", {
       }),
       step.say("And what Daive can work on here, read by your script:"),
       step.callDaive(TemplatesPlugin.tools.render, { name: KINDS }),
-      step.say("Both views stay in this conversation."),
+      step.say("Last, the description to put on the merge request:"),
+      step.callDaive(TemplatesPlugin.tools.render, {
+        name: DESCRIPTION,
+        inputs: {
+          summary: "The total converts each amount before it adds them.",
+          features: [
+            { name: "Two currencies", checked: true },
+            { name: "Three currencies", checked: false },
+          ],
+        },
+      }),
+      step.say("The two views and the text stay in this conversation."),
+    ],
+  ],
+})
+
+/** Claude writing a text with me: « The description… » as the first words of « Create with Claude ». */
+export const MARKDOWN_AUTHOR = conversation("template-markdown-author", {
+  plays: { origin: { plugin: "templates", kind: "author" }, firstMessage: "The description" },
+  turns: [
+    [
+      step.say("A text with a checkbox per feature and a table of the variables, and two samples."),
+      ...exampleFiles("description").map((file) => step.writeFile(file.path, file.content)),
+      step.callDaive(TemplatesPlugin.tools.check, {}),
+      step.say("It reads: the preview shows the sample with everything. Say what to change."),
     ],
   ],
 })

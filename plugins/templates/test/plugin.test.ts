@@ -5,9 +5,10 @@ import { newDraftId } from "@daive/sdk/contracts"
 import { afterAll, assert, describe, layer } from "@effect/vitest"
 import { Effect } from "effect"
 import type { SourceState, Subject } from "../src/shared/index.ts"
-import { blankFiles, TemplatesPlugin } from "../src/shared/index.ts"
+import { blankFiles, blankMarkdown, TemplatesPlugin } from "../src/shared/index.ts"
 import {
   link,
+  markdownFiles,
   PLUGINS,
   refusal,
   templateText,
@@ -38,6 +39,9 @@ own("linked-folder", {
 })
 link(world.outside, join(world.templates, "linked-folder", "src", "far"))
 link(join(world.outside, "whole"), join(world.templates, "whole"))
+own("text", { ...markdownFiles("# {{ inputs.title }}\n"), "src/index.tsx": viewText() })
+own("text-wrong", markdownFiles("ok\n{{ inputs.no }}\n{{#if inputs.title}}\n", { outputs: [] }))
+own("text-none", { "template.json": templateText({ format: "markdown" }) })
 writeTree(join(world.templates, "Not A Name"), { "template.json": templateText() })
 
 const source = (subject: Subject) =>
@@ -66,7 +70,72 @@ layer(TestApp({ plugins: PLUGINS, home: world.home }), { excludeTestServices: tr
           assert.deepStrictEqual(line("linked-folder"), ["problems", ["templates.issue.link"]])
           // A template that is itself a link, and a folder no template can have the name of.
           assert.isNull(line("whole"))
-          assert.lengthOf(all, 5)
+          assert.lengthOf(all, 8)
+        }),
+      )
+    })
+
+    describe("a Markdown template", () => {
+      it.effect("is ready as it is, and says what is wrong at its place", () =>
+        Effect.gen(function* () {
+          const templates = yield* pluginClient(TemplatesPlugin)
+          const all = yield* until(templates.WatchTemplates(), () => true)
+          const info = (name: string) => all.find((one) => one.name === name)
+          const issues = (name: string) => info(name)?.issues.map((one) => [one.code, one.at])
+          assert.deepStrictEqual([info("text")?.state, issues("text")], ["ready", []])
+          assert.deepStrictEqual(issues("text-wrong"), [
+            ["templates.issue.markdownOutputs", "outputs"],
+            ["templates.markdown.unknownRef", "src/index.md:2:1"],
+            ["templates.markdown.neverClosed", "src/index.md:3:1"],
+          ])
+          assert.deepStrictEqual(issues("text-none"), [["templates.issue.noText", "src/index.md"]])
+          // The code left beside the text is none of it: nothing here gets to the compiler.
+          const { files } = yield* source({ template: "text" })
+          assert.deepStrictEqual(files.map((one) => one.path).toSorted(), [
+            "src/index.md",
+            "template.json",
+          ])
+          const refused = "templates.refused.markdown"
+          const subject = { template: "text" }
+          assert.strictEqual(yield* refusal(templates.CompileTemplate({ name: "text" })), refused)
+          assert.strictEqual(
+            yield* refusal(templates.ListPreview({ subject, digest: "" })),
+            refused,
+          )
+        }),
+      )
+
+      it.effect("leaves the views as they are: a text beside one is not of it", () =>
+        Effect.gen(function* () {
+          const before = yield* source({ template: "good" })
+          writeTree(join(world.templates, "good"), { "src/index.md": "{{ nope" })
+          const after = yield* source({ template: "good" })
+          rmSync(join(world.templates, "good", "src/index.md"))
+          assert.deepStrictEqual(after, before)
+        }),
+      )
+
+      it.effect("is saved from a draft without compiling", () =>
+        Effect.gen(function* () {
+          const templates = yield* pluginClient(TemplatesPlugin)
+          const id = newDraftId(Date.now(), Math.random())
+          yield* templates.CreateDraft({
+            id,
+            files: blankMarkdown("My text"),
+            from: null,
+            origin: null,
+          })
+          yield* templates.WriteFile({
+            subject: { draft: id },
+            path: "src/index.md",
+            content: "Hello {{ inputs.title }}\n",
+            base: null,
+          })
+          yield* templates.SaveDraft({ id, name: "my-text" })
+          yield* until(templates.WatchTemplates(), (all) =>
+            all.some((one) => one.name === "my-text" && one.state === "ready"),
+          )
+          yield* templates.DeleteTemplate({ name: "my-text" })
         }),
       )
     })

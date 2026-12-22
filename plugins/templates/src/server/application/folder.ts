@@ -4,9 +4,12 @@ import { writeAtomically } from "@daive/sdk/server"
 import { Effect, FileSystem, Path } from "effect"
 import { TemplatesMessages } from "../../messages.ts"
 import { readTemplateFile } from "../../shared/issues.ts"
+import { markdownIssues } from "../../shared/markdown.ts"
 import {
   FIXTURES_FOLDER,
   isTemplatePath,
+  MARKDOWN_FILE,
+  markdownOf,
   SOURCES_FOLDER,
   TEMPLATE_FILE,
   TEMPLATE_LIMITS,
@@ -36,6 +39,8 @@ export interface TemplateFolder {
   /** The digest of its code. */
   readonly digest: string
   readonly file: TemplateFile | null
+  /** The text of a Markdown template; `null` for a view. */
+  readonly text: string | null
   readonly issues: ReadonlyArray<Issue>
 }
 
@@ -83,15 +88,28 @@ export const readTemplateFolder = Effect.fnUntraced(function* (dir: string) {
       }
     })
   yield* visit("")
-  const textOf = (at: string) => files.find((one) => one.path === at)?.content ?? null
-  const read = readTemplateFile(textOf(TEMPLATE_FILE))
-  if (textOf(VIEW_FILE) === null) {
+  const has = (at: string) => files.some((one) => one.path === at)
+  const read = readTemplateFile(files.find((one) => one.path === TEMPLATE_FILE)?.content ?? null)
+  const text = markdownOf(read.file, files)
+  // The text of the one and the code of the other are not files of theirs.
+  const own = files.filter(
+    (one) =>
+      !one.path.startsWith(`${SOURCES_FOLDER}/`) ||
+      (one.path === MARKDOWN_FILE) === (text !== null),
+  )
+  if (text === null && !has(VIEW_FILE)) {
     issues.push(issueOf(TemplatesMessages.text("issue.noView"), VIEW_FILE))
   }
+  if (text !== null) {
+    if (!has(MARKDOWN_FILE)) {
+      issues.push(issueOf(TemplatesMessages.text("issue.noText"), MARKDOWN_FILE))
+    } else if (read.file !== null) issues.push(...markdownIssues(text, read.file, null))
+  }
   const folder: TemplateFolder = {
-    files,
-    digest: digestOfFiles(sourcesOf(files)),
+    files: own,
+    digest: digestOfFiles(sourcesOf(own)),
     file: read.file,
+    text,
     issues: [...read.issues, ...issues],
   }
   return folder

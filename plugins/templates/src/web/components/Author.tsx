@@ -51,11 +51,12 @@ export const useDraftsBeingWritten = (): ReadonlySet<string> => {
 /**
  * Claude docked beside the editor, tied to what it shows: it writes that folder while the editor
  * and the preview follow. `before`: what my first message waits for (what I typed, written), or why
- * it cannot go. `claude` unfolds it.
+ * it cannot go. `claude` unfolds it. `markdown`: it writes a text, not a view.
  */
 export const useAuthorDock = (
   subject: Subject,
   claude: boolean,
+  markdown: boolean,
   before: () => Promise<Text | null>,
 ): Omit<SessionDockProps, "children" | "className"> => {
   const t = useT(TemplatesMessages)
@@ -83,11 +84,20 @@ export const useAuthorDock = (
     subtitle: draft ? t("dock.subtitleDraft") : t("dock.subtitleTemplate", { name: label }),
     start,
     pickable,
-    intro: draft ? t("dock.introDraft") : t("dock.introTemplate"),
-    suggestions: draft
-      ? [t("dock.suggestTable"), t("dock.suggestInput"), t("dock.suggestSample")]
-      : [t("dock.suggestExplain"), t("dock.suggestInput"), t("dock.suggestSample")],
-    placeholder: t("dock.placeholder"),
+    intro: draft
+      ? t(markdown ? "dock.introDraftMarkdown" : "dock.introDraft")
+      : t("dock.introTemplate"),
+    suggestions: markdown
+      ? [
+          ...(draft
+            ? [t("dock.suggestList"), t("dock.suggestOptional")]
+            : [t("dock.suggestTextExplain"), t("dock.suggestTextInput")]),
+          t("dock.suggestTextSample"),
+        ]
+      : draft
+        ? [t("dock.suggestTable"), t("dock.suggestInput"), t("dock.suggestSample")]
+        : [t("dock.suggestExplain"), t("dock.suggestInput"), t("dock.suggestSample")],
+    placeholder: t(markdown ? "dock.placeholderMarkdown" : "dock.placeholder"),
     failed: TemplatesMessages.text("dock.failed"),
     testId: "template-author",
     // The code and the preview are wide: folded to its rail until I want it.

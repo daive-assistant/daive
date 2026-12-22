@@ -97,7 +97,7 @@ With the Linear plugin, the issues I launch something on, or that a session or a
 | `@daive/plugin-loops` | Claude starts over, round after round, until a check I chose and Daive runs says it is done; it asks me when it stops getting better or reaches a bound (rounds, hours of work, dollars). I start one from its page, and keep in git those I start often. See [its docs](plugins/loops/docs/en/loops.md). |
 | `@daive/plugin-skills` | My Claude Code skills, my workspaces' and my plugins': I see them, write them alone or with Claude, call them with `/`, and make one an agent (needs Agents). See [its docs](plugins/skills/docs/en/skills.md). |
 | `@daive/plugin-mcp-tools` | My scripts Claude can call during a session: I promote a script, say when to use it, and choose who has it; each call is a run of the script (needs Scripts). See [its docs](plugins/mcp-tools/docs/en/mcp-tools.md). |
-| `@daive/plugin-templates` | Rich views I write in React, alone or with Claude, fed by my scripts, shown in a conversation or exported as an HTML file (needs Scripts). See [its docs](plugins/templates/docs/en/templates.md). |
+| `@daive/plugin-templates` | Rich views I write in React, alone or with Claude, fed by my scripts, shown in a conversation or exported as an HTML file; and texts in Markdown for the next step of a workflow (needs Scripts). See [its docs](plugins/templates/docs/en/templates.md). |
 
 ## Checks
 

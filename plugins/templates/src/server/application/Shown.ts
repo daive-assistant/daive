@@ -31,7 +31,7 @@ const ShownFile = Schema.Struct({
   templates: Schema.Record(Schema.String, Pointer),
 })
 
-/** A view shown in a conversation, or by a run of a form or a page. */
+/** A template shown in a conversation, or by a run of a form or a page. */
 const RenderFile = Schema.Struct({
   version: Schema.Literal(1),
   template: Schema.String,
@@ -41,8 +41,10 @@ const RenderFile = Schema.Struct({
   run: Schema.NullOr(Schema.String),
   /** A form's outputs; none for a view, or a page I read. */
   outputs: Schema.optionalKey(Schema.Array(OutputSpec)),
-  /** The compilation it showed with. */
-  compiled: Pointer,
+  /** The compilation a view showed with. */
+  compiled: Schema.optionalKey(Pointer),
+  /** The text a Markdown template gave, and the digest of the template it was made from. */
+  markdown: Schema.optionalKey(Schema.Struct({ text: Schema.String, digest: Schema.String })),
   at: Schema.Number,
 })
 export type RenderFile = typeof RenderFile.Type
@@ -121,8 +123,9 @@ export class Shown extends Context.Service<
         )
         for (const name of yield* namesIn(RENDERS_FOLDER)) {
           const render = yield* readRender(name)
-          if (render !== null && now - render.at < KEPT.renders) named.add(render.compiled.key)
-          else yield* fs.remove(path.join(dataDirectory, RENDERS_FOLDER, name))
+          if (render !== null && now - render.at < KEPT.renders) {
+            if (render.compiled !== undefined) named.add(render.compiled.key)
+          } else yield* fs.remove(path.join(dataDirectory, RENDERS_FOLDER, name))
         }
         for (const name of yield* namesIn(COMPILED_FOLDER)) {
           if (named.has(name.replace(/\.json$/, ""))) continue

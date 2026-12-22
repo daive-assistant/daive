@@ -4,7 +4,13 @@ import { Button, Dialog, Field, Input } from "@daive/sdk/ui"
 import type { LucideIcon } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { TemplatesMessages } from "../../messages.ts"
-import { isTemplateName, isTemplatePath, TEMPLATE_FILE } from "../../shared/template.ts"
+import {
+  FIXTURES_FOLDER,
+  isTemplateName,
+  isTemplatePath,
+  MARKDOWN_FILE,
+  TEMPLATE_FILE,
+} from "../../shared/template.ts"
 
 /** A dialog that asks for one word: what is wrong with it is under it, `onDo` says why it failed. */
 const WordDialog = ({
@@ -116,25 +122,29 @@ export const SaveDialog = ({
   )
 }
 
+/** A new file: code or a sample; of a Markdown template, a sample alone. */
 export const AddFileDialog = ({
   taken,
+  markdown,
   ...asked
-}: Asked & { readonly taken: ReadonlyArray<string> }) => {
+}: Asked & { readonly taken: ReadonlyArray<string>; readonly markdown: boolean }) => {
   const t = useT(TemplatesMessages)
   return (
     <WordDialog
       {...asked}
       title={t("editor.addFileTitle")}
       label={t("editor.addFilePath")}
-      help={t("editor.addFileHelp")}
+      help={t(markdown ? "editor.addSampleHelp" : "editor.addFileHelp")}
       doLabel={t("editor.addFileAdd")}
-      first="src/"
+      first={markdown ? `${FIXTURES_FOLDER}/` : "src/"}
       problemOf={(path) =>
         taken.includes(path)
           ? t("editor.addFileTaken")
-          : isTemplatePath(path) && path !== TEMPLATE_FILE
+          : isTemplatePath(path) &&
+              ![TEMPLATE_FILE, MARKDOWN_FILE].includes(path) &&
+              (!markdown || path.startsWith(`${FIXTURES_FOLDER}/`))
             ? null
-            : t("editor.addFileBad")
+            : t(markdown ? "editor.addSampleBad" : "editor.addFileBad")
       }
     />
   )

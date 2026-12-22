@@ -1,6 +1,7 @@
 import { literal } from "@daive/sdk/contracts"
 import { TemplatesMessages } from "../messages.ts"
 import {
+  MARKDOWN_FILE,
   type Sample,
   TEMPLATE_FILE,
   TEMPLATE_FILE_VERSION,
@@ -13,14 +14,14 @@ export type TemplateFiles = ReadonlyArray<{ readonly path: string; readonly cont
 
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`
 
-/** A template as its folder holds it: its description, its view, its samples. */
+/** A template as its folder holds it: its description, its view or its text, its samples. */
 export const folderOf = (
   file: TemplateFile,
   view: string,
   samples: Readonly<Record<string, Sample>>,
 ): TemplateFiles => [
   { path: TEMPLATE_FILE, content: json(file) },
-  { path: VIEW_FILE, content: view },
+  { path: file.format === "markdown" ? MARKDOWN_FILE : VIEW_FILE, content: view },
   ...Object.entries(samples).map(([name, sample]) => ({
     path: `fixtures/${name}.json`,
     content: json(sample),
@@ -48,6 +49,105 @@ export default function View({ inputs }: TemplateProps<{ title: string }>) {
 `,
     { example: { inputs: { title: "My view" }, data: {} } },
   )
+
+/** A new Markdown template with nothing in it yet: it says its one input. */
+export const blankMarkdown = (label = ""): TemplateFiles =>
+  folderOf(
+    {
+      version: TEMPLATE_FILE_VERSION,
+      label,
+      description: "",
+      format: "markdown",
+      inputs: [{ name: "title", type: "string", label: literal("Title"), default: "My text" }],
+    },
+    "# {{ inputs.title }}\n",
+    { example: { inputs: { title: "My text" } } },
+  )
+
+const DESCRIPTION: TemplateFiles = folderOf(
+  {
+    version: TEMPLATE_FILE_VERSION,
+    label: "Merge request description",
+    description:
+      "The description of a merge request: what changes, its review app, its features and its variables.",
+    format: "markdown",
+    inputs: [
+      { name: "summary", type: "markdown", label: literal("What changes") },
+      {
+        name: "url",
+        type: "string",
+        label: literal("Address of the review app"),
+        required: false,
+      },
+      {
+        name: "features",
+        type: {
+          list: {
+            record: { name: "string", checked: "boolean" },
+            required: ["name", "checked"],
+          },
+        },
+        label: literal("Features"),
+        help: literal("Each one a checkbox, checked when it is on."),
+        required: false,
+      },
+      {
+        name: "variables",
+        type: { list: { record: { name: "string", value: "string" }, required: ["name"] } },
+        label: literal("Variables"),
+        required: false,
+      },
+    ],
+  },
+  `## What changes
+
+{{ inputs.summary }}
+
+## Review app
+
+{{#if inputs.url}}
+It runs at {{ inputs.url }}.
+{{else}}
+There is none for this branch.
+{{/if}}
+{{#if inputs.features}}
+
+### Features
+
+{{#each inputs.features as feature}}
+- [{{#if feature.checked}}x{{else}} {{/if}}] {{ feature.name }}
+{{/each}}
+{{/if}}
+{{#if inputs.variables}}
+
+### Variables
+
+| Name | Value |
+| --- | --- |
+{{#each inputs.variables as variable}}
+| {{ variable.name }} | {{ variable.value }} |
+{{/each}}
+{{/if}}
+`,
+  {
+    review: {
+      inputs: {
+        summary:
+          "The total counts the lines with a discount.\n\n- One rounding, at the end\n- Two tests",
+        url: "https://review-42.example.com",
+        features: [
+          { name: "Demo data", checked: true },
+          { name: "New checkout", checked: false },
+        ],
+        variables: [
+          { name: "LOG_LEVEL", value: "debug" },
+          { name: "FEATURE_FLAGS", value: "a|b" },
+        ],
+      },
+    },
+    empty: { inputs: { summary: "One typo in the readme." } },
+  },
+)
 
 const STAT: TemplateFiles = folderOf(
   {
@@ -453,6 +553,12 @@ export const EXAMPLES = [
     detail: TemplatesMessages.text("example.form.detail"),
     files: FORM,
   },
+  {
+    id: "description",
+    label: TemplatesMessages.text("example.description"),
+    detail: TemplatesMessages.text("example.description.detail"),
+    files: DESCRIPTION,
+  },
 ] as const
 
 export type ExampleId = (typeof EXAMPLES)[number]["id"]
@@ -462,6 +568,7 @@ const FILES: Readonly<Record<ExampleId, TemplateFiles>> = {
   report: REPORT,
   stat: STAT,
   form: FORM,
+  description: DESCRIPTION,
 }
 
 /** The files of the example `id`. */

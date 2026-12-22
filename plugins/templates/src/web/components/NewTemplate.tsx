@@ -1,23 +1,38 @@
 import { type DraftFile, newDraftId } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
-import { Button, Dialog, Field, Menu, Textarea } from "@daive/sdk/ui"
+import { Button, Dialog, Field, Menu, SegmentedControl, Textarea } from "@daive/sdk/ui"
 import { failureTextOf, navigate, useHost } from "@daive/sdk/web"
 import { useAtomSet } from "@effect/atom-react"
 import { Exit } from "effect"
-import { ChevronDown, FilePlus2, LayoutTemplate, Plus, Sparkles } from "lucide-react"
+import { ChevronDown, FilePlus2, FileText, LayoutTemplate, Plus, Sparkles } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { TemplatesMessages } from "../../messages.ts"
-import { blankFiles, EXAMPLES, type ExampleId, exampleFiles } from "../../shared/examples.ts"
+import {
+  blankFiles,
+  blankMarkdown,
+  EXAMPLES,
+  type ExampleId,
+  exampleFiles,
+} from "../../shared/examples.ts"
 import { createDraftAtom, createWithClaudeAtom } from "../data/atoms.ts"
 import { draftRoute } from "../routes.ts"
 
 const freshId = () => newDraftId(Date.now(), Math.random())
 
 /** What a new template starts from: nothing, an example, or a template of mine. */
-export type Start = { readonly example: ExampleId } | { readonly from: string } | null
+export type Start =
+  | { readonly blank: "view" | "markdown" }
+  | { readonly example: ExampleId }
+  | { readonly from: string }
 
 const filesOf = (start: Start): ReadonlyArray<DraftFile> =>
-  start === null ? blankFiles() : "example" in start ? exampleFiles(start.example) : []
+  "blank" in start
+    ? start.blank === "markdown"
+      ? blankMarkdown()
+      : blankFiles()
+    : "example" in start
+      ? exampleFiles(start.example)
+      : []
 
 /** Makes a draft from `start` and opens its editor. */
 export const useNewTemplate = (): ((start: Start) => Promise<void>) => {
@@ -28,9 +43,9 @@ export const useNewTemplate = (): ((start: Start) => Promise<void>) => {
       payload: {
         id: freshId(),
         files: filesOf(start),
-        from: start !== null && "from" in start ? start.from : null,
+        from: "from" in start ? start.from : null,
         origin:
-          start === null
+          "blank" in start
             ? null
             : "from" in start
               ? `template:${start.from}`
@@ -50,7 +65,7 @@ export const useNewTemplate = (): ((start: Start) => Promise<void>) => {
   }
 }
 
-/** "New template": with Claude, blank, or from an example. */
+/** "New template": with Claude, blank (a view or a text), or from an example. */
 export const NewTemplateMenu = ({
   onCreateWithClaude,
 }: {
@@ -79,18 +94,25 @@ export const NewTemplateMenu = ({
           onSelect: onCreateWithClaude,
         },
         {
-          key: "blank",
-          label: t("new.blank"),
-          description: t("new.blankHint"),
+          key: "view",
+          label: t("new.blankView"),
+          description: t("new.blankViewHint"),
           icon: FilePlus2,
-          onSelect: () => void start(null),
+          onSelect: () => void start({ blank: "view" }),
+        },
+        {
+          key: "markdown",
+          label: t("new.blankMarkdown"),
+          description: t("new.blankMarkdownHint"),
+          icon: FileText,
+          onSelect: () => void start({ blank: "markdown" }),
         },
         { type: "separator", key: "examples" },
         ...EXAMPLES.map((one) => ({
           key: one.id,
           label: text(one.label),
           description: text(one.detail),
-          icon: LayoutTemplate,
+          icon: one.id === "description" ? FileText : LayoutTemplate,
           onSelect: () => void start({ example: one.id }),
         })),
       ]}
@@ -105,6 +127,8 @@ export const CreateDialog = ({ onClose }: { readonly onClose: () => void }) => {
   // One draft, however often I ask again after a failure.
   const [id] = useState(freshId)
   const [words, setWords] = useState("")
+  const [kind, setKind] = useState<"view" | "markdown">("view")
+  const markdown = kind === "markdown"
   const [asked, setAsked] = useState(false)
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState<ReactNode>(null)
@@ -115,7 +139,7 @@ export const CreateDialog = ({ onClose }: { readonly onClose: () => void }) => {
     if (missing || pending) return
     setPending(true)
     setFailure(null)
-    const exit = await create({ payload: { id, words: words.trim() } })
+    const exit = await create({ payload: { id, words: words.trim(), markdown } })
     setPending(false)
     if (Exit.isSuccess(exit)) {
       onClose()
@@ -147,9 +171,24 @@ export const CreateDialog = ({ onClose }: { readonly onClose: () => void }) => {
         </Button>
       }
     >
+      <div className="mb-4 flex flex-col gap-1.5">
+        <SegmentedControl
+          fill
+          aria-label={t("create.kind")}
+          value={kind}
+          onChange={setKind}
+          options={[
+            { value: "view", label: t("create.view"), icon: LayoutTemplate },
+            { value: "markdown", label: t("create.markdown"), icon: FileText },
+          ]}
+        />
+        <p className="text-small text-secondary">
+          {t(markdown ? "create.markdownHint" : "create.viewHint")}
+        </p>
+      </div>
       <Field
-        label={t("create.words")}
-        help={t("create.wordsHelp")}
+        label={t(markdown ? "create.wordsMarkdown" : "create.words")}
+        help={t(markdown ? "create.wordsMarkdownHelp" : "create.wordsHelp")}
         error={asked && missing ? t("create.wordsMissing") : undefined}
       >
         {(ids) => (
@@ -158,7 +197,9 @@ export const CreateDialog = ({ onClose }: { readonly onClose: () => void }) => {
             aria-describedby={ids.describedBy}
             value={words}
             autosize={{ minRows: 4, maxRows: 12 }}
-            placeholder={t("create.wordsPlaceholder")}
+            placeholder={t(
+              markdown ? "create.wordsMarkdownPlaceholder" : "create.wordsPlaceholder",
+            )}
             invalid={asked && missing}
             onChange={(event) => setWords(event.target.value)}
             onKeyDown={(event) => {

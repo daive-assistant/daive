@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { pluginClient, TestApp } from "@daive/sandbox/testing"
 import { afterAll, assert, layer } from "@effect/vitest"
 import { Effect } from "effect"
-import { EXAMPLES, exampleFiles, TemplatesPlugin } from "../src/shared/index.ts"
+import { EXAMPLES, exampleFiles, markdownOf, TemplatesPlugin } from "../src/shared/index.ts"
 import { PLUGINS, templateText, testHome, viewText, writeTree } from "./fixtures.ts"
 
 /** The code of a template is written as by someone else: what the compiler never does for it. */
@@ -125,10 +125,12 @@ layer(TestApp({ plugins: PLUGINS, home: world.home }), { excludeTestServices: tr
       }),
     )
 
-    it.effect("compiles every example", () =>
+    it.effect("compiles every example of a view", () =>
       Effect.gen(function* () {
         const templates = yield* pluginClient(TemplatesPlugin)
-        for (const { id } of EXAMPLES) {
+        const views = EXAMPLES.filter((one) => markdownOf(null, one.files) === null)
+        assert.lengthOf(views, 4)
+        for (const { id } of views) {
           const made = yield* templates.CompileTemplate({ name: `example-${id}` })
           assert.strictEqual(made._tag, "Compiled", JSON.stringify(made).slice(0, 300))
         }

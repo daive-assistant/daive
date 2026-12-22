@@ -1,6 +1,6 @@
 # Templates
 
-A template is a view I write in React, most often with Claude: a board of merge requests, the report of a review, a table. It takes inputs, gets data, and shows where I read: in a conversation, when Claude shows it, or in an HTML file I can send. **Templates**, in the menu, lists mine and opens their editor.
+A template is a view I write in React, most often with Claude: a board of merge requests, the report of a review, a table. It takes inputs, gets data, and shows where I read: in a conversation, when Claude shows it, or in an HTML file I can send. A template can also give a [text in Markdown](#markdown), for what comes next: the description of a merge request, a comment, a message for an agent. **Templates**, in the menu, lists mine and opens their editor.
 
 ## The list {#list}
 
@@ -9,9 +9,10 @@ Each card says what the template shows, where its data comes from, how many inpu
 - **Compiled**: ready to show;
 - **Changed since**: its code changed after its last compilation, and that last version is the one shown;
 - **Never compiled**: a colleague's I just pulled, for example. Claude showing it for the first time compiles it;
+- **Ready**: a Markdown template, which has nothing to compile: its text is read as it is now;
 - **Has problems**: its folder has some, or its code does not compile. The editor says which, and where.
 
-A card's menu duplicates or deletes the template. **New template** starts from a blank view, from an example (a board of merge requests, a report, numbers at a glance, a form), or with Claude.
+A card's menu duplicates or deletes the template. **New template** starts from a blank view, a blank Markdown text, an example (a board of merge requests, a report, numbers at a glance, a form, the description of a merge request), or with Claude.
 
 A new template is a **draft**, which only I see, until I save it under a name.
 
@@ -106,7 +107,86 @@ When a file changes on disk while I type in it, my text stays and the editor ask
 
 ### With Claude {#author}
 
-**Create with Claude** asks what the template should show, then opens a draft with Claude beside it. The panel is there in every editor, folded on the right. Claude writes the files of that folder, checks that they compile, and I see the preview follow.
+**Create with Claude** asks whether I want a view or a Markdown text, and what it should show, then opens a draft with Claude beside it. The panel is there in every editor, folded on the right. Claude writes the files of that folder, checks that they compile, and I see the preview follow.
+
+## Markdown templates {#markdown}
+
+A template with `"format": "markdown"` in its `template.json` gives a text instead of a view. Its folder holds `src/index.md` in place of `src/index.tsx`; its inputs, its script and its samples are those of any template.
+
+```json
+{
+  "version": 1,
+  "format": "markdown",
+  "label": "Review app",
+  "description": "What the merge request says of its review app.",
+  "inputs": [
+    { "name": "url", "type": "string", "label": { "literal": "Address" }, "required": false },
+    {
+      "name": "features",
+      "type": { "list": { "record": { "name": "string", "on": "boolean" } } },
+      "label": { "literal": "Features" }
+    }
+  ]
+}
+```
+
+```markdown
+## Review app
+
+{{#if inputs.url}}
+It runs at {{ inputs.url }}.
+{{else}}
+There is none for this branch.
+{{/if}}
+
+{{#each inputs.features as feature}}
+- [{{#if feature.on}}x{{else}} {{/if}}] {{ feature.name }}
+{{/each}}
+```
+
+The text holds Markdown and these, nothing else:
+
+| Written | Gives |
+| --- | --- |
+| `{{ inputs.url }}` | The value of an input. |
+| `{{ data.total }}` | What the template's script gives, when it has one. |
+| `{{ inputs.mr.title }}`, `{{ inputs.features.count }}` | A field, and how many items a list has. A field of a list is that field of each item. |
+| `{{#if inputs.url}} … {{else}} … {{/if}}` | One part or the other. `{{else}}` can be left out. |
+| `{{#each inputs.features as feature}} … {{/each}}` | Its part once per item, named as I like. |
+
+It computes nothing: no comparison, no filter. What has to be computed is, before, in a script or in a [step of code](../../../workflows/docs/en/code.md).
+
+How it is written out:
+
+- a line that holds only `{{#if}}`, `{{else}}`, `{{/if}}`, `{{#each}}` or `{{/each}}` goes whole. Every other line, blank ones included, stays as I wrote it;
+- `{{#if}}` does not hold for a missing value, `false`, an empty text or an empty list. It does for `0`;
+- a missing value is an empty text, a list a bulleted list, an object its JSON;
+- a value of several lines stays in the list item, the quote or the indentation its line began with. In a row of a table it stays on one line, its `|` escaped;
+- what a value holds is never read as a template, but its Markdown stays Markdown: a value with a code block opens one.
+
+### Launching it
+
+A Markdown template is an action, as a form, but it waits for nobody: its run makes the text and ends, and its page shows the text, to read or copy. It has one output, `markdown`:
+
+- in a workflow, the next steps read `{{ <step>.markdown }}`, where the step is an **Action** on the template;
+- in a script:
+
+```ts
+import { actions, runs } from "daive:core"
+
+const run = await actions.launch({ kind: "template", name: "review-app" }, {
+  inputs: { url: "https://review-42.example.com", features: [] },
+})
+const { outputs } = await runs.wait(run.id)
+```
+
+When an input or what its script read was written by others, the text counts as written by others too: a workflow that gives it to an agent says so.
+
+A run reads the file as it is at that moment. With a problem in the text, the template does not launch, and the editor says where. A text has 100,000 characters at most, and its `{{#each}}` go through 10,000 items at most in all: past that the run fails and says why, the text is never cut.
+
+### Its editor
+
+The text is on the left; typing `{{` offers what can go there. On the right, the text it gives with a sample or with the inputs I type, **Rendered** or as **Markdown**, with a button to copy it. What names nothing, and a block that is not closed, are red and listed under the text. There is nothing to compile, and no HTML to export.
 
 ## Forms and pages {#forms}
 
@@ -163,6 +243,8 @@ Every session has two tools, which only read:
 - `templates_list`: my templates, with their inputs and where their data comes from;
 - `templates_render`: shows one, with the inputs Claude gives.
 
+A Markdown template shows its text there, rendered, with a button to copy it. Without a script, it takes its inputs alone.
+
 I ask in my own words ("show me the open merge requests of the payments team"), and the view opens in the conversation. It keeps the data and the code of that moment, for 90 days, and says so when the template has changed since. Claude does not see the view, nor what the script gave for it.
 
 ## What a template can do {#limits}
@@ -171,7 +253,8 @@ A template's code may come from a colleague or from Claude. It never runs in Dai
 
 - compiling reads the code as text and never runs it. No configuration file of the folder is read;
 - the view runs in a frame apart: it cannot read Daive's page nor act in it, load anything from the network, open a window or leave its frame. Links in a view do nothing. A picture or a font must be in the code, as `data:`;
-- the frame and the page exchange messages only: what to show one way, the height and the errors the other way.
+- the frame and the page exchange messages only: what to show one way, the height and the errors the other way;
+- a Markdown template has no code: Daive reads its few tags itself, and none of its text is ever run.
 
 What it does not do:
 

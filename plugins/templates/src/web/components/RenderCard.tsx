@@ -8,13 +8,14 @@ import { ArrowUpRight, History, LayoutTemplate, Play } from "lucide-react"
 import { TemplatesMessages } from "../../messages.ts"
 import { renderAtom } from "../data/atoms.ts"
 import { templateRoute } from "../routes.ts"
+import { MarkdownText } from "./MarkdownText.tsx"
 import { TemplateFrame } from "./TemplateFrame.tsx"
 
 /** What `templates_render` answers when it showed a view: its number. */
 const Shown = Schema.Struct({ shown: Schema.Literal(true), view: Schema.String })
 const decodeShown = Schema.decodeUnknownOption(Schema.fromJsonString(Shown))
 
-/** The view `id`, as Claude showed it: with the data of then, and the code of then. */
+/** The render `id`, as Claude showed it: a view with the data and the code of then, or a text. */
 const View = ({ id }: { readonly id: string }) => {
   const t = useT(TemplatesMessages)
   const read = useAtomValue(renderAtom(id))
@@ -26,7 +27,8 @@ const View = ({ id }: { readonly id: string }) => {
     )
   }
   if (!AsyncResult.isSuccess(read)) return <Skeleton className="h-60 w-full rounded-xl" />
-  const { template, title, inputs, data, run, now, code } = read.value
+  const { template, title, inputs, data, run, now, content } = read.value
+  const markdown = content._tag === "Markdown"
   return (
     <article
       className="overflow-hidden rounded-xl border border-default bg-raised"
@@ -56,10 +58,28 @@ const View = ({ id }: { readonly id: string }) => {
       {now === "same" ? null : (
         <p className="flex items-center gap-1.5 border-b border-subtle px-3 py-1.5 text-small text-secondary">
           <History aria-hidden className="size-3.5 shrink-0" />
-          {t(now === "changed" ? "render.changed" : "render.gone")}
+          {t(
+            now === "changed"
+              ? markdown
+                ? "render.changedMarkdown"
+                : "render.changed"
+              : markdown
+                ? "render.goneMarkdown"
+                : "render.gone",
+          )}
         </p>
       )}
-      <TemplateFrame code={code} title={title} inputs={inputs} data={data} fit="content" />
+      {markdown ? (
+        <MarkdownText text={content.text} />
+      ) : (
+        <TemplateFrame
+          code={content.code}
+          title={title}
+          inputs={inputs}
+          data={data}
+          fit="content"
+        />
+      )}
     </article>
   )
 }

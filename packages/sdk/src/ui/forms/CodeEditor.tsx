@@ -1,4 +1,4 @@
-import { type ReactNode, type Ref, useMemo } from "react"
+import { type ReactNode, type Ref, useMemo, useRef, useState } from "react"
 import {
   linesOfTokens,
   type MarkdownToken,
@@ -7,6 +7,10 @@ import {
   tokenizeMarkdown,
 } from "../content/markdownTokens.ts"
 import { cx } from "../internal/cx.ts"
+import { useMergedRefs } from "../internal/useMergedRefs.ts"
+import { CaretPopover } from "../overlay/CaretPopover.tsx"
+import { insertAtCaret } from "./CodeField.tsx"
+import { type ReferenceGroup, useReferenceList } from "./ReferenceList.tsx"
 
 /**
  * Colors only: a change of weight or style could change the width of a character, and the text
@@ -73,6 +77,21 @@ export const EditorBar = ({ file, hint }: EditorBarProps) => (
   </div>
 )
 
+/** What completes the word I am typing: the list offered, and what a pick writes. */
+export interface Completion {
+  /** Where the word starts: the list stands under it. */
+  readonly from: number
+  /** What filters the list. */
+  readonly query: string
+  readonly groups: ReadonlyArray<ReferenceGroup>
+  /** The text a pick puts in place of the characters from `from` to `to`. */
+  readonly insert: (path: string) => {
+    readonly from: number
+    readonly to: number
+    readonly text: string
+  }
+}
+
 export interface CodeEditorProps {
   readonly id?: string | undefined
   readonly value: string
@@ -91,6 +110,10 @@ export interface CodeEditorProps {
   /** An `EditorBar` above the text. */
   readonly header?: ReactNode
   readonly onBlur?: (() => void) | undefined
+  /** What to complete with the caret at `caret` of `text`; `null`: nothing. */
+  readonly completion?: ((text: string, caret: number) => Completion | null) | undefined
+  /** What the list of completions is, for screen readers. */
+  readonly completionLabel?: string | undefined
   readonly className?: string | undefined
 }
 
@@ -98,6 +121,7 @@ export interface CodeEditorProps {
  * A Markdown prompt field, highlighted as it is typed (v0's `CodeEditor`): a transparent textarea
  * over the highlighted text, both in one grid cell, so the field grows with its text. Declared
  * placeholders show violet, unknown ones red and wavy, headings, code and `/skill` in their colors.
+ * With `completion`, a list under the word I type offers what goes there.
  */
 export const CodeEditor = ({
   id,
@@ -111,10 +135,42 @@ export const CodeEditor = ({
   minLines = 8,
   header,
   onBlur,
+  completion,
+  completionLabel,
   className,
   ...aria
 }: CodeEditorProps) => {
   const known = useMemo(() => new Set(placeholders), [placeholders])
+  const field = useRef<HTMLTextAreaElement>(null)
+  const refs = useMergedRefs(field, textareaRef)
+  const [completing, setCompleting] = useState<Completion | null>(null)
+  // The word I left the list on: it opens again on another one only.
+  const left = useRef<number | null>(null)
+  const follow = (textarea: HTMLTextAreaElement) => {
+    if (completion === undefined) return
+    const next =
+      textarea.selectionStart === textarea.selectionEnd
+        ? completion(textarea.value, textarea.selectionStart)
+        : null
+    if (next === null) left.current = null
+    setCompleting(next === null || next.from === left.current ? null : next)
+  }
+  const leave = () => {
+    left.current = completing?.from ?? null
+    setCompleting(null)
+  }
+  const choices = useReferenceList({
+    groups: completing?.groups ?? [],
+    query: completing?.query ?? null,
+    onPick: (path) => {
+      if (completing === null || field.current === null) return
+      const { from, to, text } = completing.insert(path)
+      setCompleting(null)
+      field.current.setSelectionRange(from, to)
+      insertAtCaret(field.current, text)
+    },
+    onLeave: leave,
+  })
   return (
     <div
       data-invalid={invalid ? "" : undefined}
@@ -138,11 +194,24 @@ export const CodeEditor = ({
           <Lines source={value} known={known} syntax={placeholderSyntax} />
         </pre>
         <textarea
-          ref={textareaRef}
+          ref={refs}
           id={id}
           value={value}
-          onChange={(event) => onChange(event.target.value)}
-          onBlur={onBlur}
+          onChange={(event) => {
+            onChange(event.target.value)
+            follow(event.target)
+          }}
+          onSelect={(event) => follow(event.currentTarget)}
+          onKeyDown={(event) => {
+            if (completing !== null) choices.onKey(event)
+          }}
+          onBlur={() => {
+            setCompleting(null)
+            onBlur?.()
+          }}
+          {...(completing === null
+            ? {}
+            : { role: "combobox", "aria-expanded": true, ...choices.owns })}
           rows={1}
           placeholder={placeholder}
           spellCheck={false}
@@ -155,6 +224,18 @@ export const CodeEditor = ({
           className="col-start-1 row-start-1 w-full min-w-0 resize-none overflow-hidden bg-transparent px-3.5 py-2.5 font-mono break-words whitespace-pre-wrap text-transparent caret-accent outline-hidden [overflow-wrap:anywhere] selection:bg-focus/25 placeholder:text-tertiary"
         />
       </div>
+      {completing === null ? null : (
+        <CaretPopover
+          open
+          onClose={leave}
+          field={field}
+          position={completing.from}
+          aria-label={completionLabel}
+          className="w-96"
+        >
+          {choices.list}
+        </CaretPopover>
+      )}
     </div>
   )
 }

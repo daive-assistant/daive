@@ -20,16 +20,19 @@ import { useEffect, useMemo, useState } from "react"
 import { TemplatesMessages } from "../../messages.ts"
 import type { CompiledCode } from "../../shared/frame.ts"
 import { inputsOf, outputsOf, scriptInputs } from "../../shared/issues.ts"
+import { markdownProblems, parseMarkdown, renderMarkdown, scopeOf } from "../../shared/markdown.ts"
 import type { Problem } from "../../shared/rpcs.ts"
 import {
   type FormAnswer,
   formErrorText,
+  markdownOf,
   samplesOf,
   type TemplateFile,
   type Values,
 } from "../../shared/template.ts"
-import { previewAtom } from "../data/atoms.ts"
+import { noPreviewAtom, previewAtom } from "../data/atoms.ts"
 import { defaultsOf, firstSample } from "../model/description.ts"
+import { MarkdownText } from "./MarkdownText.tsx"
 import { TemplateFrame } from "./TemplateFrame.tsx"
 
 const NO_SAMPLE = "*"
@@ -43,14 +46,18 @@ interface Shown {
   readonly issues: ReadonlyArray<Issue>
 }
 
-/** The preview of what the editor shows: its code compiled as it changes, and its values. */
+/**
+ * The preview of what the editor shows: its code compiled as it changes, and its values. A Markdown
+ * template (`text`) has nothing to compile: what it gives is made here, as a run makes it.
+ */
 export const usePreview = (
   key: string,
   digest: string,
   file: TemplateFile | null,
   files: ReadonlyArray<{ readonly path: string; readonly content: string }>,
 ) => {
-  const read = useAtomValue(previewAtom(`${digest} ${key}`))
+  const text = useMemo(() => markdownOf(file, files), [file, files])
+  const read = useAtomValue(text === null ? previewAtom(`${digest} ${key}`) : noPreviewAtom)
   // The last that compiled stays while the next one does, or cannot.
   const [last, setLast] = useState<{ readonly code: CompiledCode; readonly digest: string } | null>(
     null,
@@ -75,10 +82,11 @@ export const usePreview = (
     data: (source === LAST_RUN ? given : sample?.data) ?? {},
   }
   return {
+    text,
     code: last?.code ?? null,
     /** The code on the screen is not the one of now, which has problems. */
     stale: last !== null && now?._tag === "Failed",
-    compiling: AsyncResult.isInitial(read) || read.waiting,
+    compiling: text === null && (AsyncResult.isInitial(read) || read.waiting),
     failure: AsyncResult.isFailure(read) ? causeTextOf(read.cause) : null,
     problems: (now?._tag === "Failed" ? now.problems : []) as ReadonlyArray<Problem>,
     samples: samples.map((one) => one.name),
@@ -102,6 +110,53 @@ export const usePreview = (
   }
 }
 export type PreviewState = ReturnType<typeof usePreview>
+
+/** The text a Markdown template gives with what the preview shows it with. */
+const GivenText = ({
+  text,
+  file,
+  script,
+  shown,
+}: {
+  readonly text: string
+  readonly file: TemplateFile | null
+  readonly script: MyScript | null
+  readonly shown: Shown
+}) => {
+  const t = useT(TemplatesMessages)
+  const template = useMemo(() => parseMarkdown(text), [text])
+  const wrong = useMemo(
+    () =>
+      file === null
+        ? template.problems.length > 0
+        : markdownProblems(template, scopeOf(file, script)).length > 0,
+    [template, file, script],
+  )
+  const values = JSON.stringify([shown.inputs, shown.data])
+  const made = useMemo(() => renderMarkdown(template, shown), [template, values])
+  return (
+    <div className="h-full overflow-y-auto bg-raised">
+      {wrong ? (
+        <p className="flex items-center gap-1.5 border-b border-warning-line bg-warning-soft px-3 py-1.5 text-small text-warning">
+          <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
+          {t("markdown.hasProblems")}
+        </p>
+      ) : null}
+      {made._tag === "Text" ? (
+        <MarkdownText text={made.text} />
+      ) : (
+        <div className="p-4">
+          <Banner tone="danger" icon={TriangleAlert}>
+            <span className="font-medium">{t("markdown.notMade")}</span>
+            <span className="block break-words">
+              <TextView text={made.message} />
+            </span>
+          </Banner>
+        </div>
+      )}
+    </div>
+  )
+}
 
 /** The run of the script under way or over: what it asks, how it ended; its outputs to `onGiven`. */
 const DataRun = ({
@@ -149,7 +204,7 @@ const DataRun = ({
 }
 
 /**
- * Beside the code: the view as the code of now draws it, with a sample, what I type in its inputs,
+ * Beside the code: the view as the code of now draws it, or the text a Markdown template gives, with a sample, what I type in its inputs,
  * or what my script gives when I run it.
  */
 export const Preview = ({
@@ -210,7 +265,9 @@ export const Preview = ({
         </p>
       ) : null}
       <div className="min-h-0 flex-1">
-        {code !== null ? (
+        {preview.text !== null ? (
+          <GivenText text={preview.text} file={file} script={script} shown={shown} />
+        ) : code !== null ? (
           <TemplateFrame
             code={code}
             title={title}

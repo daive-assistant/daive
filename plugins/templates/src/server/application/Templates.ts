@@ -95,6 +95,7 @@ export class Templates extends Context.Service<
       const stateOf = (folder: TemplateFolder, pointer: Pointer | undefined) =>
         Effect.gen(function* () {
           if (folder.issues.length > 0) return "problems" as const
+          if (folder.text !== null) return "ready" as const
           if (pointer?.digest === folder.digest) return "compiled" as const
           const tried = yield* compiler.kept(compiler.keyOf(folder.digest))
           const state: TemplateState =
@@ -122,6 +123,7 @@ export class Templates extends Context.Service<
                 name,
                 file: folder.file,
                 issues: folder.issues,
+                text: folder.text,
                 digest: folder.digest,
                 state: yield* stateOf(folder, pointer),
                 compiledAt: pointer?.at ?? null,
@@ -200,9 +202,15 @@ export class Templates extends Context.Service<
           ),
         )
 
+      /** The code of a view compiled. A Markdown template has none: it never gets there. */
+      const compiledOf = (folder: TemplateFolder) =>
+        folder.text === null
+          ? compiler.compile(sourcesOf(folder.files))
+          : Effect.fail(refused(TemplatesMessages.text("refused.markdown")))
+
       const compile = Effect.fn("templates.Templates.compile")(function* (name: string) {
         const folder = yield* read(name)
-        const made = yield* compiler.compile(sourcesOf(folder.files))
+        const made = yield* compiledOf(folder)
         if (made.compilation._tag === "Compiled") {
           yield* shown.set(name, {
             key: made.key,
@@ -215,7 +223,7 @@ export class Templates extends Context.Service<
       })
 
       const preview = Effect.fn("templates.Templates.preview")(function* (folder: TemplateFolder) {
-        const made = yield* compiler.compile(sourcesOf(folder.files))
+        const made = yield* compiledOf(folder)
         // What did not compile is a problem of the template: the list says so.
         yield* refresh
         return made

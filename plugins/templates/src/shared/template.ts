@@ -11,7 +11,7 @@ import {
 } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 
-/** The kind of action of a form or a page: `template:<name>`. */
+/** The kind of action of a template: `template:<name>`. */
 export const TEMPLATE_KIND = "template"
 
 /** A template's description, in its folder. */
@@ -19,6 +19,12 @@ export const TEMPLATE_FILE = "template.json"
 
 /** The view: its default export is a React component of `{ inputs, data }`. */
 export const VIEW_FILE = "src/index.tsx"
+
+/** The text of a Markdown template, in the small language of `markdown.ts`: it has no code. */
+export const MARKDOWN_FILE = "src/index.md"
+
+/** The one output of a Markdown template: its text. */
+export const MARKDOWN_OUTPUT = "markdown"
 
 /** The folder of the code: the only one the bundler gets. */
 export const SOURCES_FOLDER = "src"
@@ -61,6 +67,8 @@ export const TemplateFile = Schema.Struct({
   label: Schema.String,
   /** One sentence: what it shows. */
   description: Schema.String,
+  /** `markdown`: it gives a text (`src/index.md`). Without it, it is a view (`src/index.tsx`). */
+  format: Schema.optionalKey(Schema.Literal("markdown")),
   inputs: Schema.Array(InputSpec),
   /** None: its data is what it is given (by Claude, by a sample). */
   data: Schema.optionalKey(TemplateData),
@@ -72,8 +80,29 @@ export const TemplateFile = Schema.Struct({
 })
 export type TemplateFile = typeof TemplateFile.Type
 
+/** Whether a template gives a text, rather than a view. */
+export const isMarkdown = (file: Pick<TemplateFile, "format">): boolean =>
+  file.format === "markdown"
+
 /** Whether a template gives outputs back once filled in; without any it only shows. */
-export const isForm = (file: Pick<TemplateFile, "outputs">): boolean => file.outputs !== undefined
+export const isForm = (file: Pick<TemplateFile, "format" | "outputs">): boolean =>
+  !isMarkdown(file) && file.outputs !== undefined
+
+/**
+ * The text of a template among its `files`, `null` for a view. While its `template.json` does not
+ * read (`file` null), the files it has say which it is.
+ */
+export const markdownOf = (
+  file: TemplateFile | null,
+  files: ReadonlyArray<{ readonly path: string; readonly content: string }>,
+): string | null => {
+  const text = files.find((one) => one.path === MARKDOWN_FILE)?.content
+  const markdown =
+    file === null
+      ? text !== undefined && !files.some((one) => one.path === VIEW_FILE)
+      : isMarkdown(file)
+  return markdown ? (text ?? "") : null
+}
 
 /** Values by name: a template's inputs, or its data. */
 export const Values = Schema.Record(Schema.String, Value)
@@ -123,8 +152,9 @@ export const titleOf = (name: string, file: TemplateFile | null): Text =>
 /**
  * Where a template stands on this machine. `problems`: its folder has some, or its code as it is
  * now did not compile. `never`: never compiled here. `changed`: compiled, its code changed since.
+ * `ready`: a Markdown template, which is read as it is: there is nothing to compile.
  */
-export const TemplateState = Schema.Literals(["compiled", "changed", "never", "problems"])
+export const TemplateState = Schema.Literals(["compiled", "changed", "never", "problems", "ready"])
 export type TemplateState = typeof TemplateState.Type
 
 /** A template as the list shows it. */
@@ -133,6 +163,8 @@ export const TemplateInfo = Schema.Struct({
   /** `null` when `template.json` cannot be read (an issue says why). */
   file: Schema.NullOr(TemplateFile),
   issues: Schema.Array(Issue),
+  /** The text of a Markdown template; `null` for a view. */
+  text: Schema.NullOr(Schema.String),
   /** The digest of its code (`src/`). */
   digest: Schema.String,
   state: TemplateState,
@@ -158,7 +190,7 @@ export const nameOfLabel = (label: string): string =>
 
 /** Whether the editor may write `path` in a template's folder: what Daive reads of it, no more. */
 export const isTemplatePath = (path: string): boolean => {
-  if (path === TEMPLATE_FILE) return true
+  if (path === TEMPLATE_FILE || path === MARKDOWN_FILE) return true
   const parts = path.split("/")
   if (parts.some((part) => !/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(part))) return false
   if (parts[0] === FIXTURES_FOLDER) {
