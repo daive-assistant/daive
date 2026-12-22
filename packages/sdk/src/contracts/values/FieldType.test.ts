@@ -78,3 +78,84 @@ describe("assignable", () => {
     assert.isTrue(decode({ list: { list: "string" } })._tag === "Failure")
   })
 })
+
+describe("a type as it is written", () => {
+  const read = Schema.decodeUnknownSync(FieldType)
+  const write = Schema.encodeSync(FieldType)
+  const readable = (json: unknown) => Schema.decodeUnknownResult(FieldType)(json)._tag === "Success"
+
+  it("keeps the short notation of before, unchanged", () => {
+    const types: ReadonlyArray<FieldType> = [
+      "string",
+      "file",
+      { choice: ["a", "b"] },
+      { target: "*" },
+      { list: "markdown" },
+      { list: { record: { file: "path", tags: { list: "string" } }, required: ["file"] } },
+      { record: { count: "number" } },
+    ]
+    for (const type of types) {
+      assert.deepStrictEqual(read(type), type)
+      assert.deepStrictEqual<unknown>(write(read(type)), type)
+    }
+  })
+
+  it("writes a JSON Schema for what the short notation cannot say", () => {
+    const people: FieldType = {
+      list: { record: { name: "string", born: "date", address: { record: { city: "string" } } } },
+    }
+    const schema = {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          born: { type: "string", format: "date" },
+          address: { type: "object", properties: { city: { type: "string" } } },
+        },
+      },
+    }
+    assert.deepStrictEqual(write(people), schema)
+    assert.deepStrictEqual(read(schema), people)
+    assert.deepStrictEqual(write("integer"), { type: "integer" })
+  })
+
+  it("reads a JSON Schema the short notation could say, and writes it short", () => {
+    assert.strictEqual(write(read({ type: "string", format: "uri" })), "url")
+  })
+
+  it("does not widen the short notation", () => {
+    assert.isFalse(readable("integer"))
+    assert.isFalse(readable({ list: { list: "string" } }))
+    assert.isFalse(readable({ record: { a: { record: {} } } }))
+    assert.isFalse(readable("word"))
+  })
+
+  it("says in words where a schema stops being one Daive reads", () => {
+    const found = Schema.decodeUnknownResult(FieldType)({
+      type: "array",
+      items: { type: "string", minLength: 2 },
+    })
+    if (found._tag !== "Failure") return assert.fail("read")
+    assert.include(found.failure.message, "Daive does not read “minLength”")
+    assert.include(found.failure.message, '["items"]["minLength"]')
+  })
+
+  it("is completed by an editor", () => {
+    const { schema } = Schema.toJsonSchemaDocument(Schema.Struct({ type: FieldType }))
+    assert.include(JSON.stringify(schema), "http://json-schema.org/draft-07/schema#")
+    assert.include(JSON.stringify(schema), '"markdown"')
+  })
+})
+
+describe("assignable, deeper", () => {
+  it("fills what is in a list or a record at any depth", () => {
+    assert.isTrue(assignable({ list: { list: "integer" } }, { list: { list: "number" } }))
+    assert.isFalse(assignable("number", "integer"))
+    assert.isTrue(assignable("datetime", "date"))
+    assert.isFalse(assignable("date", "datetime"))
+    const deep = (type: FieldType): FieldType => ({ record: { a: { record: { b: type } } } })
+    assert.isTrue(assignable(deep("url"), deep("string")))
+    assert.isFalse(assignable(deep("number"), deep("string")))
+  })
+})

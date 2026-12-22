@@ -1,9 +1,10 @@
 import { Schema } from "effect"
 import { InputSpec, isRequired } from "../actions/Specs.ts"
 import { type Issue, issueOf } from "../values/Issue.ts"
+import { issuePlace } from "../values/issueWords.ts"
 import { ValueMessages } from "../values/messages.ts"
 import { Text } from "../values/Text.ts"
-import { checkValue, Value } from "../values/Value.ts"
+import { Value, valueIssues } from "../values/Value.ts"
 import { RunMessages } from "./messages.ts"
 import { TrustedValue } from "./RunStep.ts"
 
@@ -46,7 +47,7 @@ const isBlank = (value: Value): boolean =>
 
 /**
  * `answer` checked against `form`: its choice is one the form offers (any, when it offers none),
- * no value names a field it does not have, and each field's value fits its type (`checkValue`),
+ * no value names a field it does not have, and each field's value fits its type (`valueIssues`),
  * a required one not left empty. The answer as kept (each field's value, its default when I left
  * it out), or the issues, each `at` its field's name.
  */
@@ -77,12 +78,8 @@ export const checkAnswer = (
       values[field.name] = null
       continue
     }
-    const issue = checkValue(field.type, given)
-    if (issue !== null) {
-      issues.push({
-        ...issue,
-        at: issue.at === undefined ? field.name : `${field.name}.${issue.at}`,
-      })
+    for (const issue of valueIssues(field.type, given)) {
+      issues.push({ ...issue, at: issuePlace(field.name, issue) })
     }
     values[field.name] = given
   }

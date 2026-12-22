@@ -38,8 +38,8 @@ export const TargetsMessages = defineMessages("core.targets", {
     operationTargetGone: (p: { id: string }) =>
       `The target ${p.id} could not be read: it may be gone, or its source did not answer.`,
     operationInputMissing: (p: { name: string }) => `The input ${p.name} is required.`,
-    operationInputInvalid: (p: { name: string }) =>
-      `The input ${p.name} does not have the expected type.`,
+    operationInputInvalid: (p: { name: string; reason: string }) =>
+      `The input ${p.name} is invalid: ${p.reason}`,
     operationTimedOut: "It did not answer within 30 seconds.",
     operationCancelled: "Cancelled by me.",
     writeNotLogged: "Not sent: the run's log has no room left to say so.",

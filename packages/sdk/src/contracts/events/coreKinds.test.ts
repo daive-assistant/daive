@@ -3,7 +3,7 @@ import { Schema } from "effect"
 import { CatalogRegistry, copyIssues } from "../../i18n/index.ts"
 import { coreCatalogs } from "../index.ts"
 import { RunStatus } from "../runs/Run.ts"
-import { RecordType } from "../values/FieldType.ts"
+import { FlatRecordType } from "../values/FieldType.ts"
 import {
   COLLISION_CLEARED_EVENT,
   COLLISION_STARTED_EVENT,
@@ -20,7 +20,7 @@ describe("the core's kinds of events", () => {
     assert.strictEqual(new Set(names).size, names.length)
     for (const kind of CORE_EVENT_KINDS) {
       assert.isTrue(Schema.is(EventKind)(kind), kind.name)
-      assert.isTrue(Schema.is(RecordType)(kind.data), kind.name)
+      assert.isTrue(Schema.is(FlatRecordType)(kind.data), kind.name)
       assert.isTrue(isEventName(kind.name), kind.name)
       assert.strictEqual(kind.owner, CORE_EVENTS_OWNER)
       assert.isTrue(kind.name.startsWith(`${CORE_EVENTS_OWNER}.`), kind.name)

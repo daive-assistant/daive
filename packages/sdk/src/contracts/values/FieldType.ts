@@ -1,73 +1,68 @@
-import { Schema } from "effect"
+import { Effect, Schema, SchemaGetter, SchemaIssue } from "effect"
+import {
+  ANY_KIND,
+  type FieldModel,
+  FieldShape,
+  FlatType,
+  isFlatType,
+  isListType,
+  isRecordType,
+  isRequiredField,
+  isTextType,
+  type RecordType,
+  type ScalarType,
+} from "./FieldShape.ts"
+import { issueWords } from "./issueWords.ts"
+import { schemaOfType, typeOfSchema } from "./typeSchema.ts"
+
+export * from "./FieldShape.ts"
+
+/** Whether `json` is written in the short notation: a word, or an object that holds its key. */
+const isShortNotation = (json: Schema.Json): boolean =>
+  typeof json === "string" ||
+  (typeof json === "object" &&
+    json !== null &&
+    !Array.isArray(json) &&
+    !("type" in json) &&
+    ["choice", "target", "list", "record"].some((key) => key in json))
+
+/** What an editor completes a hand-written type with: the short notation, or a JSON Schema. */
+const writtenType = Schema.makeFilter<Schema.Json>(() => true, {
+  toJsonSchema: () => ({
+    anyOf: [
+      Schema.toJsonSchemaDocument(FlatType).schema,
+      { $ref: "http://json-schema.org/draft-07/schema#" },
+    ],
+  }),
+})
 
 /**
- * A field type is plain JSON so that a person, or Claude, can write it by hand in a `script.json`
- * or an agent document: `"number"`, `{ "choice": ["small", "large"] }`, `{ "list": "markdown" }`,
- * `{ "target": "forge.merge_request" }`.
- *
- * - `string`: one line. `text`: several lines. `markdown`: several lines, rendered.
- * - `url`: http(s) only. `branch`: a git branch name. `path`: an absolute or relative file path.
- * - `date`: ISO-8601, `2026-12-11` or `2026-12-11T10:42:00Z`.
- * - `file`: a file given whole, `{ name, mediaType, base64 }` (`FileValue`), at most
- *   `FILE_LIMITS.bytes`: what an operation may attach (a feedback's recording on the issue it
- *   creates). Only an operation's input takes it: no field of a target, no output, no list of files.
- * - `{ choice }`: one of the strings. `{ target }`: a target of that kind (`"*"`: any kind), as a
- *   `LabelledRef`.
- * - `{ list }`: a list of one scalar type, or of one record type (no list of lists).
- * - `{ record, required? }`: an object of named fields, each a scalar type or a list of one
- *   (`{ "record": { "file": "path", "line": "number", "tags": { "list": "string" } },
- *   "required": ["file"] }`). One level only: no record in a record. A field not in `required`
- *   may be missing or `null`; a value may hold more fields than its type names.
+ * A field type as a person, or Claude, writes it in a `script.json` or an agent's file: the short
+ * notation (`FlatType`) or a JSON Schema of the subset Daive reads (`typeSchema.ts`). What the
+ * short notation can say is always written with it, so a file of before keeps its shape.
  */
-export const TEXT_TYPES = ["string", "text", "markdown", "url", "branch", "path"] as const
-export type TextType = (typeof TEXT_TYPES)[number]
-
-export const ScalarType = Schema.Union([
-  Schema.Literals([...TEXT_TYPES, "number", "boolean", "date", "file"]),
-  Schema.Struct({ choice: Schema.Array(Schema.String).check(Schema.isMinLength(1)) }),
-  Schema.Struct({ target: Schema.String }),
-])
-export type ScalarType = typeof ScalarType.Type
-
-/** A field of a record: a scalar type, or a list of one. */
-export const RecordFieldType = Schema.Union([ScalarType, Schema.Struct({ list: ScalarType })])
-export type RecordFieldType = typeof RecordFieldType.Type
-
-/** An object of named fields; `required` names the fields that must hold a value. */
-export const RecordType = Schema.Struct({
-  record: Schema.Record(Schema.String, RecordFieldType),
-  required: Schema.optionalKey(Schema.Array(Schema.String)),
-})
-export type RecordType = typeof RecordType.Type
-
-/** A list of one scalar type, or of one record type. */
-export const ListType = Schema.Struct({ list: Schema.Union([ScalarType, RecordType]) })
-export type ListType = typeof ListType.Type
-
-export const FieldType = Schema.Union([ScalarType, ListType, RecordType])
-export type FieldType = typeof FieldType.Type
-
-/** The kind of target any target fills (`{ target: "*" }`). */
-export const ANY_KIND = "*"
-
-/** Whether `type` is one of the text types. */
-export const isTextType = (type: FieldType): type is TextType =>
-  typeof type === "string" && (TEXT_TYPES as ReadonlyArray<string>).includes(type)
-
-/** Whether `type` is a file (`FileValue`). */
-export const isFileType = (type: FieldType): type is "file" => type === "file"
-
-/** Whether `type` is a list. */
-export const isListType = (type: FieldType): type is ListType =>
-  typeof type === "object" && "list" in type
-
-/** Whether `type` (a field type or a list's item type) is a record. */
-export const isRecordType = (type: FieldType): type is RecordType =>
-  typeof type === "object" && "record" in type
-
-/** Whether the field `name` of `type` must hold a value. */
-export const isRequiredField = (type: RecordType, name: string): boolean =>
-  type.required?.includes(name) ?? false
+export const FieldType: Schema.Codec<FieldModel, Schema.Json> = Schema.Json.check(writtenType).pipe(
+  Schema.decodeTo(FieldShape, {
+    decode: SchemaGetter.transformEffect((json: Schema.Json, options) => {
+      if (isShortNotation(json)) {
+        return Schema.decodeUnknownEffect(FlatType)(json, options).pipe(
+          Effect.mapError((error) => error.issue),
+        )
+      }
+      const read = typeOfSchema(json)
+      if (read._tag === "Type") return Effect.succeed(read.type)
+      const [first] = read.problems
+      return Effect.fail(
+        new SchemaIssue.Pointer(
+          first.at?.split(".") ?? [],
+          new SchemaIssue.InvalidValue({ message: issueWords(first) }),
+        ),
+      )
+    }),
+    encode: SchemaGetter.transform((type) => (isFlatType(type) ? type : schemaOfType(type))),
+  }),
+)
+export type FieldType = FieldModel
 
 const scalarAssignable = (from: ScalarType, to: ScalarType): boolean => {
   if (isTextType(to)) {
@@ -75,6 +70,9 @@ const scalarAssignable = (from: ScalarType, to: ScalarType): boolean => {
     // checked at plan time.
     return isTextType(from) || (typeof from === "object" && ("choice" in from || "target" in from))
   }
+  // A whole number is a number, and a moment is a date; not the other way round.
+  if (to === "number") return from === "number" || from === "integer"
+  if (to === "date") return from === "date" || from === "datetime"
   if (typeof to === "string") return from === to
   if ("choice" in to) {
     return (

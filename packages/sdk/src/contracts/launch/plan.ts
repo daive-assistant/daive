@@ -16,7 +16,7 @@ import { issueOf } from "../values/Issue.ts"
 import { ValueMessages } from "../values/messages.ts"
 import type { Text } from "../values/Text.ts"
 import { lowered, type Trust } from "../values/Trust.ts"
-import { checkValue, type Value } from "../values/Value.ts"
+import { checkValue, type Value, valueIssues } from "../values/Value.ts"
 import type { Checkout, PlannedPlacement } from "../workspaces/Placement.ts"
 import {
   branchFor,
@@ -309,13 +309,13 @@ export const plan = (input: PlanInput): LaunchPlan => {
       trust: Trust,
       note: Text | null,
     ): PlannedInput => {
-      const issue = checkValue(planned.type, value)
-      if (issue !== null) needs.push({ _tag: "Input", name: planned.name, issue })
+      const issues = valueIssues(planned.type, value)
+      for (const issue of issues) needs.push({ _tag: "Input", name: planned.name, issue })
       return {
         name: planned.name,
         value,
         source,
-        state: issue === null ? "ready" : "invalid",
+        state: issues.length === 0 ? "ready" : "invalid",
         trust,
         note,
       }

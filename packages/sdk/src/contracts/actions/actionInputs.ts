@@ -4,8 +4,15 @@
 
 import { bindingFor } from "../launch/plan.ts"
 import { WORKSPACE_KIND } from "../targets/coreKinds.ts"
-import { isTextType } from "../values/FieldType.ts"
-import type { Value } from "../values/Value.ts"
+import {
+  type FieldType,
+  isFileType,
+  isListType,
+  isRecordType,
+  isTextType,
+  someType,
+} from "../values/FieldType.ts"
+import { type Value, valueIssues } from "../values/Value.ts"
 import { effectiveBindings, type Launchable, type Subject, subjectKey } from "./Action.ts"
 import { targetFills } from "./bindings.ts"
 import type { InputSpec } from "./Specs.ts"
@@ -66,14 +73,18 @@ export const withSubject = <T extends ActionValue>(
 
 // ——— Inputs ———
 
-/** A value an input can be fixed to here: a text, a number, yes or no, a choice. */
+/** A value an input can be fixed to here: a text, a number, yes or no, a choice, an object or a list. */
 export type FixedControl =
   | { readonly _tag: "Text"; readonly multiline: boolean }
   | { readonly _tag: "Number" }
   | { readonly _tag: "Boolean" }
   | { readonly _tag: "Choice"; readonly choices: ReadonlyArray<string> }
+  /** An object or a list, with the fields of the launch form (`inputFieldsOf`). */
+  | { readonly _tag: "Fields" }
 
-/** The control that fixes `input`, or `null` for one only a launch can fill (a list, a file). */
+const isTarget = (type: FieldType): boolean => typeof type === "object" && "target" in type
+
+/** The control that fixes `input`, or `null` for one only a launch can fill (a target, a file). */
 export const fixedControlOf = (input: InputSpec): FixedControl | null => {
   const type = input.type
   if (isTextType(type)) {
@@ -82,12 +93,30 @@ export const fixedControlOf = (input: InputSpec): FixedControl | null => {
       multiline: input.multiline === true || type === "text" || type === "markdown",
     }
   }
-  if (type === "date") return { _tag: "Text", multiline: false }
-  if (type === "number") return { _tag: "Number" }
+  if (type === "date" || type === "datetime") return { _tag: "Text", multiline: false }
+  if (type === "number" || type === "integer") return { _tag: "Number" }
   if (type === "boolean") return { _tag: "Boolean" }
   if (typeof type === "object" && "choice" in type) return { _tag: "Choice", choices: type.choice }
+  if (someType(type, isFileType)) return null
+  if (isRecordType(type) || (isListType(type) && !isTarget(type.list))) return { _tag: "Fields" }
   return null
 }
+
+const fits = (input: InputSpec, value: Value): boolean =>
+  valueIssues(input.type, value).length === 0
+
+/**
+ * The inputs fixed to an object or a list that does not fit its type yet (a field it needs is
+ * empty): a rule or a schedule is not saved with one, which each launch would wait on. Pure.
+ */
+export const unfitInputs = (
+  launchable: Pick<Launchable, "inputs">,
+  inputs: Readonly<Record<string, Value>>,
+): ReadonlyArray<InputSpec> =>
+  launchable.inputs.filter((input) => {
+    const value = Object.hasOwn(inputs, input.name) ? inputs[input.name] : undefined
+    return value !== undefined && fixedControlOf(input)?._tag === "Fields" && !fits(input, value)
+  })
 
 /** The value an input starts with once I fix it: its default when it fits, else an empty one. */
 export const startValueOf = (input: InputSpec, control: FixedControl): Value => {
@@ -103,6 +132,9 @@ export const startValueOf = (input: InputSpec, control: FixedControl): Value => 
       return typeof fallback === "string" && control.choices.includes(fallback)
         ? fallback
         : (control.choices[0] ?? "")
+    case "Fields":
+      if (fallback !== undefined && fallback !== null && fits(input, fallback)) return fallback
+      return isListType(input.type) ? [] : {}
   }
 }
 

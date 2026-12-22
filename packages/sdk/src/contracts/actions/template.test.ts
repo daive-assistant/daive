@@ -11,6 +11,13 @@ const own = (name: string, value: ResolvedInput["value"]): ResolvedInput => ({
 })
 
 describe("renderTemplate", () => {
+  it("reads each input as its type says", () => {
+    const made = { kind: "bug", id: "7", label: "Crash" }
+    const type = { record: { kind: "string", id: "string", label: "string" } } as const
+    const { text } = renderTemplate("Fix {{ bug }}", [own("bug", made)], [{ name: "bug", type }])
+    assert.strictEqual(text, `Fix ${JSON.stringify(made)}`)
+  })
+
   it("inlines the person's own values, lists one item per line, targets by label", () => {
     const { text, issues } = renderTemplate("Fix {{goal}} on {{ mr }}:\n{{jobs}}", [
       own("goal", "the build"),
