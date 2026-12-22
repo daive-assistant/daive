@@ -1,4 +1,26 @@
-import type { SectionId } from "../../model/editor.ts"
+import type { SectionId, StepId } from "../../model/editor.ts"
+
+/** The title of each step of the editor. */
+export const STEP_TITLES = {
+  identity: "section.identity",
+  launch: "step.launch",
+  instructions: "section.instructions",
+  result: "section.result",
+  session: "step.session",
+  rights: "step.rights",
+  review: "step.review",
+} as const satisfies Record<StepId, string>
+
+/** The line under the title of each step. */
+export const STEP_DESCRIPTIONS = {
+  identity: "section.identityDescription",
+  launch: "step.launchDescription",
+  instructions: "section.instructionsDescription",
+  result: "step.resultDescription",
+  session: "step.sessionDescription",
+  rights: "step.rightsDescription",
+  review: "step.reviewDescription",
+} as const satisfies Record<StepId, string>
 
 /** The title of each section of the editor, a key of the plugin's catalog. */
 export const SECTION_TITLES = {

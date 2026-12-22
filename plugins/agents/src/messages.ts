@@ -186,6 +186,16 @@ export const AgentMessages = defineMessages("agents", {
     "editor.deleteFile": "Delete the file",
     "editor.brokenDescription": "The form cannot open it until it is fixed by hand.",
 
+    "step.launch": "Launch",
+    "step.launchDescription": "What it is launched on, what it asks then, and where it works.",
+    "step.resultDescription": "What it gives back, and how Daive checks it.",
+    "step.session": "Session",
+    "step.sessionDescription": "What its session hears about, and the model it runs on.",
+    "step.rights": "What it may do",
+    "step.rightsDescription": "Alone, through plugins, and how far.",
+    "step.review": "Review",
+    "step.reviewDescription": "What a launch does with it, and the file it is kept in.",
+
     "section.identity": "Identity",
     "section.identityDescription": "Its name in the menus, and the key of its file.",
     "section.inputs": "Inputs",

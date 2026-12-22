@@ -4,25 +4,37 @@ import { PreviewCard, Step, Steps, Tagline } from "@daive/sdk/ui"
 import { FileText, Rocket } from "lucide-react"
 import { AgentMessages } from "../../../messages.ts"
 import type { AgentDocument } from "../../../shared/document.ts"
-import { type Draft, isDirty } from "../../model/editor.ts"
+import { type Draft, isDirty, type StepId } from "../../model/editor.ts"
 import { launchSummaryOf } from "../../model/preview.ts"
 import { useEffortTag, useKindLabel, useModelLabel } from "../labels.ts"
+
+/** The model a session runs on, and its effort. */
+const useModelTags = () => {
+  const t = useT(AgentMessages)
+  const modelLabel = useModelLabel()
+  const effortTag = useEffortTag()
+  return (document: AgentDocument): ReadonlyArray<string> => {
+    const { model, effort } = launchSummaryOf(document)
+    return [
+      document.model === ""
+        ? t("model.other")
+        : model === null
+          ? t("tag.defaultModel")
+          : modelLabel(model),
+      ...(effort === null ? [] : [effortTag(effort)]),
+    ]
+  }
+}
 
 /** The taglines of a session: autonomy, model, effort, turns, operations, effects. */
 export const useTaglines = () => {
   const t = useT(AgentMessages)
-  const modelLabel = useModelLabel()
-  const effortTag = useEffortTag()
+  const modelTags = useModelTags()
   return (document: AgentDocument, options: { readonly verdict?: boolean } = {}) => {
     const summary = launchSummaryOf(document)
     return [
       t(`tag.${summary.autonomy}`),
-      document.model === ""
-        ? t("model.other")
-        : summary.model === null
-          ? t("tag.defaultModel")
-          : modelLabel(summary.model),
-      ...(summary.effort === null ? [] : [effortTag(summary.effort)]),
+      ...modelTags(document),
       ...(summary.turns === null ? [] : [t("tag.turns", { count: summary.turns })]),
       ...(summary.tools.length === 0 ? [] : [t("tag.operations", { count: summary.tools.length })]),
       t(`tag.${summary.effects}`),
@@ -53,6 +65,67 @@ export const useWhereWords = () => {
     }`
 }
 
+/** The inputs of a launch in words: the kinds that fill some, then those to type. */
+const useInputWords = (kinds: ReadonlyArray<TargetKindInfo>) => {
+  const t = useT(AgentMessages)
+  const kindLabel = useKindLabel(kinds)
+  return (document: AgentDocument): string => {
+    const { inputs, from, typed } = launchSummaryOf(document)
+    if (inputs === 0) return t("launch.noInputs")
+    return [
+      ...(from.length === 0
+        ? []
+        : [t("launch.from", { kinds: from.map((kind) => kindLabel(kind)).join(", ") })]),
+      typed.length === 0
+        ? t("launch.allFilled")
+        : t("launch.typed", { names: typed.map((name) => `{{ ${name} }}`).join(", ") }),
+    ].join(" ")
+  }
+}
+
+/** Its result in words: a verdict, and the fields it gives back. */
+const useResultWords = () => {
+  const t = useT(AgentMessages)
+  return (document: AgentDocument): string => {
+    const { outputs } = launchSummaryOf(document)
+    return outputs === 0
+      ? t("launch.verdict")
+      : `${t("launch.verdict")} ${t("launch.fields", { count: outputs })}`
+  }
+}
+
+/** What each step of the editor holds, in a few words, for the recap of the last one. */
+export const useStepSummaries = (kinds: ReadonlyArray<TargetKindInfo>) => {
+  const t = useT(AgentMessages)
+  const inputs = useInputWords(kinds)
+  const where = useWhereWords()
+  const result = useResultWords()
+  const modelTags = useModelTags()
+  return (document: AgentDocument): Readonly<Partial<Record<StepId, string>>> => {
+    const { autonomy, effects, turns, tools, inputs: asked } = launchSummaryOf(document)
+    const listed = (parts: ReadonlyArray<string>) => {
+      const line = parts.filter((part) => part.trim() !== "").join(" · ")
+      return `${line.slice(0, 1).toUpperCase()}${line.slice(1)}`
+    }
+    return {
+      identity: listed([document.label, document.description]),
+      launch: asked === 0 ? where(document) : `${inputs(document)} ${where(document)}`,
+      instructions: document.instructions.trim().slice(0, EXCERPT),
+      result: result(document),
+      session: listed(modelTags(document)),
+      rights: listed([
+        t(`tag.${autonomy}`),
+        t(`tag.${effects}`),
+        ...(turns === null ? [] : [t("tag.turns", { count: turns })]),
+        ...(tools.length === 0 ? [] : [t("tag.operations", { count: tools.length })]),
+      ]),
+    }
+  }
+}
+
+/** Of the instructions, the two lines a recap shows are cut from no more than this. */
+const EXCERPT = 300
+
 /** "At launch": the four steps of a launch, muted while empty. */
 export const LaunchPreview = ({
   document,
@@ -62,27 +135,16 @@ export const LaunchPreview = ({
   readonly kinds: ReadonlyArray<TargetKindInfo>
 }) => {
   const t = useT(AgentMessages)
-  const kindLabel = useKindLabel(kinds)
+  const inputs = useInputWords(kinds)
   const taglines = useTaglines()
   const where = useWhereWords()
+  const result = useResultWords()
   const summary = launchSummaryOf(document)
-  const names = (list: ReadonlyArray<string>) => list.map((name) => `{{ ${name} }}`).join(", ")
   return (
     <PreviewCard title={t("launch.title")} icon={Rocket}>
       <Steps>
         <Step number={1} title={t("section.inputs")} muted={summary.inputs === 0}>
-          {summary.inputs === 0 ? (
-            t("launch.noInputs")
-          ) : (
-            <>
-              {summary.from.length === 0
-                ? null
-                : `${t("launch.from", { kinds: summary.from.map((kind) => kindLabel(kind)).join(", ") })} `}
-              {summary.typed.length === 0
-                ? t("launch.allFilled")
-                : t("launch.typed", { names: names(summary.typed) })}
-            </>
-          )}
+          {inputs(document)}
         </Step>
         <Step
           number={2}
@@ -99,8 +161,7 @@ export const LaunchPreview = ({
           </span>
         </Step>
         <Step number={4} title={t("section.result")} muted={!summary.ready}>
-          {t("launch.verdict")}
-          {summary.outputs === 0 ? null : ` ${t("launch.fields", { count: summary.outputs })}`}
+          {result(document)}
         </Step>
       </Steps>
     </PreviewCard>

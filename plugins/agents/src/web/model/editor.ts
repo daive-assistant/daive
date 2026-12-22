@@ -565,6 +565,35 @@ export type SectionId = (typeof SECTIONS)[number]
 /** The sections a name and instructions need: "to fill" while empty. */
 export const REQUIRED: ReadonlySet<SectionId> = new Set(["identity", "instructions"])
 
+/**
+ * The steps the editor shows them in, one at a time, in the order of `SECTIONS`; the last one,
+ * `review`, holds none: it sums up.
+ */
+export const STEPS = {
+  identity: ["identity"],
+  launch: ["inputs", "targets", "recommend", "placement"],
+  instructions: ["instructions"],
+  result: ["output", "checks"],
+  session: ["events", "model"],
+  rights: ["autonomy", "tools", "limits"],
+  review: [],
+} as const satisfies Record<string, ReadonlyArray<SectionId>>
+export type StepId = keyof typeof STEPS
+
+export const STEP_IDS = [
+  "identity",
+  "launch",
+  "instructions",
+  "result",
+  "session",
+  "rights",
+  "review",
+] as const satisfies ReadonlyArray<StepId>
+
+/** The step `section` is in. */
+export const stepOf = (section: SectionId): StepId =>
+  STEP_IDS.find((step) => STEPS[step].some((one) => one === section)) ?? "identity"
+
 /** The id of a section's card on the page. */
 export const sectionAnchor = (section: SectionId): string => `agent-${section}`
 
