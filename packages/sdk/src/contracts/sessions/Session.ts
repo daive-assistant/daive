@@ -234,6 +234,9 @@ export class PermissionRequest extends Schema.Class<PermissionRequest>("Permissi
   reason: Schema.NullOr(Schema.String),
   /** A tool with `confirm` (or one that writes in a session marked `readOutside`): exactly what a yes does. */
   preview: Schema.NullOr(OperationPreview),
+  /** The words of the yes and of the no the tool gives (`confirm.allow`, `confirm.deny`). */
+  yes: Schema.optionalKey(Text),
+  no: Schema.optionalKey(Text),
   /**
    * What "Always allow" allows, in Claude Code's words (`Bash(npm test:*)`), for the rest of
    * the answer; absent or empty: it cannot be always allowed.
