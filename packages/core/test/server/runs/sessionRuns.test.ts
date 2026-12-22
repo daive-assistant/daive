@@ -111,6 +111,21 @@ const HOLD = {
   changes: [],
 }
 
+describe("englishReader", () => {
+  it("renders a key of the core, and says a plugin's with its parameters", () => {
+    const { englishOf } = english
+    const plugins = { key: "forge.refused", params: { reason: "No such user", at: literal("ana") } }
+    assert.strictEqual(englishOf(literal("As written")), "As written")
+    assert.strictEqual(englishOf({ key: "forge.gone" }), "forge.gone")
+    assert.strictEqual(englishOf(plugins), "forge.refused (reason: No such user, at: ana)")
+    const sentence = englishOf({ key: "core.run.unexpected", params: { reason: plugins } })
+    assert.strictEqual(
+      sentence,
+      "The run stopped on an error: forge.refused (reason: No such user, at: ana)",
+    )
+  })
+})
+
 describe("the actions Claude finds", () => {
   it("leaves out the core's session kind, and finds by every word of the query", () => {
     const all = [
