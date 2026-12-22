@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react"
+import { type InputSpec, literal } from "../../src/contracts/index.ts"
 import {
   type CheckResultLike,
   ConnectionTest,
@@ -19,6 +20,7 @@ import {
   Switch,
 } from "../../src/ui/index.ts"
 import { useT } from "../../src/ui/internal/i18n.tsx"
+import { SpecsEditor } from "../../src/web/SpecsEditor.tsx"
 import { MoreGalleryMessages } from "./messages.ts"
 import { browseSample } from "./samples.ts"
 
@@ -205,9 +207,34 @@ export const FormsSection = () => {
             />
           </FormSection>
           <SchemaDemo />
+          <SpecsDemo />
         </div>
       </div>
     </Section>
+  )
+}
+
+/** What an action takes, defined field by field or as a JSON Schema. */
+const SpecsDemo = () => {
+  const t = useT(MoreGalleryMessages)
+  const [specs, setSpecs] = useState<ReadonlyArray<InputSpec>>([
+    {
+      name: "people",
+      label: literal(t("specPeople")),
+      type: {
+        list: {
+          record: { name: "string", since: "date", tags: { list: "string" } },
+          required: ["name"],
+          about: { since: { description: t("specPeopleHelp") } },
+        },
+      },
+    },
+    { name: "mode", label: literal(t("mode")), type: { choice: ["review", "fix"] } },
+  ])
+  return (
+    <FormSection id="gallery-specs" title={t("specs")} description={t("specsHelp")}>
+      <SpecsEditor kind="inputs" place="gallery:inputs" specs={specs} onChange={setSpecs} />
+    </FormSection>
   )
 }
 
@@ -219,6 +246,9 @@ const SchemaDemo = () => {
     timeout: 30,
     notifyDone: true,
     mode: "review",
+    person: { name: "Ada", age: "x" },
+    steps: ["Read", "Fix"],
+    extra: { depth: 2 },
   })
   const secrets: SecretBinding = {
     status: () => ({ set: true, hint: "9c1e", updatedAt: NOW - 86_400_000 }),
@@ -270,6 +300,25 @@ const SchemaDemo = () => {
       state: "failed",
       group: t("general"),
     },
+    {
+      kind: "object",
+      name: "person",
+      label: t("person"),
+      help: t("personHelp"),
+      required: true,
+      fields: [
+        { kind: "text", name: "name", label: t("personName"), required: true },
+        { kind: "text", name: "age", label: t("personAge"), required: false },
+      ],
+    },
+    {
+      kind: "array",
+      name: "steps",
+      label: t("steps"),
+      required: false,
+      item: { kind: "text", name: "step", label: t("step"), required: true },
+    },
+    { kind: "json", name: "extra", label: t("extra"), help: t("extraHelp"), required: false },
     { kind: "secret", name: "token", label: t("token"), required: true, group: t("general") },
     {
       kind: "number",
@@ -289,7 +338,10 @@ const SchemaDemo = () => {
         fields={fields}
         values={values}
         onChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}
-        issues={values.name === "" ? { name: t("nameMissing") } : {}}
+        issues={{
+          ...(values.name === "" ? { name: t("nameMissing") } : {}),
+          "person.age": t("ageWrong"),
+        }}
         secrets={secrets}
       />
     </FormSection>

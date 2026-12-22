@@ -1,4 +1,4 @@
-import { RunMessages, WorkMessages } from "../src/contracts/index.ts"
+import { RunMessages, SchemaMessages, ValueMessages, WorkMessages } from "../src/contracts/index.ts"
 import type { AnyCatalog } from "../src/i18n/index.ts"
 import { componentsCatalogs } from "../src/ui/catalogs.ts"
 import { sdkWebCatalogs } from "../src/web/messages.ts"
@@ -13,5 +13,7 @@ export const galleryCatalogs: ReadonlyArray<AnyCatalog> = [
   GalleryMessages,
   ...sdkWebCatalogs,
   RunMessages,
+  SchemaMessages,
+  ValueMessages,
   WorkMessages,
 ]

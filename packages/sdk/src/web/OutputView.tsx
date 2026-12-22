@@ -1,15 +1,15 @@
 import { lazy, type ReactNode, Suspense } from "react"
 import {
   type DrawnOutput,
-  isLabelledRef,
   type OutputSpec,
+  readsAsTarget,
   textOf,
   type Value,
 } from "../contracts/index.ts"
 import { useT, useText } from "../i18n/react.tsx"
 import { DataList, JsonTree, SkeletonText, Table } from "../ui/index.ts"
 import { SdkWebMessages } from "./messages.ts"
-import { columnsOf, isRecordList, textOutputOf } from "./output.ts"
+import { columnsOf, fieldTypeOf, isRecordList, itemTypeOf, textOutputOf } from "./output.ts"
 
 // The heavy part of the components, loaded the first time an output shows text.
 const Markdown = lazy(() =>
@@ -68,7 +68,7 @@ export const OutputView = ({ drawn, outputs, fit = "content" }: DrawnOutputViewP
 /** Whether a value needs the width of the card: a text block, a list, a table, an object. */
 const isBlock = (spec: OutputSpec, value: Value | undefined): boolean =>
   Array.isArray(value) ||
-  (typeof value === "object" && value !== null && !isLabelledRef(value)) ||
+  (typeof value === "object" && value !== null && !readsAsTarget(value, spec.type)) ||
   spec.type === "markdown" ||
   spec.type === "text"
 
@@ -108,8 +108,9 @@ export const OutputValue = ({
   if (value === undefined || value === null || value === "") {
     return <span className="text-tertiary">—</span>
   }
-  if (isRecordList(value)) {
+  if (isRecordList(value, spec.type)) {
     const columns = columnsOf(value)
+    const item = itemTypeOf(spec.type)
     return (
       <Table
         label={show(spec.label)}
@@ -118,7 +119,10 @@ export const OutputValue = ({
           Object.fromEntries(
             columns.map((column) => {
               const cell = row[column]
-              return [column, cell === undefined || cell === null ? "" : textOf(cell)]
+              return [
+                column,
+                cell === undefined || cell === null ? "" : textOf(cell, fieldTypeOf(item, column)),
+              ]
             }),
           ),
         )}
@@ -129,12 +133,12 @@ export const OutputValue = ({
     return (
       <ul className="list-disc pl-5">
         {value.map((item, index) => (
-          <li key={index}>{textOf(item)}</li>
+          <li key={index}>{textOf(item, itemTypeOf(spec.type))}</li>
         ))}
       </ul>
     )
   }
-  if (isLabelledRef(value)) return <span className="font-medium">{value.label}</span>
+  if (readsAsTarget(value, spec.type)) return <span className="font-medium">{value.label}</span>
   if (typeof value === "object") return <JsonTree value={value} label={show(spec.label)} />
   if (typeof value === "string" && (spec.type === "markdown" || spec.type === "text")) {
     return <MarkdownText source={value} />

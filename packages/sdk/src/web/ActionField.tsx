@@ -9,6 +9,7 @@ import {
   inputOriginOf,
   type Launchable,
   launchableOf,
+  literal,
   offeredLaunchables,
   parseSubjectKey,
   startValueOf,
@@ -31,6 +32,7 @@ import {
   Textarea,
 } from "../ui/index.ts"
 import { NumberValue } from "./EventConditions.tsx"
+import { FieldsInput } from "./FieldsInput.tsx"
 import { SdkWebMessages } from "./messages.ts"
 import { useActionLooks } from "./slots.tsx"
 import { subjectLookOf } from "./subjectLook.ts"
@@ -44,11 +46,13 @@ const ORIGIN_KEYS = {
 
 /** The value an input is fixed to, with the control its type asks for. */
 const FixedValue = ({
+  input,
   control,
   value,
   label,
   onChange,
 }: {
+  readonly input: InputSpec
   readonly control: FixedControl
   readonly value: Value
   readonly label: string
@@ -104,6 +108,8 @@ const FixedValue = ({
           className="w-full max-w-md"
         />
       )
+    case "Fields":
+      return <FieldsInput input={input} label={literal(label)} value={value} onChange={onChange} />
   }
 }
 
@@ -157,6 +163,7 @@ const InputRow = <T extends ActionValue>({
       </div>
       {control === null || !fixed ? null : (
         <FixedValue
+          input={input}
           control={control}
           value={action.inputs[input.name] ?? null}
           label={t("actionField.inputs.valueOf", { input: label })}

@@ -29,7 +29,7 @@ describe("inputFieldsOf", () => {
   const fields = inputFieldsOf(specs)
   const byName = (name: string) => fields.find((one) => one.name === name)
 
-  it("gives no control to a file, a record or a list of records", () => {
+  it("gives a control to every input but a file", () => {
     expect(fields.map((one) => one.name)).toEqual([
       "mr",
       "branch",
@@ -42,6 +42,8 @@ describe("inputFieldsOf", () => {
       "threads",
       "tags",
       "picks",
+      "found",
+      "many",
       "deep",
     ])
   })
@@ -82,5 +84,65 @@ describe("inputFieldsOf", () => {
       expect(field).not.toHaveProperty("group")
       expect(field).not.toHaveProperty("missing")
     }
+  })
+
+  it("draws an object by its fields, and a list by its items", () => {
+    const [people] = inputFieldsOf([
+      {
+        name: "people",
+        type: {
+          list: {
+            record: {
+              name: "string",
+              tries: { list: "integer" },
+              address: { record: { city: "string" } },
+              on: { target: "forge.issue" },
+              anything: { record: {} },
+            },
+            required: ["name"],
+            about: { name: { label: "Name", description: "As it is signed." } },
+          },
+          item: { label: "Person" },
+        },
+        label: literal("People"),
+      },
+    ])
+    expect(people).toEqual({
+      kind: "array",
+      name: "people",
+      label: literal("People"),
+      required: true,
+      item: {
+        kind: "object",
+        name: "item",
+        label: literal("Person"),
+        required: true,
+        fields: [
+          {
+            kind: "text",
+            name: "name",
+            label: literal("Name"),
+            help: literal("As it is signed."),
+            required: true,
+          },
+          {
+            kind: "array",
+            name: "tries",
+            label: literal("tries"),
+            required: false,
+            item: { kind: "number", step: 1, name: "item", label: undefined, required: true },
+          },
+          {
+            kind: "object",
+            name: "address",
+            label: literal("address"),
+            required: false,
+            fields: [{ kind: "text", name: "city", label: literal("city"), required: false }],
+          },
+          { kind: "json", name: "on", label: literal("on"), required: false },
+          { kind: "json", name: "anything", label: literal("anything"), required: false },
+        ],
+      },
+    })
   })
 })
