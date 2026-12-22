@@ -340,16 +340,12 @@ const writeScripts = (seed: SeedContext<typeof ScriptsPlugin>) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const at = yield* Clock.currentTimeMillis
+    const scripts = seededScripts().map((script) => ({ script, folder: folderOf(script) }))
     const approved: Record<string, Approval> = {}
-    for (const script of seededScripts()) {
-      const folder = folderOf(script)
-      const dir = path.join(seed.authoredDirectory, script.name)
-      yield* fs.makeDirectory(dir, { recursive: true })
-      for (const [name, text] of Object.entries(folder)) {
-        yield* fs.writeFileString(path.join(dir, name), text)
-      }
+    for (const { script, folder } of scripts) {
       approved[script.name] = approvalOfFolder(fingerprintsOfTexts(folder, sha256), at, sha256)
     }
+    // Before the scripts: the server reads this file once, as soon as it sees a script.
     yield* fs.makeDirectory(seed.dataDirectory, { recursive: true })
     const file = path.join(seed.dataDirectory, APPROVALS_FILE)
     yield* fs.writeFileString(
@@ -358,6 +354,13 @@ const writeScripts = (seed: SeedContext<typeof ScriptsPlugin>) =>
       { mode: 0o600 },
     )
     yield* fs.chmod(file, 0o600)
+    for (const { script, folder } of scripts) {
+      const dir = path.join(seed.authoredDirectory, script.name)
+      yield* fs.makeDirectory(dir, { recursive: true })
+      for (const [name, text] of Object.entries(folder)) {
+        yield* fs.writeFileString(path.join(dir, name), text)
+      }
+    }
   })
 
 /**
