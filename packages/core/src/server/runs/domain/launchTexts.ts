@@ -94,7 +94,7 @@ export const needsEnglish = (
       case "Changed":
         return "what would run changed since it was planned"
       case "Busy":
-        return `it already runs on ${need.target.label} (run ${need.run})`
+        return `it already runs on ${need.target.kind} ${need.target.id} (run ${need.run})`
     }
   }
   return `Daive cannot start it: ${needs.map(clause).join("; ")}.`

@@ -1686,6 +1686,11 @@ export class Launcher extends Context.Service<
             )
           }
         })
+      /** A session's tool launched it to answer a call, which the restart cut: nobody reads its end. */
+      const answersCall = ({ launchedBy, status }: Run): boolean =>
+        launchedBy._tag === "Session" &&
+        launchedBy.tool !== undefined &&
+        (status === "queued" || status === "waiting")
       // The queue survives: a `queued` run stays, with its rank and my go-ahead.
       for (const run of kept) {
         if (run.abandoning && isLive(run.status)) {
@@ -1696,7 +1701,7 @@ export class Launcher extends Context.Service<
             }),
           )
           yield* cutStepsOf(run.id)
-        } else if (run.status === "preparing" || run.status === "running") {
+        } else if (run.status === "preparing" || run.status === "running" || answersCall(run)) {
           yield* update(run.id, (current, now) =>
             moved(current, "interrupted", now, {
               waits: [],
@@ -1707,7 +1712,9 @@ export class Launcher extends Context.Service<
           yield* cutStepsOf(run.id)
         }
       }
-      for (const run of kept.filter((it) => it.status === "waiting" && !it.abandoning)) {
+      for (const run of kept.filter(
+        (it) => it.status === "waiting" && !it.abandoning && !answersCall(it),
+      )) {
         yield* Effect.forkIn(
           Effect.gen(function* () {
             const kind = yield* catalog.snapshot.pipe(
