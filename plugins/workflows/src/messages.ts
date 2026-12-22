@@ -157,6 +157,7 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "editor.try": "Try",
     "editor.what": "What it is",
     "editor.startsFrom": "It starts from",
+    "editor.startsFromOne": (p: { kind: string }) => `Each run works on one ${p.kind}.`,
     "editor.startsFromHelp": "What I launch it on. Nothing: it is launched by itself.",
     "editor.budget": "Its budget",
     "editor.budgetHelp": "Once a run has spent it, the run asks me before it goes on.",
