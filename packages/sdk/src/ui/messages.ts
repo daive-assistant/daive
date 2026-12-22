@@ -165,6 +165,11 @@ export const ComponentsMessages = defineMessages("components", {
     outline: "Contents",
     toFill: "to fill in",
     optional: "optional",
+    item: (p: { n: number }) => `Item ${p.n}`,
+    addItem: "Add an item",
+    removeItem: (p: { n: number }) => `Remove item ${p.n}`,
+    beautify: "Beautify",
+    line: (p: { line: number }) => `Line ${p.line}`,
     docs: "Docs",
     issuesToFix: (p: { n: number }, f: Formatters) =>
       f.plural(p.n, { one: `${p.n} problem to fix`, other: `${p.n} problems to fix` }),

@@ -233,6 +233,7 @@ export {
   scrollToSection,
   Tagline,
 } from "./forms/Guided.tsx"
+export { JsonField, type JsonFieldProps, type JsonProblem } from "./forms/JsonField.tsx"
 export { ListField, type ListFieldProps } from "./forms/ListField.tsx"
 export {
   type PathEntry,
