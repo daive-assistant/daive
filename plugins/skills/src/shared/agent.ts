@@ -74,7 +74,7 @@ const wordsOfHintGroup = (group: string): string | null => {
   if (EXAMPLE_ISSUE_IDENTIFIER.test(text)) return "identifier"
   const words = (text.split(/[,:;=|(]/)[0] ?? "")
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter((word) => word !== "")
@@ -90,7 +90,7 @@ const wordsOfHintGroup = (group: string): string | null => {
 export const inputNameOf = (written: string): string => {
   let name = written
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "")

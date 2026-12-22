@@ -165,6 +165,7 @@ export const BODY_LINES_MAX = 500
 
 /** The codes of the problems that keep Claude Code from loading a skill or reading its fields. */
 export const BLOCKING_CODES: ReadonlyArray<string> = [
+  "skills.issue.nameMissing",
   "skills.issue.nameRefused",
   "skills.issue.reserved",
   "skills.issue.invalidYaml",
@@ -190,7 +191,9 @@ export interface SkillFacts {
 export const skillIssues = ({ place, folderName, synced, fields, body }: SkillFacts) => {
   const issues: Array<Issue> = []
   const name = fields.name ?? folderName
-  if (!isAcceptedName(name)) {
+  if (name === "") {
+    issues.push(issueOf(SkillsMessages.text("issue.nameMissing"), "name"))
+  } else if (!isAcceptedName(name)) {
     issues.push(issueOf(SkillsMessages.text("issue.nameRefused"), "name"))
   }
   if (place._tag !== "Plugin" && isAnthropicName(name)) {
