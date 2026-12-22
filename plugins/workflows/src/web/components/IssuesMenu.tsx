@@ -38,7 +38,7 @@ export const IssuesMenu = ({
       aria-label={t("editor.problems")}
       className="w-96"
       trigger={
-        <Button variant="ghost" size="sm" icon={TriangleAlert} className="text-danger">
+        <Button variant="ghost" size="sm" icon={TriangleAlert} className="text-danger!">
           {t("list.problems", { count: issues.length })}
         </Button>
       }

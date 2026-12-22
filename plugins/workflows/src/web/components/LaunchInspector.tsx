@@ -1,27 +1,49 @@
-import type { CatalogSnapshot } from "@daive/sdk/contracts"
-import { useT } from "@daive/sdk/i18n/react"
-import { Field, FormSection, Input, Textarea } from "@daive/sdk/ui"
+import { type CatalogSnapshot, type Issue, issueText } from "@daive/sdk/contracts"
+import { TextView, useT } from "@daive/sdk/i18n/react"
+import { Field, FormSection, Input, IssueList, Textarea } from "@daive/sdk/ui"
 import { BindingsEditor } from "@daive/sdk/web"
-import { Crosshair, Tag, Wallet } from "lucide-react"
+import { ArrowUpFromLine, Crosshair, Tag, TextCursorInput, Wallet } from "lucide-react"
 import { WorkflowsMessages } from "../../messages.ts"
 import { DEFAULT_BUDGET, type WorkflowDocument } from "../../shared/document.ts"
 import { useCardLook } from "./canvasNodes.ts"
+import { type Change, FieldsEditor } from "./FieldsEditor.tsx"
 import { InspectorPanel } from "./InspectorPanel.tsx"
+import { OutputsEditor } from "./OutputsEditor.tsx"
 
-/** The workflow's own settings, on its Launch card: what it is, what it starts from, its budget. */
+/**
+ * The workflow's own settings, on its Launch card: what it is, what it starts from, what I give it
+ * at launch, what it gives once over, its budget.
+ */
 export const LaunchInspector = ({
   document,
   catalog,
+  issues,
   onChange,
   onClose,
 }: {
   readonly document: WorkflowDocument
   readonly catalog: CatalogSnapshot
-  readonly onChange: (next: (now: WorkflowDocument) => WorkflowDocument) => void
+  /** The problems of the workflow itself (`inputs.0.default`, `outputs.report`). */
+  readonly issues: ReadonlyArray<Issue>
+  readonly onChange: Change
   readonly onClose: () => void
 }) => {
   const t = useT(WorkflowsMessages)
   const lookOf = useCardLook()
+  const issuesOf = (part: "inputs" | "outputs") =>
+    issues.filter((issue) => issue.at?.startsWith(`${part}.`) === true)
+  const statusOf = (part: "inputs" | "outputs") => {
+    const count = issuesOf(part).length
+    return count === 0 ? undefined : { issues: count }
+  }
+  const wrong = (part: "inputs" | "outputs") => (
+    <IssueList
+      className="mt-3"
+      issues={issuesOf(part).map((issue, index) => (
+        <TextView key={index} text={issueText(issue)} />
+      ))}
+    />
+  )
   return (
     <InspectorPanel
       label={t("editor.inspector")}
@@ -29,7 +51,8 @@ export const LaunchInspector = ({
       title={t("editor.launchCard")}
       onClose={onClose}
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+      {/* `relative`: what is only read aloud in it stays in it, and never makes the page scroll. */}
+      <div className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
         <FormSection id="launch-what" variant="step" icon={Tag} step={1} title={t("editor.what")}>
           <div className="flex flex-col gap-4">
             <Field label={t("bench.label")}>
@@ -40,7 +63,7 @@ export const LaunchInspector = ({
                   placeholder={t("editor.untitled")}
                   onChange={(event) => {
                     const label = event.target.value
-                    onChange((now) => ({ ...now, label }))
+                    onChange((now) => ({ ...now, label }), "launch:label")
                   }}
                 />
               )}
@@ -53,8 +76,10 @@ export const LaunchInspector = ({
                   value={document.description ?? ""}
                   onChange={(event) => {
                     const description = event.target.value
-                    onChange(({ description: _description, ...rest }) =>
-                      description === "" ? rest : { ...rest, description },
+                    onChange(
+                      ({ description: _description, ...rest }) =>
+                        description === "" ? rest : { ...rest, description },
+                      "launch:description",
                     )
                   }}
                 />
@@ -83,10 +108,34 @@ export const LaunchInspector = ({
           />
         </FormSection>
         <FormSection
+          id="launch-inputs"
+          variant="step"
+          icon={TextCursorInput}
+          step={3}
+          title={t("editor.inputs")}
+          description={t("editor.inputsHelp")}
+          status={statusOf("inputs")}
+        >
+          <FieldsEditor document={document} form={null} onChange={onChange} />
+          {wrong("inputs")}
+        </FormSection>
+        <FormSection
+          id="launch-outputs"
+          variant="step"
+          icon={ArrowUpFromLine}
+          step={4}
+          title={t("editor.outputs")}
+          description={t("editor.outputsHelp")}
+          status={statusOf("outputs")}
+        >
+          <OutputsEditor document={document} catalog={catalog} onChange={onChange} />
+          {wrong("outputs")}
+        </FormSection>
+        <FormSection
           id="launch-budget"
           variant="step"
           icon={Wallet}
-          step={3}
+          step={5}
           title={t("editor.budget")}
           description={t("editor.budgetHelp")}
         >
@@ -101,8 +150,10 @@ export const LaunchInspector = ({
                 onChange={(event) => {
                   const typed = Number(event.target.value) || DEFAULT_BUDGET
                   const budget = Math.min(100, Math.max(1, typed))
-                  onChange(({ budget: _budget, ...rest }) =>
-                    budget === DEFAULT_BUDGET ? rest : { ...rest, budget },
+                  onChange(
+                    ({ budget: _budget, ...rest }) =>
+                      budget === DEFAULT_BUDGET ? rest : { ...rest, budget },
+                    "launch:budget",
                   )
                 }}
               />

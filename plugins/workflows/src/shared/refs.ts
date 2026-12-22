@@ -17,13 +17,7 @@ import {
   textOf,
   type Value,
 } from "@daive/sdk/contracts"
-import {
-  childrenOf,
-  type Given,
-  type Step,
-  type WaitStep,
-  type WorkflowDocument,
-} from "./document.ts"
+import { allSteps, childrenOf, type Given, type Step, type WorkflowDocument } from "./document.ts"
 
 /**
  * The threads between steps, without a language: a reference `{{ head.path }}` reads a value the
@@ -571,127 +565,253 @@ export const waitGrammarOf = (known: ReadonlyArray<Known>): FilterGrammar =>
 
 // ——— Renaming ———
 
-const renameRefs = (given: Given, from: string, to: string): Given => {
-  if (typeof given === "string") {
-    return given.replace(REF, (whole, name: string) => {
-      const ref = refOf(name)
-      return ref.head === from ? refText([to, ...ref.path].join(".")) : whole
-    })
-  }
-  if (Array.isArray(given)) return given.map((one) => renameRefs(one, from, to))
-  if (isRecordValue(given)) {
-    return Object.fromEntries(
-      Object.entries(given).map(([key, one]) => [key, renameRefs(one, from, to)]),
-    )
-  }
+/**
+ * A word of a condition: what comes before it, the `-` that negates it, the name it reads, then its
+ * sign and its value, quoted parts whole (what is between quotes is never read as a name).
+ */
+const CONDITION_WORD =
+  /(^|[\s()])(-?)([A-Za-z_][A-Za-z0-9_.]*)(?:([:><])((?:"(?:\\.|[^"\\])*"|[^\s()"])*))?/g
+
+/** `text` with each word that reads a value rewritten; what cannot be read stays as it is. */
+const mapCondition = (
+  text: string,
+  change: (name: string, value: string) => { readonly name: string; readonly value: string },
+): string =>
+  text.replace(
+    CONDITION_WORD,
+    (_, before: string, not: string, name: string, sign?: string, value: string = "") => {
+      const next = change(name, value)
+      return `${before}${not}${next.name}${sign === undefined ? "" : `${sign}${next.value}`}`
+    },
+  )
+
+/** What is after `path` in `name` (`.count`), `null` when `name` does not read `path`. */
+const under = (name: string, path: string): string | null =>
+  name === path ? "" : name.startsWith(`${path}.`) ? name.slice(path.length) : null
+
+/** What changes in a document: its steps' ids, its given values, its conditions. */
+interface Rewrite {
+  readonly id: (id: string) => string
+  readonly text: (text: string) => string
+  readonly condition: (text: string) => string
+}
+
+const rewriteGiven = (given: Given, by: Rewrite): Given => {
+  if (typeof given === "string") return by.text(given)
+  if (Array.isArray(given)) return given.map((one) => rewriteGiven(one, by))
+  if (isRecordValue(given)) return rewriteRecord(given, by)
   return given
 }
 
-const renameCondition = (text: string, from: string, to: string): string => {
-  const name = conditionName(from).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-  return text.replace(
-    new RegExp(`(^|[^A-Za-z0-9_.])${name}\\.`, "gi"),
-    (_, before: string) => `${before}${conditionName(to)}.`,
-  )
-}
+const rewriteRecord = (record: { readonly [key: string]: Given }, by: Rewrite) =>
+  Object.fromEntries(Object.entries(record).map(([key, one]) => [key, rewriteGiven(one, by)]))
 
-const renameIn = (steps: ReadonlyArray<Step>, from: string, to: string): ReadonlyArray<Step> =>
-  steps.map((step) => renameStepIn(step, from, to))
+const rewriteSteps = (steps: ReadonlyArray<Step>, by: Rewrite): ReadonlyArray<Step> =>
+  steps.map((step) => rewriteStep(step, by))
 
-const renameInputs = (
-  inputs: { readonly [name: string]: Given } | undefined,
-  from: string,
-  to: string,
-) =>
-  inputs === undefined
-    ? {}
-    : {
-        inputs: Object.fromEntries(
-          Object.entries(inputs).map(([k, v]) => [k, renameRefs(v, from, to)]),
-        ),
-      }
-
-const renameTarget = (target: string | undefined, from: string, to: string) =>
-  target === undefined ? {} : { target: renameRefs(target, from, to) as string }
-
-const renameStepIn = (step: Step, from: string, to: string): Step => {
-  const id = step.id === from ? to : step.id
+const rewriteStep = (step: Step, by: Rewrite): Step => {
+  const id = by.id(step.id)
   switch (step.kind) {
     case "action":
     case "function":
       return {
         ...step,
         id,
-        ...renameTarget(step.target, from, to),
-        ...renameInputs(step.inputs, from, to),
+        ...(step.target === undefined ? {} : { target: by.text(step.target) }),
+        ...(step.inputs === undefined ? {} : { inputs: rewriteRecord(step.inputs, by) }),
       }
     case "ask":
       return {
         ...step,
         id,
-        question: renameRefs(step.question, from, to) as string,
-        ...(step.show === undefined ? {} : { show: renameRefs(step.show, from, to) as string }),
+        question: by.text(step.question),
+        ...(step.show === undefined ? {} : { show: by.text(step.show) }),
       }
-    case "wait": {
-      const renamed: WaitStep = { ...step, id }
+    case "wait":
       return {
-        ...renamed,
-        ...(step.until === undefined ? {} : { until: renameCondition(step.until, from, to) }),
+        ...step,
+        id,
+        ...(step.until === undefined ? {} : { until: by.condition(step.until) }),
         ...(step.fresh === undefined
           ? {}
-          : { fresh: { ...step.fresh, since: step.fresh.since === from ? to : step.fresh.since } }),
+          : { fresh: { ...step.fresh, since: by.id(step.fresh.since) } }),
       }
-    }
     case "if":
       return {
         ...step,
         id,
         cases: step.cases.map((one) => ({
           ...one,
-          when: renameCondition(one.when, from, to),
-          steps: renameIn(one.steps, from, to),
+          when: by.condition(one.when),
+          steps: rewriteSteps(one.steps, by),
         })),
-        ...(step.otherwise === undefined ? {} : { otherwise: renameIn(step.otherwise, from, to) }),
+        ...(step.otherwise === undefined ? {} : { otherwise: rewriteSteps(step.otherwise, by) }),
       }
     case "parallel":
       return {
         ...step,
         id,
-        branches: step.branches.map((one) => ({ ...one, steps: renameIn(one.steps, from, to) })),
+        branches: step.branches.map((one) => ({ ...one, steps: rewriteSteps(one.steps, by) })),
       }
     case "each":
-      return {
-        ...step,
-        id,
-        of: renameRefs(step.of, from, to) as string,
-        steps: renameIn(step.steps, from, to),
-      }
+      return { ...step, id, of: by.text(step.of), steps: rewriteSteps(step.steps, by) }
     case "repeat":
       return {
         ...step,
         id,
-        until: renameCondition(step.until, from, to),
-        steps: renameIn(step.steps, from, to),
+        until: by.condition(step.until),
+        steps: rewriteSteps(step.steps, by),
       }
   }
 }
 
+const rewrite = (document: WorkflowDocument, by: Rewrite): WorkflowDocument => ({
+  ...document,
+  steps: rewriteSteps(document.steps, by),
+  ...(document.outputs === undefined
+    ? {}
+    : {
+        outputs: Object.fromEntries(
+          Object.entries(document.outputs).map(([name, given]) => [name, by.text(given)]),
+        ),
+      }),
+})
+
+const same = (text: string): string => text
+
 /**
- * The document with the step `from` called `to`, and every thread to it following: references in
- * values, targets, lists, questions and outputs, conditions, and `fresh.since`.
+ * The document where what is read as `from` is read as `to`, a value (`input.focus`, `ask.note`)
+ * or a step (`review`) with all it gave: references in values, targets, lists, questions and
+ * outputs, and conditions. What `from` names itself keeps its name.
+ */
+export const renameReads = (
+  document: WorkflowDocument,
+  from: string,
+  to: string,
+): WorkflowDocument =>
+  rewrite(document, {
+    id: same,
+    text: (text) =>
+      text.replace(REF, (whole, name: string) => {
+        const rest = under(name, from)
+        return rest === null ? whole : refText(`${to}${rest}`)
+      }),
+    condition: (text) =>
+      mapCondition(text, (name, value) => {
+        const rest = under(name.toLowerCase(), conditionName(from))
+        return { name: rest === null ? name : `${conditionName(to)}${rest}`, value }
+      }),
+  })
+
+/**
+ * The document with the step `from` called `to`, and every thread to it following
+ * (`renameReads`), `fresh.since` included.
  */
 export const renameStep = (
   document: WorkflowDocument,
   from: string,
   to: string,
-): WorkflowDocument => ({
-  ...document,
-  steps: renameIn(document.steps, from, to),
-  ...(document.outputs === undefined
-    ? {}
-    : {
-        outputs: Object.fromEntries(
-          Object.entries(document.outputs).map(([k, v]) => [k, renameRefs(v, from, to) as string]),
-        ),
-      }),
+): WorkflowDocument =>
+  rewrite(renameReads(document, from, to), {
+    id: (id) => (id === from ? to : id),
+    text: same,
+    condition: same,
+  })
+
+const unquoted = (value: string): string => value.replace(/^"(.*)"$/s, "$1").toLowerCase()
+
+/** Whether a condition's word is about the answer `answer` of the question `step`. */
+const isAnswer = (step: string, answer: string, name: string, value: string): boolean =>
+  name.toLowerCase() === conditionName(`${step}.choice`) && unquoted(value) === answer
+
+/** The document where the conditions on the answer `from` of the question `step` are on `to`. */
+export const renameAnswer = (
+  document: WorkflowDocument,
+  step: string,
+  from: string,
+  to: string,
+): WorkflowDocument =>
+  rewrite(document, {
+    id: same,
+    text: same,
+    condition: (text) =>
+      mapCondition(text, (name, value) => ({
+        name,
+        value: isAnswer(step, from, name, value) ? to : value,
+      })),
+  })
+
+// ——— Who reads what ———
+
+/** What reads a value: steps, by where they are in the document, and outputs of the workflow. */
+export interface Readers {
+  readonly steps: ReadonlyArray<Step>
+  readonly outputs: ReadonlyArray<string>
+}
+
+/** What a step reads itself, not the steps it holds: its values, then its conditions. */
+const readsOf = (
+  step: Step,
+): { readonly given: ReadonlyArray<Given>; readonly conditions: ReadonlyArray<string> } => {
+  switch (step.kind) {
+    case "action":
+    case "function":
+      return { given: [step.target ?? "", ...Object.values(step.inputs ?? {})], conditions: [] }
+    case "ask":
+      return { given: [step.question, step.show ?? ""], conditions: [] }
+    case "wait":
+      return { given: [], conditions: [step.until ?? ""] }
+    case "if":
+      return { given: [], conditions: step.cases.map((one) => one.when) }
+    case "parallel":
+      return { given: [], conditions: [] }
+    case "each":
+      return { given: [step.of], conditions: [] }
+    case "repeat":
+      return { given: [], conditions: [step.until] }
+  }
+}
+
+const readsIn = (text: string, reads: (name: string, value: string) => boolean): boolean => {
+  let found = false
+  mapCondition(text, (name, value) => {
+    found ||= reads(name, value)
+    return { name, value }
+  })
+  return found
+}
+
+/** What reads the value at `path` (`input.focus`, `ask.note`), or anything under it. */
+export const readersOf = (document: WorkflowDocument, path: string): Readers => {
+  const reads = (given: Given) => refsIn(given).some((ref) => under(ref.text, path) !== null)
+  return {
+    steps: allSteps(document.steps).flatMap(({ step }) => {
+      const { given, conditions } = readsOf(step)
+      return given.some(reads) ||
+        conditions.some((text) =>
+          readsIn(text, (name) => under(name.toLowerCase(), conditionName(path)) !== null),
+        )
+        ? [step]
+        : []
+    }),
+    outputs: Object.entries(document.outputs ?? {}).flatMap(([name, given]) =>
+      reads(given) ? [name] : [],
+    ),
+  }
+}
+
+/** The steps whose conditions are on the answer `answer` of the question `step`. */
+export const answerReadersOf = (
+  document: WorkflowDocument,
+  step: string,
+  answer: string,
+): Readers => ({
+  steps: allSteps(document.steps).flatMap(({ step: one }) =>
+    readsOf(one).conditions.some((text) =>
+      readsIn(text, (name, value) => isAnswer(step, answer, name, value)),
+    )
+      ? [one]
+      : [],
+  ),
+  outputs: [],
 })

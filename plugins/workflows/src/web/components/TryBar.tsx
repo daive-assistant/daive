@@ -8,7 +8,7 @@ import type { Recap } from "../model/bench.ts"
 import { useStepTitle } from "./canvasNodes.ts"
 
 /**
- * Over the bottom of the canvas: what the next try of the draft does, and its button; the try that
+ * The foot of the canvas, in the room it leaves (`FlowCanvas`'s `foot`): what the next try of the draft does, and its button; the try that
  * runs, and Stop; on an empty canvas, how to begin.
  */
 export const TryBar = ({
@@ -43,7 +43,7 @@ export const TryBar = ({
   const [stopping, setStopping] = useState(false)
   if (empty) {
     return (
-      <div className="pointer-events-none absolute inset-x-0 bottom-16 flex justify-center px-4">
+      <div className="flex justify-center pb-6">
         <div className="pointer-events-auto flex max-w-md flex-col items-center gap-3 rounded-xl border border-default bg-raised px-6 py-5 text-center shadow-lg">
           <div className="flex flex-col gap-1">
             <p className="text-heading text-primary">{t("editor.empty")}</p>
@@ -78,19 +78,23 @@ export const TryBar = ({
               ]),
         ]
   return (
-    <div className="pointer-events-none absolute right-3 bottom-3 left-28 z-[5] flex flex-col items-center gap-2 @3xl:right-52">
+    <div className="flex min-w-0 flex-col items-center gap-2">
       {asks}
       <section
         aria-label={t("editor.try")}
-        className="pointer-events-auto flex max-w-full min-w-0 items-center gap-4 rounded-xl border border-default bg-raised py-2 pr-2 pl-3.5 shadow-lg"
+        className="pointer-events-auto flex max-w-full min-w-0 items-center rounded-xl border border-default bg-raised p-2 shadow-lg @[22rem]:gap-4 @[22rem]:pl-3.5"
       >
-        <div className="flex min-w-0 flex-col text-small text-secondary" aria-live="polite">
+        {/* The buttons keep their room: with too little of it, the words are only read aloud. */}
+        <div
+          className="sr-only min-w-0 flex-col text-small text-secondary @[22rem]:not-sr-only @[22rem]:flex"
+          aria-live="polite"
+        >
           {trying !== null ? (
             <a href={hrefOf(`/runs/${trying}`)} className="text-link hover:underline">
               {t("bench.trying")}
             </a>
           ) : lines.length === 0 ? (
-            <span>{t("editor.tryBar")}</span>
+            <span className="truncate">{t("editor.tryBar")}</span>
           ) : (
             lines.map((line) => (
               <span key={line} className="truncate" title={line}>

@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { WorkflowsMessages } from "../messages.ts"
 import { adviceOf, issuesOf } from "./check.ts"
 import type { Step, WorkflowDocument } from "./document.ts"
-import { catalog, MR } from "./testFixtures.ts"
+import { catalog, input, MR } from "./testFixtures.ts"
 
 const doc = (
   steps: ReadonlyArray<Step>,
@@ -80,6 +80,54 @@ describe("issuesOf", () => {
     expect(
       issues(doc([{ id: "x", kind: "each", of: "{{ review.findings }}", steps: [] }])),
     ).toContainEqual(["empty", "steps.0.steps"])
+  })
+
+  it("conditionEmpty: an If, a Repeat or a Wait until that would hold at once", () => {
+    const empty = doc([
+      { id: "a", kind: "if", cases: [{ when: " ", steps: [review] }] },
+      { id: "b", kind: "repeat", until: "", upTo: 2, steps: [{ ...review, id: "again" }] },
+      { id: "c", kind: "wait", until: "", upTo: "2 hours" },
+    ])
+    expect(issues(empty)).toEqual([
+      ["conditionEmpty", "steps.0.cases.0.when"],
+      ["conditionEmpty", "steps.1.until"],
+      ["conditionEmpty", "steps.2.until"],
+    ])
+  })
+
+  it("questionEmpty: a question that asks nothing", () => {
+    expect(issues(doc([{ id: "a", kind: "ask", question: " " }]))).toEqual([
+      ["questionEmpty", "steps.0.question"],
+    ])
+  })
+
+  it("fieldTaken, fieldReserved, defaultWrong: the inputs, and the fields of a question", () => {
+    const focus = input("focus", "string")
+    expect(
+      issues(
+        doc(
+          [
+            {
+              id: "a",
+              kind: "ask",
+              question: "Go?",
+              fields: [input("choice", "string"), { ...input("n", "number"), default: "three" }],
+            },
+          ],
+          { inputs: [focus, focus] },
+        ),
+      ),
+    ).toEqual([
+      ["fieldTaken", "inputs.1.name"],
+      ["fieldReserved", "steps.0.fields.0.name"],
+      ["defaultWrong", "steps.0.fields.1.default"],
+    ])
+  })
+
+  it("outputEmpty: an output that reads nothing", () => {
+    expect(issues(doc([review], { outputs: { report: "" } }))).toEqual([
+      ["outputEmpty", "outputs.report"],
+    ])
   })
 
   it("idTaken: two steps of the same id", () => {

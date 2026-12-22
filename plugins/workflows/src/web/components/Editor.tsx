@@ -803,7 +803,7 @@ export const Editor = ({
             { value: "try", label: t("editor.try"), icon: FlaskConical },
           ]}
         >
-          <TabPanel value="settings" className="min-h-0 overflow-y-auto p-3">
+          <TabPanel value="settings" className="relative min-h-0 overflow-y-auto p-3">
             {unknown ? (
               <Banner
                 tone="danger"
@@ -838,13 +838,14 @@ export const Editor = ({
               onChange={(next) =>
                 change((now) => updateStep(now, step.id, () => next), `step:${step.id}`)
               }
+              onEdit={change}
               last={last?.values.inputs ?? null}
               read={read}
               issues={(byCard.get(step.id) ?? []).map(issueText)}
               siblings={place === null ? [] : (stepsAt(present, place.slot) ?? [])}
             />
           </TabPanel>
-          <TabPanel value="try" className="min-h-0 overflow-y-auto p-3">
+          <TabPanel value="try" className="relative min-h-0 overflow-y-auto p-3">
             <StepTry
               notes={stepNotes(step, total)}
               head={last?.head ?? head}
@@ -886,7 +887,8 @@ export const Editor = ({
     <LaunchInspector
       document={present}
       catalog={catalog}
-      onChange={(next) => change(next, "launch")}
+      issues={byCard.get(START) ?? []}
+      onChange={change}
       onClose={() => pick(null)}
     />
   ) : picked !== undefined ? (
@@ -1066,11 +1068,7 @@ export const Editor = ({
         )}
         <SessionDock {...dock} startFolded className="min-h-0 flex-1">
           <div className="@container relative flex h-full min-h-0">
-            <div
-              ref={canvas}
-              tabIndex={-1}
-              className="@container relative min-w-0 flex-1 outline-none"
-            >
+            <div ref={canvas} tabIndex={-1} className="relative min-w-0 flex-1 outline-none">
               <FlowCanvas
                 mode="edit"
                 label={t("bench.canvas")}
@@ -1089,28 +1087,32 @@ export const Editor = ({
                 }}
                 flashed={flashed}
                 overview={applied}
-              />
-              <TryBar
-                empty={empty}
-                onPickRun={() => setPicking(true)}
-                recap={trying ? null : recapOf(present, fates)}
-                forgotten={forgotten}
-                estimate={bench?.estimateUsd ?? null}
-                trying={trying ? tried : null}
-                onStop={stopTry}
-                asks={
-                  trying && tried !== null ? (
-                    <div className="pointer-events-auto max-h-80 w-full max-w-xl overflow-y-auto rounded-xl border border-default bg-raised px-4 py-3 shadow-lg [&:not(:has(li))]:hidden">
-                      <RunAsks run={tried} heads={heads} />
-                    </div>
-                  ) : null
+                foot={
+                  <TryBar
+                    empty={empty}
+                    onPickRun={() => setPicking(true)}
+                    recap={trying ? null : recapOf(present, fates)}
+                    forgotten={forgotten}
+                    estimate={bench?.estimateUsd ?? null}
+                    trying={trying ? tried : null}
+                    onStop={stopTry}
+                    asks={
+                      trying && tried !== null ? (
+                        <div className="pointer-events-auto max-h-80 w-full max-w-xl overflow-y-auto rounded-xl border border-default bg-raised px-4 py-3 shadow-lg [&:not(:has(li))]:hidden">
+                          <RunAsks run={tried} heads={heads} />
+                        </div>
+                      ) : null
+                    }
+                    run={runButton(m("bench.runAll"), launchOf(null, items), "mod+shift+enter")}
+                  />
                 }
-                run={runButton(m("bench.runAll"), launchOf(null, items), "mod+shift+enter")}
               />
             </div>
             <div
               ref={panel}
-              className="shrink-0 empty:hidden @max-3xl:absolute @max-3xl:inset-y-0 @max-3xl:right-0 @max-3xl:z-20 @max-3xl:shadow-lg [&>aside]:w-[440px] [&>aside]:max-w-full"
+              // Beside the canvas, which lays itself out in what is left; over it, whole, once that
+              // would be nothing.
+              className="shrink-0 empty:hidden @max-xl:absolute @max-xl:inset-0 @max-xl:z-20 @xl:[&>aside]:w-[440px]"
             >
               {side}
             </div>

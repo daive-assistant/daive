@@ -1,6 +1,7 @@
 import {
   assignable,
   type CatalogSnapshot,
+  checkValue,
   effectiveBindings,
   type FieldType,
   type InputSpec,
@@ -43,6 +44,9 @@ import {
   targetKindOf,
   waitGrammarOf,
 } from "./refs.ts"
+
+/** What every question gives besides its fields (`ask.choice`): no field takes one of these names. */
+export const ANSWERED: ReadonlyArray<string> = ["ok", "error", "choice"]
 
 /** A word about a step: it blocks nothing. */
 export interface Advice {
@@ -167,12 +171,36 @@ export const issuesOf = (
     return kind
   }
 
+  /** A condition with no words would hold at once, in silence: it is a problem to fix. */
   const checkCondition = (grammar: ReturnType<typeof grammarOf>, condition: string, at: string) => {
+    if (condition.trim() === "") {
+      add(text("issue.conditionEmpty"), at)
+      return
+    }
     const parsed = parseFilter(grammar, condition)
     if (parsed._tag === "Error") {
       add(text("issue.whenWrong", { reason: parsed.error.message }), at)
     }
   }
+
+  /** The workflow's inputs, or a question's fields: a name each, not one `taken` already. */
+  const checkFields = (
+    specs: ReadonlyArray<InputSpec>,
+    at: string,
+    taken: ReadonlyArray<string> = [],
+  ) => {
+    specs.forEach((spec, index) => {
+      if (taken.includes(spec.name)) {
+        add(text("issue.fieldReserved", { name: spec.name }), `${at}.${index}.name`)
+      } else if (specs.findIndex((other) => other.name === spec.name) !== index) {
+        add(text("issue.fieldTaken", { name: spec.name }), `${at}.${index}.name`)
+      }
+      if (spec.default !== undefined && checkValue(spec.type, spec.default) !== null) {
+        add(text("issue.defaultWrong", { name: spec.name }), `${at}.${index}.default`)
+      }
+    })
+  }
+  checkFields(document.inputs ?? [], "inputs")
 
   for (const { step, at, within } of placed) {
     if ((RESERVED_IDS as ReadonlyArray<string>).includes(step.id)) {
@@ -241,7 +269,9 @@ export const issuesOf = (
         break
       }
       case "ask":
+        if (step.question.trim() === "") add(text("issue.questionEmpty"), `${at}.question`)
         checkGiven(known, step.question, `${at}.question`)
+        checkFields(step.fields ?? [], `${at}.fields`, ANSWERED)
         if (step.show !== undefined) checkGiven(known, step.show, `${at}.show`)
         break
       case "wait": {
@@ -288,6 +318,7 @@ export const issuesOf = (
 
   const end = knownAtEnd(document, catalog)
   for (const [output, given] of Object.entries(document.outputs ?? {})) {
+    if (given.trim() === "") add(text("issue.outputEmpty", { name: output }), `outputs.${output}`)
     checkGiven(end, given, `outputs.${output}`)
   }
   return found
