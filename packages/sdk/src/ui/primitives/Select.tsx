@@ -1,6 +1,6 @@
 import { Check, ChevronsUpDown } from "lucide-react"
 import { Select as RadixSelect } from "radix-ui"
-import type { ReactNode } from "react"
+import type { ComponentProps, KeyboardEvent, ReactNode } from "react"
 import { cx } from "../internal/cx.ts"
 import { POPOVER_SURFACE } from "../overlay/surface.ts"
 import type { LucideIcon, Size } from "../types.ts"
@@ -41,6 +41,21 @@ const SIZES: Readonly<Record<Size, string>> = {
   lg: "h-control-lg gap-2 pr-2.5 pl-3 text-body",
 }
 
+/**
+ * The trigger, which leaves `Mod+Enter` to the page: Radix opens the list on any `Enter` and marks
+ * the key as handled, so the page's own act (start, save) would never hear it.
+ */
+const TriggerButton = ({ onKeyDown, ...props }: ComponentProps<"button">) => (
+  <button
+    type="button"
+    {...props}
+    onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
+      if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) return
+      onKeyDown?.(event)
+    }}
+  />
+)
+
 /** A choice among a short fixed list. */
 export const Select = <V extends string>({
   value,
@@ -64,6 +79,7 @@ export const Select = <V extends string>({
       disabled={disabled}
     >
       <RadixSelect.Trigger
+        asChild
         id={id}
         title={title}
         aria-label={aria["aria-label"]}
@@ -79,15 +95,17 @@ export const Select = <V extends string>({
           className,
         )}
       >
-        {Icon === undefined ? null : (
-          <Icon aria-hidden className="size-3.5 shrink-0 text-tertiary" />
-        )}
-        <span className="min-w-0 flex-1 truncate">
-          <RadixSelect.Value placeholder={placeholder} />
-        </span>
-        <RadixSelect.Icon className="shrink-0 text-tertiary">
-          <ChevronsUpDown aria-hidden className="size-3.5" />
-        </RadixSelect.Icon>
+        <TriggerButton>
+          {Icon === undefined ? null : (
+            <Icon aria-hidden className="size-3.5 shrink-0 text-tertiary" />
+          )}
+          <span className="min-w-0 flex-1 truncate">
+            <RadixSelect.Value placeholder={placeholder} />
+          </span>
+          <RadixSelect.Icon className="shrink-0 text-tertiary">
+            <ChevronsUpDown aria-hidden className="size-3.5" />
+          </RadixSelect.Icon>
+        </TriggerButton>
       </RadixSelect.Trigger>
       <RadixSelect.Portal>
         <RadixSelect.Content
