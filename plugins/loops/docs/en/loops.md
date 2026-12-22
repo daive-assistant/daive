@@ -2,7 +2,49 @@
 
 A loop makes Claude start over until a check I chose says it is done. I give it a goal (what to do each round), a **check** (a command Daive runs after each round, like `pnpm test`) and, with it, **Until**: the number in what the check says that must be reached (`# failed = 0`). Claude never says that it is finished. The check does.
 
-A loop is one run of the action **Loop**. It shows in **Runs** like any other, and I follow it on its page: the pulse at the top shows each round and the number it measured.
+## The page
+
+**Loops**, in the menu, lists the loops that wait for me first (the menu counts them), then those at work, the ones I keep, and those that finished. A line says where a loop stands: its folder, its round, the number now and the one to reach, what it cost and how long it worked. From there I open it, stop it, let it go on, or start it again with the same values.
+
+A loop at work is a run: its own page is its run's page, where the pulse shows each round and the number it measured. It shows in **Runs** like any other.
+
+## A new loop
+
+**New loop** opens a form with four parts:
+
+1. **Goal**: what Claude does each round. It sees only this.
+2. **Where**: the folder the rounds work in, in place or in a copy of its own (a worktree), and the permission mode.
+3. **Check**: a number is reached, a command succeeds, or never (a watch). **Try it** runs the command once, in the folder I chose, so that I can see what it prints and click the number that is the goal.
+4. **Bounds**: rounds, hours of work, dollars, and the minutes to rest between two rounds.
+
+**Start the loop** (⌘↵) starts it and opens its page. The action **Loop** of the launch menu does the same in a dialog.
+
+## The loops I keep
+
+**Save it** keeps the loop under a name, in the project: one file, `loops/<name>.json`, that goes in git with the rest. It is then an action of its own, that I launch from its line, from the launch menu, from a workflow or from a schedule. Its file is read again as soon as it changes, by hand or by a `git pull`.
+
+```json
+{
+  "version": 1,
+  "label": "Unit tests",
+  "goal": "Make the unit tests pass. Fix the code, never the tests.",
+  "check": "pnpm test",
+  "until": "# failed = 0",
+  "every": null,
+  "rounds": 20,
+  "hours": 8,
+  "dollars": 10,
+  "mode": "acceptEdits",
+  "isolated": false
+}
+```
+
+- The folder is not in the file, since it is a path of my machine: I choose it when I launch the loop.
+- A file that does not read, or that could not run, is listed with why. It is never launched, and never written over.
+- If the file changed while I was typing, the form says so: I take the file's version, or keep mine.
+- Renaming a loop changes its label. Its file and its action keep their name.
+- In the launch dialog, a value I clear goes back to the one of the file. To drop the check, I change the loop itself.
+- A loop somebody else wrote runs its check on my machine, as me. When I launch it, I accept its command: I read it first. Launched by a rule or a schedule, a command I never approved in that folder asks me before it runs.
 
 ## How a loop goes
 
@@ -29,7 +71,7 @@ Daive runs a loop only while it is running. A round due while it was off or the 
 
 ## What the check is
 
-**The check runs code, as me, in the folder of the loop.** Claude has just written part of what it runs. It is a command on my machine with my rights, not a sandbox, and Daive cannot tell what a program does by itself. Before the first round, **Try it** in the launch dialog runs the check once so that I can see what it prints and click the number that is the goal.
+**The check runs code, as me, in the folder of the loop.** Claude has just written part of what it runs. It is a command on my machine with my rights, not a sandbox, and Daive cannot tell what a program does by itself. Before the first round, **Try it** runs it once, so that I know what it does.
 
 The check goes through Daive's own way of running my commands: when Claude read text from outside in a round (a web page, a ticket), Daive asks me before it runs the check again, since what it runs may have been written by someone else.
 
