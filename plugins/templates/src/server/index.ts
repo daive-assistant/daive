@@ -1,6 +1,89 @@
+import { MyScripts } from "@daive/plugin-scripts/server"
+import { Refused } from "@daive/sdk/contracts"
 import { defineServerPlugin } from "@daive/sdk/server"
-import { Layer } from "effect"
+import { Effect, Layer } from "effect"
+import { TemplatesMessages } from "../messages.ts"
 import { TemplatesPlugin } from "../shared/plugin.ts"
+import { TemplatesRpcs } from "../shared/rpcs.ts"
+import { TemplateAuthor } from "./application/Author.ts"
+import { Compiler } from "./application/Compiler.ts"
+import { ConversationTools } from "./application/ConversationTools.ts"
+import { Shown } from "./application/Shown.ts"
+import { TemplateDrafts } from "./application/TemplateDrafts.ts"
+import { Templates } from "./application/Templates.ts"
 
-/** The server side of Templates. */
-export default defineServerPlugin(TemplatesPlugin, { layer: Layer.empty })
+/** The calls of the pages: a hand over to the services. */
+const Handlers = TemplatesRpcs.toLayer(
+  Effect.gen(function* () {
+    const templates = yield* Templates
+    const drafts = yield* TemplateDrafts
+    const author = yield* TemplateAuthor
+    const scripts = yield* MyScripts
+    const shown = yield* Shown
+    const compiler = yield* Compiler
+
+    return TemplatesRpcs.of({
+      WatchTemplates: () => templates.changes,
+      WatchDataScripts: () => scripts.changes,
+      WatchDrafts: () => drafts.changes,
+      CreateDraft: (input) => drafts.create(input),
+      DiscardDraft: ({ id }) => drafts.discard(id),
+      WatchSource: ({ subject }) =>
+        "draft" in subject ? drafts.watch(subject.draft) : templates.watch(subject.template),
+      WriteFile: ({ subject, path, content, base }) =>
+        "draft" in subject
+          ? drafts.write(subject.draft, path, content, base)
+          : templates.write(subject.template, path, content, base),
+      SaveDraft: ({ id, name, whole }) => drafts.save(id, name, whole),
+      DeleteTemplate: ({ name }) => templates.remove(name),
+      ListPreview: ({ subject }) =>
+        Effect.gen(function* () {
+          const folder = yield* "draft" in subject
+            ? drafts.read(subject.draft)
+            : templates.read(subject.template)
+          return (yield* templates.preview(folder)).compilation
+        }),
+      CompileTemplate: ({ name }) => templates.compile(name),
+      ListRender: ({ id }) =>
+        Effect.gen(function* () {
+          const render = yield* shown.render(id)
+          const kept = yield* compiler.kept(render.compiled.key)
+          if (kept?.compilation._tag !== "Compiled") {
+            return yield* new Refused({ message: TemplatesMessages.text("refused.render") })
+          }
+          const now = (yield* templates.list).find((one) => one.name === render.template)
+          return {
+            template: render.template,
+            title: render.title,
+            inputs: render.inputs,
+            data: render.data,
+            run: render.run,
+            compiledAt: render.compiled.at,
+            now:
+              now === undefined
+                ? ("gone" as const)
+                : now.digest === render.compiled.digest
+                  ? ("same" as const)
+                  : ("changed" as const),
+            code: kept.compilation.code,
+          }
+        }),
+      OpenAuthor: (input) => author.open(input),
+      CreateWithClaude: ({ id, words }) => author.create(id, words),
+    })
+  }),
+)
+
+/**
+ * The server side of Templates: my templates' folders and their drafts, the compiler in a process
+ * of its own, what each is shown with here, the tools that show one in a conversation, and Claude
+ * docked beside the editor. Nothing here runs the code of a template.
+ */
+export default defineServerPlugin(TemplatesPlugin, {
+  layer: Layer.mergeAll(Handlers, ConversationTools).pipe(
+    Layer.provide(TemplateAuthor.layer),
+    Layer.provide(TemplateDrafts.layer),
+    Layer.provide(Templates.layer),
+    Layer.provide(Layer.mergeAll(Compiler.layer, Shown.layer)),
+  ),
+})

@@ -1,1 +1,7 @@
+export * from "./bridge.ts"
+export * from "./examples.ts"
+export * from "./frame.ts"
+export * from "./issues.ts"
 export * from "./plugin.ts"
+export * from "./rpcs.ts"
+export * from "./template.ts"
