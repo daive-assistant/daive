@@ -15,6 +15,7 @@ import type { SessionCall, ToolLaunch, ToolRun } from "@daive/sdk/server"
 import { Clock, Context, Effect, Layer, Option, Stream, SubscriptionRef } from "effect"
 import { Catalog } from "../../catalog/index.ts"
 import { englishReader, LAUNCH_TEXTS, needsEnglish } from "../domain/launchTexts.ts"
+import { forMeOf } from "../domain/runRecord.ts"
 import {
   fencedForModel,
   OUTPUT_CHARS,
@@ -35,6 +36,10 @@ type Failed = { readonly message: string }
 
 /** Nothing moves it any more without me: it ended, or it was interrupted. */
 const isOver = (run: Run): boolean => isEnded(run.status) || run.status === "interrupted"
+
+/** It asks something of me now, a step as a root (`Run.waitingForMe` is a root's alone). */
+const asksMe = (run: Run): boolean =>
+  forMeOf({ parent: null, hold: run.hold }, run.status, run.waits, false)
 
 /** Why a run was stopped because its call did not wait longer. */
 type Late = "tooLong" | "unanswered"
@@ -124,13 +129,13 @@ export class ToolLaunches extends Context.Service<
           while (true) {
             const run = yield* Effect.orDie(store.get(id))
             if (isOver(run)) return null
-            const asks = run.waitingForMe
+            const asks = asksMe(run)
             const clock: Late = asks ? "unanswered" : "tooLong"
             if (left[clock] <= 0) return clock
             const since = yield* Clock.currentTimeMillis
             yield* SubscriptionRef.changes(store.runs).pipe(
               Stream.map((runs) => runs.get(id)),
-              Stream.filter((now) => now === undefined || isOver(now) || now.waitingForMe !== asks),
+              Stream.filter((now) => now === undefined || isOver(now) || asksMe(now) !== asks),
               Stream.runHead,
               Effect.timeoutOption(left[clock]),
             )
