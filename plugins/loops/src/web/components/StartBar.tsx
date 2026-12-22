@@ -5,9 +5,9 @@ import type { ReactNode } from "react"
 import { LoopsMessages } from "../../messages.ts"
 
 /**
- * The bar at the foot of a loop's form, always in view: where it stands on the left, then Discard,
- * Save it and « Start the loop ». The SDK's `FormActionBar` has one act, saving; here starting is
- * the main one, and saving beside it.
+ * The bar at the foot of a loop's form, always in view: Previous, where the form stands, then
+ * Discard, Next, Save it and « Start the loop ». The SDK's `FormActionBar` has one act, saving;
+ * here starting is the main one, and saving beside it.
  */
 export const StartBar = ({
   kept,
@@ -19,6 +19,9 @@ export const StartBar = ({
   onDiscard,
   onSave,
   onStart,
+  previous,
+  next,
+  acts,
 }: {
   /** The form of a loop I keep. */
   readonly kept: boolean
@@ -33,6 +36,11 @@ export const StartBar = ({
   readonly onDiscard: () => void
   readonly onSave: () => void
   readonly onStart: () => void
+  /** The moves between the steps of the form. */
+  readonly previous: ReactNode
+  readonly next: ReactNode
+  /** Whether it offers to start and to save: a new loop's last step; `⌘↵` and `⌘S` act anywhere. */
+  readonly acts: boolean
 }) => {
   const t = useT(LoopsMessages)
   const status =
@@ -65,10 +73,13 @@ export const StartBar = ({
     <div className="sticky bottom-4 z-20 pt-3">
       <div
         data-testid="loop-start-bar"
-        className="flex flex-wrap items-center gap-3 rounded-2xl border border-default/80 bg-overlay/90 px-4 py-3 text-body shadow-md backdrop-blur-md"
+        className="@container flex flex-wrap items-center gap-3 rounded-2xl border border-default/80 bg-overlay/90 px-4 py-3 text-body shadow-md backdrop-blur-md"
       >
-        <div className="min-w-48 flex-1">{status}</div>
-        <div className="flex flex-wrap items-center gap-2">
+        {previous}
+        <div className="order-first min-w-0 flex-1 basis-full @[760px]:order-none @[760px]:basis-0">
+          {status}
+        </div>
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
           {dirty ? (
             <TwoStepButton
               size="md"
@@ -79,26 +90,31 @@ export const StartBar = ({
               onConfirm={onDiscard}
             />
           ) : null}
-          <Button
-            icon={Save}
-            shortcut="Mod+S"
-            pending={pending === "save"}
-            disabled={(kept && !dirty) || pending === "start"}
-            onClick={onSave}
-          >
-            {t(kept ? "bar.saveChanges" : "bar.save")}
-          </Button>
-          <Button
-            variant="primary"
-            icon={Play}
-            shortcut="Mod+Enter"
-            showShortcut
-            pending={pending === "start"}
-            disabledReason={kept && dirty ? t("bar.saveFirst") : undefined}
-            onClick={onStart}
-          >
-            {t("bar.start")}
-          </Button>
+          {next}
+          {acts ? (
+            <>
+              <Button
+                icon={Save}
+                shortcut="Mod+S"
+                pending={pending === "save"}
+                disabled={(kept && !dirty) || pending === "start"}
+                onClick={onSave}
+              >
+                {t(kept ? "bar.saveChanges" : "bar.save")}
+              </Button>
+              <Button
+                variant="primary"
+                icon={Play}
+                shortcut="Mod+Enter"
+                showShortcut
+                pending={pending === "start"}
+                disabledReason={kept && dirty ? t("bar.saveFirst") : undefined}
+                onClick={onStart}
+              >
+                {t("bar.start")}
+              </Button>
+            </>
+          ) : null}
         </div>
       </div>
     </div>

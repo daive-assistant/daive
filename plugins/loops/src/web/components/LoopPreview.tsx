@@ -67,7 +67,8 @@ type Said =
 
 /**
  * Reads the stream of one try while mounted: the command runs as long as it is read, and stops
- * when it unmounts (Stop, a new try, the dialog closed).
+ * when it unmounts (Stop, a new try, the dialog or the form closed). A step of the form left keeps
+ * it mounted.
  */
 const TryReader = ({
   tryKey,
@@ -274,8 +275,9 @@ const EndLine = ({
  * "What will run" of a loop (`ActionLook.Preview`), in the launch dialog, in the card of a launch
  * drafted in a session and in the form of a loop: `Try it` runs the check once, in the folder the loop would work in,
  * through the core's `TryCommand`; nothing runs without my gesture, and the command stops with
- * `Stop` or when the box closes. Every number of what it printed is a button: a click or `Enter`
- * writes `Until` (`untilFromClick`), which stays a text I can correct. Below, what the loop will do.
+ * `Stop` or when the box closes; it goes on while the form shows another step. Every number of what
+ * it printed is a button: a click or `Enter` writes `Until` (`untilFromClick`), which stays a text I
+ * can correct. Below, what the loop will do.
  */
 export const LoopPreview = ({ plan, choose }: Pick<ActionPreviewProps, "plan" | "choose">) => {
   const t = useT(LoopsMessages)
@@ -340,10 +342,12 @@ export const LoopPreview = ({ plan, choose }: Pick<ActionPreviewProps, "plan" | 
     return () => clearTimeout(timer)
   }, [running])
 
-  // Alt+T tries the check, or stops it, from anywhere in the box it is drawn in.
+  // Alt+T tries the check, or stops it, from anywhere in the box it is drawn in, while it is in
+  // sight: in the form of a loop, its step shown. A command never starts where I don't see it.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!event.altKey || event.metaKey || event.ctrlKey || event.code !== "KeyT") return
+      if (root.current?.closest("[hidden]") != null) return
       const box = root.current?.closest('[role="dialog"], form') ?? root.current
       if (box === null || box === undefined) return
       const at = document.activeElement

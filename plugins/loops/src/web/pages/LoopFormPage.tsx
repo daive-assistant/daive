@@ -15,11 +15,8 @@ import {
   Banner,
   Button,
   Dialog,
-  EditorLayout,
   ErrorState,
   Field,
-  FormOutline,
-  FormSection,
   type FormSectionStatus,
   Input,
   Page,
@@ -29,6 +26,8 @@ import {
   SkeletonText,
   Step,
   Steps,
+  useWizard,
+  Wizard,
 } from "@daive/sdk/ui"
 import {
   catalogAtom,
@@ -107,6 +106,9 @@ import { listRoute, loopRoute } from "../routes.ts"
 const SECTIONS = ["goal", "where", "check", "bounds"] as const
 type Section = (typeof SECTIONS)[number]
 
+/** One section a step, then what the loop will do. */
+const STEP_IDS = [...SECTIONS, "review"] as const
+
 const ICONS = { goal: Target, check: ListChecks, where: FolderGit2, bounds: Gauge } as const
 
 const FIELDS: Readonly<Record<Section, ReadonlyArray<FormField>>> = {
@@ -121,13 +123,9 @@ const keptKey = (name: string) => `l/${name}`
 
 const anchorOf = (section: Section) => `loop-${section}`
 
-/** Scrolls to a field and puts the focus in it. */
-const reveal = (field: FormField) =>
-  requestAnimationFrame(() => {
-    const element = document.querySelector<HTMLElement>(`[data-field="${field}"]`)
-    element?.scrollIntoView({ block: "center", behavior: "smooth" })
-    element?.querySelector<HTMLElement>("textarea, input, button")?.focus({ preventScroll: true })
-  })
+/** The step of the form a field is in. */
+const stepOf = (field: FormField): Section =>
+  SECTIONS.find((section) => FIELDS[section].includes(field)) ?? "goal"
 
 const useBreadcrumb = () => {
   const t = useT(LoopsMessages)
@@ -314,6 +312,10 @@ const LoopEditor = ({
   const [pending, setPending] = useState<"start" | "save" | null>(null)
   const [keeping, setKeeping] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  // What I type is not kept through a reload, so neither is the step.
+  const wizard = useWizard(STEP_IDS, null)
+  /** Shows the step of a field, and puts the focus in it. */
+  const reveal = (field: FormField) => wizard.reveal(stepOf(field), `[data-field="${field}"]`)
   const launch = useAtomSet(launchAtom, { mode: "promiseExit" })
   const save = useAtomSet(saveLoopAtom, { mode: "promiseExit" })
   const typeIn = useAtomSet(typeInAtom)
@@ -460,12 +462,6 @@ const LoopEditor = ({
     const issues = inside(shown)
     return issues > 0 ? { issues } : inside(toStart) > 0 ? "pending" : "done"
   }
-  const outline = SECTIONS.map((section) => ({
-    id: anchorOf(section),
-    title: t(`section.${section}`),
-    status: statusOf(section),
-    required: true,
-  }))
   const props: FieldsProps = { form, change, issues: shown }
   const title = kept ? form.label || entry.name : t("form.newTitle")
   const bodies: Readonly<Record<Section, ReactNode>> = {
@@ -474,6 +470,41 @@ const LoopEditor = ({
     where: <WhereFields {...props} workspaces={workspaces} named={kept} />,
     bounds: <BoundFields {...props} />,
   }
+  const { rounds, hours, dollars } = documentOf(form)
+  const listed = (...parts: ReadonlyArray<string | undefined>) =>
+    parts.filter((part) => part !== undefined && part.trim() !== "").join(" · ")
+  const summaries: Readonly<Record<Section, string>> = {
+    goal: listed(kept ? form.label : undefined, form.goal),
+    where: listed(
+      workspaces.find((one) => one.id === form.workspace)?.name,
+      form.isolated ? t("field.isolated") : undefined,
+    ),
+    check:
+      form.done === "watch"
+        ? t("row.watch")
+        : listed(form.check, form.done === "number" ? form.until : undefined),
+    bounds: t("kept.bounds", { rounds, hours, dollars }),
+  }
+  const steps = STEP_IDS.map((step) => ({
+    id: step,
+    title: t(`section.${step}`),
+    description: t(`section.${step}.help`),
+    ...(step === "review"
+      ? {}
+      : {
+          summary: summaries[step],
+          sections: [
+            {
+              id: anchorOf(step),
+              icon: ICONS[step],
+              title: t(`section.${step}`),
+              description: t(`section.${step}.help`),
+              status: statusOf(step),
+              children: bodies[step],
+            },
+          ],
+        }),
+  }))
   return (
     <Page
       header={
@@ -503,7 +534,7 @@ const LoopEditor = ({
         />
       }
     >
-      {/* A form, so that the keys of the try (Alt+T) act from any of its fields. */}
+      {/* A form, so that the keys of the try (Alt+T) act from anywhere in it while Check shows. */}
       <form className="flex flex-col gap-4" onSubmit={(event) => event.preventDefault()}>
         {stale ? (
           <Banner
@@ -523,49 +554,36 @@ const LoopEditor = ({
             {t("form.stale")}
           </Banner>
         ) : null}
-        <EditorLayout
-          top={<FormOutline variant="chips" sections={outline} />}
-          aside={
-            <>
-              <FormOutline sections={outline} />
-              <Glance form={form} />
-            </>
-          }
-        >
-          {SECTIONS.map((section, index) => (
-            <FormSection
-              key={section}
-              id={anchorOf(section)}
-              variant="step"
-              icon={ICONS[section]}
-              step={index + 1}
-              title={t(`section.${section}`)}
-              description={t(`section.${section}.help`)}
-              status={statusOf(section)}
-            >
-              {bodies[section]}
-            </FormSection>
-          ))}
-          <StartBar
-            kept={kept}
-            dirty={dirty}
-            missing={toFill.length}
-            failure={failure}
-            pending={pending}
-            onShowMissing={() => {
-              setTried(kept && dirty ? "keep" : "start")
-              const [first] = toFill
-              if (first !== undefined) reveal(first.field)
-            }}
-            onDiscard={() => {
-              setTyped(null)
-              setTried(null)
-              setFailure(null)
-            }}
-            onSave={() => void saveIt()}
-            onStart={() => void start()}
-          />
-        </EditorLayout>
+        <Wizard
+          {...wizard}
+          steps={steps}
+          intent={kept ? "edit" : "create"}
+          aside={<Glance form={form} />}
+          footer={({ previous, next, acts }) => (
+            <StartBar
+              kept={kept}
+              dirty={dirty}
+              missing={toFill.length}
+              failure={failure}
+              pending={pending}
+              onShowMissing={() => {
+                setTried(kept && dirty ? "keep" : "start")
+                const [first] = toFill
+                if (first !== undefined) reveal(first.field)
+              }}
+              onDiscard={() => {
+                setTyped(null)
+                setTried(null)
+                setFailure(null)
+              }}
+              onSave={() => void saveIt()}
+              onStart={() => void start()}
+              previous={previous}
+              next={next}
+              acts={acts}
+            />
+          )}
+        />
       </form>
       {keeping ? (
         <KeepDialog
