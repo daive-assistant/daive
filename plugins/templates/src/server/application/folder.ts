@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { type DraftFile, type Issue, issueOf, Refused } from "@daive/sdk/contracts"
-import { draftFileDigest, writeAtomically } from "@daive/sdk/server"
+import { writeAtomically } from "@daive/sdk/server"
 import { Effect, FileSystem, Path } from "effect"
 import { TemplatesMessages } from "../../messages.ts"
 import { readTemplateFile } from "../../shared/issues.ts"
@@ -35,8 +35,6 @@ export interface TemplateFolder {
   readonly files: ReadonlyArray<DraftFile>
   /** The digest of its code. */
   readonly digest: string
-  /** The digest of all its files. */
-  readonly whole: string
   readonly file: TemplateFile | null
   readonly issues: ReadonlyArray<Issue>
 }
@@ -93,7 +91,6 @@ export const readTemplateFolder = Effect.fnUntraced(function* (dir: string) {
   const folder: TemplateFolder = {
     files,
     digest: digestOfFiles(sourcesOf(files)),
-    whole: digestOfFiles(files),
     file: read.file,
     issues: [...read.issues, ...issues],
   }
@@ -105,7 +102,7 @@ const refused = (message: Parameters<typeof issueOf>[0]) => new Refused({ messag
 /**
  * Writes the file `at` of the template in `dir`, or deletes it (`null`), as the editor read it
  * (`base`, `null` to write over it): one of the files Daive reads of a template, and never through
- * a link. Gives its new digest.
+ * a link.
  */
 export const writeTemplateFile = Effect.fnUntraced(function* (
   dir: string,
@@ -134,7 +131,7 @@ export const writeTemplateFile = Effect.fnUntraced(function* (
   }
   const file = path.join(dir, at)
   const held = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => null))
-  if (base !== null && (held === null ? "" : draftFileDigest(held)) !== base) {
+  if (base !== null && (held ?? "") !== base) {
     return yield* refused(TemplatesMessages.text("refused.changed", { path: at }))
   }
   const written =
@@ -149,5 +146,4 @@ export const writeTemplateFile = Effect.fnUntraced(function* (
       refused(TemplatesMessages.text("refused.writeFailed", { reason: error.message })),
     ),
   )
-  return content === null ? "" : draftFileDigest(content)
 })

@@ -1,5 +1,12 @@
 import type { MyScript } from "@daive/plugin-scripts/shared"
-import { checkValue, type InputSpec, type Issue, isRequired, issueOf } from "@daive/sdk/contracts"
+import {
+  checkValue,
+  type InputSpec,
+  type Issue,
+  isRequired,
+  issueOf,
+  type Value,
+} from "@daive/sdk/contracts"
 import { Schema } from "effect"
 import { TemplatesMessages } from "../messages.ts"
 import { isTemplateInput, TemplateFile, type Values } from "./template.ts"
@@ -65,6 +72,19 @@ export const mappingOf = (
     script.inputs
       .filter((one) => file.inputs.some((input) => input.name === one.name))
       .map((one) => [one.name, one.name]),
+  )
+
+/** What the script is launched with, from the template's inputs. */
+export const scriptInputs = (
+  file: TemplateFile,
+  script: Pick<MyScript, "inputs">,
+  inputs: Values,
+): Readonly<Record<string, Value>> =>
+  Object.fromEntries(
+    Object.entries(mappingOf(file, script)).flatMap(([to, from]) => {
+      const value = inputs[from]
+      return value === undefined ? [] : [[to, value]]
+    }),
   )
 
 /** What is wrong with a template's data given my scripts of now; none without a script. */

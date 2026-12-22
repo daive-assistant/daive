@@ -44,13 +44,9 @@ export class TemplateDrafts extends Context.Service<
       path: string,
       content: string | null,
       base: string | null,
-    ) => Effect.Effect<string, Refused>
-    /** Its first save, under `name`, as the editor showed it; compiled if it can be. */
-    readonly save: (
-      id: string,
-      name: string,
-      whole: string,
-    ) => Effect.Effect<{ readonly name: string }, Refused>
+    ) => Effect.Effect<void, Refused>
+    /** Its first save, under `name`; compiled if it can be. */
+    readonly save: (id: string, name: string) => Effect.Effect<{ readonly name: string }, Refused>
     readonly discard: (id: string) => Effect.Effect<void, Refused>
   }
 >()("@daive/plugin-templates/TemplateDrafts") {
@@ -101,26 +97,17 @@ export class TemplateDrafts extends Context.Service<
                     files: folder.files,
                     issues: folder.issues,
                     digest: folder.digest,
-                    whole: folder.whole,
                     compiled: null,
                   })),
           ),
           Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
         )
 
-      const save = Effect.fn("templates.TemplateDrafts.save")(function* (
-        id: string,
-        name: string,
-        whole: string,
-      ) {
+      const save = Effect.fn("templates.TemplateDrafts.save")(function* (id: string, name: string) {
         yield* drafts.promote(id, (draft) =>
           Effect.gen(function* () {
             const moveTo = yield* templates.free(name)
             const folder = yield* readIn(draft.folder)
-            // Saved as it was shown: no file of Claude's I did not see.
-            if (folder.whole !== whole) {
-              return yield* new Refused({ message: TemplatesMessages.text("refused.draftChanged") })
-            }
             if (folder.issues.length > 0) {
               return yield* new Refused({
                 message: TemplatesMessages.text("refused.issues"),

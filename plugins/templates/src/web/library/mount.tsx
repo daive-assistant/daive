@@ -45,9 +45,7 @@ const Shown = ({
   readonly tell: (told: Told) => void
 }) => {
   // It shows: whatever was told of what it showed before no longer holds.
-  useEffect(() => {
-    if (show.inputs !== null) tell({ type: "failed", message: null })
-  }, [tell, show])
+  useEffect(() => tell({ type: "failed", message: null }), [tell, show])
   return <View inputs={show.inputs} data={show.data} />
 }
 

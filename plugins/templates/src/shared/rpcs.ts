@@ -44,8 +44,6 @@ export const SourceState = Schema.TaggedUnion({
     issues: Schema.Array(Issue),
     /** The digest of its code (`src/`): what a compilation is of. */
     digest: Schema.String,
-    /** The digest of all of `files`: what the first save names. */
-    whole: Schema.String,
     /** The last compilation others show; `null` without one, and for a draft. */
     compiled: Schema.NullOr(Schema.Struct({ digest: Schema.String, at: Schema.Number })),
   },
@@ -97,9 +95,8 @@ export class TemplatesRpcs extends RpcGroup.make(
     stream: true,
   }),
   /**
-   * Writes the file `path`, or deletes it (`content: null`). `base`: the digest of the file as the
-   * editor read it, refused when it says something else now; `null` writes over it. Gives its new
-   * digest.
+   * Writes the file `path`, or deletes it (`content: null`). `base`: the text the editor read there
+   * (empty for a new file), refused when it says something else now; `null` writes over it.
    */
   Rpc.make("WriteFile", {
     payload: {
@@ -108,12 +105,11 @@ export class TemplatesRpcs extends RpcGroup.make(
       content: Schema.NullOr(Schema.String),
       base: Schema.NullOr(Schema.String),
     },
-    success: Schema.String,
     error: Refused,
   }),
-  /** The first save of a draft, as the editor showed it (`whole`): compiled if it can be. */
+  /** The first save of a draft, under the name its folder keeps: compiled if it can be. */
   Rpc.make("SaveDraft", {
-    payload: { id: Schema.String, name: Schema.String, whole: Schema.String },
+    payload: { id: Schema.String, name: Schema.String },
     success: Schema.Struct({ name: TemplateName }),
     error: Refused,
   }),

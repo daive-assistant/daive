@@ -234,7 +234,6 @@ export const TemplatesMessages = defineMessages("templates", {
     "refused.compiler": (p: { reason: string }) => `The compiler could not run: ${p.reason}`,
     "refused.render": "This view is no longer kept",
     "refused.issues": "The template has problems to fix first",
-    "refused.draftChanged": "The draft changed since I read it: look at it, then save again",
     "refused.authorBusy": "Claude is writing this template: wait for the end of its turn",
   },
 })

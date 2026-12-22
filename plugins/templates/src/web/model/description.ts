@@ -1,0 +1,55 @@
+import type { MyScript } from "@daive/plugin-scripts/shared"
+import type { InputSpec } from "@daive/sdk/contracts"
+import { mappingOf } from "../../shared/issues.ts"
+import { nameOfLabel, type TemplateFile, type Values } from "../../shared/template.ts"
+
+/** What the settings change of `template.json`. */
+export type DescriptionChange = Partial<Pick<TemplateFile, "label" | "description">> & {
+  /** `null`: no script. */
+  readonly data?: TemplateFile["data"] | null
+}
+
+/**
+ * The text of `template.json` with `change` in it, everything else as it was, fields Daive does not
+ * know included; `null` when the text is not a JSON object.
+ */
+export const describedText = (text: string, change: DescriptionChange): string | null => {
+  try {
+    const held: unknown = JSON.parse(text)
+    if (typeof held !== "object" || held === null || Array.isArray(held)) return null
+    const next: Record<string, unknown> = { ...held, ...change }
+    if (change.data === null) delete next.data
+    return `${JSON.stringify(next, null, 2)}\n`
+  } catch {
+    return null
+  }
+}
+
+/** The data of a template once its script's input `input` takes its input `from` (`null`: none). */
+export const mappedData = (
+  file: TemplateFile,
+  script: Pick<MyScript, "name" | "inputs">,
+  input: string,
+  from: string | null,
+): TemplateFile["data"] => {
+  const { [input]: _, ...rest } = mappingOf(file, script)
+  return { script: script.name, inputs: from === null ? rest : { ...rest, [input]: from } }
+}
+
+/** The values a form starts from: the defaults of `specs`. */
+export const defaultsOf = (specs: ReadonlyArray<InputSpec>): Values =>
+  Object.fromEntries(
+    specs.flatMap((one) => (one.default === undefined ? [] : [[one.name, one.default]])),
+  )
+
+/** `base`, or `base-2`, `base-3`…: the first that `taken` does not hold. */
+export const freeName = (base: string, taken: ReadonlySet<string>): string => {
+  if (!taken.has(base)) return base
+  let n = 2
+  while (taken.has(`${base}-${n}`)) n += 1
+  return `${base}-${n}`
+}
+
+/** The name offered to a template titled `label`. */
+export const offeredName = (label: string, taken: ReadonlySet<string>): string =>
+  freeName(nameOfLabel(label) || "view", taken)
