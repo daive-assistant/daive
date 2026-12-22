@@ -25,7 +25,8 @@ export default defineWebPlugin(WorkflowsPlugin, {
     ...["/new", "/w/:name", "/b/:id"].map((path) => ({
       path,
       component: EditorPage,
-      title: WorkflowsMessages.text(path === "/new" ? "page.new" : "page.title"),
+      // The editor says its own, whatever the address: this one is there while it loads.
+      title: WorkflowsMessages.text("page.title"),
       frame: "draft",
       layout: "fill" as const,
     })),

@@ -204,6 +204,8 @@ export const KeepDialog = ({
             })}
           </section>
         )}
+        {/* What Enter in a field presses: a form of two fields needs a button of its own. */}
+        <button type="submit" hidden disabled={pending || name === "" || label.trim() === ""} />
       </form>
     </Dialog>
   )

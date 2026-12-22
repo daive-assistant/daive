@@ -1,4 +1,10 @@
-import { type RunStepView, type Text, textOf, type Value } from "@daive/sdk/contracts"
+import {
+  type RunStepHead,
+  type RunStepView,
+  type Text,
+  textOf,
+  type Value,
+} from "@daive/sdk/contracts"
 
 /**
  * The items of an `each` as screen 3 lists them, pure: one row per item, told by the heads under
@@ -205,4 +211,21 @@ export const itemWords = (value: Value | undefined): string | null => {
     .replace(/\s+/g, " ")
     .trim()
   return words.length > 120 ? `${words.slice(0, 119)}…` : words
+}
+
+/** The step a key of the journal is about, whatever item it is of: `green[2].fix` is `fix`. */
+export const stepOfKey = (key: string): string =>
+  (key.split(".").at(-1) ?? key).replace(/\[\d+\]$/, "")
+
+/** What of a step's items I want to see first. */
+const PRESSING: ReadonlyArray<RunStepHead["state"]> = ["needsMe", "failed", "working", "sending"]
+
+/** The key a step under an `each` opens on: its item that needs me, failed or works, else its first. */
+export const itemKeyOf = (
+  step: string,
+  heads: ReadonlyMap<string, Pick<RunStepHead, "state">> | null,
+): string | null => {
+  const its = [...(heads ?? [])].filter(([key]) => stepOfKey(key) === step)
+  const pressing = PRESSING.map((state) => its.find(([, head]) => head.state === state))
+  return (pressing.find((one) => one !== undefined) ?? its[0])?.[0] ?? null
 }
