@@ -368,24 +368,190 @@ export const Bars = ({
   )
 }
 
-/** A button for what the view itself does (sort, unfold): it reaches nothing outside. */
+/** A button for what the view itself does (sort, unfold), or, `primary`, what a form ends with. */
 export const Button = ({
   children,
   pressed,
+  primary = false,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { readonly pressed?: boolean }) => (
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  readonly pressed?: boolean
+  readonly primary?: boolean
+}) => (
   <button
     type="button"
     {...rest}
     aria-pressed={pressed}
     className={cx(
-      "inline-flex h-control-sm items-center gap-1.5 rounded-lg border border-field-line px-2.5 text-small font-medium text-primary outline-focus transition-colors hover:bg-field-hover focus-visible:outline-2 disabled:text-disabled",
-      pressed === true ? "bg-selected" : "bg-field",
+      "inline-flex h-control-sm items-center gap-1.5 rounded-lg border px-2.5 text-small font-medium outline-focus transition-colors focus-visible:outline-2",
+      primary
+        ? "border-primary bg-primary text-primary-fg hover:bg-primary-hover disabled:opacity-50"
+        : cx(
+            "border-field-line text-primary hover:bg-field-hover disabled:text-disabled",
+            pressed === true ? "bg-selected" : "bg-field",
+          ),
     )}
   >
     {children}
   </button>
 )
+
+/** What a field of a form is called, what helps to fill it in, and what is wrong with it. */
+interface FieldWords {
+  readonly label: ReactNode
+  readonly help?: ReactNode
+  readonly error?: ReactNode
+}
+
+const FIELD =
+  "w-full rounded-lg border border-field-line bg-field px-2.5 text-body text-primary outline-focus placeholder:text-tertiary hover:bg-field-hover focus-visible:outline-2 disabled:text-disabled aria-invalid:border-danger-line"
+
+/** What stands around a control: its label over it, its help or its error under it. */
+const Labelled = ({
+  label,
+  help,
+  error,
+  children,
+}: FieldWords & {
+  readonly children: (ids: {
+    readonly id: string
+    readonly "aria-describedby": string | undefined
+    readonly "aria-invalid": boolean
+  }) => ReactNode
+}) => {
+  const id = useId()
+  const wrong = error !== undefined && error !== null && error !== false && error !== ""
+  const said = wrong ? error : help
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-small font-medium text-primary">
+        {label}
+      </label>
+      {children({
+        id,
+        "aria-describedby": said === undefined ? undefined : `${id}-said`,
+        "aria-invalid": wrong,
+      })}
+      {said === undefined ? null : (
+        <p id={`${id}-said`} className={cx("text-small", wrong ? "text-danger" : "text-secondary")}>
+          {said}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** A text to type, on one line or several. */
+export const TextField = ({
+  value,
+  onChange,
+  multiline = false,
+  placeholder,
+  disabled,
+  ...words
+}: FieldWords & {
+  readonly value: string
+  readonly onChange: (value: string) => void
+  readonly multiline?: boolean
+  readonly placeholder?: string
+  readonly disabled?: boolean
+}) => (
+  <Labelled {...words}>
+    {(ids) =>
+      multiline ? (
+        <textarea
+          {...ids}
+          rows={5}
+          value={value}
+          placeholder={placeholder}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.value)}
+          className={cx(FIELD, "py-2")}
+        />
+      ) : (
+        <input
+          {...ids}
+          type="text"
+          value={value}
+          placeholder={placeholder}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.value)}
+          className={cx(FIELD, "h-control-md")}
+        />
+      )
+    }
+  </Labelled>
+)
+
+/** One value among several. */
+export const SelectField = ({
+  value,
+  onChange,
+  options,
+  disabled,
+  ...words
+}: FieldWords & {
+  readonly value: string
+  readonly onChange: (value: string) => void
+  readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }>
+  readonly disabled?: boolean
+}) => (
+  <Labelled {...words}>
+    {(ids) => (
+      <select
+        {...ids}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+        className={cx(FIELD, "h-control-md")}
+      >
+        {options.map((one) => (
+          <option key={one.value} value={one.value}>
+            {one.label}
+          </option>
+        ))}
+      </select>
+    )}
+  </Labelled>
+)
+
+/** Something to turn on or off. */
+export const CheckField = ({
+  label,
+  help,
+  checked,
+  onChange,
+  disabled,
+}: Omit<FieldWords, "error"> & {
+  readonly checked: boolean
+  readonly onChange: (checked: boolean) => void
+  readonly disabled?: boolean
+}) => {
+  const id = useId()
+  return (
+    <div className="flex items-start gap-2">
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        aria-describedby={help === undefined ? undefined : `${id}-said`}
+        onChange={(event) => onChange(event.target.checked)}
+        className="mt-1 size-4 shrink-0 outline-focus focus-visible:outline-2"
+      />
+      <div className="min-w-0">
+        <label htmlFor={id} className="text-body text-primary">
+          {label}
+        </label>
+        {help === undefined ? null : (
+          <p id={`${id}-said`} className="text-small text-secondary">
+            {help}
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
 
 /** Views under tabs, one shown at a time. */
 export const Tabs = ({

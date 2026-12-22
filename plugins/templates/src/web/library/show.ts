@@ -44,9 +44,31 @@ export type Told =
   | { readonly type: "ready" }
   | { readonly type: "height"; readonly height: number }
   | { readonly type: "failed"; readonly message: string | null }
+  | { readonly type: "success"; readonly outputs: Values }
+  | { readonly type: "error"; readonly error: FormError }
 
-/** `told` as the page reads it. */
+/** What a form says when it cannot give its outputs. */
+export interface FormError {
+  readonly message: string
+  readonly code?: string
+  readonly details?: unknown
+}
+
+/** `error` as `onError` takes it (a sentence, an `Error`, or a `FormError`), whole. */
+export const formErrorOf = (error: unknown): FormError => {
+  const { message, code, details } = isRecord(error)
+    ? error
+    : { message: String(error), code: undefined, details: undefined }
+  const words = typeof message === "string" ? message.trim() : ""
+  return {
+    message: (words === "" ? "The form gave no reason." : words).slice(0, 2_000),
+    ...(typeof code === "string" ? { code: code.slice(0, 100) } : {}),
+    ...(details === undefined ? {} : { details }),
+  }
+}
+
+/** `told` as the page reads it: plain JSON, so that nothing in it keeps it from leaving. */
 export const messageOf = (told: Told): Readonly<Record<string, unknown>> =>
   told.type === "failed" && told.message !== null
     ? { daive: BRIDGE, ...told, message: told.message.slice(0, 2_000) }
-    : { daive: BRIDGE, ...told }
+    : JSON.parse(JSON.stringify({ daive: BRIDGE, ...told }))

@@ -4,11 +4,15 @@ import {
   Issue,
   isFileType,
   literal,
+  OutputSpec,
   someType,
   type Text,
   Value,
 } from "@daive/sdk/contracts"
 import { Schema } from "effect"
+
+/** The kind of action of a form or a page: `template:<name>`. */
+export const TEMPLATE_KIND = "template"
 
 /** A template's description, in its folder. */
 export const TEMPLATE_FILE = "template.json"
@@ -60,12 +64,50 @@ export const TemplateFile = Schema.Struct({
   inputs: Schema.Array(InputSpec),
   /** None: its data is what it is given (by Claude, by a sample). */
   data: Schema.optionalKey(TemplateData),
+  /**
+   * What it gives back once I filled it in: with them it is a form, which ends by `onSuccess` (these
+   * outputs) or `onError` (a `FormError`). None: a page, which I read, then go on.
+   */
+  outputs: Schema.optionalKey(Schema.Array(OutputSpec)),
 })
 export type TemplateFile = typeof TemplateFile.Type
+
+/** Whether a template gives outputs back once filled in; without any it only shows. */
+export const isForm = (file: Pick<TemplateFile, "outputs">): boolean => file.outputs !== undefined
 
 /** Values by name: a template's inputs, or its data. */
 export const Values = Schema.Record(Schema.String, Value)
 export type Values = typeof Values.Type
+
+/** What a form tells when it cannot give its outputs: a sentence, and what goes with it. */
+export const FormError = Schema.Struct({
+  message: Schema.NonEmptyString.check(Schema.isMaxLength(2_000)),
+  /** A short name for it (`no-branch`). */
+  code: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
+  details: Schema.optionalKey(Value),
+})
+export type FormError = typeof FormError.Type
+
+/** How a form ended, or a page I read (`Success`, without outputs). */
+export const FormAnswer = Schema.TaggedUnion({
+  Success: { outputs: Values },
+  Error: { error: FormError },
+})
+export type FormAnswer = typeof FormAnswer.Type
+
+/** The most characters of a form's error its run keeps, and a workflow reads. */
+const ERROR_SHOWN = 800
+
+/** A form's error as one text: `[code] message`, then its details as JSON. */
+export const formErrorText = ({ message, code, details }: FormError): string => {
+  const head = code === undefined || code.trim() === "" ? message : `[${code.trim()}] ${message}`
+  const more =
+    details === undefined || details === null
+      ? ""
+      : `\n${typeof details === "string" ? details : JSON.stringify(details)}`
+  const whole = `${head}${more}`
+  return whole.length > ERROR_SHOWN ? `${whole.slice(0, ERROR_SHOWN - 1)}…` : whole
+}
 
 /** `fixtures/<name>.json`: inputs and data to look at the view with, nothing run. */
 export const Sample = Schema.Struct({
@@ -99,7 +141,7 @@ export const TemplateInfo = Schema.Struct({
 })
 export type TemplateInfo = typeof TemplateInfo.Type
 
-/** Whether a template may have an input of this type: what its form can give, and JSON can hold. */
+/** Whether a template may have an input or an output of this type: what a form can give, and JSON can hold. */
 export const isTemplateInput = (type: InputSpec["type"]): boolean =>
   !someType(type, (one) => isFileType(one) || (typeof one === "object" && "target" in one))
 

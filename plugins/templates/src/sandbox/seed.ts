@@ -13,6 +13,9 @@ export const REPORT = "review-report"
 /** The example's board, whose samples are merge requests. */
 export const BOARD = "merge-requests"
 
+/** The example's form, which a workflow shows. */
+export const FORM = "deploy-options"
+
 /** One whose code a hand left broken: it does not compile, and says where. */
 export const BROKEN = "release-notes"
 
@@ -99,6 +102,7 @@ const SEEDED: Readonly<Record<string, TemplateFiles>> = {
   [KINDS]: KINDS_FILES,
   [BOARD]: exampleFiles("board"),
   [REPORT]: exampleFiles("report"),
+  [FORM]: exampleFiles("form"),
   [BROKEN]: BROKEN_FILES,
 }
 

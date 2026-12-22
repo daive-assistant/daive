@@ -11,7 +11,7 @@ Each card says what the template shows, where its data comes from, how many inpu
 - **Never compiled**: a colleague's I just pulled, for example. Claude showing it for the first time compiles it;
 - **Has problems**: its folder has some, or its code does not compile. The editor says which, and where.
 
-A card's menu duplicates or deletes the template. **New template** starts from a blank view, from an example (a board of merge requests, a report, numbers at a glance), or with Claude.
+A card's menu duplicates or deletes the template. **New template** starts from a blank view, from an example (a board of merge requests, a report, numbers at a glance, a form), or with Claude.
 
 A new template is a **draft**, which only I see, until I save it under a name.
 
@@ -78,7 +78,8 @@ A template imports its own files, `react` and `@daive/templates`, nothing else. 
 | The page | `Page`, `Section`, `Card`, `Grid`, `Note`, `Empty` |
 | Numbers | `Stat`, `Progress`, `Bars`, `formatNumber`, `formatDate` |
 | Many things | `List` and `Row`, `Table`, `Board` and `Column` |
-| The rest | `Badge`, `Button`, `Tabs` |
+| Forms | `TextField`, `SelectField`, `CheckField`, `Button` |
+| The rest | `Badge`, `Tabs` |
 
 Tailwind's classes work too, with Daive's colors by name: `text-secondary`, `bg-raised`, `border-default`. The editor completes all of these.
 
@@ -104,6 +105,54 @@ When a file changes on disk while I type in it, my text stays and the editor ask
 
 **Create with Claude** asks what the template should show, then opens a draft with Claude beside it. The panel is there in every editor, folded on the right. Claude writes the files of that folder, checks that they compile, and I see the preview follow.
 
+## Forms and pages {#forms}
+
+A template that declares `outputs` is a **form**: I fill it in, and it ends with them. Without, it is a **page**, which I read. Both are actions: I launch one from its card, and a workflow has it as a step (**Action**, then the template). The run waits for me, with the view on its card and in **Needs me**.
+
+```json
+{
+  "version": 1,
+  "label": "Deploy options",
+  "description": "Where to deploy, and with what.",
+  "inputs": [{ "name": "environment", "type": "string", "label": { "literal": "Environment" } }],
+  "outputs": [
+    {
+      "name": "environment",
+      "type": "string",
+      "label": { "literal": "Environment" },
+      "description": "Where to deploy."
+    }
+  ]
+}
+```
+
+```tsx
+import { useState } from "react"
+import { Button, Page, TextField, type TemplateProps } from "@daive/templates"
+
+type Values = { environment: string }
+
+export default function Deploy({ inputs, onSuccess, onError }: TemplateProps<Values, {}, Values>) {
+  const [environment, setEnvironment] = useState(inputs.environment)
+  return (
+    <Page title="Deploy">
+      <TextField label="Environment" value={environment} onChange={setEnvironment} />
+      <Button primary onClick={() => onSuccess({ environment })}>Deploy</Button>
+      <Button onClick={() => onError({ code: "frozen", message: "Deployments are frozen." })}>
+        Deployments are frozen
+      </Button>
+    </Page>
+  )
+}
+```
+
+- `onSuccess(outputs)` ends the run with the outputs. Daive checks them against `template.json`: a wrong one is said on the card, and the form stays as I filled it.
+- `onError(error)` fails the run, with a sentence or `{ message, code?, details? }`. A workflow reads it as `{{ <step>.error }}` when the step lets it go on.
+- Both answer only to what I do in the view, a click: code that calls them by itself is not listened to.
+- A page ends when I say I read it.
+
+The view is kept as the run began: a restart of Daive shows it again, empty of what I had typed. In the editor, the preview shows what the form gives, and ends nothing. A form is not shown in a conversation: no run waits there for its answer.
+
 ## In a conversation {#conversation}
 
 Every session has two tools, which only read:
@@ -123,6 +172,6 @@ A template's code may come from a colleague or from Claude. It never runs in Dai
 
 What it does not do:
 
-- a view only reads. A button of a view can sort or unfold, not launch or write;
+- a view only reads. A button of a view can sort, unfold or end its form, not launch or write: what a form gives is for the next steps to use;
 - what is shown does not refresh by itself: I ask for it again;
 - a view that computes without end can freeze its frame, and sometimes the tab. I close it, and correct the code in the project's folder.

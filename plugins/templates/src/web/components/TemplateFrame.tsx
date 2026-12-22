@@ -4,6 +4,7 @@ import { TriangleAlert } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { TemplatesMessages } from "../../messages.ts"
 import {
+  answerOf,
   BRIDGE,
   boundedHeight,
   FRAME_HEIGHT,
@@ -11,7 +12,7 @@ import {
   type ShowMessage,
 } from "../../shared/bridge.ts"
 import { type CompiledCode, documentOf } from "../../shared/frame.ts"
-import type { Values } from "../../shared/template.ts"
+import type { FormAnswer, Values } from "../../shared/template.ts"
 
 const followTheme = (changed: () => void) => {
   const observer = new MutationObserver(changed)
@@ -29,6 +30,11 @@ export interface TemplateFrameProps {
   readonly data: Values
   /** `content`: as tall as the view says, bounded; `fill`: its parent's height, it scrolls. */
   readonly fit: "content" | "fill"
+  /**
+   * Hears how a form ends. `mine`: just after a gesture of mine in the page (a click in the view
+   * counts): its code may be someone else's, and answers for me only then.
+   */
+  readonly onAnswer?: ((answer: FormAnswer, mine: boolean) => void) | undefined
 }
 
 /**
@@ -36,7 +42,7 @@ export interface TemplateFrameProps {
  * without network (`shared/frame.ts`), and it and this page exchange the messages of
  * `shared/bridge.ts` alone, each checked, the frame known by its window.
  */
-export const TemplateFrame = ({ code, title, inputs, data, fit }: TemplateFrameProps) => {
+export const TemplateFrame = ({ code, title, inputs, data, fit, onAnswer }: TemplateFrameProps) => {
   const t = useT(TemplatesMessages)
   const theme = useSyncExternalStore(followTheme, themeNow)
   const frame = useRef<HTMLIFrameElement>(null)
@@ -47,6 +53,8 @@ export const TemplateFrame = ({ code, title, inputs, data, fit }: TemplateFrameP
   const shown = JSON.stringify(show)
   const latest = useRef(shown)
   latest.current = shown
+  const answering = useRef(onAnswer)
+  answering.current = onAnswer
 
   /** The window the code runs in: the one frame inside the frame, once it is there. */
   const inside = (): Window | null => {
@@ -67,7 +75,13 @@ export const TemplateFrame = ({ code, title, inputs, data, fit }: TemplateFrameP
         setFailure(null)
         send()
       } else if (message.type === "height") setHeight(boundedHeight(message.height))
-      else setFailure(message.message)
+      else if (message.type === "failed") setFailure(message.message)
+      else {
+        const answer = answerOf(message)
+        if (answer !== null) {
+          answering.current?.(answer, navigator.userActivation?.isActive === true)
+        }
+      }
     }
     window.addEventListener("message", heard)
     return () => window.removeEventListener("message", heard)

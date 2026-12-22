@@ -6,12 +6,9 @@ import { TemplatesMessages } from "../../messages.ts"
 import { dataIssues, inputsOf, scriptInputs } from "../../shared/issues.ts"
 import { TemplatesPlugin } from "../../shared/plugin.ts"
 import type { Problem } from "../../shared/rpcs.ts"
-import type { TemplateFile, Values } from "../../shared/template.ts"
-import { bytesOf, Shown } from "./Shown.ts"
+import { isForm, type TemplateFile, type Values } from "../../shared/template.ts"
+import { bytesOf, DATA_BYTES, Shown } from "./Shown.ts"
 import { Templates } from "./Templates.ts"
-
-/** The most data a view is given, as JSON. */
-const DATA_BYTES = 2 * 1024 * 1024
 
 const wordsOf = (text: Text): string => ("literal" in text ? text.literal : text.key)
 
@@ -50,7 +47,8 @@ export const ConversationTools = Layer.effectDiscard(
       handler: () =>
         Effect.map(templates.list, (all) =>
           all.flatMap((one) =>
-            one.file === null
+            // A form is filled in by a run (a workflow, the menu), never shown by Claude.
+            one.file === null || isForm(one.file)
               ? []
               : [
                   {
@@ -81,6 +79,11 @@ export const ConversationTools = Layer.effectDiscard(
           )
           const { file } = folder
           if (file === null) return yield* fail(`The template ${name} cannot be read.`)
+          if (isForm(file)) {
+            return yield* fail(
+              `${name} is a form: the person fills it in from a workflow, or launches it as the action template:${name}.`,
+            )
+          }
           const unknown = Object.keys(given).filter(
             (one) => !file.inputs.some((input) => input.name === one),
           )

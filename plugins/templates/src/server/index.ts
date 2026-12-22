@@ -8,9 +8,11 @@ import { TemplatesRpcs } from "../shared/rpcs.ts"
 import { TemplateAuthor } from "./application/Author.ts"
 import { Compiler } from "./application/Compiler.ts"
 import { ConversationTools } from "./application/ConversationTools.ts"
-import { Shown } from "./application/Shown.ts"
+import { Forms } from "./application/Forms.ts"
+import { renderOfRun, Shown } from "./application/Shown.ts"
 import { TemplateDrafts } from "./application/TemplateDrafts.ts"
 import { Templates } from "./application/Templates.ts"
+import { registerTemplateKind } from "./application/templateKind.ts"
 
 /** The calls of the pages: a hand over to the services. */
 const Handlers = TemplatesRpcs.toLayer(
@@ -21,6 +23,34 @@ const Handlers = TemplatesRpcs.toLayer(
     const scripts = yield* MyScripts
     const shown = yield* Shown
     const compiler = yield* Compiler
+    const forms = yield* Forms
+
+    /** The view `id`, with the code it showed with, and how the template of now stands to it. */
+    const renderOf = (id: string) =>
+      Effect.gen(function* () {
+        const render = yield* shown.render(id)
+        const kept = yield* compiler.kept(render.compiled.key)
+        if (kept?.compilation._tag !== "Compiled") {
+          return yield* new Refused({ message: TemplatesMessages.text("refused.render") })
+        }
+        const now = (yield* templates.list).find((one) => one.name === render.template)
+        return {
+          template: render.template,
+          title: render.title,
+          inputs: render.inputs,
+          data: render.data,
+          run: render.run,
+          compiledAt: render.compiled.at,
+          outputs: render.outputs ?? null,
+          now:
+            now === undefined
+              ? ("gone" as const)
+              : now.digest === render.compiled.digest
+                ? ("same" as const)
+                : ("changed" as const),
+          code: kept.compilation.code,
+        }
+      })
 
     return TemplatesRpcs.of({
       WatchTemplates: () => templates.changes,
@@ -44,46 +74,29 @@ const Handlers = TemplatesRpcs.toLayer(
           return (yield* templates.preview(folder)).compilation
         }),
       CompileTemplate: ({ name }) => templates.compile(name),
-      ListRender: ({ id }) =>
-        Effect.gen(function* () {
-          const render = yield* shown.render(id)
-          const kept = yield* compiler.kept(render.compiled.key)
-          if (kept?.compilation._tag !== "Compiled") {
-            return yield* new Refused({ message: TemplatesMessages.text("refused.render") })
-          }
-          const now = (yield* templates.list).find((one) => one.name === render.template)
-          return {
-            template: render.template,
-            title: render.title,
-            inputs: render.inputs,
-            data: render.data,
-            run: render.run,
-            compiledAt: render.compiled.at,
-            now:
-              now === undefined
-                ? ("gone" as const)
-                : now.digest === render.compiled.digest
-                  ? ("same" as const)
-                  : ("changed" as const),
-            code: kept.compilation.code,
-          }
-        }),
+      ListRender: ({ id }) => renderOf(id),
+      ListFormRender: ({ run }) => renderOf(renderOfRun(run)),
+      AnswerForm: ({ run, answer }) => forms.answer(run, answer),
       OpenAuthor: (input) => author.open(input),
       CreateWithClaude: ({ id, words }) => author.create(id, words),
     })
   }),
 )
 
+/** The `template` kind of action, for as long as the plugin is loaded. */
+const Kind = Layer.effectDiscard(registerTemplateKind)
+
 /**
  * The server side of Templates: my templates' folders and their drafts, the compiler in a process
- * of its own, what each is shown with here, the tools that show one in a conversation, and Claude
+ * of its own, what each is shown with here, the tools that show one in a conversation, the action
+ * that shows one and waits for my answer (a form's outputs, or its error), and Claude
  * docked beside the editor. Nothing here runs the code of a template.
  */
 export default defineServerPlugin(TemplatesPlugin, {
-  layer: Layer.mergeAll(Handlers, ConversationTools).pipe(
+  layer: Layer.mergeAll(Handlers, ConversationTools, Kind).pipe(
     Layer.provide(TemplateAuthor.layer),
     Layer.provide(TemplateDrafts.layer),
     Layer.provide(Templates.layer),
-    Layer.provide(Layer.mergeAll(Compiler.layer, Shown.layer)),
+    Layer.provide(Layer.mergeAll(Compiler.layer, Shown.layer, Forms.layer)),
   ),
 })

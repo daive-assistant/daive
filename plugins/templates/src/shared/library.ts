@@ -10,13 +10,25 @@ export const LIBRARY_MODULE = "@daive/templates"
 /** The declarations of `@daive/templates`. */
 export const LIBRARY_TYPES = `import type { ReactNode } from "react"
 
-/** What a view gets: the values of its inputs, and its data, by name. Name their types: \`TemplateProps<{ limit: number }, { items: Item[] }>\`. */
+/** Why a form cannot give its outputs: a sentence, a short name for it, and any JSON that goes with it. */
+export interface FormError {
+  readonly message: string
+  readonly code?: string
+  readonly details?: unknown
+}
+
+/** What a view gets: the values of its inputs, and its data, by name. Name their types: \`TemplateProps<{ limit: number }, { items: Item[] }>\`; a form names its outputs third. */
 export interface TemplateProps<
   Inputs = Readonly<Record<string, unknown>>,
   Data = Readonly<Record<string, unknown>>,
+  Outputs = Readonly<Record<string, unknown>>,
 > {
   readonly inputs: Inputs
   readonly data: Data
+  /** A form ends well: the outputs its \`template.json\` declares, by name. Only from what the person does (a click). */
+  readonly onSuccess: (outputs: Outputs) => void
+  /** A form cannot go on: its run fails with this. Only from what the person does (a click). */
+  readonly onError: (error: string | FormError) => void
 }
 
 export type Tone = "neutral" | "working" | "waiting" | "warning" | "success" | "danger" | "info"
@@ -60,8 +72,14 @@ export interface BarItem {
 }
 /** Horizontal bars, the longest full: how values compare. */
 export declare const Bars: (props: { items: ReadonlyArray<BarItem>; label: string }) => ReactNode
-/** A button for what the view itself does (sort, unfold). */
-export declare const Button: (props: { onClick?: () => void; pressed?: boolean; disabled?: boolean; children?: ReactNode }) => ReactNode
+/** A button for what the view itself does (sort, unfold); \`primary\`: what a form ends with. */
+export declare const Button: (props: { onClick?: () => void; pressed?: boolean; primary?: boolean; disabled?: boolean; children?: ReactNode }) => ReactNode
+/** A text to type, on one line or several. \`error\` takes the place of \`help\`. */
+export declare const TextField: (props: { label: ReactNode; value: string; onChange: (value: string) => void; multiline?: boolean; placeholder?: string; help?: ReactNode; error?: ReactNode; disabled?: boolean }) => ReactNode
+/** One value among several. */
+export declare const SelectField: (props: { label: ReactNode; value: string; onChange: (value: string) => void; options: ReadonlyArray<{ value: string; label: string }>; help?: ReactNode; error?: ReactNode; disabled?: boolean }) => ReactNode
+/** Something to turn on or off. */
+export declare const CheckField: (props: { label: ReactNode; checked: boolean; onChange: (checked: boolean) => void; help?: ReactNode; disabled?: boolean }) => ReactNode
 /** Views under tabs, one shown at a time. */
 export declare const Tabs: (props: { tabs: ReadonlyArray<{ label: string; content: ReactNode }>; label: string }) => ReactNode
 /** 1234.5 as "1,234.5". */

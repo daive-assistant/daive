@@ -5,6 +5,7 @@ import {
   type Issue,
   isRequired,
   issueOf,
+  type OutputSpec,
   type Value,
 } from "@daive/sdk/contracts"
 import { Schema } from "effect"
@@ -50,6 +51,21 @@ export const templateIssues = (file: TemplateFile): ReadonlyArray<Issue> => {
     } else if (input.default !== undefined) {
       const found = checkValue(input.type, input.default)
       if (found !== null) issues.push({ ...found, at: `${at}.default` })
+    }
+  })
+  const given = new Set<string>()
+  file.outputs?.forEach((output, index) => {
+    const at = `outputs.${index}`
+    if (given.has(output.name)) {
+      issues.push(
+        issueOf(TemplatesMessages.text("issue.outputTwice", { name: output.name }), `${at}.name`),
+      )
+    }
+    given.add(output.name)
+    if (!isTemplateInput(output.type)) {
+      issues.push(
+        issueOf(TemplatesMessages.text("issue.outputType", { name: output.name }), `${at}.type`),
+      )
     }
   })
   for (const [name, from] of Object.entries(file.data?.inputs ?? {})) {
@@ -132,7 +148,7 @@ export const dataIssues = (
 
 /** `given` as the inputs `specs`: the defaults filled in, each checked, the others left out. */
 export const inputsOf = (
-  specs: ReadonlyArray<InputSpec>,
+  specs: ReadonlyArray<Pick<InputSpec, "name" | "type" | "required" | "default">>,
   given: Values,
 ): { readonly inputs: Values; readonly issues: ReadonlyArray<Issue> } => {
   const issues: Array<Issue> = []
@@ -158,4 +174,22 @@ export const inputsOf = (
     }
   }
   return { inputs, issues }
+}
+
+/** What a form gives, `given`, as the outputs `specs`: each checked, one it does not declare refused. */
+export const outputsOf = (
+  specs: ReadonlyArray<OutputSpec>,
+  given: Values,
+): { readonly outputs: Values; readonly issues: ReadonlyArray<Issue> } => {
+  const { inputs: outputs, issues } = inputsOf(specs, given)
+  const unknown = Object.keys(given).filter((name) => !specs.some((one) => one.name === name))
+  return {
+    outputs,
+    issues: [
+      ...issues,
+      ...unknown.map((name) =>
+        issueOf(TemplatesMessages.text("issue.outputUnknown", { name }), name),
+      ),
+    ],
+  }
 }

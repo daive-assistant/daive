@@ -1,5 +1,5 @@
 import { Option, Schema } from "effect"
-import { Values } from "./template.ts"
+import { type FormAnswer, FormError, Values } from "./template.ts"
 
 /**
  * What the page of Daive and a template's frame say to each other, by `postMessage` alone. The
@@ -37,6 +37,9 @@ export const FrameMessage = Schema.Union([
     type: Schema.Literal("failed"),
     message: Schema.NullOr(Schema.String.check(Schema.isMaxLength(2_000))),
   }),
+  /** A form is filled in (`onSuccess`), or a view says it cannot go on (`onError`). */
+  Schema.Struct({ ...message, type: Schema.Literal("success"), outputs: Values }),
+  Schema.Struct({ ...message, type: Schema.Literal("error"), error: FormError }),
 ])
 export type FrameMessage = typeof FrameMessage.Type
 
@@ -45,6 +48,14 @@ const decode = Schema.decodeUnknownOption(FrameMessage)
 /** `value` when it is a message of a frame, else `null`. */
 export const frameMessageOf = (value: unknown): FrameMessage | null =>
   Option.getOrNull(decode(value))
+
+/** The answer a form gives by `message`; `null` for any other message. */
+export const answerOf = (message: FrameMessage): FormAnswer | null =>
+  message.type === "success"
+    ? { _tag: "Success", outputs: message.outputs }
+    : message.type === "error"
+      ? { _tag: "Error", error: message.error }
+      : null
 
 /** The heights a frame in a page may take, px: past the last, it scrolls. */
 export const FRAME_HEIGHT = { min: 64, first: 240, max: 1_600 } as const

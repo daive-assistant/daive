@@ -1,4 +1,5 @@
-import { Refused, type Value } from "@daive/sdk/contracts"
+import { createHash } from "node:crypto"
+import { OutputSpec, Refused, type Value } from "@daive/sdk/contracts"
 import { PluginContext, PluginFiles } from "@daive/sdk/server"
 import {
   Clock,
@@ -30,7 +31,7 @@ const ShownFile = Schema.Struct({
   templates: Schema.Record(Schema.String, Pointer),
 })
 
-/** A view shown in a conversation. */
+/** A view shown in a conversation, or by a run of a form or a page. */
 const RenderFile = Schema.Struct({
   version: Schema.Literal(1),
   template: Schema.String,
@@ -38,11 +39,17 @@ const RenderFile = Schema.Struct({
   inputs: Values,
   data: Values,
   run: Schema.NullOr(Schema.String),
+  /** A form's outputs; none for a view, or a page I read. */
+  outputs: Schema.optionalKey(Schema.Array(OutputSpec)),
   /** The compilation it showed with. */
   compiled: Pointer,
   at: Schema.Number,
 })
 export type RenderFile = typeof RenderFile.Type
+
+/** The number of the view the run `run` of a form or a page shows: always the same. */
+export const renderOfRun = (run: string): string =>
+  createHash("sha256").update(run).digest("hex").slice(0, 32)
 
 const RENDERS_FOLDER = "renders"
 const RENDER_ID = /^[a-z0-9]{8,32}$/
@@ -66,7 +73,12 @@ export class Shown extends Context.Service<
     readonly changes: Stream.Stream<Readonly<Record<string, Pointer>>>
     readonly set: (name: string, pointer: Pointer) => Effect.Effect<void>
     readonly forget: (name: string) => Effect.Effect<void>
-    readonly keepRender: (render: Omit<RenderFile, "version" | "at">) => Effect.Effect<string>
+    /** Keeps a view, under `id` when it has one already (`renderOfRun`); its number. */
+    readonly keepRender: (
+      render: Omit<RenderFile, "version" | "at">,
+      id?: string,
+    ) => Effect.Effect<string>
+    readonly dropRender: (id: string) => Effect.Effect<void>
     readonly render: (id: string) => Effect.Effect<RenderFile, Refused>
   }
 >()("@daive/plugin-templates/Shown") {
@@ -138,9 +150,10 @@ export class Shown extends Context.Service<
             return rest
           })
         }),
-        keepRender: Effect.fn("templates.Shown.keepRender")(function* (render) {
+        keepRender: Effect.fn("templates.Shown.keepRender")(function* (render, named) {
           const at = yield* Clock.currentTimeMillis
-          const id = `${at.toString(36)}${Math.floor((yield* Random.next) * 36 ** 8).toString(36)}`
+          const id =
+            named ?? `${at.toString(36)}${Math.floor((yield* Random.next) * 36 ** 8).toString(36)}`
           const kept = yield* files
             .file(nameOf(id), {
               schema: RenderFile,
@@ -150,6 +163,10 @@ export class Shown extends Context.Service<
             .pipe(Effect.orDie)
           yield* kept.write({ version: 1, at, ...render })
           return id
+        }),
+        dropRender: Effect.fn("templates.Shown.dropRender")(function* (id: string) {
+          if (!RENDER_ID.test(id)) return
+          yield* Effect.ignore(fs.remove(path.join(dataDirectory, nameOf(id)), { force: true }))
         }),
         render: Effect.fn("templates.Shown.render")(function* (id: string) {
           const read = RENDER_ID.test(id) ? yield* readRender(`${id}.json`) : null
@@ -162,6 +179,9 @@ export class Shown extends Context.Service<
     }),
   )
 }
+
+/** The most data a view is given, as JSON. */
+export const DATA_BYTES = 2 * 1024 * 1024
 
 /** The size of `values` as JSON, in bytes. */
 export const bytesOf = (values: Readonly<Record<string, Value>>): number =>

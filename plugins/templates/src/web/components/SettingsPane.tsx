@@ -1,4 +1,5 @@
 import type { MyScript } from "@daive/plugin-scripts/shared"
+import type { InputSpec } from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
 import { Banner, Button, Field, Input, Select, Textarea } from "@daive/sdk/ui"
 import { useTypeWords } from "@daive/sdk/web"
@@ -29,6 +30,28 @@ const Group = ({
   </section>
 )
 
+/** An input or an output, as `template.json` declares it. */
+const SpecRow = ({
+  label,
+  name,
+  type,
+}: {
+  readonly label: string
+  readonly name: string
+  readonly type: InputSpec["type"]
+}) => {
+  const typeWords = useTypeWords()
+  return (
+    <li className="flex items-baseline gap-3 px-3 py-2">
+      <span className="min-w-0 flex-1 truncate text-small text-primary">{label}</span>
+      <code className="font-mono text-mono-sm text-secondary">{name}</code>
+      <code className="max-w-40 truncate font-mono text-mono-sm text-tertiary">
+        {typeWords(type)}
+      </code>
+    </li>
+  )
+}
+
 /**
  * `template.json` as a form: its words, the script that gives its data and what that script is
  * given. Its inputs are read here and written in the file.
@@ -47,7 +70,6 @@ export const SettingsPane = ({
 }) => {
   const t = useT(TemplatesMessages)
   const text = useText()
-  const typeWords = useTypeWords()
   const openFile = (
     <Button variant="secondary" size="sm" icon={FileJson} onClick={onOpenFile}>
       {t("settings.openFile")}
@@ -158,19 +180,22 @@ export const SettingsPane = ({
           ) : (
             <ul className="divide-y divide-subtle rounded-xl border border-default bg-raised">
               {file.inputs.map((one) => (
-                <li key={one.name} className="flex items-baseline gap-3 px-3 py-2">
-                  <span className="min-w-0 flex-1 truncate text-small text-primary">
-                    {text(one.label)}
-                  </span>
-                  <code className="font-mono text-mono-sm text-secondary">{one.name}</code>
-                  <code className="max-w-40 truncate font-mono text-mono-sm text-tertiary">
-                    {typeWords(one.type)}
-                  </code>
-                </li>
+                <SpecRow key={one.name} label={text(one.label)} name={one.name} type={one.type} />
               ))}
             </ul>
           )}
           <div>{openFile}</div>
+        </Group>
+        <Group title={t("settings.outputs")} help={t("settings.outputsHelp")}>
+          {file.outputs === undefined ? (
+            <p className="text-small text-tertiary">{t("settings.outputsNone")}</p>
+          ) : (
+            <ul className="divide-y divide-subtle rounded-xl border border-default bg-raised">
+              {file.outputs.map((one) => (
+                <SpecRow key={one.name} label={text(one.label)} name={one.name} type={one.type} />
+              ))}
+            </ul>
+          )}
         </Group>
       </div>
     </div>
