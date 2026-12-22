@@ -1,10 +1,10 @@
 # A run of a workflow
 
-A workflow's run launches each of its steps' actions as a run of its own, a child of the workflow's: each child is listed under it, gets no wider rights than the workflow (`narrow`), and works in the workflow's folder. The run's page draws the canvas as it goes: `● Working · 12 min · $8.40 of $10`, with **Stop** and **Edit**. A **For each** lists its items with what needs me, what failed and what works first; the items done fold under **Show the 96 done**. **Try again** on a failed step runs that step and what follows.
+A workflow's run launches each of its steps' actions as a run of its own, a child of the workflow's: each child is listed under it, gets no wider rights than the workflow (`narrow`), and works in the workflow's folder. The run's page draws the same canvas as the editor, each card in its state, with what it spent of its budget (`$8.40 of $10`) and **Edit**. A card picked shows what its step was given and what it gave; under a **For each**, it opens on the item that needs me first. A **For each** lists its items with what needs me, what failed and what works first; the items done fold under **Show the 96 done**. **Try again** on a failed step runs that step and what follows.
 
 ## What it asks me
 
-A run asks me through Daive's own questions, in **Needs me**, never a card of its own:
+A run asks me through Daive's own questions, at the head of its page and in **Needs me**, never a card of its own:
 
 - a question of an **Ask me** step, its children's questions included;
 - every write, every time, with exactly what leaves: no automation, permission mode or approval skips it;
@@ -28,4 +28,4 @@ A run keeps a copy of its workflow: changing or deleting the file while it runs 
 
 ## Waiting for a state
 
-**Wait until** reads the target again before it judges, every two minutes and whenever the plugin that follows it hears of a change. With **Ignore what was already there when “fix” began**, a pipeline that finished on the old commit during « Fix » is not taken for the new one. A wait whose limit passed while the machine slept reads once more before it gives up. A target that its plugin does not follow cannot be waited on: the step fails at once, and the bench says so beforehand.
+**Wait until** reads the target again before it judges, every two minutes and whenever the plugin that follows it hears of a change. With **Ignore what was already there when “fix” began**, a pipeline that finished on the old commit during « Fix » is not taken for the new one. A wait whose limit passed while the machine slept reads once more before it gives up. A target that its plugin does not follow cannot be waited on: the step fails at once, and the editor says so beforehand.

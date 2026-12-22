@@ -1,7 +1,7 @@
 import { defineMessages, type Formatters } from "@daive/sdk/i18n"
 
 /**
- * The sentences of the workflows plugin: its list, its bench, a run as it goes, `Then`, the
+ * The sentences of the workflows plugin: its list, its editor, a run as it goes, `Then`, the
  * questions a run asks me, and what is wrong with a workflow's file (`workflows.issue.*`) or worth
  * a word (`advice.*`). What a model reads (a tool's description) is English in the code, never here.
  */
@@ -22,7 +22,6 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "step.wait": "Wait until",
     "step.otherwise": "Otherwise",
     "step.forEachOf": (p: { name: string }) => `For each ${p.name}`,
-    "step.repeatUntil": (p: { what: string }) => `Repeat until ${p.what}`,
 
     // The list, and the keyboard
     "page.title": "Workflows",
@@ -77,7 +76,6 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "list.errorTitle": "Could not read the workflows.",
     "list.tryAgain": "Try again",
     "list.notFound": (p: { name: string }) => `No workflow is called ${p.name}.`,
-    "list.noTarget": "no target",
     "list.steps": (p: { count: number }, f: Formatters) =>
       f.plural(p.count, { one: `${p.count} step`, other: `${p.count} steps` }),
     "list.draftsOpen": (p: { count: number }, f: Formatters) =>
@@ -107,8 +105,8 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "then.count": (p: { count: number; name: string }) => `${p.count} ${p.name}`,
     "then.anyAction": "Any action",
     "then.choices": "What comes next",
-    "then.adding": "Adding it to the bench",
-    "then.failed": "It could not be added to the bench.",
+    "then.adding": "Adding it to the workflow",
+    "then.failed": "It could not be added to the workflow.",
 
     // The canvas: the exits of a block, and the frame around what it holds
     "exit.after": "After",
@@ -126,16 +124,16 @@ export const WorkflowsMessages = defineMessages("workflows", {
       f.plural(p.count, { one: "1 branch", other: `${p.count} branches` }),
 
     // What the editor adds
-    "add.actions": "My actions",
-    "add.logic": "Logic",
-    "add.me": "Me and time",
-    "add.functions": "Functions",
     "add.ask": "Asks me a question, and waits for my answer",
     "add.wait": "Waits a time, or until something holds",
     "add.if": "Runs the first case that is true",
     "add.parallel": "Runs its branches at the same time",
     "add.each": "Runs its steps for each item of a list",
     "add.repeat": "Runs its steps again until something holds",
+    "add.actions": "My actions",
+    "add.logic": "Logic",
+    "add.me": "Me and time",
+    "add.functions": "Functions",
 
     // The editor
     "editor.untitled": "Untitled workflow",
@@ -164,7 +162,6 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "editor.budgetHelp": "Once a run has spent it, the run asks me before it goes on.",
     "editor.gets": "What it gets",
     "editor.getsNothing": "It takes nothing.",
-    "editor.if.when": "When",
     "editor.failsHelp": "What the workflow does when this step fails.",
     "editor.removeCase": "Remove this case",
     "editor.answers": "My answers",
@@ -179,7 +176,6 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "editor.tryIt": "Try it",
     "editor.tryItHelp":
       "A try runs the steps for real, on a draft of this workflow: what I kept does not change.",
-    "editor.lastValues": "What it got and gave",
     "editor.empty": "Add a first step",
     "editor.emptyHelp":
       "Pick one on the left, press the + of the Launch card, or start from a run I did.",
@@ -196,7 +192,6 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "editor.tryBar": "Each step runs for real.",
 
     // Trying a draft
-    "bench.draft": "Draft",
     "bench.fateKept": "The next try keeps it: it did not change.",
     "bench.why.same": "The next try runs it.",
     "bench.why.changed": "The next try runs it: I changed it.",
@@ -210,13 +205,9 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "bench.dryRun": "Try it without writing",
     "bench.save": "Save",
     "bench.open": "Open",
-    "bench.gets": "Gets",
-    "bench.gave": "Gave",
-    "bench.lastTry": (p: { at: string }) => `last try, ${p.at}`,
     "bench.ifFails": "If it fails",
     "bench.ifFailsStop": "Stop",
     "bench.ifFailsContinue": "Go on",
-    "bench.empty": "Start from a run you did, or add a first step.",
     "bench.neverRun": "No data yet. Run to here to see it.",
     "bench.unknownAction": (p: { action: string }) => `${p.action} is not in this project.`,
     "bench.pickAnother": "Pick another",
@@ -237,10 +228,7 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "bench.runOthers": (p: { count: number }) => `Run the other ${p.count}`,
     "bench.trueNow": (p: { condition: string }) => `${p.condition} · true now`,
     "bench.falseNow": (p: { condition: string }) => `${p.condition} · false now`,
-    "bench.valueNow": (p: { condition: string; value: string }) =>
-      `${p.condition} · now ${p.value}`,
     "bench.stopFirst": "A try of this draft is still running. Stop it and start this one?",
-    "bench.moreItems": (p: { count: number }) => `${p.count} more`,
 
     "bench.canvas": "The steps of the workflow",
     "bench.loading": "Reading the draft",
@@ -251,11 +239,7 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "bench.discard": "Throw the draft away",
     "bench.label": "Label",
     "bench.description": "Description",
-    "bench.startsFrom": "It starts from",
     "bench.budget": "Budget a run",
-    "bench.shared": "Shared: several runs at once on the same target",
-    "bench.step": "Step",
-    "bench.id": "Id",
     "bench.stepLabel": "Label",
     "bench.action": "Action",
     "bench.function": "Function",
@@ -269,10 +253,8 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "bench.turnsUpTo": "Turns at most",
     "bench.of": "For each of",
     "bench.atOnce": "At once",
-    "bench.when": "When",
     "bench.case": (p: { index: number }) => `Case ${p.index}`,
     "bench.addCase": "Add a case",
-    "bench.otherwise": "Otherwise",
     "bench.branch": (p: { index: number }) => `Branch ${p.index}`,
     "bench.addBranch": "Add a branch",
     "bench.within": "In",
@@ -288,19 +270,16 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "bench.trying": "A try is running.",
     "bench.stopTry": "Stop it and start this one",
     "bench.stopFailed": "The try could not be stopped.",
-    "bench.keys": "Bench",
+    "bench.keys": "Workflow editor",
     "bench.keyLeft": "The card on the left",
     "bench.keyRight": "The card on the right",
     "bench.keyUp": "The card above",
     "bench.keyDown": "The card below",
-    "bench.keyOpen": "Open the card's panel",
-    "bench.keyClose": "Leave the panel",
     "bench.keyRemove": "Remove the step",
     "bench.keyAdd": "Add a step after it",
     "bench.keyDuplicate": "Duplicate the step",
     "bench.writeFailed": "The draft could not be written.",
     "bench.keepFailed": "The workflow could not be kept.",
-    "bench.savedAs": (p: { name: string }) => `Kept as workflows/${p.name}.json.`,
     "given.pick": "Use a value",
     "given.target": "Works on",
     "given.workflowTarget": "The workflow's target",
@@ -308,12 +287,11 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "given.none": "Nothing is known here yet.",
     "given.clear": "Type a value instead",
     "given.wrongType": (p: { input: string }) => `Not of the type ${p.input} takes.`,
-    "list.drafts": "Drafts",
     "bench.runsFailed": "Could not read the runs.",
     "bench.estimate": (p: { amount: number }, f: Formatters) => `≈ ${f.usd(p.amount)}`,
     "bench.noRuns": "No run has ended yet.",
-    "bench.opening": "Opening the bench",
-    "list.openFailed": "The bench could not be opened.",
+    "bench.opening": "Opening the workflow",
+    "list.openFailed": "The workflow could not be opened.",
 
     // What will happen to a step on the next try
     "fate.kept": "kept",
@@ -339,8 +317,6 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "keep.confirm": "Keep the workflow",
 
     // A run, as it goes
-    "run.working": (p: { duration: string; spent: number; budget: number }, f: Formatters) =>
-      `Working · ${p.duration} · ${f.usd(p.spent)} of ${f.usd(p.budget)}`,
     "run.stop": "Stop",
     "run.edit": "Edit",
     "run.tryAgain": "Try again",
@@ -351,15 +327,12 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "run.failed": (p: { count: number }) => `${p.count} failed`,
     "run.needsMe": (p: { count: number }, f: Formatters) =>
       f.plural(p.count, { one: "1 needs me", other: `${p.count} need me` }),
-    "run.pending": "pending",
     "run.items": (p: { count: number }, f: Formatters) =>
       f.plural(p.count, { one: "1 item", other: `${p.count} items` }),
-    "run.turn": (p: { turn: number; upTo: number }) => `${p.turn} of ${p.upTo}`,
     "run.spent": (p: { spent: number; budget: number }, f: Formatters) =>
       `${f.usd(p.spent)} of ${f.usd(p.budget)}`,
     "run.canvas": "The steps of the run",
     "run.noCopyTitle": "Could not read the workflow of this run.",
-    "run.stopFailed": "The run could not be stopped.",
     "run.start": "Start",
     "run.select": "Pick a step to see what it was given and what it gave.",
     "mark.needsMe": "needs me",
@@ -371,7 +344,6 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "panel.gave": "Gave",
     "panel.nothing": "Nothing.",
     "panel.error": "Could not read this step.",
-    "panel.close": "Close",
     "panel.notStarted": "Not started yet.",
     "items.label": (p: { name: string }) => `The items of ${p.name}`,
     "items.pending": "Not started",
@@ -381,18 +353,11 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "items.working": "Working",
     "items.showDone": (p: { count: number }) => `Show the ${p.count} done`,
     "items.showAll": "Show all",
-    "items.paused": "Its run was paused",
     "items.none": "0 of 0",
 
     // What a run asks me
     "ask.budget": (p: { spent: number; budget: number }, f: Formatters) =>
       `Spent ${f.usd(p.spent)} of ${f.usd(p.budget)}. Go on with ${f.usd(p.budget)} more?`,
-    "ask.budgetDetail": (p: { count: number }, f: Formatters) =>
-      f.plural(p.count, {
-        zero: "An estimate by Claude Code.",
-        one: "An estimate by Claude Code. 1 item is left.",
-        other: `An estimate by Claude Code. ${p.count} items are left.`,
-      }),
     "ask.stopHere": "Stop here",
     "ask.goOn": "Go on",
     "ask.cut": (p: { count: number }, f: Formatters) =>
@@ -414,8 +379,6 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "ask.skipIt": "Skip it",
 
     // Why a step waits, ends or fails as it runs
-    "wait.until": (p: { what: string; now: string; read: string; upTo: string }) =>
-      `Waits until ${p.what} · now ${p.now}, read ${p.read} ago · gives up at ${p.upTo}`,
     "wait.steps": (p: { count: number }) => `Waits for ${p.count} steps`,
     "wait.time": (p: { at: number }, f: Formatters) => `Waits until ${f.dateTime(p.at)}`,
     "step.notGreen": (p: { turns: number }) => `Not green after ${p.turns} turns.`,
@@ -445,7 +408,7 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "run.invalid": (p: { name: string }) =>
       `The workflow ${p.name} has problems: fix its file first.`,
     "run.noCopy": "This run kept no copy of its workflow.",
-    "refused.authorNothing": "Claude writes in a draft: open the bench first.",
+    "refused.authorNothing": "Claude writes in a draft: open the workflow first.",
     "refused.unknown": (p: { name: string }) => `No workflow is called ${p.name}.`,
     "refused.remove": (p: { reason: string }) => `The workflow could not be removed: ${p.reason}`,
     "refused.save": (p: { reason: string }) => `The workflow could not be kept: ${p.reason}`,
@@ -454,7 +417,7 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "refused.taken": (p: { name: string }) =>
       `A workflow is called ${p.name} already. Pick another name.`,
     "refused.notWorkflow": "The draft is not a workflow yet: fix its file first.",
-    "refused.runNotEnded": "This run has not ended yet: a bench starts from a run that is over.",
+    "refused.runNotEnded": "This run has not ended yet: a workflow starts from a run that is over.",
     "refused.noRun": (p: { run: string }) => `No run is called ${p.run}.`,
     "refused.template": (p: { id: string }) => `No template is called ${p.id}.`,
     "refused.unreadable": (p: { name: string }) =>
@@ -520,8 +483,8 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "dock.suggestGreen": "Fix the pipeline until it is green",
     "dock.suggestNext": "Add a step after the last one, with what it gave",
     "dock.placeholder": "Describe a step, or ask for a change",
-    "dock.failed": "Claude could not be opened beside the bench.",
-    "dock.key": "Claude beside the bench",
+    "dock.failed": "Claude could not be opened beside the workflow.",
+    "dock.key": "Claude beside the workflow",
 
     // Worth a word, blocks nothing
     "advice.sameFolder": "Several steps write in the same folder at once. Give each its own copy.",
