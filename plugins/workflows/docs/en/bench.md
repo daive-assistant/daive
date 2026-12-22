@@ -16,7 +16,7 @@ The steps go from left to right, from the **Launch** card on. A step is a card: 
 
 A click on a card opens its panel. **Settings** says what the step is, what it gets (a value I type, or a reference `{ }` to what an earlier step gave) and what happens if it fails. A question has its text, what it shows, and **My answers**: with none, I read it and press **Go on**.
 
-The panel of **Launch** has the workflow's own settings: its label, its description, what it **works on**, its budget.
+The panel of **Launch** has the workflow's own settings: its label, its description, what it **starts from**, its budget.
 
 **Try** shows what the step got and gave in the last try, each value in a few words and whole once unfolded.
 
@@ -26,7 +26,7 @@ The bar at the foot of the canvas runs the draft. Each step runs for real.
 
 - **Run to here** (`⌘↵`, in the **Try** tab) runs up to the step I picked; **Run all** (`⇧⌘↵`) runs every step; **Try it without writing** (`⌥⌘↵`) runs it as a dry run, where a write is held back.
 - The cards take their state as the try goes. A question it asks is answered right there, over the bar.
-- A step whose inputs and action did not change since the last try is **kept**: its card says `kept`, and it does not run again. A step I changed, or whose agent changed, says `will run`, with why. A step that failed is never kept. A kept read, question or wait gives what it gave the last time (my answer is not asked again), and a kept write is not sent again: `already sent, kept`.
+- A step whose inputs and action did not change since the last try (or, for a workflow I just opened, its last run) is **kept**: its card says `kept`, and it does not run again. A step I changed, or whose agent changed, says `will run`, with why. A step that failed is never kept. A kept read, question or wait gives what it gave the last time (my answer is not asked again), and a kept write is not sent again: `already sent, kept`.
 - In a try, **For each** runs one item only: a prompt is tuned on one case, not on 200. **Run the other 199** runs the rest, and says beforehand what it should cost.
 - A second try of the same draft offers to stop the first.
 

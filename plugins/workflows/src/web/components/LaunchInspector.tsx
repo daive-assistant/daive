@@ -79,7 +79,7 @@ export const LaunchInspector = ({
                 bindings.length === 0 ? rest : { ...rest, bindings },
               )
             }
-            sentence={(kind) => kind}
+            sentence={(kind) => t("editor.startsFromOne", { kind })}
           />
         </FormSection>
         <FormSection
