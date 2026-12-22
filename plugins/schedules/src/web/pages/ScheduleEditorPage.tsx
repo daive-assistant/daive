@@ -440,6 +440,18 @@ const useEditor = ({
     status: statusOf(section),
     required: section !== "starts",
   }))
+  // What a new one still lacks; once it lacks nothing, how it starts.
+  const missing = SECTIONS.filter((section) =>
+    blocking.some((issue) => sectionOf(issue) === section),
+  )
+  const hint =
+    missing.length > 0
+      ? t("editor.missing", {
+          sections: missing.map((section) => t(`editor.section.${section}`)).join(", "),
+        })
+      : once !== null
+        ? t("editor.onceHint")
+        : text(start.text)
   const nothing = <span className="text-tertiary">{t("editor.summary.nothing")}</span>
 
   const form = (
@@ -568,7 +580,7 @@ const useEditor = ({
               ? t("sentence.launchAt", { time: `${f.date(once.at)}, ${f.time(once.at)}` })
               : t(isNew ? "editor.create" : "editor.save")
           }
-          idleHint={isNew ? t("editor.idleHint") : undefined}
+          idleHint={isNew ? hint : undefined}
           issueCount={shown.length}
           onShowIssues={() => {
             const [first] = shown

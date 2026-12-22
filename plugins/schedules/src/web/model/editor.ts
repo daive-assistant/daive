@@ -103,7 +103,9 @@ export const withSentence = (
     ...document,
     ...(read.when === null ? {} : { when: read.when.when }),
     ...(saysWhat ? { action: read.action, inputs: read.inputs } : {}),
-    ...(read.label === "" ? {} : { label: read.label }),
+    ...(read.label === ""
+      ? {}
+      : { label: read.label.slice(0, 1).toUpperCase() + read.label.slice(1) }),
     ...(workspace === undefined ? {} : { workspace: hintOf(workspace) }),
   }
 }

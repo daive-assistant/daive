@@ -189,14 +189,15 @@ export const SchedulesPage = () => {
                   onChange={(next) => update(() => ({ view: next }))}
                 />
                 {view === "list" && all.length >= SEARCH_FROM ? (
-                  <SearchField
-                    value={search}
-                    onChange={setSearch}
-                    placeholder={t("list.filter")}
-                    aria-label={t("list.filterLabel")}
-                    pageSearch
-                    className="ml-auto w-64"
-                  />
+                  <div className="ml-auto w-72 max-w-full">
+                    <SearchField
+                      value={search}
+                      onChange={setSearch}
+                      placeholder={t("list.filter")}
+                      aria-label={t("list.filterLabel")}
+                      pageSearch
+                    />
+                  </div>
                 ) : null}
               </div>
             ) : undefined
