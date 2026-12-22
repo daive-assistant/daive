@@ -29,10 +29,8 @@
     "typecheck": "tsc --noEmit",
     "prepack": "node ../../scripts/build-packages.mjs ."
   },
-  "dependencies": {
-    "@daive/plugin-agents": "workspace:*"
-  },
   "peerDependencies": {
+    "@daive/plugin-agents": "workspace:*",
     "@daive/sdk": "workspace:*",
     "@effect/atom-react": "catalog:",
     "effect": "catalog:",
@@ -40,6 +38,7 @@
     "react": "catalog:"
   },
   "devDependencies": {
+    "@daive/plugin-agents": "workspace:*",
     "@daive/sandbox": "workspace:*",
     "@daive/sdk": "workspace:*",
     "@effect/atom-react": "catalog:",
