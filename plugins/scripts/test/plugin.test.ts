@@ -1584,31 +1584,33 @@ describe("a script another plugin makes a tool of Claude", () => {
     ),
   )
 
-  it.live("changed since I approved it, asks before its write: promoting it approved nothing", () =>
-    withApp(
-      (ctx) =>
-        Effect.gen(function* () {
-          yield* save(ctx, "poster", poster, WRITES)
-          yield* (yield* pluginClient(User)).Promote({ script: "poster" })
-          writeFileSync(
-            join(ctx.home, "authored", "scripts", "poster", "script.ts"),
-            `${poster}// changed\n`,
-          )
-          yield* mineWhen("poster", (one) => !one.approved)
+  it.live(
+    "changed since I approved it, does not start before my yes: promoting it approved nothing",
+    () =>
+      withApp(
+        (ctx) =>
+          Effect.gen(function* () {
+            yield* save(ctx, "poster", poster, WRITES)
+            yield* (yield* pluginClient(User)).Promote({ script: "poster" })
+            writeFileSync(
+              join(ctx.home, "authored", "scripts", "poster", "script.ts"),
+              `${poster}// changed\n`,
+            )
+            yield* mineWhen("poster", (one) => !one.approved)
 
-          const id = yield* calling(ctx, ME_GRANT)
-          const run = yield* launchedBy(ctx, id)
-          const card = yield* cardOf(ctx, run)
-          assert.strictEqual(card.preview.operation, "probe.post_note")
-          assert.deepStrictEqual(yield* ctx.probe.Posted(), [])
-          yield* answer(ctx, run, card, false)
-          const { text } = yield* answered(ctx, id)
-          assert.include(JSON.parse(text).outputs.said, "threw")
-          assert.deepStrictEqual(yield* ctx.probe.Posted(), [])
-          assert.isFalse((yield* mineWhen("poster", () => true)).approved)
-        }),
-      [USER],
-    ),
+            const id = yield* calling(ctx, ME_GRANT)
+            const run = yield* launchedBy(ctx, id)
+            const card = yield* cardOf(ctx, run)
+            assert.strictEqual(card.preview.operation, "scripts.start")
+            assert.deepStrictEqual(yield* ctx.probe.Posted(), [])
+            yield* answer(ctx, run, card, false)
+            const { text } = yield* answered(ctx, id)
+            assert.notStrictEqual(JSON.parse(text).status, "succeeded")
+            assert.deepStrictEqual(yield* ctx.probe.Posted(), [])
+            assert.isFalse((yield* mineWhen("poster", () => true)).approved)
+          }),
+        [USER],
+      ),
   )
 
   it.live("never approved, does not start in a session nobody is behind before my yes", () =>
