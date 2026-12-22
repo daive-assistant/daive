@@ -62,6 +62,8 @@ export interface Start {
   readonly behind: RunBehind
   /** My gesture on this very run (`Grant.gesture`): my launch, my go-ahead. Never a step's. */
   readonly gesture: boolean
+  /** Claude started it with no card, by calling a tool that launched it or a run it is a step of. */
+  readonly byTool: boolean
   /** Its folder, as it would run, is as I approved it on this machine. */
   readonly approved: boolean
   /** Its `script.json` declares writes it would make without asking me. */
@@ -86,14 +88,15 @@ export type Admission =
  * |---|---|---|
  * | me, by my gesture (the dialog, a firing I released) | starts, its writes approved | asks when it declares writes; else starts, and my launch approves it |
  * | me, with no gesture of mine on this run (a step of a run of mine) | starts, its writes approved | starts, approves nothing: every write asks |
+ * | me, but Claude called the tool that launched it, or a run above it | starts, its writes approved | asks: Claude may have just written it |
  * | a rule or a plugin alone, or a step of their run | starts, its writes approved | asks |
  *
  * What a script launches is not my gesture: a step never approves anything by itself.
  */
-export const admissionOf = ({ behind, gesture, approved, writes }: Start): Admission => {
+export const admissionOf = ({ behind, gesture, byTool, approved, writes }: Start): Admission => {
   if (approved) return { _tag: "start", record: false, writes: true }
   if (behind !== "me") return { _tag: "ask" }
-  if (!gesture) return { _tag: "start", record: false, writes: false }
+  if (!gesture) return byTool ? { _tag: "ask" } : { _tag: "start", record: false, writes: false }
   return writes ? { _tag: "ask" } : { _tag: "start", record: true, writes: false }
 }
 

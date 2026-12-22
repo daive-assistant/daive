@@ -57,19 +57,24 @@ const withApprovals = <A, E>(
 }
 
 describe("who may start a script, and which of its writes leave without asking", () => {
-  const me = { behind: "me", gesture: true } as const
+  const me = { behind: "me", gesture: true, byTool: false } as const
   /** Behind me with no gesture of mine on this very run: a step of a run of mine. */
-  const step = { behind: "me", gesture: false } as const
+  const step = { behind: "me", gesture: false, byTool: false } as const
+  /** Behind me, but Claude called the tool that launched it. */
+  const tool = { behind: "me", gesture: false, byTool: true } as const
   /** Nobody watching: a rule or a plugin alone, and a step of the run of either. */
   const alone = (["rule", "nobody"] as const).flatMap((behind) =>
-    [false, true].map((one) => ({ behind, gesture: one })),
+    [false, true].map((one) => ({ behind, gesture: one, byTool: false })),
   )
   const declaring = [false, true]
-  const of = (who: Pick<Start, "behind" | "gesture">, approved: boolean, writes: boolean) =>
-    admissionOf({ ...who, approved, writes })
+  const of = (
+    who: Pick<Start, "behind" | "gesture" | "byTool">,
+    approved: boolean,
+    writes: boolean,
+  ) => admissionOf({ ...who, approved, writes })
 
   it("starts a folder as I approved it, its writes approved, whoever launched it", () => {
-    for (const who of [me, step, ...alone]) {
+    for (const who of [me, step, tool, ...alone]) {
       for (const writes of declaring) {
         assert.deepStrictEqual(of(who, true, writes), {
           _tag: "start",
@@ -95,6 +100,12 @@ describe("who may start a script, and which of its writes leave without asking",
         record: false,
         writes: false,
       })
+    }
+  })
+
+  it("asks me before a tool Claude calls starts a folder not as I approved it", () => {
+    for (const writes of declaring) {
+      assert.deepStrictEqual(of(tool, false, writes), { _tag: "ask" })
     }
   })
 
