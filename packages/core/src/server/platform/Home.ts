@@ -66,6 +66,8 @@ export class Home extends Context.Service<
      * Refused for an id that is a folder a project keeps for itself.
      */
     readonly authoredOf: (pluginId: string) => Effect.Effect<string, AuthoredFolderReserved>
+    /** The folder of the schemas I write (`<authored>/schemas`), the core's own beside the plugins'. */
+    readonly schemas: string
   }
 >()("@daive/core/server/platform/Home") {
   /** The home at `directory`, created when missing. */
@@ -119,8 +121,10 @@ export class Home extends Context.Service<
           yield* opening.withPermits(1)(Effect.sync(() => opened.delete(name)))
         })
 
+        const authored = options.authored ?? join(directory, AUTHORED_FOLDER)
         return Home.of({
           directory,
+          schemas: join(authored, SCHEMAS_FOLDER),
           file,
           remove,
           forget,
@@ -132,7 +136,7 @@ export class Home extends Context.Service<
           }),
           authoredOf: Effect.fn("platform.Home.authoredOf")(function* (pluginId: string) {
             if (isReservedFolder(pluginId)) return yield* new AuthoredFolderReserved({ pluginId })
-            return join(options.authored ?? join(directory, AUTHORED_FOLDER), pluginId)
+            return join(authored, pluginId)
           }),
         })
       }),
@@ -181,15 +185,19 @@ export const PLUGINS_DATA_FOLDER = "data"
  */
 export const AUTHORED_FOLDER = "authored"
 
+/** The folder of a project that holds the schemas I write (`Home.schemas`). */
+export const SCHEMAS_FOLDER = "schemas"
+
 /**
  * The folders of a project that a plugin's folder there may not be (`authoredOf`): its packages,
- * its own plugins, its seeds, its code. A dot folder (git's, Daive's state) is refused too.
+ * its own plugins, its seeds, its code, the core's schemas. A dot folder (git's, Daive's state) is refused too.
  */
 export const RESERVED_PROJECT_FOLDERS: ReadonlyArray<string> = [
   "node_modules",
   "plugins",
   "fixtures",
   "src",
+  SCHEMAS_FOLDER,
 ]
 
 /**

@@ -46,6 +46,12 @@ import {
   RunsLive,
 } from "../runs/index.ts"
 import {
+  type SchemaAuthor,
+  type SchemaDrafts,
+  SchemaEditingLive,
+  SchemaStore,
+} from "../schemas/index.ts"
+import {
   type Glimpses,
   type HeldSessions,
   OfferApprovals,
@@ -112,6 +118,7 @@ import { RunClockLive } from "./RunClockLive.ts"
 import { RunNoticesLive } from "./RunNoticesLive.ts"
 import { RunStoreReadsLive } from "./RunStoreReadsLive.ts"
 import { ScheduleAlarmsLive } from "./ScheduleAlarmsLive.ts"
+import { SchemaSessionsLive } from "./SchemaSessionsLive.ts"
 import { SessionEventsOfCore } from "./SessionEventsOfCore.ts"
 import { SessionListensLive } from "./SessionListensLive.ts"
 import { SessionNoticesLive } from "./SessionNoticesLive.ts"
@@ -194,6 +201,9 @@ export type CoreServices =
   | Baselines
   | Radar
   | DryMerges
+  | SchemaStore
+  | SchemaDrafts
+  | SchemaAuthor
 
 export interface MakeAppOptions<E1, E2> {
   readonly home: Layer.Layer<Home, E1, PlatformServices>
@@ -282,6 +292,7 @@ export const makeApp = <E1, E2>(
         QuotaSpendLive,
         SessionEventsOfCore,
         SessionSleepTool,
+        SchemaEditingLive.pipe(Layer.provide(SchemaSessionsLive)),
       ),
     ),
     Layer.provideMerge(AttentionLive.pipe(Layer.provide(AttentionInputsLive))),
@@ -310,7 +321,13 @@ export const makeApp = <E1, E2>(
         ),
       ),
     ),
-    Layer.provideMerge(CatalogLive.pipe(Layer.provideMerge(CatalogSourcesLive))),
+    Layer.provideMerge(
+      CatalogLive.pipe(
+        Layer.provideMerge(CatalogSourcesLive),
+        // The catalog lists the schemas I wrote.
+        Layer.provideMerge(SchemaStore.layer),
+      ),
+    ),
     // My reviews of the sessions read them whole, and git; so does the radar of collisions.
     Layer.provideMerge(Layer.merge(ReviewsLive, RadarLive)),
     Layer.provideMerge(

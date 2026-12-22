@@ -1,6 +1,13 @@
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult, Atom } from "effect/reactivity"
-import type { CatalogSnapshot, TargetKindInfo } from "../contracts/index.ts"
+import {
+  type CatalogSchema,
+  type CatalogSnapshot,
+  namedSchemasOf,
+  type SchemaUse,
+  schemaUsesOf,
+  type TargetKindInfo,
+} from "../contracts/index.ts"
 import { DaiveClient } from "./client.ts"
 import { pluginsAtom } from "./core.ts"
 import { watchAtom } from "./watch.ts"
@@ -16,6 +23,18 @@ export const catalogAtom = watchAtom(DaiveClient, "WatchCatalog", undefined).pip
 export const catalogValueAtom = Atom.make((get): CatalogSnapshot | null => {
   const catalog = get(catalogAtom)
   return AsyncResult.isSuccess(catalog) ? catalog.value : null
+})
+
+/** Every named schema of the catalog (`namedSchemasOf`); none before it is read. */
+export const namedSchemasAtom = Atom.make((get): ReadonlyArray<CatalogSchema> => {
+  const catalog = get(catalogValueAtom)
+  return catalog === null ? [] : namedSchemasOf(catalog)
+})
+
+/** Where each named schema is copied, by its whole name (`schemaUsesOf`); none before it is read. */
+export const schemaUsesAtom = Atom.make((get): ReadonlyMap<string, ReadonlyArray<SchemaUse>> => {
+  const catalog = get(catalogValueAtom)
+  return catalog === null ? new Map() : schemaUsesOf(catalog)
 })
 
 /** The kind of target `kind` as the catalog declares it; `null` while unknown or absent. */

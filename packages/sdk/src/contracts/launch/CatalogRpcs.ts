@@ -15,6 +15,7 @@ import { Refused } from "../values/Refused.ts"
 import { Text } from "../values/Text.ts"
 import { WorkspaceId } from "../workspaces/Workspace.ts"
 import { ReadRequest, ReadState } from "./Launch.ts"
+import { NamedSchema } from "./NamedSchema.ts"
 
 /** Everything the planner, the menus and the editors read of the catalog, in one snapshot. */
 export const CatalogSnapshot = Schema.Struct({
@@ -31,6 +32,11 @@ export const CatalogSnapshot = Schema.Struct({
    * tools are `operations`.
    */
   tools: Schema.Array(SessionToolInfo),
+  /**
+   * The schemas plugins registered, by whole names. `namedSchemasOf` gives them with those the
+   * rest of the catalog already says (the values of a function, the fields of a kind).
+   */
+  schemas: Schema.Array(NamedSchema),
   /** Every action, with its issues. */
   launchables: Schema.Array(Launchable),
   /**

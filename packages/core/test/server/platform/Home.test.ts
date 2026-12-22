@@ -246,7 +246,15 @@ describe("Home.authoredOf", () => {
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "daive-home-" })
       for (const authored of [undefined, directory]) {
         const layer = Home.layerAt(directory, authored === undefined ? {} : { authored })
-        for (const id of ["node_modules", "plugins", "fixtures", "src", ".git", ".daive"]) {
+        for (const id of [
+          "node_modules",
+          "plugins",
+          "fixtures",
+          "src",
+          "schemas",
+          ".git",
+          ".daive",
+        ]) {
           const refused = yield* Effect.flip(authoredOf(id).pipe(Effect.provide(layer)))
           assert.strictEqual(refused._tag, "AuthoredFolderReserved", id)
           assert.strictEqual(refused.pluginId, id)
@@ -258,7 +266,18 @@ describe("Home.authoredOf", () => {
 
 describe("isReservedFolder", () => {
   it("refuses the reserved folders, a dot folder and what is no single folder", () => {
-    for (const id of ["node_modules", "plugins", "fixtures", "src", ".", "..", ".git", "", "a/b"]) {
+    for (const id of [
+      "node_modules",
+      "plugins",
+      "fixtures",
+      "src",
+      "schemas",
+      ".",
+      "..",
+      ".git",
+      "",
+      "a/b",
+    ]) {
       assert.isTrue(isReservedFolder(id), id)
     }
     for (const id of ["agents", "gitlab", "sources", "plugin", "fixture"]) {

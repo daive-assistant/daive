@@ -33,6 +33,17 @@ describe("the core routes", () => {
     assert.isDefined(routeFor(coreRoutes, "/settings/automations")?.route.settingsTab)
   })
 
+  it("give the schemas a tab of Settings, and a new one the page of its draft", () => {
+    assert.isDefined(routeFor(coreRoutes, "/settings/schemas")?.route.settingsTab)
+    const fresh = routeFor(coreRoutes, "/settings/schemas/new")
+    const draft = routeFor(coreRoutes, "/settings/schemas/drafts/d1")
+    assert.isDefined(fresh?.route.frame)
+    assert.strictEqual(fresh?.route.frame, draft?.route.frame)
+    assert.deepStrictEqual(routeFor(coreRoutes, "/settings/schemas/mine/finding")?.params, {
+      name: "finding",
+    })
+  })
+
   it("leave plugin pages and unknown routes to the router", () => {
     assert.isNull(routeFor(coreRoutes, pluginRoute("acme")))
     assert.isNull(routeFor(coreRoutes, "/nowhere"))

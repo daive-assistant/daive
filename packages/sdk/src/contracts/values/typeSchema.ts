@@ -6,7 +6,8 @@
 // - `format` of a string: `uri`, `date`, `date-time`, and Daive's own `multiline`, `markdown`,
 //   `branch`, `path`; `file` for an object that is a file given whole;
 // - `x-daive-target` of an object: a target of that kind;
-// - `title` and `description` of a property and of `items`.
+// - `title` and `description` of a property and of `items`;
+// - `x-daive-schema` of a choice, an array or an object: the schema of the catalog it is a copy of.
 //
 // Everything else is a problem at its place, never dropped: a schema that reads says all it said.
 
@@ -29,6 +30,9 @@ export const TYPE_LIMITS = { depth: 8, fields: 200 } as const
 /** The word of a schema that says its value is a target of this kind. */
 export const TARGET_WORD = "x-daive-target"
 
+/** The word of a schema that says which schema of the catalog it is a copy of (`namedSchemas.ts`). */
+export const NAMED_WORD = "x-daive-schema"
+
 const FORMATS = {
   uri: "url",
   date: "date",
@@ -43,12 +47,12 @@ const TYPES = ["string", "number", "integer", "boolean", "array", "object"] as c
 type SchemaTypeWord = (typeof TYPES)[number]
 
 const WORDS: Readonly<Record<SchemaTypeWord, ReadonlyArray<string>>> = {
-  string: ["enum", "format"],
+  string: ["enum", "format", NAMED_WORD],
   number: [],
   integer: [],
   boolean: [],
-  array: ["items"],
-  object: ["properties", "required", "additionalProperties", "format", TARGET_WORD],
+  array: ["items", NAMED_WORD],
+  object: ["properties", "required", "additionalProperties", "format", TARGET_WORD, NAMED_WORD],
 }
 
 const REFERENCES = ["$ref", "$dynamicRef", "$defs", "definitions"]
@@ -62,7 +66,7 @@ export const isJsonObject = (
 const scalarSchemaOf = (type: Exclude<FieldType, { list: unknown } | { record: unknown }>) => {
   if (typeof type === "object") {
     return "choice" in type
-      ? { type: "string", enum: [...type.choice] }
+      ? { type: "string", enum: [...type.choice], ...namedSchemaOf(type) }
       : { type: "object", [TARGET_WORD]: type.target }
   }
   if (type === "number" || type === "integer" || type === "boolean") return { type }
@@ -72,6 +76,9 @@ const scalarSchemaOf = (type: Exclude<FieldType, { list: unknown } | { record: u
   return { type: "string", format }
 }
 
+const namedSchemaOf = ({ named }: { readonly named?: string }): JsonSchema =>
+  named === undefined ? {} : { [NAMED_WORD]: named }
+
 const aboutSchemaOf = (about: FieldAbout | undefined): JsonSchema => ({
   ...(about?.label === undefined ? {} : { title: about.label }),
   ...(about?.description === undefined ? {} : { description: about.description }),
@@ -80,7 +87,11 @@ const aboutSchemaOf = (about: FieldAbout | undefined): JsonSchema => ({
 /** The JSON Schema of a type. */
 export const schemaOfType = (type: FieldType): JsonSchema => {
   if (isListType(type)) {
-    return { type: "array", items: { ...schemaOfType(type.list), ...aboutSchemaOf(type.item) } }
+    return {
+      type: "array",
+      items: { ...schemaOfType(type.list), ...aboutSchemaOf(type.item) },
+      ...namedSchemaOf(type),
+    }
   }
   if (!isRecordType(type)) return scalarSchemaOf(type)
   return {
@@ -95,6 +106,7 @@ export const schemaOfType = (type: FieldType): JsonSchema => {
       ]),
     ),
     ...(type.required === undefined ? {} : { required: [...type.required] }),
+    ...namedSchemaOf(type),
   }
 }
 
@@ -278,6 +290,25 @@ export const schemaReader = (): SchemaReader => {
     return item === null ? { list } : { list, item }
   }
 
+  /** `type` with the schema it is a copy of, when it says one. */
+  const namedOf = (json: JsonSchema, type: FieldType | null, at: string): FieldType | null => {
+    const named = json[NAMED_WORD]
+    if (named === undefined || type === null) return type
+    const place = placeOf(at, NAMED_WORD)
+    if (typeof named !== "string" || named.trim() === "") {
+      tell(issueOf(SchemaMessages.text("named"), place))
+      return null
+    }
+    if (typeof type === "string" || "target" in type) {
+      // An object's special forms told it already, as any other word they do not take.
+      if (type !== "file" && typeof type === "string") {
+        tell(issueOf(SchemaMessages.text("namedElsewhere"), place))
+      }
+      return null
+    }
+    return { ...type, named }
+  }
+
   const typeAt = (
     json: Value | undefined,
     at: string,
@@ -312,11 +343,11 @@ export const schemaReader = (): SchemaReader => {
     }
     switch (word) {
       case "string":
-        return stringOf(json, at)
+        return namedOf(json, stringOf(json, at), at)
       case "array":
-        return listOf(json, at, depth)
+        return namedOf(json, listOf(json, at, depth), at)
       case "object":
-        return objectOf(json, at, depth)
+        return namedOf(json, objectOf(json, at, depth), at)
       default:
         return word
     }

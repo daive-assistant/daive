@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "finding",
+  "label": "Finding",
+  "description": "One problem found in a code review.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "file": {
+        "type": "string",
+        "format": "path",
+        "description": "The file it is in, from the root"
+      },
+      "line": {
+        "type": "integer"
+      },
+      "severity": {
+        "type": "string",
+        "enum": ["minor", "major", "blocking"],
+        "x-daive-schema": "schemas.severity"
+      },
+      "message": {
+        "type": "string",
+        "format": "markdown",
+        "description": "What is wrong, and why"
+      },
+      "suggestion": {
+        "type": "string",
+        "format": "markdown",
+        "description": "What to write instead"
+      }
+    },
+    "required": ["file", "severity", "message"]
+  }
+}

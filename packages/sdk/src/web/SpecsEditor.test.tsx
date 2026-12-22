@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
+import { RegistryProvider } from "@effect/atom-react"
 import { act, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, describe, expect, it } from "vitest"
-import { coreCatalogs, type InputSpec, literal } from "../contracts/index.ts"
+import { type CatalogSchema, coreCatalogs, type InputSpec, literal } from "../contracts/index.ts"
 import { CatalogRegistry } from "../i18n/index.ts"
 import { I18nProvider } from "../i18n/react.tsx"
 import { componentsCatalogs } from "../ui/index.ts"
+import { namedSchemasAtom } from "./catalog.ts"
 import { sdkWebCatalogs } from "./messages.ts"
 import { SpecsEditor, type SpecsEditorProps } from "./SpecsEditor.tsx"
 import { useUnreadProblem } from "./unread.ts"
@@ -44,6 +46,8 @@ const mount = async (
   specs: ReadonlyArray<InputSpec>,
   owner: string,
   more: Partial<SpecsEditorProps<"inputs">> = {},
+  /** The schemas of the catalog; what is kept across pages is then this page's own. */
+  schemas?: ReadonlyArray<CatalogSchema>,
 ) => {
   const seen = {
     specs,
@@ -76,11 +80,18 @@ const mount = async (
   document.body.append(host)
   const root = createRoot(host)
   roots.add(root)
+  const page = (
+    <I18nProvider registry={catalogs} language="en">
+      <Page />
+    </I18nProvider>
+  )
   await act(async () =>
     root.render(
-      <I18nProvider registry={catalogs} language="en">
-        <Page />
-      </I18nProvider>,
+      schemas === undefined ? (
+        page
+      ) : (
+        <RegistryProvider initialValues={[[namedSchemasAtom, schemas]]}>{page}</RegistryProvider>
+      ),
     ),
   )
   return seen
@@ -113,7 +124,41 @@ const json = (): HTMLTextAreaElement => {
 
 const said = () => document.body.textContent ?? ""
 
+/** A schema of mine: a person with an email. */
+const SCHEMA: CatalogSchema = {
+  name: "schemas.person",
+  plugin: "core",
+  label: literal("Someone"),
+  description: "",
+  type: { record: { name: "string", email: "string" }, required: ["name"] },
+  mine: true,
+  href: "/settings/schemas/mine/person",
+  source: "registered",
+  of: null,
+}
+
 describe("the editor of inputs", () => {
+  it("tells a copy that is behind its schema, updates it when I ask, and detaches it", async () => {
+    const behind: InputSpec = {
+      ...PERSON,
+      type: { record: { name: "string" }, required: ["name"], named: "schemas.person" },
+    }
+    const page = await mount([behind], "copy", {}, [SCHEMA])
+    // Told on its row, still folded, and nothing changes by itself.
+    const changed = () => document.querySelector('[role="img"][aria-label="The schema changed"]')
+    expect(changed()).not.toBeNull()
+    expect(page.specs).toEqual([behind])
+    await act(async () =>
+      document.querySelector<HTMLElement>('[data-field="inputs.0"] button')?.click(),
+    )
+    await press("Update")
+    expect(page.specs[0]?.type).toEqual({ ...(SCHEMA.type as object), named: "schemas.person" })
+    expect(changed()).toBeNull()
+    expect(said()).not.toContain("The schema changed")
+    await press("Detach")
+    expect(page.specs[0]?.type).toEqual(SCHEMA.type)
+  })
+
   it("adds a field in an object, and renames it", async () => {
     const page = await mount([PERSON], "a")
     await act(async () =>

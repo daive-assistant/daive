@@ -93,6 +93,7 @@ const catalogOf = (launchables: ReadonlyArray<Launchable>): CatalogSnapshot => (
   stores: [],
   tools: [],
   launchables,
+  schemas: [],
   unlisted: [action("test-of-it", "A test")],
 })
 

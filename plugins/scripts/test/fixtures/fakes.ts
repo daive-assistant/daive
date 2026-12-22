@@ -355,6 +355,7 @@ export const fakeCatalog = (
     tools: [],
     launchables: [],
     unlisted: [],
+    schemas: [],
     ...snapshot,
   }
   return Catalog.of({

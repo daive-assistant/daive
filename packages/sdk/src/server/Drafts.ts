@@ -185,24 +185,30 @@ const Saving = Context.Reference<string | null>("@daive/sdk/server/Drafts/Saving
   defaultValue: () => null,
 })
 
-/**
- * The drafts of one editor, one folder each under `spec.root`: made from a starter,
- * listed on the editor's list page, followed live (Claude writes there), written by the editor,
- * thrown away, or saved once and moved where the thing lives, its author sessions following.
- * Built once in a plugin's layer, for as long as it is loaded.
- */
+/** The drafts of one editor of this plugin (`draftsOf`). */
 export const makeDrafts = (
   spec: DraftsSpec,
 ): Effect.Effect<
   Drafts,
   never,
   FileSystem.FileSystem | Path.Path | Sessions | PluginContext | Scope.Scope
-> =>
+> => Effect.flatMap(PluginContext, ({ manifest }) => draftsOf(manifest.id, spec))
+
+/**
+ * The drafts of one editor, one folder each under `spec.root`: made from a starter,
+ * listed on the editor's list page, followed live (Claude writes there), written by the editor,
+ * thrown away, or saved once and moved where the thing lives, its author sessions following.
+ * Built once in the layer of `owner` (the `plugin` of its author sessions), for as long as it is
+ * loaded.
+ */
+export const draftsOf = (
+  owner: string,
+  spec: DraftsSpec,
+): Effect.Effect<Drafts, never, FileSystem.FileSystem | Path.Path | Sessions | Scope.Scope> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const sessions = yield* Sessions
-    const plugin = (yield* PluginContext).manifest.id
     const root = spec.root
     const follows = spec.follows ?? followedByDefault
     yield* fs.makeDirectory(root, { recursive: true }).pipe(Effect.ignore)
@@ -469,7 +475,7 @@ export const makeDrafts = (
     const authors = Effect.fn("sdk.Drafts.authors")(function* (id: string) {
       return (yield* sessions.list).filter(
         (one) =>
-          one.origin?.plugin === plugin &&
+          one.origin?.plugin === owner &&
           one.origin.kind === spec.authorKind &&
           one.origin.label === draftLabelOf(id),
       )
