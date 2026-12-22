@@ -1,6 +1,6 @@
 /**
  * What the code of a template may import, written once for its two readers: the editor completes and
- * checks with it, and Claude reads it. `test/library.test.tsx` holds it to what the library
+ * checks with it, and Claude reads it. `test/library.test.ts` holds it to what the library
  * (`web/library`) really gives.
  */
 

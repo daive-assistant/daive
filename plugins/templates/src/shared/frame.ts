@@ -30,7 +30,7 @@ const attributeOf = (html: string): string =>
 export const OUTER_STYLE =
   "html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}"
 
-/** The digest of `OUTER_STYLE`, as a policy names it (`test/frame.test.ts` checks it). */
+/** The digest of `OUTER_STYLE`, as a policy names it (`test/document.test.ts` checks it). */
 export const OUTER_STYLE_HASH = "sha256-zjEXsuwXzfzPWFeOyqxTaZi3Y2xBxhydglqIRfUejWM="
 
 /** A template compiled, as a page holds it: `inlineCode`'s and `inlineStyle`'s text, digested. */
