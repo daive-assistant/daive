@@ -11,6 +11,7 @@ import { allSteps, DEFAULT_BUDGET, type WorkflowDocument } from "../../shared/do
 import { loneRef } from "../../shared/refs.ts"
 import { type RunHeads, runHeadsAtom, runStepsAtom, runWorkflowAtom } from "../data/runs.ts"
 import { graphOf, itemCountOf, makeLayoutCache } from "../model/graph.ts"
+import { itemKeyOf, stepOfKey } from "../model/items.ts"
 import { workflowRoute } from "../routes.ts"
 import { useCanvas, useCardLook, useStepTitle } from "./canvasNodes.ts"
 import { ItemsList } from "./ItemsList.tsx"
@@ -128,14 +129,7 @@ const LiveRun = ({
   }, [document, graph, heads])
   const openHead = open === null ? null : (heads?.get(open.key) ?? null)
   // The card of the step open: an item's is the one of its step, whatever item it is of.
-  const openStep =
-    open === null
-      ? null
-      : (open.node ??
-        open.key
-          .split(".")
-          .at(-1)
-          ?.replace(/\[\d+\]$/, ""))
+  const openStep = open === null ? null : (open.node ?? stepOfKey(open.key))
   const openCard = graph.nodes.find((node) => node.id === openStep)
   const openTitle =
     open === null
@@ -163,7 +157,9 @@ const LiveRun = ({
               selected={open?.node === null || open === null ? [] : [open.node]}
               onSelect={(ids) => {
                 const node = graph.nodes.find((one) => one.id === ids[0])
-                setOpen(node?.key == null ? null : { key: node.key, node: node.id })
+                // A step under an « each » ran once per item: the item that needs me most.
+                const key = node === undefined ? null : (node.key ?? itemKeyOf(node.id, heads))
+                setOpen(node === undefined || key === null ? null : { key, node: node.id })
               }}
             />
           </div>

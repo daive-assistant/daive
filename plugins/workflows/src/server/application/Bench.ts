@@ -311,13 +311,16 @@ export class Bench extends Context.Service<
           const document = entry.document
           const fates =
             document === null ? {} : benchFatesOf({ document, catalog: snapshot, trace, tried })
+          const counts = document === null ? {} : countsOf(document, tried.heads)
+          // The next try reads whole lists only when the last one did.
+          const whole = trace.items === null && Object.keys(counts).length > 0
           const estimateUsd =
             document === null
               ? null
               : estimateOf(document, history, {
                   fates,
-                  items: trace.items === null && trace.run !== null ? null : BENCH_ITEMS,
-                  counts: countsOf(document, tried.heads),
+                  items: whole ? null : BENCH_ITEMS,
+                  counts,
                 })
           const state: BenchState = {
             _tag: "Bench",

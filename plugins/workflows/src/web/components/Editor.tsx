@@ -25,6 +25,7 @@ import {
   Page,
   TabPanel,
   Tabs,
+  useDocumentTitle,
 } from "@daive/sdk/ui"
 import {
   ClaudeWriting,
@@ -44,9 +45,8 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Cause, Exit, Option } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
 import {
-  ArrowDown,
   ArrowLeft,
-  ArrowUp,
+  ArrowRight,
   Braces,
   Copy,
   Download,
@@ -450,6 +450,11 @@ export const Editor = ({
 
   // ——— What runs ———
 
+  // Of its lists, their first item; nothing to say of it when it reads none.
+  const items = useMemo(
+    () => (allSteps(present.steps).some(({ step }) => step.kind === "each") ? BENCH_ITEMS : null),
+    [present.steps],
+  )
   const launchOf = useCallback(
     (until: string | null, items: number | null): LaunchInput => {
       const request = trace?.request ?? null
@@ -600,13 +605,13 @@ export const Editor = ({
     [selected, present],
   )
   useShortcut(
-    key("moveUp", ["alt+arrowup"], m("bench.moveUp"), () => {
+    key("moveUp", ["alt+arrowleft", "alt+arrowup"], m("bench.moveUp"), () => {
       if (picked !== undefined) change((now) => moveStep(now, picked.step.id, "up"))
     }),
     [picked, change],
   )
   useShortcut(
-    key("moveDown", ["alt+arrowdown"], m("bench.moveDown"), () => {
+    key("moveDown", ["alt+arrowright", "alt+arrowdown"], m("bench.moveDown"), () => {
       if (picked !== undefined) change((now) => moveStep(now, picked.step.id, "down"))
     }),
     [picked, change],
@@ -646,9 +651,9 @@ export const Editor = ({
   useShortcut(
     // The launch dialog: it offers the try without writing when the kind does.
     key("dryRun", ["mod+alt+enter"], m("bench.dryRun"), () => {
-      if (ready) launchOn.launch(launchOf(null, BENCH_ITEMS), launchKinds)
+      if (ready) launchOn.launch(launchOf(null, items), launchKinds)
     }),
-    [ready, launchOf, launchKinds],
+    [ready, launchOf, launchKinds, items],
   )
 
   // `Esc` in the panel leaves it for the canvas, where the arrows go from card to card; there, it
@@ -716,15 +721,15 @@ export const Editor = ({
       {
         key: "up",
         label: t("bench.moveUp"),
-        icon: ArrowUp,
-        shortcut: "Alt+ArrowUp",
+        icon: ArrowLeft,
+        shortcut: "Alt+ArrowLeft",
         onSelect: () => change((now) => moveStep(now, step.id, "up")),
       },
       {
         key: "down",
         label: t("bench.moveDown"),
-        icon: ArrowDown,
-        shortcut: "Alt+ArrowDown",
+        icon: ArrowRight,
+        shortcut: "Alt+ArrowRight",
         onSelect: () => change((now) => moveStep(now, step.id, "down")),
       },
       {
@@ -850,7 +855,7 @@ export const Editor = ({
               }
               actions={
                 <div className="flex flex-wrap items-start gap-2">
-                  {runButton(m("bench.runToHere"), launchOf(stepKey, BENCH_ITEMS), "mod+enter")}
+                  {runButton(m("bench.runToHere"), launchOf(stepKey, items), "mod+enter")}
                   {total !== null && total > BENCH_ITEMS && tried !== null
                     ? runButton(
                         m("bench.runOthers", { count: total - BENCH_ITEMS }),
@@ -891,6 +896,7 @@ export const Editor = ({
   // ——— Drawing ———
 
   const title = present.label.trim() === "" ? (name ?? t("editor.untitled")) : present.label
+  useDocumentTitle(title)
   const empty = present.steps.length === 0
   const more: ReadonlyArray<MenuEntry> = [
     {
@@ -937,28 +943,32 @@ export const Editor = ({
         <header className="flex flex-wrap items-center gap-2 border-b border-subtle bg-surface px-3 py-2">
           <IconButton icon={ArrowLeft} label={t("list.back")} href={hrefOf(listRoute())} />
           <h1 className="sr-only">{title}</h1>
-          <div className="w-56 shrink-0">
-            <Input
-              aria-label={t("editor.name")}
-              size="sm"
-              value={present.label}
-              placeholder={name ?? t("editor.untitled")}
-              onChange={(event) => {
-                const label = event.target.value
-                change((now) => ({ ...now, label }), "label")
-              }}
-            />
+          {/* The file's name gives its room first; the buttons go under it only when nothing else does. */}
+          <div
+            className={`flex flex-[1_1_14rem] items-center gap-2 ${made || name === null ? "min-w-80" : "min-w-0"}`}
+          >
+            <div className="w-56 min-w-32">
+              <Input
+                aria-label={t("editor.name")}
+                size="sm"
+                value={present.label}
+                placeholder={name ?? t("editor.untitled")}
+                onChange={(event) => {
+                  const label = event.target.value
+                  change((now) => ({ ...now, label }), "label")
+                }}
+              />
+            </div>
+            <code className="hidden max-w-56 min-w-0 truncate font-mono text-mono-sm text-tertiary xl:block">
+              {name === null ? t("editor.new") : `workflows/${name}.json`}
+            </code>
+            {made || name === null ? (
+              <span className="shrink-0 whitespace-nowrap">
+                <DraftStatus state={made ? autosave.state : "unborn"} />
+              </span>
+            ) : null}
+            {claudeWriting ? <ClaudeWriting /> : null}
           </div>
-          <code className="hidden max-w-56 truncate font-mono text-mono-sm text-tertiary xl:block">
-            {name === null ? t("editor.new") : `workflows/${name}.json`}
-          </code>
-          {made ? (
-            <DraftStatus state={autosave.state} />
-          ) : name === null ? (
-            <DraftStatus state="unborn" />
-          ) : null}
-          {claudeWriting ? <ClaudeWriting /> : null}
-          <span className="flex-1" />
           <IconButton
             icon={Undo2}
             label={t("bench.undo")}
@@ -1002,29 +1012,34 @@ export const Editor = ({
             items={more}
             trigger={<IconButton icon={Ellipsis} label={t("editor.more")} />}
           />
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={Save}
-            shortcut="Mod+S"
-            showShortcut
-            disabled={empty || (!made && name !== null)}
-            onClick={() => void save()}
-          >
-            {t("bench.save")}
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            icon={Play}
-            disabledReason={launchBlocked}
-            onClick={() =>
-              name !== null &&
-              launchOn.launch({ targets: [], subject: { kind: WORKFLOW_KIND, name } }, launchKinds)
-            }
-          >
-            {t("editor.launch")}
-          </Button>
+          <div className="ml-auto flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={Save}
+              shortcut="Mod+S"
+              showShortcut
+              disabled={empty || (!made && name !== null)}
+              onClick={() => void save()}
+            >
+              {t("bench.save")}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              icon={Play}
+              disabledReason={launchBlocked}
+              onClick={() =>
+                name !== null &&
+                launchOn.launch(
+                  { targets: [], subject: { kind: WORKFLOW_KIND, name } },
+                  launchKinds,
+                )
+              }
+            >
+              {t("editor.launch")}
+            </Button>
+          </div>
         </header>
       }
     >
@@ -1090,7 +1105,7 @@ export const Editor = ({
                     </div>
                   ) : null
                 }
-                run={runButton(m("bench.runAll"), launchOf(null, BENCH_ITEMS), "mod+shift+enter")}
+                run={runButton(m("bench.runAll"), launchOf(null, items), "mod+shift+enter")}
               />
             </div>
             <div
