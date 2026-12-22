@@ -1,4 +1,4 @@
-import type { Text } from "@daive/sdk/contracts"
+import type { ProjectVariable, Text } from "@daive/sdk/contracts"
 import { type ActionKind, Catalog, RunFailed, type RunScope, Runs } from "@daive/sdk/server"
 import { Effect, Path, Stream } from "effect"
 import { ScriptMessages } from "../../messages.ts"
@@ -24,6 +24,7 @@ import { digestOfFingerprints } from "./folderFiles.ts"
 import { ScriptCalls } from "./ScriptCalls.ts"
 import { Scripts } from "./Scripts.ts"
 import { ScriptTests } from "./ScriptTests.ts"
+import { isScriptApproved, variablesFor } from "./variables.ts"
 
 const failed = (message: Text) => new RunFailed({ message })
 
@@ -74,7 +75,9 @@ export const makeScriptKind = Effect.gen(function* () {
       const functions = yield* functionsNow(catalog)
       const checked = withWritesIssues(script, functions)
       if (checked.issues.length > 0) return yield* failed(ScriptMessages.text("end.hasIssues"))
-      return { script, fingerprints, declared: declaredWritesOf(script.file, functions) }
+      // Read once, with the folder: what the card shows and the guard judges is what the run gets.
+      const variables = yield* variablesFor(catalog, script.variables)
+      return { script, fingerprints, variables, declared: declaredWritesOf(script.file, functions) }
     })
 
   /** The script of the run of `scope`, once it may start; fails the run otherwise. */
@@ -98,16 +101,18 @@ export const makeScriptKind = Effect.gen(function* () {
       while (true) {
         const now = yield* read(name)
         const writes = writesOf(now.script.file)
+        const folderApproved = yield* approvals.isApproved(name, now.fingerprints)
+        const changedVariables = now.variables.filter((one) => !one.approved)
         const admission = admissionOf({
           behind: scope.behind,
           gesture: scope.run.grant.gesture,
           byTool,
-          approved: yield* approvals.isApproved(name, now.fingerprints),
+          approved: folderApproved && changedVariables.length === 0,
           writes: writes.length > 0,
         })
         if (admission._tag === "start") {
           // A dry run approves nothing: what my launch would record, it leaves for a real one.
-          if (admission.record && !scope.run.grant.shadow) {
+          if (admission.record && !folderApproved && !scope.run.grant.shadow) {
             yield* approvals
               .approve(name, now.fingerprints)
               .pipe(Effect.mapError((refused) => failed(refused.message)))
@@ -119,6 +124,7 @@ export const makeScriptKind = Effect.gen(function* () {
           preview: startPreview({
             name,
             change,
+            variables: changedVariables,
             editor: scriptEditorRoute(name),
             writes: now.declared,
             launchedBy: (chain.runs.at(-1) ?? scope.run).launchedBy,
@@ -128,14 +134,24 @@ export const makeScriptKind = Effect.gen(function* () {
         })
         if (answer === "deny") {
           return yield* failed(
-            ScriptMessages.text(change.unseen ? "guard.unseenRefused" : "guard.changedRefused"),
+            ScriptMessages.text(
+              folderApproved
+                ? "guard.variablesRefused"
+                : change.unseen
+                  ? "guard.unseenRefused"
+                  : "guard.changedRefused",
+            ),
           )
         }
-        // My yes is to the folder the card read: one that changed since is asked again. In a dry
-        // run it lets the code start and approves nothing.
+        // My yes is to the folder and the variables the card read: one that changed since is asked
+        // again. In a dry run it lets the code start and approves nothing; it never approves a
+        // variable, which this run alone may use as the card showed it.
         const after = yield* read(name)
-        if (sameFolder(after.fingerprints, now.fingerprints)) {
-          if (!scope.run.grant.shadow) {
+        if (
+          sameFolder(after.fingerprints, now.fingerprints) &&
+          sameVariables(after.variables, now.variables)
+        ) {
+          if (!folderApproved && !scope.run.grant.shadow) {
             yield* approvals
               .approve(name, now.fingerprints)
               .pipe(Effect.mapError((refused) => failed(refused.message)))
@@ -163,7 +179,7 @@ export const makeScriptKind = Effect.gen(function* () {
   const startScript = (scope: RunScope) =>
     Effect.gen(function* () {
       // As judged: the only files the script's process loads, the only writes that do not ask.
-      const { script, fingerprints, writes } = yield* admitted(scope)
+      const { script, fingerprints, variables, writes } = yield* admitted(scope)
       // A dry run is admitted with no write approved beforehand (the core's doors hold them all
       // anyway), and keeps the script's state in a copy of its own, as a test does.
       const dry = scope.run.grant.shadow
@@ -175,6 +191,7 @@ export const makeScriptKind = Effect.gen(function* () {
         file: script.file,
         folder,
         fingerprints,
+        variables,
         call: yield* calls.open(scope, {
           script: script.name,
           writes,
@@ -201,6 +218,7 @@ export const makeScriptKind = Effect.gen(function* () {
         file: test.file,
         folder: test.folder,
         fingerprints: test.fingerprints,
+        variables: yield* variablesFor(catalog, test.variables),
         packagesFrom: path.join(scripts.folder, owner),
         call: yield* calls.open(scope, { script: owner, writes: [], state: "copy" }),
       })
@@ -219,7 +237,7 @@ export const makeScriptKind = Effect.gen(function* () {
     definitions: checkedScripts(scripts, catalog, approvals.changes).pipe(
       Stream.mapEffect((all) =>
         Effect.forEach(all, (script) =>
-          Effect.map(approvals.isApprovedAs(script.name, script.digest), (approved) => {
+          Effect.map(isScriptApproved(approvals, catalog, script), (approved) => {
             const def = actionDefOfScript(script)
             return approved ? def : { ...def, waitsAlone: ScriptMessages.text("guard.waitsAlone") }
           }),
@@ -233,11 +251,11 @@ export const makeScriptKind = Effect.gen(function* () {
       before: ScriptMessages.text("dryRun.before"),
       after: ScriptMessages.text("dryRun.after"),
     },
-    // Its folder as it is now, against my approval: what Claude's card warns of. A folder that
+    // Its folder and its variables as they are now, against my approval: what Claude's card warns of. A folder that
     // cannot be read says nothing here; its run says why.
     unapproved: (name) =>
       scripts.reading(name).pipe(
-        Effect.flatMap(({ fingerprints }) => approvals.isApproved(name, fingerprints)),
+        Effect.flatMap(({ script }) => isScriptApproved(approvals, catalog, script)),
         Effect.map((approved) => !approved),
         Effect.orElseSucceed(() => false),
       ),
@@ -251,6 +269,12 @@ const sameFolder = (
   a: ReadonlyArray<FileFingerprint>,
   b: ReadonlyArray<FileFingerprint>,
 ): boolean => digestOfFingerprints(a) === digestOfFingerprints(b)
+
+/** Whether two readings of the variables a script uses gave the same types and values. */
+const sameVariables = (
+  a: ReadonlyArray<ProjectVariable>,
+  b: ReadonlyArray<ProjectVariable>,
+): boolean => a.length === b.length && a.every((one, index) => one.digest === b[index]?.digest)
 
 /** Registers the `script` kind for as long as the plugin is loaded. */
 export const registerScriptKind = Effect.gen(function* () {

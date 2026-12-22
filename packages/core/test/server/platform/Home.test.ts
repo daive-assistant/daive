@@ -252,6 +252,7 @@ describe("Home.authoredOf", () => {
           "fixtures",
           "src",
           "schemas",
+          "variables",
           ".git",
           ".daive",
         ]) {
@@ -272,6 +273,7 @@ describe("isReservedFolder", () => {
       "fixtures",
       "src",
       "schemas",
+      "variables",
       ".",
       "..",
       ".git",

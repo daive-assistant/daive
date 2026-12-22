@@ -10,7 +10,9 @@ import {
   FieldReadFailed,
   type FilterInfo,
   fieldValueOf,
+  fingerprint,
   isDaivePage,
+  issueText,
   type Launchable,
   LaunchMessages,
   type Link,
@@ -22,6 +24,7 @@ import {
   type OperationInfo,
   operationToolName,
   otherEndOf,
+  type ProjectVariable,
   type ReadRequest,
   type ReadResult,
   type ReadState,
@@ -40,8 +43,10 @@ import {
   type TargetSummary,
   TargetsMessages,
   TargetUnreachable,
+  type Text,
   type Value,
   type ViewInfo,
+  variablesNamed,
 } from "@daive/sdk/contracts"
 import type { ActionKind, OperationSpec, Row, TargetKind } from "@daive/sdk/server"
 import {
@@ -274,11 +279,29 @@ const editorOfAction = (kind: ActionKind, def: ActionDef): string | undefined =>
   }
 }
 
+const equalText = (a: Text, b: Text): boolean => JSON.stringify(a) === JSON.stringify(b)
+
+/**
+ * The digest of `action`, which also says each variable it reads that is not as I approved it: a
+ * rule I let start alone asks me again on a value a `git pull` changed, and my yes holds again once
+ * I approved it. A value I saved changes no digest.
+ */
+const digestWithVariables = (
+  action: Launchable,
+  variables: ReadonlyArray<ProjectVariable>,
+): string => {
+  const changed = variablesNamed(variables, action.variables ?? []).filter((one) => !one.approved)
+  return changed.length === 0
+    ? action.digest
+    : fingerprint([action.digest, ...changed.map((one) => one.digest)])
+}
+
 const snapshotOfRegistry = (
   registry: Registry,
   events: ReadonlyArray<EventKind>,
   stores: ReadonlyArray<DeclaredStore>,
   schemas: ReadonlyArray<NamedSchema>,
+  variables: ReadonlyArray<ProjectVariable>,
   tools: ReadonlyArray<RegisteredTool>,
 ): CatalogSnapshot => {
   const targetKinds = [...registry.targetKinds.values()].map((registered) =>
@@ -289,7 +312,7 @@ const snapshotOfRegistry = (
     (kind.bindings ?? []).map((one) => ({ ...one, binding: { kind: whole, ...one.binding } })),
   )
   // The core's save-time checks, against the kinds of now.
-  const context = { kinds: targetKinds }
+  const context = { kinds: targetKinds, variables: variables.map((one) => one.name) }
   const launchableOfDef = (kind: ActionKind, def: ActionDef): Launchable => {
     const own = launchableOfAction(kind.kind, def)
     const editor = editorOfAction(kind, def)
@@ -298,12 +321,20 @@ const snapshotOfRegistry = (
       .map((one) => one.binding)
     const launchable: Launchable = {
       ...own,
+      digest: digestWithVariables(own, variables),
       ...(editor === undefined ? {} : { editor }),
       ...(added.length === 0 ? {} : { bindings: [...added, ...effectiveBindings(own.bindings)] }),
     }
     // What the kind said already (an agent checks its own checks too) is said once.
     const extra = launchableIssues(launchable, context).filter(
-      (issue) => !launchable.issues.some((own) => own.code === issue.code && own.at === issue.at),
+      (issue) =>
+        !launchable.issues.some(
+          (own) =>
+            own.code === issue.code &&
+            // A variable the project lacks: its kind said it where it is read.
+            (own.at === issue.at ||
+              (issue.at === "variables" && equalText(issueText(own), issueText(issue)))),
+        ),
     )
     return extra.length === 0
       ? launchable
@@ -335,6 +366,7 @@ const snapshotOfRegistry = (
     ),
     stores,
     schemas,
+    variables,
     tools: sessionToolsOf(tools, [...registry.operations.keys()]),
     launchables: actionKinds.flatMap(({ kind, definitions }) =>
       definitions.map((def) => launchableOfDef(kind, def)),
@@ -1035,11 +1067,12 @@ export class Catalog extends Context.Service<
           SubscriptionRef.changes(eventKinds),
           SubscriptionRef.changes(declaredStores),
           sources.schemas,
+          sources.variables,
           sessionTools.toolChanges,
         ).pipe(
-          Stream.mapEffect(([current, events, stores, schemas]) =>
+          Stream.mapEffect(([current, events, stores, schemas, variables]) =>
             Effect.map(sessionTools.registered, (tools) =>
-              snapshotOfRegistry(current, events, stores, schemas, tools),
+              snapshotOfRegistry(current, events, stores, schemas, variables, tools),
             ),
           ),
         ),

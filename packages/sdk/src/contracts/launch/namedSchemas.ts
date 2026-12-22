@@ -17,6 +17,7 @@ import {
 import { canonicalJson } from "../values/fingerprint.ts"
 import { literal, type Text } from "../values/Text.ts"
 import { schemaOfType } from "../values/typeSchema.ts"
+import { variableRoute } from "../variables/ProjectVariable.ts"
 import type { CatalogSnapshot } from "./CatalogRpcs.ts"
 import type { NamedSchema } from "./NamedSchema.ts"
 
@@ -188,11 +189,12 @@ const copiesIn = (
 
 /** A copy of a schema in something of mine. */
 export interface SchemaUse {
-  /** What holds it, once per holder: an action, or another schema. */
+  /** What holds it, once per holder: an action, another schema, or a variable. */
   readonly key: string
   readonly holder:
     | { readonly _tag: "Action"; readonly subject: Subject }
     | { readonly _tag: "Schema"; readonly name: string }
+    | { readonly _tag: "Variable"; readonly name: string }
   readonly label: Text
   /** Where I edit it; `null` when it has no page. */
   readonly href: string | null
@@ -203,14 +205,14 @@ export interface SchemaUse {
 }
 
 /**
- * Every copy of the named schemas in the actions listed now and in the schemas registered, by the
- * name of the schema copied. One in a draft, or in a question a workflow asks, is not in the
+ * Every copy of the named schemas in the actions listed now, in the schemas registered and in the
+ * variables of the project, by the name of the schema copied. One in a draft, or in a question a workflow asks, is not in the
  * catalog: it is not told.
  */
 export const schemaUsesOf = (
   catalog: Pick<
     CatalogSnapshot,
-    "schemas" | "functions" | "operations" | "targetKinds" | "stores" | "launchables"
+    "schemas" | "functions" | "operations" | "targetKinds" | "stores" | "launchables" | "variables"
   >,
 ): ReadonlyMap<string, ReadonlyArray<SchemaUse>> => {
   const schemas = namedSchemasOf(catalog)
@@ -243,6 +245,15 @@ export const schemaUsesOf = (
       holder: { _tag: "Schema", name: schema.name },
       label: schema.label,
       href: schema.href ?? null,
+      side: "field",
+    })
+  }
+  for (const { name, type } of catalog.variables) {
+    add(type, "", {
+      key: `variable:${name}`,
+      holder: { _tag: "Variable", name },
+      label: literal(name),
+      href: variableRoute(name),
       side: "field",
     })
   }

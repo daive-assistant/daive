@@ -1,4 +1,4 @@
-import { type CatalogSnapshot, type Issue, issueText } from "@daive/sdk/contracts"
+import { type CatalogSnapshot, type Issue, issueText, variablesNamed } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { Banner, Button, IssueList, SegmentedControl } from "@daive/sdk/ui"
 import { causeTextOf, useHost } from "@daive/sdk/web"
@@ -8,6 +8,7 @@ import { AsyncResult } from "effect/reactivity"
 import { useState } from "react"
 import { WorkflowsMessages } from "../../messages.ts"
 import type { WorkflowDocument } from "../../shared/document.ts"
+import { variablesUsed } from "../../shared/refs.ts"
 import { documentDigest, needsApproval, withWrite, writesOf } from "../../shared/writes.ts"
 import { approvalsAtom, approveWritesAtom } from "../data/atoms.ts"
 import type { Change } from "./FieldsEditor.tsx"
@@ -38,6 +39,14 @@ export const WritesEditor = ({
     kept !== null &&
     AsyncResult.isSuccess(approvals) &&
     needsApproval(document, kept, approvals.value)
+  // Of a workflow I approved, the variables it reads that I did not: its writes ask until I do.
+  const variables = variablesNamed(
+    catalog.variables,
+    variablesUsed(
+      document,
+      catalog.variables.map((one) => one.name),
+    ),
+  ).filter((one) => !one.approved)
   const approveIt = async (name: string) => {
     setPending(true)
     const exit = await approve({ payload: { name, digest: documentDigest(document) } })
@@ -56,6 +65,11 @@ export const WritesEditor = ({
           }
         >
           {t("editor.writesUnapproved")}
+        </Banner>
+      ) : null}
+      {kept !== null && (document.writes ?? []).length > 0 && variables.length > 0 ? (
+        <Banner tone="warning">
+          {t("editor.writesVariables", { names: variables.map((one) => one.name).join(", ") })}
         </Banner>
       ) : null}
       {writes.length === 0 ? (

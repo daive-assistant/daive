@@ -41,9 +41,13 @@ export const CORE_SCRIPT_MODULE = "core"
 export const ACTIONS_SCRIPT_MODULE = "actions"
 
 /** The ids a plugin's module may not take: Daive's own modules. */
+/** The module of the project's variables, each by its name: `daive:variables`. */
+export const VARIABLES_SCRIPT_MODULE = "variables"
+
 export const RESERVED_SCRIPT_MODULES: ReadonlyArray<string> = [
   CORE_SCRIPT_MODULE,
   ACTIONS_SCRIPT_MODULE,
+  VARIABLES_SCRIPT_MODULE,
 ]
 
 /** The specifier a script imports the module `id` by (`daive:gitlab`). */
@@ -182,6 +186,8 @@ export const ScriptInfo = Schema.Struct({
    * server knows the functions of now, those of its declared writes (`writesIssues`).
    */
   issues: Schema.Array(Issue),
+  /** The variables of the project its files import, by name; absent: none. */
+  variables: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type ScriptInfo = typeof ScriptInfo.Type
 
@@ -206,5 +212,6 @@ export const actionDefOfScript = (script: ScriptInfo): ActionDef => {
     effects: script.file.effects,
     issues: script.issues,
     digest: script.digest,
+    ...(script.variables === undefined ? {} : { variables: script.variables }),
   }
 }

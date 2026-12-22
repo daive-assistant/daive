@@ -71,6 +71,7 @@ const CATALOG = {
   launchables: [LAUNCHABLE],
   unlisted: [],
   schemas: [],
+  variables: [],
 } as unknown as CatalogSnapshot
 
 const SIGHT: AloneSight = {

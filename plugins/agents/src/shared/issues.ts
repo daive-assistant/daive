@@ -10,11 +10,14 @@ import {
   issueOf,
   listenIdOf,
   type OperationInfo,
+  type ProjectVariable,
   parseFilter,
   type SessionListen,
   type SessionToolInfo,
   someType,
   type TargetKindInfo,
+  VariablesMessages,
+  variableOfRef,
 } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 import { AgentMessages } from "../messages.ts"
@@ -32,6 +35,10 @@ const PLACEHOLDER = /\{\{\s*([^{}\s]*)\s*\}\}/g
 export const placeholdersOf = (text: string): ReadonlyArray<string> => [
   ...new Set([...text.matchAll(PLACEHOLDER)].map((match) => match[1] ?? "")),
 ]
+
+/** The variables of the project the instructions of `document` read (`{{ vars.name }}`). */
+export const variablesOf = (document: Pick<AgentDocument, "instructions">): ReadonlyArray<string> =>
+  placeholdersOf(document.instructions).flatMap((one) => variableOfRef(one) ?? [])
 
 /** `{{ name }}`, as the editor inserts it. */
 export const placeholder = (name: string): string => `{{ ${name} }}`
@@ -107,7 +114,8 @@ export const agentIssues = (document: AgentDocument): ReadonlyArray<Issue> => {
   }
 
   for (const used of placeholdersOf(document.instructions)) {
-    if (!declared.has(used)) {
+    // A variable of the project is checked against the project (`environmentIssues`).
+    if (!declared.has(used) && variableOfRef(used) === null) {
       add(AgentMessages.text("issue.unknownInput", { name: used }), "instructions")
     }
   }
@@ -273,6 +281,8 @@ export interface AgentEnvironment {
   readonly operations: ReadonlyArray<OperationInfo>
   /** The session tools plugins offer to actions: an agent names them like operations. */
   readonly tools?: ReadonlyArray<SessionToolInfo> | undefined
+  /** The variables of the project; absent: those its instructions read are not checked. */
+  readonly variables?: ReadonlyArray<Pick<ProjectVariable, "name">> | undefined
 }
 
 /**
@@ -317,6 +327,14 @@ export const environmentIssues = (
       }
     }
   })
+  const { variables } = catalog
+  if (variables !== undefined) {
+    for (const name of variablesOf(document)) {
+      if (!variables.some((one) => one.name === name)) {
+        add(VariablesMessages.text("issue.unknown", { name }), "instructions")
+      }
+    }
+  }
   document.tools?.forEach((tool, index) => {
     if (!operations.has(tool)) {
       add(AgentMessages.text("issue.operationMissing", { operation: tool }), `tools.${index}`)
@@ -326,18 +344,21 @@ export const environmentIssues = (
 }
 
 const ENVIRONMENT_CODES = [
-  "kindMissing",
-  "operationMissing",
-  "fieldUnknown",
-  "stageUnknown",
-  "subscriptionEventUnknown",
-  "subscriptionEventUnbound",
-  "subscriptionPlaceholder",
-  "subscriptionFilter",
-  "subscriptionOfferUnknown",
-  "subscriptionOfferSelf",
-  "subscriptionOfferUnbound",
-].map((code) => `${AgentMessages.namespace}.issue.${code}`)
+  `${VariablesMessages.namespace}.issue.unknown`,
+  ...[
+    "kindMissing",
+    "operationMissing",
+    "fieldUnknown",
+    "stageUnknown",
+    "subscriptionEventUnknown",
+    "subscriptionEventUnbound",
+    "subscriptionPlaceholder",
+    "subscriptionFilter",
+    "subscriptionOfferUnknown",
+    "subscriptionOfferSelf",
+    "subscriptionOfferUnbound",
+  ].map((code) => `${AgentMessages.namespace}.issue.${code}`),
+]
 
 /**
  * Whether `issue` is one of `environmentIssues` or `subscriptionProblems`: shown, but never in the

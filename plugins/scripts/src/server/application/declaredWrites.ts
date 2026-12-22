@@ -1,4 +1,4 @@
-import type { OperationInfo } from "@daive/sdk/contracts"
+import type { OperationInfo, ProjectVariable } from "@daive/sdk/contracts"
 import type { Catalog } from "@daive/sdk/server"
 import { Effect, Option, Stream } from "effect"
 import { writesIssues } from "../../shared/issues.ts"
@@ -29,11 +29,15 @@ export const withWritesIssues = (script: ScriptInfo, functions: Functions): Scri
 const readOf = (functions: Functions): string =>
   functions.map((one) => `${one.id} ${one.effect}`).join("\n")
 
+/** What of the variables an approval of a script reads. */
+const approvedOf = (variables: ReadonlyArray<ProjectVariable>): string =>
+  variables.map((one) => `${one.name} ${one.approved}`).join("\n")
+
 /**
  * Every script with the issues of its declared writes, at once, then on every change of a script
- * or of the functions, and of `approvals` when it is given (`Approvals.changes`: what the catalog
+ * or of the functions, of my approval of a variable of the project, and of `approvals` when it is given (`Approvals.changes`: what the catalog
  * says of a script depends on whether I approved its folder). The catalog lists these very scripts:
- * a change of it that moves no function emits nothing, or the two would feed one another for ever.
+ * a change of it that moves neither emits nothing, or the two would feed one another for ever.
  */
 export const checkedScripts = (
   scripts: Scripts["Service"],
@@ -43,10 +47,13 @@ export const checkedScripts = (
   const checked = Stream.zipLatestWith(
     scripts.changes,
     catalog.changes.pipe(
-      Stream.map((snapshot) => snapshot.functions),
-      Stream.changesWith((a, b) => readOf(a) === readOf(b)),
+      Stream.changesWith(
+        (a, b) =>
+          readOf(a.functions) === readOf(b.functions) &&
+          approvedOf(a.variables) === approvedOf(b.variables),
+      ),
     ),
-    (all, functions) => all.map((script) => withWritesIssues(script, functions)),
+    (all, { functions }) => all.map((script) => withWritesIssues(script, functions)),
   )
   return approvals === undefined ? checked : Stream.zipLatestWith(checked, approvals, (all) => all)
 }

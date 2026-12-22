@@ -285,7 +285,7 @@ describe("the scripts' Author, docked beside the editor", () => {
           {
             path: "script.ts",
             message:
-              "Daive gives no module daive:gitlab (is its plugin in the project?). Modules: daive:core, daive:actions.",
+              "Daive gives no module daive:gitlab (is its plugin in the project?). Modules: daive:core, daive:actions, daive:variables.",
           },
         ])
         assert.include(checks[1]?.notChecked ?? "", "the types")

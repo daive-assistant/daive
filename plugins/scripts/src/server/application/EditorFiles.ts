@@ -16,6 +16,7 @@ import {
   type ScriptInfo,
   scriptModuleOf,
   TYPES_FOLDER,
+  VARIABLES_SCRIPT_MODULE,
 } from "../../shared/script.ts"
 import {
   DAIVE_DECLARATIONS,
@@ -32,6 +33,7 @@ import {
   actionsModuleSourceOf,
   pluginModuleSourceOf,
   pluginOffersOf,
+  variablesModuleSourceOf,
 } from "../domain/generatedModules.ts"
 import { runtimeModulesOf } from "../domain/modules.ts"
 import { folderFilesOf } from "./folderFiles.ts"
@@ -62,13 +64,14 @@ const nodeTypesFolder = (): string | null => {
 }
 
 /** What the catalog says that the modules are made from. */
-type CatalogPart = Pick<CatalogSnapshot, "launchables" | "functions" | "stores">
+type CatalogPart = Pick<CatalogSnapshot, "launchables" | "functions" | "stores" | "variables">
 
 /**
  * What the editors of the scripts are given, all made from the catalog and the scripts of the
  * moment, and each file written only when its text changed:
  *
  * - the generated modules in the plugin's data folder (`modules/actions.ts` for `daive:actions`,
+ *   `modules/variables.ts` for `daive:variables`,
  *   `modules/<plugin>.ts` for each plugin with functions or a store), which a script imports and the runner
  *   maps by id;
  * - beside the scripts, `.types/` (git-ignored): each script's TypeScript project and `Input`, the
@@ -118,6 +121,7 @@ export class EditorFiles extends Context.Service<
         launchables: [],
         functions: [],
         stores: [],
+        variables: [],
       })
       const pluginNames = yield* Ref.make<ReadonlyMap<string, string>>(new Map())
       const written = yield* Ref.make<Readonly<Record<string, string>>>({})
@@ -139,6 +143,7 @@ export class EditorFiles extends Context.Service<
           id: ACTIONS_SCRIPT_MODULE,
           source: actionsModuleSourceOf(part.launchables),
         },
+        { id: VARIABLES_SCRIPT_MODULE, source: variablesModuleSourceOf(part.variables) },
         ...pluginOffersOf(part).map(([plugin, offer]) => ({
           id: plugin,
           source: pluginModuleSourceOf(plugin, names.get(plugin) ?? plugin, offer),
@@ -153,8 +158,8 @@ export class EditorFiles extends Context.Service<
       const writeModules = Effect.gen(function* () {
         const now = yield* Stream.runHead(catalog.changes)
         if (Option.isSome(now)) {
-          const { launchables, functions, stores } = now.value
-          yield* Ref.set(seenCatalog, { launchables, functions, stores })
+          const { launchables, functions, stores, variables } = now.value
+          yield* Ref.set(seenCatalog, { launchables, functions, stores, variables })
         }
         const made = modulesOf(yield* Ref.get(seenCatalog), yield* Ref.get(pluginNames))
         const files: Record<string, string> = {}
@@ -222,11 +227,15 @@ export class EditorFiles extends Context.Service<
             launchables: snapshot.launchables,
             functions: snapshot.functions,
             stores: snapshot.stores,
+            variables: snapshot.variables,
           }),
         ),
         Stream.changesWith(
           (a, b) =>
-            a.launchables === b.launchables && a.functions === b.functions && a.stores === b.stores,
+            a.launchables === b.launchables &&
+            a.functions === b.functions &&
+            a.stores === b.stores &&
+            a.variables === b.variables,
         ),
         Stream.runForEach(() => writeAll),
         Effect.forkScoped,

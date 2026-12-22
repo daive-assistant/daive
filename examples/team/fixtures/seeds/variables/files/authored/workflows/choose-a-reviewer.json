@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "label": "Choose a reviewer",
+  "description": "Shows who reviews the backend, then asks me whether it is still right.",
+  "bindings": [],
+  "steps": [
+    {
+      "id": "check",
+      "kind": "ask",
+      "question": "Are they still the ones who review the backend?",
+      "show": "{{ vars.backendDevs }}",
+      "choices": [{ "name": "yes", "label": "Yes" }, { "name": "no", "label": "No" }]
+    }
+  ]
+}

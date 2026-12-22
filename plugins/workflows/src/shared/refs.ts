@@ -16,14 +16,20 @@ import {
   type Text,
   type Trust,
   textOf,
+  VARIABLES_HEAD,
   type Value,
+  variableImportsOf,
+  variableRef,
+  variablesReferenced,
+  variableTrust,
 } from "@daive/sdk/contracts"
 import { allSteps, childrenOf, type Given, type Step, type WorkflowDocument } from "./document.ts"
 
 /**
  * The threads between steps, without a language: a reference `{{ head.path }}` reads a value the
  * workflow knows when the step begins. Heads: `input.<name>`, `target`, `target.<field>`, `item`,
- * `item.<field>`, `turn`, `<step>.<output>`.
+ * `item.<field>`, `turn`, `<step>.<output>`, and `vars.<name>`, a variable of the project (but in a
+ * workflow that already has a step called `vars`: there it is that step).
  *
  * 1. A string that is only one reference is the typed value; otherwise each reference in it becomes
  *    its text (`textOf`).
@@ -459,7 +465,11 @@ export const knownRef = (known: ReadonlyArray<Known>, ref: Ref): Known | null =>
   return null
 }
 
-/** What the workflow knows before any step: its inputs, its target and the target's fields. */
+/** Whether `vars` names the variables of the project in `document`: no step of it took the name. */
+export const readsVariables = (document: WorkflowDocument): boolean =>
+  !allSteps(document.steps).some(({ step }) => step.id === VARIABLES_HEAD)
+
+/** What the workflow knows before any step: its inputs, the project's variables, its target and the target's fields. */
 const knownAtStart = (document: WorkflowDocument, catalog: CatalogSnapshot): Array<Known> => {
   const known: Array<Known> = (document.inputs ?? []).flatMap((input) =>
     withFields({
@@ -470,6 +480,19 @@ const knownAtStart = (document: WorkflowDocument, catalog: CatalogSnapshot): Arr
       trust: "own",
     }),
   )
+  if (readsVariables(document)) {
+    for (const variable of catalog.variables) {
+      known.push(
+        ...withFields({
+          ref: variableRef(variable.name),
+          label: variable.name,
+          type: variable.type,
+          sure: true,
+          trust: variableTrust(variable),
+        }),
+      )
+    }
+  }
   const kind = targetKindOf(document)
   if (kind !== null) {
     known.push({ ref: "target", label: "target", type: { target: kind }, sure: true, trust: "own" })
@@ -819,6 +842,40 @@ export const renameAnswer = (
         value: isAnswer(step, from, name, value) ? to : value,
       })),
   })
+
+/**
+ * The variables of the project `document` uses, each once: those its references and its conditions
+ * read, and those the code of its steps imports. `names`: those of the project, which a condition
+ * names in lower case; one that is not there is told as it is written.
+ */
+export const variablesUsed = (
+  document: WorkflowDocument,
+  names: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
+  const used = new Set<string>()
+  if (readsVariables(document)) {
+    rewrite(document, {
+      id: same,
+      text: (text) => {
+        for (const name of variablesReferenced(text)) used.add(name)
+        return text
+      },
+      condition: (text) =>
+        mapCondition(text, (name, value) => {
+          const [head, written] = name.split(".")
+          if (head?.toLowerCase() === VARIABLES_HEAD && written !== undefined) {
+            used.add(names.find((one) => conditionName(one) === conditionName(written)) ?? written)
+          }
+          return { name, value }
+        }),
+    })
+  }
+  for (const { step } of allSteps(document.steps)) {
+    if (step.kind !== "code") continue
+    for (const name of variableImportsOf(step.code.join("\n")).names) used.add(name)
+  }
+  return [...used]
+}
 
 // ——— Who reads what ———
 

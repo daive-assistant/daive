@@ -1,4 +1,10 @@
-import type { LabelledRef, OutputSpec, Value } from "@daive/sdk/contracts"
+import {
+  type LabelledRef,
+  type OutputSpec,
+  type ProjectVariable,
+  type Value,
+  variableImportsOf,
+} from "@daive/sdk/contracts"
 import { RunFailed, type RunScope, Runs } from "@daive/sdk/server"
 import { Context, Effect, FileSystem, Layer, Path } from "effect"
 import { ScriptMessages } from "../../messages.ts"
@@ -11,6 +17,7 @@ import { makeExecution } from "./execution.ts"
 import { sha256 } from "./folderFiles.ts"
 import { ScriptCalls } from "./ScriptCalls.ts"
 import { Scripts } from "./Scripts.ts"
+import { variablesAmong } from "./variables.ts"
 
 /** The code of one step of a run, and what it is given. */
 export interface StepCodeRun {
@@ -28,6 +35,8 @@ export interface StepCodeRun {
   readonly inputs: Readonly<Record<string, Value>>
   readonly outputs: ReadonlyArray<OutputSpec>
   readonly target: LabelledRef | null
+  /** The variables of the project the run keeps: its code imports from these alone. */
+  readonly variables: ReadonlyArray<ProjectVariable>
   /** In seconds; a script's own default without it. */
   readonly timeout?: number
   /** Run once it is admitted, just before its process starts. */
@@ -78,12 +87,21 @@ export class StepCode extends Context.Service<
                 .pipe(Effect.mapError((refused) => new RunFailed({ message: refused.message })))
             : Effect.void
 
+          const imports = variableImportsOf(code.code)
+          if (imports.otherwise) {
+            return yield* new RunFailed({ message: ScriptMessages.text("issue.variablesWhole") })
+          }
+          const variables = yield* variablesAmong(code.variables, imports.names)
+          const changedVariables = variables.filter((one) => !one.approved)
+          const codeApproved =
+            code.approvedAs !== null && (yield* approvals.isApproved(name, fingerprints))
+
           const chain = yield* ancestorsOf(runs, scope.run)
           const admission = admissionOf({
             behind: scope.behind,
             gesture: scope.run.grant.gesture,
             byTool: startedByTool([scope.run, ...chain.runs]),
-            approved: code.approvedAs !== null && (yield* approvals.isApproved(name, fingerprints)),
+            approved: codeApproved && changedVariables.length === 0,
             writes: false,
           })
           if (admission._tag === "ask") {
@@ -91,6 +109,8 @@ export class StepCode extends Context.Service<
             const answer = yield* scope.confirm({
               preview: stepPreview({
                 title: code.title,
+                approved: codeApproved,
+                variables: changedVariables,
                 unseen: code.approvedAs === null || change.unseen,
                 code: code.code,
                 launchedBy: (chain.runs.at(-1) ?? scope.run).launchedBy,
@@ -99,11 +119,16 @@ export class StepCode extends Context.Service<
               deny: ScriptMessages.text("guard.skip"),
             })
             if (answer === "deny") {
-              return yield* new RunFailed({ message: ScriptMessages.text("guard.stepRefused") })
+              return yield* new RunFailed({
+                message: ScriptMessages.text(
+                  codeApproved ? "guard.variablesRefused" : "guard.stepRefused",
+                ),
+              })
             }
-            // The card showed this very text, which is what runs below.
-            yield* approve
-          } else if (admission.record) yield* approve
+            // The card showed this very text, which is what runs below, with these very values: my
+            // yes approves the text, and lets this run alone use the values.
+            if (!codeApproved) yield* approve
+          } else if (admission.record && !codeApproved) yield* approve
 
           const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-step-" }).pipe(
             Effect.tap((made) => fs.writeFileString(path.join(made, SCRIPT_PROGRAM), code.code)),
@@ -120,6 +145,7 @@ export class StepCode extends Context.Service<
             file: { outputs: code.outputs },
             folder,
             fingerprints,
+            variables,
             // The packages of the project, as a script finds them.
             packagesFrom: path.join(scripts.folder, code.step),
             inputs: code.inputs,

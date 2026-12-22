@@ -16,6 +16,7 @@ import { SessionHandlers } from "../sessions/index.ts"
 import { ClaudeSettingsHandlers, SettingsHandlers } from "../settings/index.ts"
 import { StoreHandlers } from "../store/index.ts"
 import { TriggerHandlers } from "../triggers/index.ts"
+import { VariableHandlers } from "../variables/index.ts"
 import { WorkHandlers } from "../work/index.ts"
 import { WorkspaceHandlers } from "../workspaces/index.ts"
 
@@ -40,6 +41,7 @@ export const CoreHandlers = Layer.mergeAll(
   ReviewHandlers,
   RadarHandlers,
   SchemaHandlers,
+  VariableHandlers,
 )
 
 /** Every core RPC (`CoreRpcs`), on one WebSocket at `/rpc`, in JSON. */

@@ -1,9 +1,10 @@
 import { type ActionDef, renderTemplate } from "@daive/sdk/contracts"
-import { RunFailed, type SubagentLook, type SubagentSide } from "@daive/sdk/server"
+import { type Catalog, RunFailed, type SubagentLook, type SubagentSide } from "@daive/sdk/server"
 import { Effect } from "effect"
 import { AgentMessages } from "../../messages.ts"
 import { subagentStandingOf } from "../../shared/subagent.ts"
 import type { AgentStore } from "./AgentStore.ts"
+import { variablesFor } from "./variables.ts"
 
 /**
  * My agents as subagents of a session (`ActionKind.subagent`). `look` reads the agent as the store
@@ -13,7 +14,10 @@ import type { AgentStore } from "./AgentStore.ts"
  * of it would (text written by others fenced by `renderTemplate`). The tools it names do not follow
  * it: a subagent has the tools of its session.
  */
-export const subagentSideOf = (store: AgentStore["Service"]): SubagentSide => {
+export const subagentSideOf = (
+  store: AgentStore["Service"],
+  catalog: Catalog["Service"],
+): SubagentSide => {
   const documentOf = (def: ActionDef) =>
     Effect.map(store.get(def.name), (entry) =>
       entry === undefined || entry.document === null || entry.issues.length > 0
@@ -41,7 +45,11 @@ export const subagentSideOf = (store: AgentStore["Service"]): SubagentSide => {
           ? Effect.fail(
               new RunFailed({ message: AgentMessages.text("run.missing", { name: def.name }) }),
             )
-          : Effect.succeed(renderTemplate(document.instructions, inputs, document.inputs).text),
+          : Effect.map(
+              variablesFor(catalog, document),
+              (variables) =>
+                renderTemplate(document.instructions, inputs, document.inputs, variables).text,
+            ),
       ),
   }
 }

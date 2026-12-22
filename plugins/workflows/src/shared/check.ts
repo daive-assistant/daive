@@ -19,6 +19,8 @@ import {
   roleOf,
   someType,
   type Text,
+  VARIABLES_HEAD,
+  VariablesMessages,
   valueIssues,
 } from "@daive/sdk/contracts"
 import { WorkflowsMessages } from "../messages.ts"
@@ -44,6 +46,7 @@ import {
   levelsOf,
   loneRef,
   type Ref,
+  readsVariables,
   refsIn,
   targetKindOf,
   waitGrammarOf,
@@ -132,6 +135,13 @@ export const issuesOf = (
   const checkRef = (known: ReadonlyArray<Known>, ref: Ref, at: string): Known | null => {
     const found = knownRef(known, ref)
     if (found !== null) return found
+    if (ref.head === VARIABLES_HEAD && readsVariables(document)) {
+      const [name = ""] = ref.path
+      if (!catalog.variables.some((one) => one.name === name)) {
+        add(VariablesMessages.text("issue.unknown", { name }), at)
+        return null
+      }
+    }
     const reached = known.some((one) => one.ref.startsWith(`${ref.head}.`))
     const later =
       !reached && ids.has(ref.head) && !(RESERVED_IDS as ReadonlyArray<string>).includes(ref.head)

@@ -15,6 +15,7 @@ my-project/
   plugins/hello/       (optional) a plugin written inside the project
   agents/              what the team writes, one folder per plugin, in git
   schemas/             the schemas the team writes (Settings › Schemas), in git
+  variables/           the constants the team shares (Settings › Variables), in git
   .daive/              this machine's state and secrets, ignored by git
 ```
 
@@ -46,3 +47,36 @@ export default defineConfig({
 What the team writes (agents, scripts) is committed. What belongs to one machine (sessions, runs,
 personal settings, the secrets vault) lives in `.daive/`. The server refuses to start if git
 would track that folder.
+
+## Variables
+
+A variable is a constant of the project: the people of a team, a threshold, a channel. It is one
+file, `variables/<name>.json`, that I edit in **Settings › Variables** as a form or as JSON:
+
+```json title="variables/backendDevs.json"
+{
+  "version": 1,
+  "name": "backendDevs",
+  "description": "Who reviews the backend",
+  "type": { "list": "string" },
+  "value": ["ada", "grace"]
+}
+```
+
+Its `type` is one of those of [inputs and outputs](/daive/docs/reference/types/), a file and a
+target excepted, or a copy of a schema. It is used by its name:
+
+| Where | How |
+| --- | --- |
+| A script, or a **Code** step of a workflow | `import { backendDevs } from "daive:variables"` |
+| The instructions of an agent, a step of a workflow | `{{ vars.backendDevs }}` |
+
+- **A run keeps the values it started with**, to its end, a restart included.
+- **A value I did not approve asks first.** What I save in Daive is approved on this machine. A value
+  that a `git pull` or a hand edit brings is not, until I press **Approve** on its page, where I see
+  what changed. Until then, a script that uses it is treated as a changed script, the writes a
+  workflow was allowed ask again, an agent reads the value as text written by others, and an
+  automation that starts alone waits for me. On a new machine, each variable is to approve once.
+- **Nothing starts on a variable that is not there.** Once one is deleted, renamed, or no longer
+  reads, what uses it shows the problem and does not launch. Its page lists what uses it.
+- **Never a secret**: the file is in git. Secrets stay in the vault.

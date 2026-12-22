@@ -63,6 +63,20 @@ const ended = await runs.wait(run.id)
 
 The kind and name also work as text: `actions.launch({ kind: "agent", name: "review" }, ...)`. Nothing of the agents plugin is involved: any action of any kind is launched the same way.
 
+## The variables of the project
+
+`daive:variables` gives each constant of **Settings › Variables** by its name, typed:
+
+```ts
+import { backendDevs } from "daive:variables"
+
+for (const login of backendDevs) log(login)
+```
+
+A variable is imported by its name, in braces: Daive reads the names in the files of the script, and gives its process these only. `import * as all from "daive:variables"` and `import("daive:variables")` do not say which ones: they are a problem of the script. A name the project does not have is one too, and the script does not launch.
+
+The values are those of the start of the run, and cannot be changed. A script writes no variable: what it keeps between its runs goes in `state`. A value someone else changed counts as a change of the script: see [Automations and what runs alone](automations.md#variables).
+
 ## The functions of the plugins
 
 Each plugin that declares functions or a store gets a module, `daive:<plugin>`. Each function is typed and documented from what the plugin declares: `gitlab.get_merge_request` is `getMergeRequest` of `daive:gitlab`.

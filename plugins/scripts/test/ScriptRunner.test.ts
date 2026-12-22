@@ -131,6 +131,7 @@ interface RunOptions {
   readonly timeout?: number
   readonly call?: ScriptCall
   readonly modules?: Readonly<Record<string, string>>
+  readonly variables?: ScriptExecution["variables"]
   readonly isolated?: boolean
   readonly target?: LabelledRef | null
   /** Other files of the script's folder, by path from it, written before it is approved. */
@@ -179,6 +180,7 @@ const executionOf = (
       inputs: options.inputs ?? {},
       target: options.target ?? null,
       modules: options.modules ?? {},
+      variables: options.variables ?? [],
       call: options.call ?? noCall,
       onLog: (line) => Ref.update(log, (held) => [...held, line]),
       timeout: options.timeout ?? 20,
@@ -790,6 +792,47 @@ export const echo = (text: string) => callFunction("demo.echo", null, { text })
           assert.include(JSON.stringify(failed.message), "daive:core")
         }),
       ),
+  )
+})
+
+describe("ScriptRunner, the variables of the project", () => {
+  const variables = [
+    { name: "devs", value: [{ login: "ada" }, { login: 'l\'\u2028"grace"' }] },
+    { name: "limit", value: 3 },
+  ]
+
+  it.live("gives the ones named, as values nothing changes", () =>
+    withRunner((folder) =>
+      Effect.gen(function* () {
+        const read = yield* run(
+          folder,
+          exported(
+            `  let kept = false
+  try { devs[0].login = "eve" } catch { kept = true }
+  try { devs.push({ login: "eve" }) } catch { kept = kept && true }
+  if (!kept || devs[0].login !== "ada" || devs[1].login.length !== 10) throw new Error("changed")
+  return { count: devs.length + max }`,
+            `import { devs, limit as max } from "daive:variables"\n`,
+          ),
+          { variables },
+        )
+        assert.isTrue(Exit.isSuccess(read.exit), read.log)
+        if (Exit.isSuccess(read.exit)) assert.deepStrictEqual(read.exit.value.outputs, { count: 5 })
+      }),
+    ),
+  )
+
+  it.live("fails on one Daive did not see it use, rather than give it", () =>
+    withRunner((folder) =>
+      Effect.gen(function* () {
+        const missed = yield* run(
+          folder,
+          exported(`  return { count: limit }`, `import { limit } from "daive:variables"\n`),
+          { variables: variables.slice(0, 1) },
+        )
+        assert.include(JSON.stringify(failureOf(missed.exit).message), "limit")
+      }),
+    ),
   )
 })
 

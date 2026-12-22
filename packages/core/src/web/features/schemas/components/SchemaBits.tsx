@@ -17,7 +17,16 @@ import {
   useTypeWords,
 } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
-import { Braces, FlaskConical, Link2, List, ListChecks, RotateCcw, Shapes } from "lucide-react"
+import {
+  Braces,
+  FlaskConical,
+  Link2,
+  List,
+  ListChecks,
+  RotateCcw,
+  Shapes,
+  Variable,
+} from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { SchemasWebMessages } from "../messages.ts"
 import { glanceOf, holdersOf } from "../model/list.ts"
@@ -144,7 +153,10 @@ export const UsedBy = ({ uses }: { readonly uses: ReadonlyArray<SchemaUse> }) =>
               const look =
                 use.holder._tag === "Action"
                   ? lookOf(use.holder.subject)
-                  : { icon: Shapes, tint: "violet" as const }
+                  : {
+                      icon: use.holder._tag === "Variable" ? Variable : Shapes,
+                      tint: "violet" as const,
+                    }
               const label = show(use.label)
               const inside: ReactNode = (
                 <>

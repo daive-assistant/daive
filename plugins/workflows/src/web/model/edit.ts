@@ -1,3 +1,4 @@
+import { VARIABLES_HEAD } from "@daive/sdk/contracts"
 import {
   allSteps,
   type BlockStep,
@@ -155,7 +156,8 @@ export const freshId = (document: WorkflowDocument, base: string): string => {
       .replace(/^[^a-z]+/, "")
       .replace(/-+$/, "")
       .slice(0, 36) || "step"
-  const reserved = (RESERVED_IDS as ReadonlyArray<string>).includes(clean)
+  // `vars` names the variables of the project, but in a workflow of before that has such a step.
+  const reserved = ([...RESERVED_IDS, VARIABLES_HEAD] as ReadonlyArray<string>).includes(clean)
   if (!taken.has(clean) && !reserved) return clean
   for (let n = 2; ; n++) {
     const one = `${clean}-${n}`

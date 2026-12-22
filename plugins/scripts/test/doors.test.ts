@@ -97,7 +97,7 @@ describe("the doors of the scripts plugin", () => {
     assert.strictEqual(count("server/application/StepCode.ts", /writes: \[\],/g), 1)
     assert.match(
       codeOf(join(SRC, "server/application/scriptKind.ts")),
-      /const \{ script, fingerprints, writes \} = yield\* admitted\(scope\)/,
+      /const \{ script, fingerprints, variables, writes \} = yield\* admitted\(scope\)/,
     )
     assert.strictEqual(
       count(
@@ -141,13 +141,15 @@ describe("the doors of the scripts plugin", () => {
       "server/domain/approvals.ts",
     ])
     // Who holds the service: the kind, a step's code (its own launch, or my yes), the RPC handlers, and what other plugins read my scripts
-    // with, which asks it whether a script is approved and no more. Never what answers a script's
+    // with and what judges a script with its variables, which ask it whether a script is approved and
+    // no more. Never what answers a script's
     // calls.
     assert.deepStrictEqual(using(/\bApprovals\b/), [
       "server/application/Approvals.ts",
       "server/application/MyScripts.ts",
       "server/application/StepCode.ts",
       "server/application/scriptKind.ts",
+      "server/application/variables.ts",
       "server/index.ts",
     ])
     assert.deepStrictEqual(using(/\.approve\(/), [
@@ -174,8 +176,12 @@ describe("the doors of the scripts plugin", () => {
     const mine = codeOf(join(SRC, "server/application/MyScripts.ts"))
     assert.deepStrictEqual([...new Set(mine.match(/\bapprovals\.\w+/g))].toSorted(), [
       "approvals.changes",
-      "approvals.isApprovedAs",
     ])
+    const judge = codeOf(join(SRC, "server/application/variables.ts"))
+    assert.deepStrictEqual(
+      [...new Set(judge.match(/\bapprovals\.\w+/g))],
+      ["approvals.isApprovedAs"],
+    )
     assert.deepStrictEqual([...new Set(mine.match(/\bscripts\.\w+/g))], [])
     // It is all Scripts gives out.
     assert.match(

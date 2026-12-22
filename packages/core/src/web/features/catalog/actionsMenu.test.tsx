@@ -78,6 +78,7 @@ const catalog: CatalogSnapshot = {
   ],
   unlisted: [],
   schemas: [],
+  variables: [],
 }
 
 const slots: PluginSlots = {

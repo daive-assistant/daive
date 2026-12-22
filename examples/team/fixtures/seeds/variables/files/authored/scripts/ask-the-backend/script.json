@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "title": "Ask the backend",
+  "description": "Says who reviews the backend, from the variable of the project.",
+  "inputs": [],
+  "outputs": [
+    {
+      "name": "reviewers",
+      "type": { "list": "string" },
+      "label": { "literal": "Reviewers" },
+      "description": "Who reviews the backend now."
+    }
+  ],
+  "bindings": [],
+  "effects": "read"
+}

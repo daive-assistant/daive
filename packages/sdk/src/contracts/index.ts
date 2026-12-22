@@ -45,6 +45,8 @@ import { TriggersMessages } from "./triggers/messages.ts"
 import { TriggerRpcs } from "./triggers/TriggerRpcs.ts"
 import { ValueMessages } from "./values/messages.ts"
 import { SchemaMessages } from "./values/schemaMessages.ts"
+import { VariablesMessages } from "./variables/messages.ts"
+import { VariableRpcs } from "./variables/VariableRpcs.ts"
 import { WorkMessages } from "./work/messages.ts"
 import { WorkRpcs } from "./work/WorkRpcs.ts"
 import { WorkspacesMessages } from "./workspaces/messages.ts"
@@ -210,6 +212,11 @@ export * from "./values/Trust.ts"
 export * from "./values/typeGuide.ts"
 export * from "./values/typeSchema.ts"
 export * from "./values/Value.ts"
+export * from "./variables/imports.ts"
+export * from "./variables/messages.ts"
+export * from "./variables/ProjectVariable.ts"
+export * from "./variables/VariableDocument.ts"
+export * from "./variables/VariableRpcs.ts"
 export * from "./work/messages.ts"
 export * from "./work/WorkNode.ts"
 export * from "./work/WorkRpcs.ts"
@@ -244,6 +251,7 @@ export const CoreRpcs = PlatformRpcs.merge(
   ReviewRpcs,
   RadarRpcs,
   SchemaRpcs,
+  VariableRpcs,
 )
 
 /** The core's message catalogs, to register in the web's and the server's `CatalogRegistry`. */
@@ -276,4 +284,5 @@ export const coreCatalogs: ReadonlyArray<AnyCatalog> = [
   ReviewsMessages,
   RadarMessages,
   SchemasMessages,
+  VariablesMessages,
 ]

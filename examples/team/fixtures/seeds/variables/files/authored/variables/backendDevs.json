@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "name": "backendDevs",
+  "description": "Who reviews the backend",
+  "type": { "list": "string" },
+  "value": ["ada", "grace", "margaret"]
+}

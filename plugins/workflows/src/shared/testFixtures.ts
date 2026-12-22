@@ -147,5 +147,6 @@ export const catalog: CatalogSnapshot = {
     }),
   ],
   schemas: [],
+  variables: [],
   unlisted: [launchable("workflow:draft-1", { inputs: [], outputs: [] })],
 }

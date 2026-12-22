@@ -18,7 +18,7 @@ A **Code** step holds a small program, written in the step and run for it alone.
 }
 ```
 
-- **Its code** is a TypeScript module, a line per item of the file so that a diff reads. Its default export takes what the step gets and returns what it gives. It imports what a script does: `daive:core`, `daive:gitlab`, the packages of the project.
+- **Its code** is a TypeScript module, a line per item of the file so that a diff reads. Its default export takes what the step gets and returns what it gives. It imports what a script does: `daive:core`, `daive:gitlab`, `daive:variables`, the packages of the project.
 - **What it gets** is by name (`input.description`). A reference is read there only: `{{ … }}` inside the code is plain text, so that nothing written by others ever becomes code.
 - **What it gives** is declared, and checked when it returns. The next steps read it as they read any step (`{{ parse.ticket }}`), and an error it throws is the step's.
 - It stops after two minutes, or the seconds I give, an hour at most. To follow something slow, it reads, sleeps and reads again.

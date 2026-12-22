@@ -26,9 +26,13 @@ import {
   NAME_PATTERN,
   outputsOf,
 } from "../../shared/document.ts"
-import { listenOf, type OfferableAgent, usableSubscriptions } from "../../shared/issues.ts"
+import {
+  listenOf,
+  type OfferableAgent,
+  usableSubscriptions,
+  variablesOf,
+} from "../../shared/issues.ts"
 import type { AgentEntry } from "../../shared/rpcs.ts"
-
 /** The plugin's id: its tools are `agents_<name>`, its pages under `/p/agents`. */
 export const PLUGIN_ID = "agents"
 
@@ -66,6 +70,7 @@ export const actionDefOf = (entry: AgentEntry): ActionDef | null => {
     }
   }
   const button = buttonLookOf(document.button)
+  const variables = variablesOf(document)
   return {
     name: entry.name,
     label: literal(document.label.trim() === "" ? entry.name : document.label),
@@ -80,6 +85,7 @@ export const actionDefOf = (entry: AgentEntry): ActionDef | null => {
     effects: document.effects ?? DEFAULT_EFFECTS,
     issues: entry.issues,
     digest: entry.digest,
+    ...(variables.length === 0 ? {} : { variables }),
     ...((document.tools ?? []).length === 0 ? {} : { tools: document.tools }),
     ...(document.checks === undefined ? {} : { checks: document.checks }),
   }

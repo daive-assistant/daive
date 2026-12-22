@@ -27,7 +27,9 @@ import {
   type TrustedValue,
   textOf,
   type Usage,
+  VARIABLES_HEAD,
   type Value,
+  variableTrust,
   WORKSPACE_KIND,
 } from "@daive/sdk/contracts"
 import { RunFailed, type RunScope } from "@daive/sdk/server"
@@ -62,6 +64,7 @@ import {
   knownAt,
   knownInside,
   type Ref,
+  readsVariables,
   resolve,
   type Trusted,
   valueAt,
@@ -152,7 +155,10 @@ export interface WorkflowTarget {
 export interface EngineInput {
   readonly scope: RunScope
   readonly document: WorkflowDocument
-  /** The catalog of now: the actions' outputs and effects, the functions' effects. */
+  /**
+   * The catalog of now: the actions' outputs and effects, the functions' effects. Its `variables`
+   * are those the run keeps, as they were when it began.
+   */
   readonly catalog: CatalogSnapshot
   readonly target: WorkflowTarget | null
   /**
@@ -354,10 +360,19 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         return outputs.get(key)?.[output] ?? null
       }
 
+    const variablesReadable = readsVariables(document)
+
     /** The keys a reading touched that a dry run held back. */
     const touched = new Set<string>()
 
     const readRef = (frame: Frame, ref: Ref): Trusted | null => {
+      if (ref.head === VARIABLES_HEAD && variablesReadable) {
+        const [name, ...rest] = ref.path
+        const found = catalog.variables.find((one) => one.name === name)
+        return found === undefined
+          ? null
+          : { value: valueAt(found.value, rest), trust: variableTrust(found) }
+      }
       switch (ref.head) {
         case "input": {
           const [name, ...rest] = ref.path

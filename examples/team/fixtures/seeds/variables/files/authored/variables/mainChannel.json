@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "name": "mainChannel",
+  "description": "Where the team talks",
+  "type": { "record": { "name": "string", "url": "url" }, "required": ["name", "url"] },
+  "value": { "name": "backend" }
+}

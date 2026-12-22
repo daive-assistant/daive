@@ -13,6 +13,7 @@ import {
 } from "../targets/Target.ts"
 import { Refused } from "../values/Refused.ts"
 import { Text } from "../values/Text.ts"
+import { ProjectVariable } from "../variables/ProjectVariable.ts"
 import { WorkspaceId } from "../workspaces/Workspace.ts"
 import { ReadRequest, ReadState } from "./Launch.ts"
 import { NamedSchema } from "./NamedSchema.ts"
@@ -37,6 +38,8 @@ export const CatalogSnapshot = Schema.Struct({
    * rest of the catalog already says (the values of a function, the fields of a kind).
    */
   schemas: Schema.Array(NamedSchema),
+  /** The variables of the project without a problem, by name: what my scripts, agents and workflows read. */
+  variables: Schema.Array(ProjectVariable),
   /** Every action, with its issues. */
   launchables: Schema.Array(Launchable),
   /**

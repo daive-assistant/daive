@@ -5,6 +5,7 @@ import {
   Refused,
   type SessionSummary,
   TYPE_GUIDE,
+  VARIABLES_MODULE,
 } from "@daive/sdk/contracts"
 import {
   authorSessions,
@@ -39,6 +40,7 @@ import {
   syntaxProblem,
   unknownModuleProblem,
 } from "./scriptCheck.ts"
+import { variablesNow } from "./variables.ts"
 
 /** The full name of one of the Author's tools, as the model sees it after `mcp__daive__`. */
 const toolOf = (name: keyof typeof ScriptsPlugin.tools) => ScriptsPlugin.tools[name].fullName
@@ -70,6 +72,7 @@ export const SCRIPT_REFERENCE = `A script is a folder: \`script.json\` says what
 - Its default export is called once: \`export default async function (input, daive) { ... return { <output>: <value> } }\`. \`input\` holds the inputs by name; \`daive\` is \`daive:core\`. What it returns gives its outputs; what it prints goes to the run's log; what it throws fails the run.
 - \`daive:core\`: \`target\` (what it was launched on, or null), \`log\`, \`git\` and \`exec\` (commands run with no shell, each value one argument), \`notify\`, \`actions.launch\` and \`scripts.run\` (an agent or another script as a step of its run), \`runs.wait\`, \`targets\`, \`stores\`, \`state\` (a small store of its own between runs), \`ask\` (one question to Claude).
 - \`daive:<plugin>\`: the plugin's functions, \`await addLabels(target, { labels: ["ready"] })\`, or \`(input)\` for one that takes no target, and its store, \`store.merge_request.rows({ where: { state: "opened" }, limit: 50 })\`.
+- \`daive:variables\`: the variables of the project (Settings › Variables), typed constants the person keeps apart from the code: \`import { backendDevs } from "daive:variables"\`, always by name. Read them with \`${toolOf("read_modules")}\`, and use one rather than writing its value in the code. A script never changes one: \`state\` is for what it remembers.
 
 Types: ${TYPE_GUIDE}
 
@@ -190,6 +193,10 @@ export const AuthorTools = Layer.effectDiscard(
               module: "daive:actions",
               about: "The actions Daive can launch, typed by their inputs.",
             },
+            {
+              module: VARIABLES_MODULE,
+              about: "The variables of the project: typed constants, imported by name.",
+            },
             ...plugins.map((one) => ({
               module: one.specifier,
               plugin: one.name,
@@ -246,6 +253,13 @@ export const AuthorTools = Layer.effectDiscard(
             ...(issue.at === undefined ? {} : { at: issue.at }),
             message: english.issueEnglish(issue),
           }))
+          const variables = yield* variablesNow(catalog)
+          for (const name of read.script.variables ?? []) {
+            if (variables.some((one) => one.name === name)) continue
+            problems.push({
+              message: `The project has no variable ${name}. Variables: ${variables.map((one) => one.name).join(", ") || "none"}.`,
+            })
+          }
           for (const one of read.fingerprints) {
             if (!isTypeScriptPath(one.path) || one.hash === FOREIGN_HASH.link) continue
             const code = yield* fs

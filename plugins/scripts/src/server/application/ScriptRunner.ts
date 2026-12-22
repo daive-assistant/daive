@@ -1,12 +1,23 @@
 import { pathToFileURL } from "node:url"
-import { issueText, type LabelledRef, Text, type Value } from "@daive/sdk/contracts"
+import {
+  issueText,
+  type LabelledRef,
+  type ProjectVariable,
+  Text,
+  type Value,
+} from "@daive/sdk/contracts"
 import { ChildEnv, Redactor } from "@daive/sdk/server"
 import { Cause, Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 import { ScriptMessages } from "../../messages.ts"
 import type { FileFingerprint } from "../../shared/folderDigest.ts"
 import { outputsOfReturned } from "../../shared/output.ts"
-import { SCRIPT_LIMITS, SCRIPT_PROGRAM, type ScriptFile } from "../../shared/script.ts"
+import {
+  SCRIPT_LIMITS,
+  SCRIPT_PROGRAM,
+  type ScriptFile,
+  VARIABLES_SCRIPT_MODULE,
+} from "../../shared/script.ts"
 import {
   ANSWER_FILE,
   CONTEXT_FILE,
@@ -30,6 +41,8 @@ import {
   LOADER_SOURCE,
   modulesOf,
   runtimeModulesOf,
+  VARIABLES_FILE,
+  variablesProgramOf,
 } from "../domain/modules.ts"
 import { type ToolAnswer, type ToolAsk, ToolServer } from "../ports/ToolServer.ts"
 import { pausableDeadline, runChild } from "./childRun.ts"
@@ -74,6 +87,11 @@ export interface ScriptExecution {
    * `daive:<plugin>`), as files. `daive:core` is the runtime's, always there.
    */
   readonly modules: Readonly<Record<string, string>>
+  /**
+   * What its `daive:variables` holds, and all it holds: the variables its code was found to import,
+   * as judged.
+   */
+  readonly variables: ReadonlyArray<Pick<ProjectVariable, "name" | "value">>
   /** How each call of the script is answered. */
   readonly call: ScriptCall
   /** Each whole line of its stdout and stderr, merged and scrubbed. */
@@ -197,7 +215,7 @@ export class ScriptRunner extends Context.Service<
         }
         const modules = modulesOf(
           RUNTIME_MODULES,
-          execution.modules,
+          { ...execution.modules, [VARIABLES_SCRIPT_MODULE]: path.join(folder, VARIABLES_FILE) },
           (file) => pathToFileURL(file).href,
         )
         const hooks = path.join(folder, HOOKS_FILE)
@@ -210,6 +228,10 @@ export class ScriptRunner extends Context.Service<
             fs.writeFileString(files.context, JSON.stringify(context)),
             fs.writeFileString(path.join(folder, HARNESS_FILE), HARNESS_SOURCE),
             fs.writeFileString(path.join(folder, LOADER_FILE), LOADER_SOURCE),
+            fs.writeFileString(
+              path.join(folder, VARIABLES_FILE),
+              variablesProgramOf(execution.variables),
+            ),
             fs.writeFileString(
               hooks,
               hooksSourceOf({

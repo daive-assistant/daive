@@ -1,4 +1,4 @@
-import { type Issue, issueOf, Refused, type Text } from "@daive/sdk/contracts"
+import { type Issue, issueOf, Refused, type Text, variableImportsOf } from "@daive/sdk/contracts"
 import { PluginContext, writeAtomically } from "@daive/sdk/server"
 import {
   Context,
@@ -65,6 +65,9 @@ export interface ScriptReading {
   readonly fingerprints: ReadonlyArray<FileFingerprint>
 }
 
+/** The files of a folder a script may run: those read for the variables they import. */
+const isCodePath = (path: string): boolean => /\.[cm]?[jt]s$/.test(path)
+
 /** One script's folder, read. */
 export interface ScriptFolder extends ScriptReading {
   readonly source: ScriptSource
@@ -93,7 +96,7 @@ export const readScriptFolder = (
       fs,
       path,
       dir,
-      [SCRIPT_FILE, SCRIPT_PROGRAM],
+      (file) => file === SCRIPT_FILE || isCodePath(file),
       aside,
     )
     const textOf = (file: string) =>
@@ -108,12 +111,21 @@ export const readScriptFolder = (
         : readScriptJson(fileText)
     const file = read._tag === "Read" ? read.file : emptyScriptFile()
     const codeText = hasProgram ? yield* textOf(SCRIPT_PROGRAM) : null
-    const facts = { hasProgram, ...foreignEntriesOf(fingerprints) }
+    // From the very texts fingerprinted: what the code uses is what was judged.
+    const imports = [...texts].flatMap(([file, text]) =>
+      isCodePath(file) ? [variableImportsOf(text)] : [],
+    )
+    const variables = [...new Set(imports.flatMap((one) => one.names))]
+    const facts = {
+      hasProgram,
+      variablesWhole: imports.some((one) => one.otherwise),
+      ...foreignEntriesOf(fingerprints),
+    }
     const issues =
       read._tag === "Read" ? scriptIssues(name, file, facts) : unreadableIssues(read.reason, facts)
     const digest = digestOfFingerprints(fingerprints)
     const loaded: ScriptFolder = {
-      script: { name, file, digest, issues },
+      script: { name, file, digest, issues, ...(variables.length === 0 ? {} : { variables }) },
       source: { name, file, code: codeText ?? "", digest },
       raw: read._tag === "Read" ? read.raw : {},
       texts: { file: fileText, code: codeText },

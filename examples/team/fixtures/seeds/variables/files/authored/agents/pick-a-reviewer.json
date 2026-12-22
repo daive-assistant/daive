@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "name": "pick-a-reviewer",
+  "label": "Pick a reviewer",
+  "description": "Says who of the backend should review what changed here.",
+  "instructions": "The backend team is:\n{{ vars.backendDevs }}\n\nRead what changed here, then say who of them should review it, and why. Ask for two when more than {{ vars.reviewThreshold }} files changed.",
+  "autonomy": "plan",
+  "inputs": [],
+  "outputs": [],
+  "bindings": [],
+  "effects": "read"
+}

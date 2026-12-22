@@ -46,9 +46,31 @@ const withoutWorkflows: CatalogSnapshot = {
   launchables: catalog.launchables.filter((one) => one.subject.kind !== WORKFLOW_KIND),
   unlisted: [],
   schemas: [],
+  variables: [],
 }
 
 describe("defsOf", () => {
+  it("changes with a value I did not approve, through the workflows it calls too", () => {
+    const reading = calling("agent:review")
+    const inner: WorkflowDocument = {
+      ...reading,
+      steps: [{ id: "call", kind: "ask", question: "{{ vars.team }}" }],
+    }
+    const files = [fileOf("inner", inner), fileOf("outer", calling("workflow:inner"))]
+    const digestsWith = (approved: boolean) =>
+      defsOf(files, {
+        ...withoutWorkflows,
+        variables: [
+          { name: "team", description: "", type: "string", value: "a", approved, digest: "v" },
+        ],
+      }).map((one) => one.def?.digest)
+    const [innerMine, outerMine] = digestsWith(true)
+    const [innerPulled, outerPulled] = digestsWith(false)
+    expect(innerPulled).not.toBe(innerMine)
+    expect(outerPulled).not.toBe(outerMine)
+    expect(digestsWith(true)).toEqual([innerMine, outerMine])
+  })
+
   it("gives each workflow its definition: inputs, bindings, outputs, effects, exclusive", () => {
     const document: WorkflowDocument = {
       version: 1,

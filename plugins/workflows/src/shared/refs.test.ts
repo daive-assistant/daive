@@ -17,6 +17,7 @@ import {
   resolve,
   type Trusted,
   valueAt,
+  variablesUsed,
   waitGrammarOf,
 } from "./refs.ts"
 import { catalog, FINDING, input, MR } from "./testFixtures.ts"
@@ -325,6 +326,62 @@ describe("the threads", () => {
         (ref) => ref.text,
       ),
     ).toEqual(["review.findings", "input.focus", "target"])
+  })
+})
+
+describe("the variables of the project", () => {
+  const withDevs = {
+    ...catalog,
+    variables: [
+      {
+        name: "backendDevs",
+        description: "",
+        type: { list: "string" } as FieldType,
+        value: ["ada"],
+        approved: false,
+        digest: "d",
+      },
+    ],
+  }
+  const names = ["backendDevs"]
+  const last = { id: "last", kind: "action", action: "agent:review" } as const
+
+  it("are known everywhere, in the hands of who wrote them", () => {
+    const all = knownAt(doc([last]), "last", withDevs)
+    expect(known(all, "vars.backendDevs")).toMatchObject({ sure: true, trust: "team" })
+    expect(grammarOf(all).fields).toContainEqual({ name: "vars.backenddevs.count", type: "number" })
+  })
+
+  it("leave their head to a step that already has it", () => {
+    const document = doc([
+      { id: "vars", kind: "ask", question: "Who?" },
+      { ...last, inputs: { focus: "{{ vars.choice }}" } },
+    ])
+    const all = knownAt(document, "last", withDevs)
+    expect(known(all, "vars.backendDevs")).toBeUndefined()
+    expect(known(all, "vars.choice")).toBeDefined()
+    expect(variablesUsed(document, names)).toEqual([])
+  })
+
+  it("are found in the values, the conditions and the code that use them", () => {
+    expect(variablesUsed(doc([last]), names)).toEqual([])
+    expect(
+      variablesUsed(doc([{ ...last, inputs: { who: ["{{ vars.gone.login }}"] } }]), names),
+    ).toEqual(["gone"])
+    expect(
+      variablesUsed(
+        doc([
+          { id: "if", kind: "if", cases: [{ when: "vars.backenddevs.count>1", steps: [last] }] },
+        ]),
+        names,
+      ),
+    ).toEqual(names)
+    expect(
+      variablesUsed(
+        doc([{ id: "code", kind: "code", code: ['import { a } from "daive:variables"'] }]),
+        names,
+      ),
+    ).toEqual(["a"])
   })
 })
 

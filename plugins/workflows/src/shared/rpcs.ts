@@ -1,4 +1,11 @@
-import { DraftId, DraftSummary, Issue, LaunchRequest, Refused } from "@daive/sdk/contracts"
+import {
+  DraftId,
+  DraftSummary,
+  Issue,
+  LaunchRequest,
+  ProjectVariable,
+  Refused,
+} from "@daive/sdk/contracts"
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { WorkflowDocument } from "./document.ts"
@@ -38,6 +45,8 @@ export const RunWorkflow = Schema.Struct({
   document: WorkflowDocument,
   /** The bench it was tried from, if any. */
   bench: Schema.NullOr(Schema.String),
+  /** The variables of the project it uses, as they were when the run began; absent: none. */
+  variables: Schema.optionalKey(Schema.Array(ProjectVariable)),
 })
 export type RunWorkflow = typeof RunWorkflow.Type
 

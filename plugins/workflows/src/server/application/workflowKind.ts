@@ -8,7 +8,7 @@ import { keyOfStep } from "../../shared/bench.ts"
 import { allSteps, type WorkflowDocument } from "../../shared/document.ts"
 import type { Trusted } from "../../shared/refs.ts"
 import type { RunWorkflow } from "../../shared/rpcs.ts"
-import { defsChanges, WORKFLOW_KIND, type WorkflowDef } from "../domain/defs.ts"
+import { defsChanges, usedOf, WORKFLOW_KIND, type WorkflowDef } from "../domain/defs.ts"
 import { benchRoute } from "./Bench.ts"
 import { runEngine, type WorkflowTarget } from "./engine.ts"
 import { FrozenCopies } from "./FrozenCopies.ts"
@@ -60,6 +60,14 @@ export const makeWorkflowKind = Effect.gen(function* () {
           Option.getOrElse(found, () => []).find((one) => one.entry.name === name),
         )
 
+  /** The catalog as it is now, for a run of the workflow `name`. */
+  const catalogNow = (name: string) =>
+    Stream.runHead(catalog.changes).pipe(
+      Effect.flatMap((found) =>
+        Option.isSome(found) ? Effect.succeed(found.value) : Effect.fail(missing(name)),
+      ),
+    )
+
   /**
    * The copy the run runs: the one it froze, or the workflow of now, frozen as it begins. A try of
    * a bench keeps its trace as it begins: the next try starts again from it.
@@ -76,11 +84,13 @@ export const makeWorkflowKind = Effect.gen(function* () {
       if (found.entry.issues.length > 0) {
         return yield* new RunFailed({ message: WorkflowsMessages.text("run.invalid", { name }) })
       }
+      const variables = usedOf(found.entry.document, yield* catalogNow(name))
       const bench = draftOfName(name)
       const copy: RunWorkflow = {
         name: bench === null ? name : null,
         document: found.entry.document,
         bench,
+        ...(variables.length === 0 ? {} : { variables }),
       }
       yield* frozen.write(scope.run.id, copy)
       if (bench !== null) {
@@ -163,13 +173,9 @@ export const makeWorkflowKind = Effect.gen(function* () {
   const runWorkflow = (scope: RunScope) =>
     Effect.gen(function* () {
       const copy = yield* copyOf(scope)
-      const snapshot = yield* Stream.runHead(catalog.changes).pipe(
-        Effect.flatMap((found) =>
-          Option.isSome(found)
-            ? Effect.succeed(found.value)
-            : Effect.fail(missing(scope.run.subject.name)),
-        ),
-      )
+      // The run keeps the variables it began with, whatever became of them since.
+      const variables = copy.variables ?? []
+      const snapshot = { ...(yield* catalogNow(scope.run.subject.name)), variables }
       const target = yield* targetOf(scope, snapshot)
       const engine = runEngine({
         scope,
@@ -178,9 +184,12 @@ export const makeWorkflowKind = Effect.gen(function* () {
         target,
         readTarget: (ref) => fieldsOf(ref, snapshot),
         nextEvent,
-        // A draft is approved by nothing: every write of a try asks.
+        // A draft is approved by nothing: every write of a try asks. Nor is a workflow that reads
+        // a value I did not approve.
         allowedWrites:
-          copy.name === null ? new Set() : yield* approvals.allowed(copy.name, copy.document),
+          copy.name === null || variables.some((one) => !one.approved)
+            ? new Set()
+            : yield* approvals.allowed(copy.name, copy.document),
         readRun: (id) => runs.get(id).pipe(Effect.orElseSucceed(() => null)),
         runCode: Option.isNone(stepCode)
           ? null
@@ -194,6 +203,7 @@ export const makeWorkflowKind = Effect.gen(function* () {
                 inputs,
                 outputs: step.outputs ?? [],
                 target: target?.ref ?? null,
+                variables,
                 ...(step.timeout === undefined ? {} : { timeout: step.timeout }),
                 starting,
               }),
