@@ -15,6 +15,7 @@ import {
   FilterButton,
   Highlight,
   IconButton,
+  KindIcon,
   ListSkeleton,
   Page,
   PageHeader,
@@ -36,6 +37,7 @@ import {
   useLaunch,
   usePageContext,
   useRouteQuery,
+  useSubjectLook,
   VerdictBadge,
 } from "@daive/sdk/web"
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
@@ -480,6 +482,7 @@ const AgentRow = ({
   const t = useT(AgentMessages)
   const modelLabel = useModelLabel()
   const effortTag = useEffortTag()
+  const look = useSubjectLook()({ kind: AGENT_KIND, name: entry.name })
   const details = useId()
   const document = entry.document
   const broken = entry.issues.length > 0
@@ -529,15 +532,12 @@ const AgentRow = ({
                   : "mt-1.5 size-4 shrink-0 text-tertiary transition-transform"
               }
             />
-            <span
-              className={
-                broken
-                  ? "flex size-7 shrink-0 items-center justify-center rounded-lg bg-danger-soft text-danger"
-                  : "flex size-7 shrink-0 items-center justify-center rounded-lg bg-tint-violet text-tint-violet-fg"
-              }
-            >
-              <Bot aria-hidden className="size-4" />
-            </span>
+            <KindIcon
+              icon={look.icon}
+              tint={broken ? "rose" : look.tint}
+              size={28}
+              label={t("kind")}
+            />
             <span className="min-w-0 flex-1">
               <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                 <span className="font-semibold text-primary">

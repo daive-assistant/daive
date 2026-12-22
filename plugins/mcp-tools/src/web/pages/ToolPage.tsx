@@ -34,7 +34,6 @@ import {
   ArrowUpRight,
   Check,
   FileClock,
-  FileCode2,
   FileQuestion,
   Globe,
   Hand,
@@ -51,6 +50,7 @@ import type { ToolEntry, ToolsState } from "../../shared/rpcs.ts"
 import { modelNameOf, type ToolDocument } from "../../shared/tool.ts"
 import { DefinitionForm } from "../components/DefinitionForm.tsx"
 import { ModelPreview } from "../components/ModelPreview.tsx"
+import { ScriptTile } from "../components/ScriptTile.tsx"
 import { ToolBadges } from "../components/ToolBadges.tsx"
 import { TryPanel } from "../components/TryPanel.tsx"
 import {
@@ -87,7 +87,7 @@ const ScriptCard = ({ tool, name }: { readonly tool: ToolEntry; readonly name: s
     <Card>
       <div className="flex flex-col gap-3" data-testid="tools-script">
         <div className="flex items-start gap-2.5">
-          <KindIcon icon={FileCode2} tint="sky" size={28} label={script.name} />
+          <ScriptTile script={script.name} size={28} />
           <div className="flex min-w-0 flex-1 flex-col">
             <span className="truncate font-medium text-primary">
               <TextView text={script.label} />

@@ -21,13 +21,12 @@ import {
   Switch,
   Textarea,
 } from "@daive/sdk/ui"
-import { hrefOf } from "@daive/sdk/web"
+import { hrefOf, useKindLook, useSubjectLook } from "@daive/sdk/web"
 import { ExternalLink, TriangleAlert } from "lucide-react"
 import { useState } from "react"
 import { ScheduleMessages } from "../../../messages.ts"
 import { NEW_SESSION, type ScheduleDocument } from "../../../shared/document.ts"
 import { withAction } from "../../model/editor.ts"
-import { useKindLook } from "../ActionTile.tsx"
 import type { ScheduleWorld } from "../world.ts"
 import { CARDS } from "./WhenSection.tsx"
 
@@ -159,7 +158,8 @@ export const WhatSection = ({
 }) => {
   const t = useT(ScheduleMessages)
   const text = useText()
-  const lookOf = useKindLook()
+  const kindLookOf = useKindLook()
+  const lookOf = useSubjectLook()
   // A kind picked, none of its actions yet.
   const [pickedKind, setPickedKind] = useState<string | null>(null)
   if (world.launchables === null) {
@@ -203,7 +203,7 @@ export const WhatSection = ({
           return {
             value: one,
             label: info === undefined ? one : text(info.label),
-            icon: lookOf(one).icon,
+            icon: kindLookOf(one).icon,
           }
         })}
         onChange={pickKind}
@@ -220,7 +220,7 @@ export const WhatSection = ({
                 value: subjectKey(one.subject),
                 label: text(one.label),
                 description: text(one.description),
-                icon: lookOf(kind).icon,
+                icon: lookOf(one.subject).icon,
               }))}
               onChange={(key) => {
                 const next = parseSubjectKey(key)

@@ -1,21 +1,9 @@
+import { parseSubjectKey } from "@daive/sdk/contracts"
 import { useText } from "@daive/sdk/i18n/react"
-import { KindIcon, type LucideIcon, type Tint } from "@daive/sdk/ui"
-import { SESSION_ACTION_KIND, useActionLooks } from "@daive/sdk/web"
-import { CalendarClock, MessagesSquare, Zap } from "lucide-react"
+import { KindIcon } from "@daive/sdk/ui"
+import { useSubjectLook } from "@daive/sdk/web"
+import { CalendarClock } from "lucide-react"
 import type { ScheduleWorld } from "./world.ts"
-
-/** The icon and tint of a kind of action, as its plugin gives them. */
-export const useKindLook = (): ((kind: string) => {
-  readonly icon: LucideIcon
-  readonly tint: Tint
-}) => {
-  const looks = useActionLooks()
-  return (kind) => {
-    if (kind === SESSION_ACTION_KIND) return { icon: MessagesSquare, tint: "violet" }
-    const look = looks.get(kind)?.value
-    return { icon: look?.icon ?? Zap, tint: look?.tint ?? "violet" }
-  }
-}
 
 /** The tile of a schedule: what it runs, or a calendar while nothing says it. */
 export const ActionTile = ({
@@ -29,16 +17,16 @@ export const ActionTile = ({
   readonly size?: 28 | 36
 }) => {
   const text = useText()
-  const lookOf = useKindLook()
-  const kind = action === null ? null : (action.split(":")[0] ?? "")
+  const lookOf = useSubjectLook()
+  const subject = action === null ? null : parseSubjectKey(action)
   const info = action === null ? null : world.kindOf(action)
-  const look = kind === null ? { icon: CalendarClock, tint: "violet" as const } : lookOf(kind)
+  const look = subject === null ? { icon: CalendarClock, tint: "violet" as const } : lookOf(subject)
   return (
     <KindIcon
       icon={look.icon}
       tint={look.tint}
       size={size}
-      label={info === null ? (kind ?? "") : text(info.label)}
+      label={info === null ? (subject?.kind ?? "") : text(info.label)}
     />
   )
 }

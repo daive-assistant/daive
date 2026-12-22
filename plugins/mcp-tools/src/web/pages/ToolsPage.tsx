@@ -8,7 +8,6 @@ import {
   EmptyState,
   GroupLabel,
   IconButton,
-  KindIcon,
   List,
   ListSkeleton,
   Page,
@@ -30,7 +29,6 @@ import { useAtomValue } from "@effect/atom-react"
 import {
   ArrowUpFromLine,
   BookOpen,
-  FileCode2,
   Globe,
   Hand,
   ListFilter,
@@ -46,6 +44,7 @@ import { parametersOf } from "../../shared/modelView.ts"
 import type { ToolEntry, ToolsState } from "../../shared/rpcs.ts"
 import { ExamplesDialog } from "../components/ExamplesDialog.tsx"
 import { PromoteDialog } from "../components/PromoteDialog.tsx"
+import { ScriptTile } from "../components/ScriptTile.tsx"
 import { ToolRow } from "../components/ToolRow.tsx"
 import { callsAtom, toolsAtom, usersAtom } from "../data/atoms.ts"
 import {
@@ -160,7 +159,7 @@ const Suggestions = ({
               key={script.name}
               className="flex min-w-0 items-center gap-2.5 rounded-lg border border-subtle px-3 py-2"
             >
-              <KindIcon icon={FileCode2} tint="sky" size={24} label={script.name} />
+              <ScriptTile script={script.name} size={24} />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-small font-medium text-primary">
                   <TextView text={script.label} />

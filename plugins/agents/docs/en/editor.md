@@ -22,7 +22,7 @@ If Claude changes the draft while I type, a banner lets me take its version or *
 - **Title**: as the agent shows in menus and at launch.
 - **What it does**: one sentence, shown in menus and before launching it.
 - **Key**: the name of its file (`agents/<key>.json`) and of its runs, in lower case, digits and dashes. For a new agent, it follows the title until I change it. Renaming a saved agent renames its file, and the conversation with Claude beside the editor follows it (Daive waits for Claude's turn to end first); its past runs keep the old name.
-- **Recommended button**: the button that offers the agent when it is recommended on a target. A **Button label** shorter than the title, such as “CI” for “Fix the CI”, an **Icon** with a search, and a **Color**. Left empty, the button shows the title and ▶, in violet. Menus keep the title; the preview shows the button as it will look.
+- **Recommended button**: the button that offers the agent when it is recommended on a target. A **Button label** shorter than the title, such as “CI” for “Fix the CI”, an **Icon** with a search, and a **Color**. Left empty, the button shows the title and ▶, in violet. The preview shows the button as it will look. The icon and the color I pick are also the agent's own everywhere it shows: in the list of agents, the **Actions** menu of a target, the launch dialog, its runs and its schedules, with its title. Without a pick, it shows the robot, in violet.
 
 ## Inputs {#inputs}
 

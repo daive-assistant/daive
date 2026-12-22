@@ -40,6 +40,7 @@ import {
 import { toolRoute, writeScriptHref } from "../routes.ts"
 import { DefinitionForm } from "./DefinitionForm.tsx"
 import { ModelPreview } from "./ModelPreview.tsx"
+import { ScriptTile } from "./ScriptTile.tsx"
 
 const EFFECT_ICONS = { read: Lock, local: PenLine, external: Send } as const
 
@@ -64,7 +65,7 @@ const ScriptRow = ({
         data-script={script.name}
         className="group flex w-full min-w-0 items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors enabled:hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-70"
       >
-        <KindIcon icon={FileCode2} tint="sky" size={28} label={script.name} />
+        <ScriptTile script={script.name} size={28} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="min-w-0 truncate font-medium text-primary">

@@ -1,18 +1,20 @@
-import { issueText, newDraftId, type Text } from "@daive/sdk/contracts"
+import { buttonLookOf, issueText, newDraftId, type Text } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
-import { Banner, Button, Disclosure, PromptBlock, StatusBadge } from "@daive/sdk/ui"
+import { Banner, Button, Disclosure, KindIcon, PromptBlock, StatusBadge } from "@daive/sdk/ui"
 import {
   catalogAtom,
   failureTextOf,
   hrefOf,
   navigate,
+  subjectLookOf,
   type ToolCardProps,
+  useActionLooks,
   useHost,
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { Bot, Check, SquarePen } from "lucide-react"
+import { Check, SquarePen } from "lucide-react"
 import { useRef, useState } from "react"
 import { AgentMessages } from "../../messages.ts"
 import { AgentDocument } from "../../shared/document.ts"
@@ -26,6 +28,7 @@ import {
   savedAgentAtom,
 } from "../data/atoms.ts"
 import { changedSections, draftOfSaved, sameDocument } from "../model/editor.ts"
+import { AGENT_KIND } from "../model/list.ts"
 import { draftRoute, editorRoute } from "../routes.ts"
 import { useTaglines, useWhereWords } from "./editor/Aside.tsx"
 import { PlaceholderChip } from "./editor/parts.tsx"
@@ -51,6 +54,7 @@ export const ProposalCard = ({ use }: ToolCardProps) => {
   const taglines = useTaglines()
   const where = useWhereWords()
   const iconOf = useKindIcon()
+  const looks = useActionLooks()
   const host = useHost()
   const agents = useAtomValue(agentsAtom)
   const catalogRead = useAtomValue(catalogAtom)
@@ -92,6 +96,11 @@ export const ProposalCard = ({ use }: ToolCardProps) => {
   const twin = entries.find((one) => one.name === document.name)?.document ?? null
   const same = twin !== null && sameDocument(twin, document)
   const label = document.label === "" ? document.name : document.label
+  // As proposed: the catalog holds the agent as it is saved, or not at all.
+  const look = subjectLookOf(looks, {
+    subject: { kind: AGENT_KIND, name: document.name },
+    button: buttonLookOf(document.button),
+  })
 
   const openInEditor = async () => {
     if (current !== null && entry !== undefined) {
@@ -135,9 +144,7 @@ export const ProposalCard = ({ use }: ToolCardProps) => {
       data-testid="agent-proposal"
     >
       <header className="flex items-start gap-3">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-tint-violet text-tint-violet-fg">
-          <Bot aria-hidden className="size-4" />
-        </span>
+        <KindIcon icon={look.icon} tint={look.tint} size={32} label={t("kind")} />
         <div className="flex min-w-0 flex-col gap-0.5">
           <h3 className="text-body font-semibold text-primary">
             {current === null

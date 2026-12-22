@@ -10,17 +10,8 @@ import {
   rangesOf,
   Tooltip,
 } from "@daive/sdk/ui"
-import { hrefOf, navigate, useActionLinks, useLaunch } from "@daive/sdk/web"
-import {
-  Copy,
-  Ellipsis,
-  FileTerminal,
-  Pencil,
-  Play,
-  Sparkles,
-  Trash2,
-  TriangleAlert,
-} from "lucide-react"
+import { hrefOf, navigate, useActionLinks, useLaunch, useSubjectLook } from "@daive/sdk/web"
+import { Copy, Ellipsis, Pencil, Play, Sparkles, Trash2, TriangleAlert } from "lucide-react"
 import { ScriptMessages } from "../../messages.ts"
 import { SCRIPT_KIND, type ScriptInfo } from "../../shared/script.ts"
 import { targetOnlyKinds } from "../model/list.ts"
@@ -106,6 +97,7 @@ export const ScriptRow = ({
   const kindLabel = useKindLabel()
   const launch = useLaunch()
   const links = useActionLinks(SCRIPT_KIND)
+  const look = useSubjectLook()({ kind: SCRIPT_KIND, name: script.name })
   const { file } = script
   const problems = script.issues.length
   const broken = problems > 0
@@ -131,8 +123,8 @@ export const ScriptRow = ({
       }`}
     >
       <KindIcon
-        icon={broken ? TriangleAlert : FileTerminal}
-        tint={broken ? "rose" : "violet"}
+        icon={broken ? TriangleAlert : look.icon}
+        tint={broken ? "rose" : look.tint}
         size={28}
         label={t("kind")}
       />
