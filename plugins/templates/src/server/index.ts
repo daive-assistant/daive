@@ -34,7 +34,7 @@ const Handlers = TemplatesRpcs.toLayer(
         "draft" in subject
           ? drafts.write(subject.draft, path, content, base)
           : templates.write(subject.template, path, content, base),
-      SaveDraft: ({ id, name, whole }) => drafts.save(id, name, whole),
+      SaveDraft: ({ id, name }) => drafts.save(id, name),
       DeleteTemplate: ({ name }) => templates.remove(name),
       ListPreview: ({ subject }) =>
         Effect.gen(function* () {

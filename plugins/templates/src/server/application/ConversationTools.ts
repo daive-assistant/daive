@@ -3,7 +3,7 @@ import { type Issue, isRequired, type Text } from "@daive/sdk/contracts"
 import { SessionTools } from "@daive/sdk/server"
 import { Effect, Layer } from "effect"
 import { TemplatesMessages } from "../../messages.ts"
-import { dataIssues, inputsOf, mappingOf } from "../../shared/issues.ts"
+import { dataIssues, inputsOf, scriptInputs } from "../../shared/issues.ts"
 import { TemplatesPlugin } from "../../shared/plugin.ts"
 import type { Problem } from "../../shared/rpcs.ts"
 import type { TemplateFile, Values } from "../../shared/template.ts"
@@ -110,11 +110,7 @@ export const ConversationTools = Layer.effectDiscard(
             }
             const ended = yield* call.launch({
               subject: { kind: "script", name: script.name },
-              inputs: Object.fromEntries(
-                Object.entries(mappingOf(file, script)).flatMap(([to, from]) =>
-                  inputs[from] === undefined ? [] : [[to, inputs[from]]],
-                ),
-              ),
+              inputs: scriptInputs(file, script, inputs),
             })
             run = ended.run
             if (ended.status !== "succeeded") {

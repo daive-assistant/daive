@@ -91,16 +91,16 @@ export class Compiler extends Context.Service<
       const library = fileURLToPath(urls.library)
       /** Its modules, found from this plugin, never from a template nor from the project. */
       const tools = yield* Effect.sync(() => {
-        const require = createRequire(import.meta.url)
+        const resolve = (id: string) => createRequire(import.meta.url).resolve(id)
         const modules = {
-          bundler: pathToFileURL(require.resolve("rolldown")).href,
-          tailwind: pathToFileURL(require.resolve("tailwindcss")).href,
-          react: require.resolve("react"),
-          jsx: require.resolve("react/jsx-runtime"),
-          dom: require.resolve("react-dom/client"),
+          bundler: pathToFileURL(resolve("rolldown")).href,
+          tailwind: pathToFileURL(resolve("tailwindcss")).href,
+          react: resolve("react"),
+          jsx: resolve("react/jsx-runtime"),
+          dom: resolve("react-dom/client"),
           library,
-          theme: require.resolve("@daive/sdk/theme.css"),
-          tailwindCss: require.resolve("tailwindcss/index.css"),
+          theme: resolve("@daive/sdk/theme.css"),
+          tailwindCss: resolve("tailwindcss/index.css"),
         }
         const textsIn = (folder: string) =>
           readdirSync(folder)

@@ -166,16 +166,11 @@ layer(TestApp({ plugins: PLUGINS, home: world.home }), { excludeTestServices: tr
         Effect.gen(function* () {
           const templates = yield* pluginClient(TemplatesPlugin)
           const subject = { template: "good" }
-          const base = yield* templates.WriteFile({
-            subject,
-            path: "src/note.ts",
-            content: "1",
-            base: null,
-          })
+          yield* templates.WriteFile({ subject, path: "src/note.ts", content: "1", base: "" })
           writeTree(join(world.templates, "good"), { "src/note.ts": "theirs" })
           assert.strictEqual(
             yield* refusal(
-              templates.WriteFile({ subject, path: "src/note.ts", content: "2", base }),
+              templates.WriteFile({ subject, path: "src/note.ts", content: "2", base: "1" }),
             ),
             "templates.refused.changed",
           )
@@ -195,13 +190,10 @@ layer(TestApp({ plugins: PLUGINS, home: world.home }), { excludeTestServices: tr
             from: null,
             origin: null,
           })
-          const { whole } = yield* source({ draft: id })
-          const save = (name: string, digest = whole) =>
-            refusal(templates.SaveDraft({ id, name, whole: digest }))
+          const save = (name: string) => refusal(templates.SaveDraft({ id, name }))
           assert.strictEqual(yield* save("good"), "templates.refused.nameTaken")
           assert.strictEqual(yield* save("Not a name"), "templates.refused.name")
-          assert.strictEqual(yield* save("mine", "older"), "templates.refused.draftChanged")
-          yield* templates.SaveDraft({ id, name: "mine", whole })
+          yield* templates.SaveDraft({ id, name: "mine" })
           yield* until(templates.WatchTemplates(), (all) =>
             all.some((one) => one.name === "mine" && one.state === "compiled"),
           )

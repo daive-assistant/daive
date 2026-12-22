@@ -49,7 +49,7 @@ export class Templates extends Context.Service<
       path: string,
       content: string | null,
       base: string | null,
-    ) => Effect.Effect<string, Refused>
+    ) => Effect.Effect<void, Refused>
     /** Whether a new template may take `name`; refused with why. */
     readonly free: (name: string) => Effect.Effect<string, Refused>
     /** The code of `folder` compiled for a preview: what is shown elsewhere stays. */
@@ -188,7 +188,6 @@ export class Templates extends Context.Service<
                     files: folder.files,
                     issues: folder.issues,
                     digest: folder.digest,
-                    whole: folder.whole,
                     compiled:
                       pointer === undefined ? null : { digest: pointer.digest, at: pointer.at },
                   }
@@ -264,11 +263,8 @@ export class Templates extends Context.Service<
         watch,
         write: Effect.fn("templates.Templates.write")(function* (name, at, content, base) {
           const dir = yield* folderOf(name)
-          const digest = yield* writeTemplateFile(dir, at, content, base).pipe(
-            Effect.provideContext(services),
-          )
+          yield* writeTemplateFile(dir, at, content, base).pipe(Effect.provideContext(services))
           yield* refresh
-          return digest
         }),
         free,
         preview,
