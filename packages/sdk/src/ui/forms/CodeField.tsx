@@ -175,7 +175,7 @@ export const CodeField = ({
           className="absolute inset-y-0 left-0 w-10 border-r border-subtle bg-sunken/50"
         />
         <div
-          className="relative grid font-mono text-[13px] leading-6"
+          className="relative grid grid-cols-1 font-mono text-[13px] leading-6"
           style={{ minHeight: `${minLines * 1.5 + 1.25}rem` }}
         >
           <pre
@@ -228,7 +228,7 @@ export const CodeField = ({
             autoCapitalize="off"
             autoComplete="off"
             autoCorrect="off"
-            className="col-start-1 row-start-1 resize-none overflow-hidden bg-transparent py-2.5 pr-3.5 pl-12 font-mono break-words whitespace-pre-wrap text-transparent caret-accent outline-none [overflow-wrap:anywhere] selection:bg-accent/25 placeholder:text-tertiary"
+            className="col-start-1 row-start-1 w-full min-w-0 resize-none overflow-hidden bg-transparent py-2.5 pr-3.5 pl-12 font-mono break-words whitespace-pre-wrap text-transparent caret-accent outline-none [overflow-wrap:anywhere] selection:bg-accent/25 placeholder:text-tertiary"
           />
         </div>
       </div>
