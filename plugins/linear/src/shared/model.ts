@@ -27,11 +27,12 @@ export const STATE_TYPES = [
   "started",
   "completed",
   "canceled",
+  "duplicate",
 ] as const
 export type StateType = (typeof STATE_TYPES)[number]
 
 /** The state types of a closed issue. */
-export const CLOSED_TYPES: ReadonlyArray<StateType> = ["completed", "canceled"]
+export const CLOSED_TYPES: ReadonlyArray<StateType> = ["completed", "canceled", "duplicate"]
 
 /** Where an issue stands in Linear (`stageOf`), for the recommendations; `blocked` is a block. */
 export const STAGE_IDS = ["triage", "backlog", "refine", "ready", "started", "blocked"] as const
@@ -91,7 +92,7 @@ export const Issue = Schema.Struct({
 })
 export type Issue = typeof Issue.Type
 
-/** Whether an issue is open: its state is neither done nor canceled. */
+/** Whether an issue is open: its state is neither done, canceled nor duplicate. */
 export const isOpen = (issue: Pick<Issue, "state">): boolean =>
   !CLOSED_TYPES.includes(issue.state.type)
 

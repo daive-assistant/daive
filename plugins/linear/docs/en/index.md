@@ -30,7 +30,7 @@ The list shows a view: `Mine` (the issues assigned to me), `All issues` (every i
 |---|---|
 | `team`, `state`, `label`, `project`, `parent` | A team's key, a state's name, a label, a project's name, the parent's key. |
 | `linear_view` | A view of Linear, by its id: the issues Linear says it holds. |
-| `state_type` | `triage`, `backlog`, `unstarted`, `started`, `completed` or `canceled`. |
+| `state_type` | `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled` or `duplicate`. |
 | `priority` | `urgent`, `high`, `medium`, `low` or `none`. |
 | `cycle` | `current` or `none`. |
 | `assignee` | A person's display name in Linear; `me` is me. |

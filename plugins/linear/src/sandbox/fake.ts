@@ -1,4 +1,5 @@
 import { complexityOf, QUERY_POINTS_AT_MOST } from "../shared/complexity.ts"
+import { CLOSED_TYPES } from "../shared/model.ts"
 import { commentsOf, FAKE_KEY, type FakeIssue, type FakeLinear } from "./world.ts"
 
 /**
@@ -36,7 +37,7 @@ const OPERATORS = new Set(["eq", "neq", "in", "nin", "gt", "gte", "lt", "lte", "
 class UnknownFilter extends Error {}
 
 /** The state types of a closed issue, which no view of the fake holds. */
-const CLOSED: ReadonlySet<string> = new Set(["completed", "canceled"])
+const CLOSED: ReadonlySet<string> = new Set(CLOSED_TYPES)
 
 const errors = (code: string, message: string) => ({ errors: [{ message, extensions: { code } }] })
 
@@ -449,7 +450,7 @@ const mutationOf = (
             : {
                 state: state.id,
                 completedAt: state.type === "completed" ? at : null,
-                canceledAt: state.type === "canceled" ? at : null,
+                canceledAt: state.type === "canceled" || state.type === "duplicate" ? at : null,
               }),
           ...("assigneeId" in input
             ? { assignee: typeof input.assigneeId === "string" ? input.assigneeId : null }

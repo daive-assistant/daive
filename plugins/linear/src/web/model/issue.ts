@@ -1,3 +1,5 @@
+import { CLOSED_TYPES } from "../../shared/model.ts"
+
 /**
  * What the page of an issue shows of its text, pure. Linear's images are signed addresses that
  * expire within minutes: each is a link to the issue in Linear instead, never the image itself.
@@ -13,6 +15,4 @@ export const imagesAsLinks = (markdown: string, label: string, url: string): str
 /** How many of `subIssues` are closed. */
 export const doneOf = (
   subIssues: ReadonlyArray<{ readonly state: { readonly type: string } | null }>,
-): number =>
-  subIssues.filter((one) => one.state?.type === "completed" || one.state?.type === "canceled")
-    .length
+): number => subIssues.filter((one) => CLOSED_TYPES.some((type) => type === one.state?.type)).length
