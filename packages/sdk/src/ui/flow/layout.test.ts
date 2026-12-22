@@ -19,6 +19,7 @@ import {
   matchingItems,
   positionsOf,
   spotAfter,
+  wholeViewport,
 } from "./layout.ts"
 import type { FlowEdge, FlowNode } from "./model.ts"
 
@@ -115,6 +116,12 @@ describe("the frames", () => {
     expect(inner.y).toBeGreaterThan(outer.y)
   })
 
+  it("is where the page laid it out, when it says so", () => {
+    const box = { x: 1, y: 2, width: 300, height: 400 }
+    const frame = { id: "loop", label: "Repeat", nodes: ["b"], box }
+    expect(frameBoxes([frame], nodes, positions).loop).toEqual(box)
+  })
+
   it("has no box when none of its cards is there", () => {
     expect(frameBoxes([{ id: "gone", label: "Gone", nodes: ["x"] }], nodes, positions)).toEqual({})
   })
@@ -141,6 +148,11 @@ describe("moving a card onto a line", () => {
     const middle = { x: (CARD_WIDTH + 400) / 2, y: INPUT_TOP + DROP_DISTANCE / 2 }
     expect(dropEdgeAt(nodes, edges, positions, "d", middle)?.id).toBe("a-next-b")
     expect(dropEdgeAt(nodes, edges, positions, "d", { x: 200, y: 250 })).toBeNull()
+  })
+
+  it("passes at the height the page gave, before any other way", () => {
+    expect(detourOf(nodes, positions, { ...edge("a", "c"), route: 250 })).toBe(250)
+    expect(detourOf(nodes, positions, { ...edge("a", "b"), route: 250 })).toBe(250)
   })
 
   it("never a line that takes no card, nor one into or out of the card itself", () => {
@@ -195,6 +207,23 @@ describe("the first view", () => {
       [],
     )
     expect(view.zoom).toBe(1)
+  })
+})
+
+describe("the whole graph", () => {
+  const nodes = [node("a"), node("b")]
+  const positions = { a: { x: 0, y: 0 }, b: { x: 1000, y: 0 } }
+  const canvas = { width: 1000, height: 800, left: 200 }
+
+  it("shows its frames too, beside what covers the left of the canvas", () => {
+    const frame = { x: -100, y: -100, width: 2000, height: 400 }
+    const view = wholeViewport(nodes, positions, [frame], canvas)
+    expect(frame.x * view.zoom + view.x).toBeCloseTo(248)
+    expect((frame.x + frame.width) * view.zoom + view.x).toBeCloseTo(952)
+  })
+
+  it("is never drawn larger than life", () => {
+    expect(wholeViewport([node("a")], positions, [], canvas).zoom).toBe(1)
   })
 })
 

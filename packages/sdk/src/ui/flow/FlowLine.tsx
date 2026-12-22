@@ -118,7 +118,7 @@ export function FlowLine({
   const [path, labelX, labelY] =
     data?.detour === undefined ? getBezierPath(position) : detourPath(position, data.detour)
   const join = data?.edge.kind === "join"
-  const removable = mode === "edit" && data !== undefined && !join
+  const removable = mode === "edit" && disconnect !== null && data !== undefined && !join
   const tone: LineTone =
     selected === true || (removable && data.hovered) ? "selected" : (data?.tone ?? "idle")
   const insertLabel = insert === null ? undefined : data?.insert
@@ -164,7 +164,7 @@ export function FlowLine({
             type="button"
             aria-label={t("flowDisconnect")}
             title={t("flowDisconnect")}
-            onClick={() => disconnect(data.edge)}
+            onClick={() => disconnect?.(data.edge)}
             onMouseEnter={() => hoverEdge(id)}
             onMouseLeave={() => hoverEdge(null)}
             style={{

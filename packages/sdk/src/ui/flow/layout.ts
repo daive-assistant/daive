@@ -93,13 +93,15 @@ const CLEARANCE = 28
 /**
  * Where an edge goes around the cards, if it must: the height of its detour. An edge that would
  * cross a card passes above or below every card between its ends, whichever is shorter; one that
- * goes back to the left passes below them and below its ends. `undefined`: a plain curve.
+ * goes back to the left passes below them and below its ends; the page's own `route` first.
+ * `undefined`: a plain curve.
  */
 export const detourOf = (
   nodes: ReadonlyArray<FlowNode>,
   positions: Record<string, XY>,
   edge: FlowEdge,
 ): number | undefined => {
+  if (edge.route !== undefined) return edge.route
   const ends = endsOf(nodes, positions, edge)
   if (ends === undefined) return undefined
   const { source, target, start, end } = ends
@@ -181,13 +183,14 @@ export const DROP_DISTANCE = 24
 
 /**
  * The line a card `moving` would move onto if let go at `point`: the nearest one that takes a
- * card (`insert`) within `DROP_DISTANCE`, never one into or out of the card itself.
+ * card (`insert`) within `DROP_DISTANCE`, never one into or out of the card itself. `null`: a card
+ * that is not on the canvas yet.
  */
 export const dropEdgeAt = (
   nodes: ReadonlyArray<FlowNode>,
   edges: ReadonlyArray<FlowEdge>,
   positions: Record<string, XY>,
-  moving: string,
+  moving: string | null,
   point: XY,
 ): FlowEdge | null => {
   let best: { edge: FlowEdge; distance: number } | null = null
@@ -216,8 +219,8 @@ export interface Box extends XY {
 
 /**
  * The box of each frame: around its cards and the frames inside it (those whose cards are some
- * of its own), with `FRAME_PADDING` on every side and `FRAME_HEADER` above. A frame with no card
- * placed has no box.
+ * of its own), with `FRAME_PADDING` on every side and `FRAME_HEADER` above; the page's own `box`
+ * when it gives one. A frame with no card placed has no box.
  */
 export const frameBoxes = (
   frames: ReadonlyArray<FlowFrame>,
@@ -232,6 +235,10 @@ export const frameBoxes = (
     inner.nodes.every((id) => outer.nodes.includes(id))
   const boxOf = (frame: FlowFrame): Box | undefined => {
     if (Object.hasOwn(boxes, frame.id)) return boxes[frame.id]
+    if (frame.box !== undefined) {
+      boxes[frame.id] = frame.box
+      return frame.box
+    }
     const parts = [
       ...frame.nodes.flatMap((id) => {
         const node = byId.get(id)
@@ -263,14 +270,26 @@ export const frameBoxes = (
   return boxes
 }
 
-/** The box around `nodes`, in the coordinates of the graph. */
-const boundsOf = (nodes: ReadonlyArray<FlowNode>, positions: Record<string, XY>) => {
-  const boxes = nodes.flatMap((node) => {
-    const at = positions[node.id]
-    return at === undefined
-      ? []
-      : [{ ...at, right: at.x + CARD_WIDTH, bottom: at.y + cardHeight(node) }]
-  })
+/** The box around `nodes` and the frames of `around`, in the coordinates of the graph. */
+const boundsOf = (
+  nodes: ReadonlyArray<FlowNode>,
+  positions: Record<string, XY>,
+  around: ReadonlyArray<Box> = [],
+) => {
+  const boxes = [
+    ...nodes.flatMap((node) => {
+      const at = positions[node.id]
+      return at === undefined
+        ? []
+        : [{ ...at, right: at.x + CARD_WIDTH, bottom: at.y + cardHeight(node) }]
+    }),
+    ...around.map((box) => ({
+      x: box.x,
+      y: box.y,
+      right: box.x + box.width,
+      bottom: box.y + box.height,
+    })),
+  ]
   const x = Math.min(...boxes.map((box) => box.x))
   const y = Math.min(...boxes.map((box) => box.y))
   return {
@@ -286,6 +305,36 @@ const READABLE_ZOOM = 0.75
 /** Down to it, the whole graph is worth seeing at once: its labels still read, small. */
 const OVERVIEW_ZOOM = 0.65
 const MARGIN = 48
+/** Under the cards, the zoom buttons and what a page floats there. */
+const MARGIN_BOTTOM = 64
+/** The canvas zooms out no further. */
+export const MIN_ZOOM = 0.2
+
+/** The part of the canvas that shows: its left is covered by `left` pixels. */
+interface Shown {
+  readonly width: number
+  readonly height: number
+  readonly left: number
+}
+
+/** The whole graph, its frames included, in the middle of the canvas, never larger than life. */
+export const wholeViewport = (
+  nodes: ReadonlyArray<FlowNode>,
+  positions: Record<string, XY>,
+  around: ReadonlyArray<Box>,
+  shown: Shown,
+): XY & { readonly zoom: number } => {
+  if (nodes.length === 0) return { x: shown.left, y: 0, zoom: 1 }
+  const all = boundsOf(nodes, positions, around)
+  const width = shown.width - shown.left - 2 * MARGIN
+  const height = shown.height - MARGIN - MARGIN_BOTTOM
+  const zoom = Math.max(MIN_ZOOM, Math.min(1, width / all.width, height / all.height))
+  return {
+    x: shown.left + MARGIN + (width - all.width * zoom) / 2 - all.x * zoom,
+    y: MARGIN + (height - all.height * zoom) / 2 - all.y * zoom,
+    zoom,
+  }
+}
 
 /**
  * Where to look first, in a canvas of `frame` whose left is covered by `left` pixels: the whole
@@ -295,11 +344,12 @@ const MARGIN = 48
 export const homeViewport = (
   nodes: ReadonlyArray<FlowNode>,
   positions: Record<string, XY>,
-  frame: { readonly width: number; readonly height: number; readonly left: number },
+  frame: Shown,
   focus: ReadonlyArray<string>,
+  around: ReadonlyArray<Box> = [],
 ): XY & { readonly zoom: number } => {
   if (nodes.length === 0) return { x: frame.left, y: 0, zoom: 1 }
-  const all = boundsOf(nodes, positions)
+  const all = boundsOf(nodes, positions, around)
   const focused = nodes.filter((node) => focus.includes(node.id))
   const width = frame.width - frame.left - 2 * MARGIN
   const height = frame.height - 2 * MARGIN

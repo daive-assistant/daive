@@ -11,7 +11,7 @@ export interface XY {
   readonly y: number
 }
 
-/** Where a card is in a run; absent while editing. */
+/** Where a card is in a run; absent while editing, unless a try runs. */
 export type FlowStatus =
   | "pending"
   | "running"
@@ -61,7 +61,7 @@ export interface FlowMark {
 /**
  * A frame drawn around a block of cards (a loop, the branches of a condition). Its box is the one
  * of its cards and of the frames inside it, with room for its label above them: the page places
- * the cards with that room (`FLOW_FRAME_PADDING`, `FLOW_FRAME_HEADER`).
+ * the cards with that room (`FLOW_FRAME_PADDING`, `FLOW_FRAME_HEADER`), or gives the box itself.
  */
 export interface FlowFrame {
   readonly id: string
@@ -70,6 +70,10 @@ export interface FlowFrame {
   readonly nodes: ReadonlyArray<string>
   readonly icon?: LucideIcon | undefined
   readonly tint?: Tint | undefined
+  /** Where the page laid it out; computed from its cards when absent. */
+  readonly box?: (XY & { readonly width: number; readonly height: number }) | undefined
+  /** The card it belongs to is selected: its line says so. */
+  readonly selected?: boolean | undefined
 }
 
 export interface FlowEdge {
@@ -84,8 +88,13 @@ export interface FlowEdge {
   readonly kind?: "normal" | "join" | undefined
   /** In a run: the path went this way. */
   readonly taken?: boolean | undefined
-  /** A card can be put in the middle of it: a "+" on it, and a card dropped on it moves there. */
+  /** A card can be put in the middle of it: a "+" on it, and a card dropped on it goes there. */
   readonly insert?: boolean | undefined
+  /**
+   * The height it passes at, when the page laid the cards out and knows a free way (under a
+   * block); absent, a curve, or the shortest way around the cards between its ends.
+   */
+  readonly route?: number | undefined
 }
 
 /** Where a card starts from when it is added after another one. */

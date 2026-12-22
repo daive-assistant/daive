@@ -186,6 +186,8 @@ export const ComponentsMessages = defineMessages("components", {
     flowTidyUp: "Tidy up",
     flowTidyUpHelp: "Lays the cards out left to right, in the order of the connections",
     flowNodeHelpEdit: "Enter or Space selects the card, the arrows move it, Delete removes it.",
+    flowNodeHelpPlaced:
+      "Enter or Space selects the card, the arrows select another, Delete removes it.",
     flowNodeHelpView: "Enter or Space selects the card.",
     flowEdgeHelp: "Enter or Space selects the connection, Delete removes it.",
     flowMoved: (p: { x: number; y: number }) => `Card moved to x ${p.x}, y ${p.y}`,
