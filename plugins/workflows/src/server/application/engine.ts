@@ -922,7 +922,11 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
           title: literal(textOf(question.value)),
           show: show === null ? null : { value: textOf(show.value), trust: show.trust },
           fields: step.fields ?? [],
-          choices: (step.choices ?? []).map((one) => choice(one.name, literal(one.label))),
+          // A question with no answer of its own is one I read, then go on.
+          choices:
+            step.choices === undefined || step.choices.length === 0
+              ? [choice("go", text("ask.goOn"))]
+              : step.choices.map((one) => choice(one.name, literal(one.label || one.name))),
         })
         if (answer === null) return { _tag: "skipped" }
         const given: Record<string, Trusted> = { choice: { value: answer.choice, trust: "own" } }

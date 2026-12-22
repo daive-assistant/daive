@@ -4,11 +4,14 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import type { WorkflowDocument } from "../src/shared/document.ts"
 import {
+  answer,
+  ended,
   homeOf,
   launch,
   MERGE_REQUEST,
   onReady,
   place,
+  question,
   runWhen,
   withHome,
 } from "./fixtures/sandbox.ts"
@@ -27,6 +30,22 @@ const THREE_REVIEWERS: WorkflowDocument = {
         { label: "Security", steps: [{ id: "security", kind: "action", action: "agent:review" }] },
         { label: "Tests", steps: [{ id: "tests", kind: "action", action: "agent:review" }] },
         { label: "Clarity", steps: [{ id: "clarity", kind: "action", action: "agent:review" }] },
+      ],
+    },
+  ],
+}
+
+/** Asks me only when the reference of the target says `api`. */
+const ASK_ABOUT_API: WorkflowDocument = {
+  version: 1,
+  label: "Ask about the API",
+  bindings: [{ kind: MERGE_REQUEST.kind }],
+  steps: [
+    {
+      id: "which",
+      kind: "if",
+      cases: [
+        { when: "target.label:api", steps: [{ id: "asked", kind: "ask", question: "Go on?" }] },
       ],
     },
   ],
@@ -56,6 +75,25 @@ describe("a workflow in the authored folder", () => {
               (all: ReadonlyArray<RunSummary>) => all.length > 0,
             )
             assert.strictEqual(child?.subject.name, "review")
+          }),
+          home,
+        ),
+      ),
+    90_000,
+  )
+
+  it.live(
+    "a condition reads the fields every kind of target has",
+    () =>
+      withHome((home) =>
+        onReady(
+          Effect.gen(function* () {
+            place(yield* homeOf, "ask-about-api", ASK_ABOUT_API)
+            const run = yield* launch("ask-about-api")
+            yield* question(run, "asked")
+            // It has no answer of its own: I read it, then go on.
+            yield* answer(run, "asked", "go")
+            assert.strictEqual((yield* ended(run)).status, "succeeded")
           }),
           home,
         ),

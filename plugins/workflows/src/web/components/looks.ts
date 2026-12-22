@@ -2,7 +2,6 @@ import type { LucideIcon, Tint } from "@daive/sdk/ui"
 import {
   Bot,
   Braces,
-  CircleDashed,
   GitBranch,
   Hourglass,
   ListChecks,
@@ -11,28 +10,17 @@ import {
   Repeat,
   Split,
 } from "lucide-react"
-import type { GraphFrame, GraphNode } from "../model/graph.ts"
+import type { GraphNode } from "../model/graph.ts"
 
-/** How a card of each kind looks on the canvas. */
+/** How a card of each kind looks on the canvas, and the frame of a block. */
 export const CARD_LOOKS: Readonly<
   Record<GraphNode["kind"], { readonly icon: LucideIcon; readonly tint: Tint }>
 > = {
-  start: { icon: Play, tint: "zinc" },
-  empty: { icon: CircleDashed, tint: "stone" },
+  start: { icon: Play, tint: "emerald" },
   action: { icon: Bot, tint: "violet" },
-  function: { icon: Braces, tint: "emerald" },
+  function: { icon: Braces, tint: "rose" },
   ask: { icon: MessageCircleQuestionMark, tint: "amber" },
   wait: { icon: Hourglass, tint: "sky" },
-  if: { icon: GitBranch, tint: "indigo" },
-  parallel: { icon: Split, tint: "indigo" },
-  each: { icon: ListChecks, tint: "indigo" },
-  repeat: { icon: Repeat, tint: "indigo" },
-}
-
-/** How a frame of each kind of block looks. */
-export const FRAME_LOOKS: Readonly<
-  Record<GraphFrame["kind"], { readonly icon: LucideIcon; readonly tint: Tint }>
-> = {
   if: { icon: GitBranch, tint: "indigo" },
   parallel: { icon: Split, tint: "indigo" },
   each: { icon: ListChecks, tint: "indigo" },

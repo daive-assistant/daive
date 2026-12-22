@@ -6,15 +6,7 @@ import {
   runWorkState,
 } from "@daive/sdk/contracts"
 import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
-import {
-  AsyncContent,
-  Button,
-  FlowCanvas,
-  type FlowEdge,
-  type FlowFrame,
-  type FlowNode,
-  Skeleton,
-} from "@daive/sdk/ui"
+import { AsyncContent, Button, FlowCanvas, Skeleton } from "@daive/sdk/ui"
 import { hrefOf, type LaunchInput, loadableOf, StateMark, useHost } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit } from "effect"
@@ -24,16 +16,11 @@ import { WorkflowsMessages } from "../../messages.ts"
 import { allSteps, DEFAULT_BUDGET, type WorkflowDocument } from "../../shared/document.ts"
 import { loneRef } from "../../shared/refs.ts"
 import { type RunHeads, runHeadsAtom, runWorkflowAtom, stopRunAtom } from "../data/runs.ts"
-import {
-  type Graph,
-  type GraphNode,
-  graphOf,
-  itemCountOf,
-  makeLayoutCache,
-} from "../model/graph.ts"
+import { graphOf, itemCountOf, makeLayoutCache } from "../model/graph.ts"
 import { workflowRoute } from "../routes.ts"
+import { useCanvas, useCardLook } from "./canvasNodes.ts"
 import { ItemsList } from "./ItemsList.tsx"
-import { CARD_LOOKS, FRAME_LOOKS } from "./looks.ts"
+import { RunAsks } from "./RunAsks.tsx"
 import { StepPanel } from "./StepPanel.tsx"
 
 /** The key of the head that holds the « Go on » top-ups of the budget (the engine's). */
@@ -125,106 +112,6 @@ const RunHeader = ({
   )
 }
 
-/**
- * What the run and its children ask of me, as the core's cards (`Host.RunWaits`): the run's own
- * (the budget, a paused child, a write that may have left), and each working child's, a
- * sub-workflow's questions included, read on the child.
- */
-const Waits = ({ run, heads }: { readonly run: string; readonly heads: RunHeads | null }) => {
-  const host = useHost()
-  const live = [
-    ...new Set(
-      [...(heads?.values() ?? [])].flatMap((head) =>
-        head.run !== null &&
-        (head.state === "working" || head.state === "needsMe" || head.state === "waiting")
-          ? [head.run]
-          : [],
-      ),
-    ),
-  ].join(" ")
-  const children = useMemo(() => (live === "" ? [] : live.split(" ")), [live])
-  return (
-    <div className="flex flex-col gap-2 empty:hidden">
-      <host.RunWaits run={run} />
-      {children.map((child) => (
-        <host.RunWaits key={child} run={child} compact />
-      ))}
-    </div>
-  )
-}
-
-/** What a card says under its label when its step says nothing yet: what it calls or waits on. */
-const summaryOf = (node: GraphNode): string | undefined => {
-  const step = node.step
-  if (step === null) return undefined
-  switch (step.kind) {
-    case "action":
-      return step.action
-    case "function":
-      return step.function
-    case "ask":
-      return step.question
-    case "wait":
-      return step.for ?? step.until
-    default:
-      return undefined
-  }
-}
-
-/**
- * The graph as the SDK's canvas draws it, in words. On the bench (`edit`), a step's card may be
- * removed, a line takes a card, and a card says how many issues it has.
- */
-export const useCanvas = (
-  graph: Graph,
-  start: string,
-  edit?: { readonly issues: ReadonlyMap<string, number> },
-) => {
-  const text = useText()
-  const t = useT(WorkflowsMessages)
-  return useMemo(() => {
-    const nodes = graph.nodes.map(
-      (node): FlowNode => ({
-        id: node.id,
-        icon: CARD_LOOKS[node.kind].icon,
-        tint: CARD_LOOKS[node.kind].tint,
-        label: node.kind === "start" ? start : node.kind === "empty" ? t("run.empty") : node.title,
-        summary: node.detail === null ? summaryOf(node) : text(node.detail),
-        exits: node.exits ? [{ id: "next" }] : [],
-        hasInput: node.kind !== "start",
-        ...(node.kind === "start" ? { shape: "start" as const } : {}),
-        position: node.position,
-        status: node.status,
-        mark:
-          node.mark === null ? undefined : { label: text(node.mark.text), tone: node.mark.tone },
-        deletable: edit !== undefined && node.step !== null,
-        ...(edit === undefined ? {} : { issues: edit.issues.get(node.id) ?? 0 }),
-      }),
-    )
-    const edges = graph.edges.map(
-      (edge): FlowEdge => ({
-        id: edge.id,
-        source: edge.source,
-        exit: "next",
-        target: edge.target,
-        kind: edge.join ? "join" : "normal",
-        taken: edge.taken,
-        ...(edit === undefined ? {} : { insert: true }),
-      }),
-    )
-    const frames = graph.frames.map(
-      (frame): FlowFrame => ({
-        id: frame.id,
-        label: frame.label.map(text).join(" · "),
-        nodes: frame.nodes,
-        icon: FRAME_LOOKS[frame.kind].icon,
-        tint: FRAME_LOOKS[frame.kind].tint,
-      }),
-    )
-    return { nodes, edges, frames }
-  }, [graph, start, text, t, edit])
-}
-
 /** What `Try again` launches: the same workflow on the same targets, from the steps it kept. */
 const retryOf = (run: string, request: LaunchRequest): LaunchInput => ({
   targets: Object.values(request.targets).flat(),
@@ -259,7 +146,12 @@ const LiveRun = ({
     [document, heads, layout],
   )
   const target = Object.values(run.targets).flat()[0]
-  const flow = useCanvas(graph, target?.label ?? t("run.start"))
+  const text = useText()
+  const lookOf = useCardLook()
+  const flow = useCanvas(graph, {
+    label: t("editor.launchCard"),
+    summary: target === undefined ? t("editor.byItself") : t("bench.on", { target: target.label }),
+  })
   const [open, setOpen] = useState<Open | null>(null)
   const ended = isEnded(run.status)
   const requestKey = ended ? JSON.stringify(run.request) : null
@@ -285,45 +177,65 @@ const LiveRun = ({
     })
   }, [document, graph, heads])
   const openHead = open === null ? null : (heads?.get(open.key) ?? null)
+  // The card of the step open: an item's is the one of its step, whatever item it is of.
+  const openStep =
+    open === null
+      ? null
+      : (open.node ??
+        open.key
+          .split(".")
+          .at(-1)
+          ?.replace(/\[\d+\]$/, ""))
+  const openCard = graph.nodes.find((node) => node.id === openStep)
   const openTitle =
     open === null
       ? ""
-      : (graph.nodes.find((node) => node.id === open.node)?.title ??
-        (openHead === null ? open.key : textTitle(openHead)))
+      : openCard !== undefined
+        ? text(openCard.title)
+        : openHead === null
+          ? open.key
+          : textTitle(openHead)
   return (
     <div className="flex flex-col gap-4">
       <RunHeader run={run} document={document} name={name} heads={heads} />
-      <Waits run={run.id} heads={heads} />
-      <div className="h-[360px] overflow-hidden rounded-xl border border-default">
-        <FlowCanvas
-          mode="view"
-          label={t("run.canvas")}
-          nodes={flow.nodes}
-          edges={flow.edges}
-          frames={flow.frames}
-          selected={open?.node === null || open === null ? [] : [open.node]}
-          onSelect={(ids) => {
-            const node = graph.nodes.find((one) => one.id === ids[0])
-            setOpen(node?.key == null ? null : { key: node.key, node: node.id })
-          }}
-        />
+      <RunAsks run={run.id} heads={heads} />
+      <div className="@container relative flex h-[460px] overflow-hidden rounded-xl border border-default">
+        <div className="min-w-0 flex-1">
+          <FlowCanvas
+            mode="view"
+            label={t("run.canvas")}
+            nodes={flow.nodes}
+            edges={flow.edges}
+            frames={flow.frames}
+            selected={open?.node === null || open === null ? [] : [open.node]}
+            onSelect={(ids) => {
+              const node = graph.nodes.find((one) => one.id === ids[0])
+              setOpen(node?.key == null ? null : { key: node.key, node: node.id })
+            }}
+          />
+        </div>
+        {open === null ? null : (
+          <div className="shrink-0 @max-3xl:absolute @max-3xl:inset-y-0 @max-3xl:right-0 @max-3xl:z-20 @max-3xl:shadow-lg [&>aside]:w-[400px] [&>aside]:max-w-full">
+            <StepPanel
+              look={
+                openCard === undefined ? lookOf("action") : lookOf(openCard.kind, openCard.step)
+              }
+              run={run.id}
+              stepKey={open.key}
+              title={openTitle}
+              head={openHead}
+              onClose={() => setOpen(null)}
+              actions={
+                retry !== null &&
+                (openHead?.state === "failed" || openHead?.state === "stopped") ? (
+                  <host.LaunchButton input={retry} label={WorkflowsMessages.text("run.tryAgain")} />
+                ) : null
+              }
+            />
+          </div>
+        )}
       </div>
-      {open === null ? (
-        <p className="text-small text-secondary">{t("run.select")}</p>
-      ) : (
-        <StepPanel
-          run={run.id}
-          stepKey={open.key}
-          title={openTitle}
-          head={openHead}
-          onClose={() => setOpen(null)}
-          actions={
-            retry !== null && (openHead?.state === "failed" || openHead?.state === "stopped") ? (
-              <host.LaunchButton input={retry} label={WorkflowsMessages.text("run.tryAgain")} />
-            ) : null
-          }
-        />
-      )}
+      {open === null ? <p className="text-small text-secondary">{t("run.select")}</p> : null}
       {eaches.map((each) => (
         <ItemsList
           key={each.key}
@@ -348,7 +260,7 @@ const textTitle = (head: RunStepView): string =>
 const CanvasSkeleton = () => (
   <div className="flex flex-col gap-4">
     <Skeleton className="h-5 w-2/5" />
-    <Skeleton className="h-[360px] w-full rounded-xl" />
+    <Skeleton className="h-[460px] w-full rounded-xl" />
   </div>
 )
 

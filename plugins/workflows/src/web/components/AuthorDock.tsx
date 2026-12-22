@@ -60,7 +60,7 @@ export const useAuthorDock = (
     failed: WorkflowsMessages.text("dock.failed"),
     testId: "workflow-author",
     forceOpen: open,
-    // The canvas and the step's panel are wide: the conversation leaves them room.
-    minMain: 560,
+    // The canvas is wide: the conversation leaves it room.
+    minMain: 480,
   }
 }

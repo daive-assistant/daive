@@ -4,6 +4,7 @@ import {
   isFileType,
   isListType,
   isRecordType,
+  isRequired,
   type TrustedValue,
   textOf,
   type Value,
@@ -12,6 +13,8 @@ import { useT, useText } from "@daive/sdk/i18n/react"
 import {
   Badge,
   Button,
+  Field,
+  IconButton,
   Menu,
   type MenuEntry,
   ReferenceField,
@@ -25,8 +28,11 @@ import { WorkflowsMessages } from "../../messages.ts"
 import type { Given } from "../../shared/document.ts"
 import { type Known, loneRef, refText } from "../../shared/refs.ts"
 
-/** What a reference reads, grouped by where it comes from: the inputs, the target, each step. */
-export const referenceGroupsOf = (known: ReadonlyArray<Known>): ReadonlyArray<ReferenceGroup> => {
+/**
+ * What a reference reads, grouped by where it comes from, the nearest first: each step before, then
+ * the target, then the inputs.
+ */
+const referenceGroupsOf = (known: ReadonlyArray<Known>): ReadonlyArray<ReferenceGroup> => {
   const groups = new Map<string, Array<{ path: string; label: string }>>()
   for (const one of known) {
     const head = one.ref.split(".")[0] ?? one.ref
@@ -34,8 +40,42 @@ export const referenceGroupsOf = (known: ReadonlyArray<Known>): ReadonlyArray<Re
     list.push({ path: one.ref, label: one.label })
     groups.set(head, list)
   }
-  return [...groups.entries()].map(([id, items]) => ({ id, label: id, items }))
+  return [...groups.entries()].reverse().map(([id, items]) => ({ id, label: id, items }))
 }
+
+/** A text of a step that may hold references: its label above, like every field of the panel. */
+export const TextWithValues = ({
+  label,
+  value,
+  onChange,
+  known,
+  offered = known,
+  multiline = false,
+}: {
+  readonly label: string
+  readonly value: string
+  readonly onChange: (value: string) => void
+  /** What a reference may read here. */
+  readonly known: ReadonlyArray<Known>
+  /** Those the choice shows, when only some fit (a list to go over). */
+  readonly offered?: ReadonlyArray<Known>
+  readonly multiline?: boolean
+}) => (
+  <Field label={label}>
+    {(ids) => (
+      <ReferenceField
+        id={ids.id}
+        aria-describedby={ids.describedBy}
+        label={label}
+        value={value}
+        onChange={onChange}
+        groups={referenceGroupsOf(offered)}
+        known={(path) => known.some((one) => one.ref === path)}
+        multiline={multiline}
+      />
+    )}
+  </Field>
+)
 
 /** Whether an input takes text that may hold references: a text field. */
 const isText = (spec: InputSpec): boolean =>
@@ -53,15 +93,24 @@ export interface GivenFieldProps {
   readonly known: ReadonlyArray<Known>
   /** What the step was given on the last try, once resolved; `undefined` before a try. */
   readonly last: TrustedValue | undefined
+  /** Where it comes from when I give nothing, in words: the target; `null` when it is mine to give. */
+  readonly fromTarget?: string | null
 }
 
 /**
  * One input of a step: a reference chip (`review.findings`), or the control of its type
  * (`inputFieldsOf`) for a value I type, with the real value of the last try underneath. A text
- * holds references among its words (`{{` opens the choice). A record or a file is only ever a
+ * holds references among its words (`{{` opens the choice). A target, a record or a file is only ever a
  * reference. The references of another type are offered greyed, with why.
  */
-export const GivenField = ({ spec, value, onChange, known, last }: GivenFieldProps) => {
+export const GivenField = ({
+  spec,
+  value,
+  onChange,
+  known,
+  last,
+  fromTarget = null,
+}: GivenFieldProps) => {
   const text = useText()
   const t = useT(WorkflowsMessages)
   const label = text(spec.label)
@@ -72,6 +121,7 @@ export const GivenField = ({ spec, value, onChange, known, last }: GivenFieldPro
   )
   const groups = useMemo(() => referenceGroupsOf(fits), [fits])
   const refOnly =
+    (typeof spec.type === "object" && "target" in spec.type) ||
     isRecordType(spec.type) ||
     isFileType(spec.type) ||
     (isListType(spec.type) && isRecordType(spec.type.list))
@@ -102,38 +152,17 @@ export const GivenField = ({ spec, value, onChange, known, last }: GivenFieldPro
     />
   )
 
-  const control = (() => {
-    if (lone !== null) {
-      return (
-        <span className="flex items-center gap-2">
-          <Badge tone="accent" icon={Braces}>
-            {lone.text}
-          </Badge>
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={X}
-            aria-label={t("given.clear")}
-            onClick={() => onChange(undefined)}
-          />
-        </span>
-      )
-    }
-    if (refOnly || field === undefined) return pick
-    if (isText(spec)) {
-      return (
-        <ReferenceField
-          label={label}
-          value={typeof value === "string" ? value : value === undefined ? "" : textOf(value)}
-          onChange={(next) => onChange(next === "" ? undefined : next)}
-          groups={groups}
-          known={(path) => known.some((one) => one.ref === path)}
-          multiline={field.kind === "multiline" || field.kind === "markdown"}
-        />
-      )
-    }
+  const lastValue =
+    last === undefined ? undefined : (
+      <span className="block truncate" title={shownOf(last.value)}>
+        {shownOf(last.value)}
+      </span>
+    )
+
+  if (lone === null && !refOnly && !isText(spec) && field !== undefined && fromTarget === null) {
+    // A number, a yes or no, a choice: the control of its type, which has its own label.
     return (
-      <span className="flex flex-col gap-1">
+      <div className="flex flex-col gap-1.5" data-given={spec.name}>
         <SchemaFields
           fields={[field]}
           values={{ [spec.name]: value ?? spec.default ?? undefined }}
@@ -142,21 +171,51 @@ export const GivenField = ({ spec, value, onChange, known, last }: GivenFieldPro
           }
         />
         <span>{pick}</span>
-      </span>
+        {last === undefined ? null : <span className="text-small text-tertiary">{lastValue}</span>}
+      </div>
     )
-  })()
-
+  }
   return (
-    <div className="flex flex-col gap-1" data-given={spec.name}>
-      {refOnly || lone !== null || !isText(spec) ? (
-        <span className="text-small font-medium text-secondary">{label}</span>
-      ) : null}
-      {control}
-      {last === undefined ? null : (
-        <span className="truncate text-small text-tertiary" title={shownOf(last.value)}>
-          {shownOf(last.value)}
-        </span>
-      )}
+    <div data-given={spec.name}>
+      <Field
+        label={label}
+        required={fromTarget === null && isRequired(spec) && spec.default === undefined}
+        help={lastValue}
+      >
+        {(ids) =>
+          lone !== null ? (
+            <span className="flex h-8 items-center gap-1">
+              <Badge tone="accent" icon={Braces}>
+                {lone.text}
+              </Badge>
+              <IconButton
+                icon={X}
+                size="sm"
+                label={t("given.clear")}
+                onClick={() => onChange(undefined)}
+              />
+            </span>
+          ) : isText(spec) && fromTarget === null ? (
+            <ReferenceField
+              id={ids.id}
+              aria-describedby={ids.describedBy}
+              label={label}
+              value={typeof value === "string" ? value : value === undefined ? "" : textOf(value)}
+              onChange={(next) => onChange(next === "" ? undefined : next)}
+              groups={groups}
+              known={(path) => known.some((one) => one.ref === path)}
+              multiline={field?.kind === "multiline" || field?.kind === "markdown"}
+            />
+          ) : (
+            <span className="flex h-8 items-center gap-1">
+              {fromTarget === null ? null : (
+                <span className="text-body text-secondary">{fromTarget}</span>
+              )}
+              {pick}
+            </span>
+          )
+        }
+      </Field>
     </div>
   )
 }

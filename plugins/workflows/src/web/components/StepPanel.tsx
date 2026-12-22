@@ -6,13 +6,14 @@ import {
   type WorkState,
 } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
-import { AsyncContent, Button, KeyValueGrid, Skeleton } from "@daive/sdk/ui"
+import { AsyncContent, KeyValueGrid, Skeleton } from "@daive/sdk/ui"
 import { hrefOf, loadableOf, StateMark } from "@daive/sdk/web"
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react"
-import { X } from "lucide-react"
 import { type ReactNode, useEffect } from "react"
 import { WorkflowsMessages } from "../../messages.ts"
 import { stepAtom } from "../data/runs.ts"
+import type { CardLook } from "./canvasNodes.ts"
+import { InspectorPanel } from "./InspectorPanel.tsx"
 
 /** How a step's state shows, in the words and tones of every state of Daive. */
 export const STEP_WORK_STATE: Readonly<Record<RunStepState, WorkState>> = {
@@ -32,7 +33,7 @@ const valuesOf = (values: Readonly<Record<string, TrustedValue>> | undefined) =>
     value: one.value === null ? "—" : textOf(one.value),
   }))
 
-const Values = ({
+export const Values = ({
   title,
   values,
   tone,
@@ -56,7 +57,7 @@ const Values = ({
 }
 
 /** What a head says of itself: its state, what it gave in a word, why it failed, its child. */
-const HeadFacts = ({ head }: { readonly head: RunStepHead }) => {
+export const HeadFacts = ({ head }: { readonly head: RunStepHead }) => {
   const t = useT(WorkflowsMessages)
   const f = useFormatters()
   return (
@@ -109,6 +110,7 @@ const HeadFacts = ({ head }: { readonly head: RunStepHead }) => {
 export const StepPanel = ({
   run,
   stepKey,
+  look,
   title,
   head,
   onClose,
@@ -117,6 +119,7 @@ export const StepPanel = ({
   readonly run: string
   /** The key of the step in the journal: `green[2].fix`. */
   readonly stepKey: string
+  readonly look: CardLook
   readonly title: string
   /** Its head as the run's steps say it now; `null` before it began. */
   readonly head: RunStepHead | null
@@ -134,46 +137,30 @@ export const StepPanel = ({
     if (moved !== null) refresh()
   }, [moved, refresh])
   return (
-    <section
-      aria-label={title}
-      className="flex flex-col gap-4 rounded-xl border border-default bg-surface p-4"
-    >
-      <header className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <h3 className="truncate font-medium text-primary">{title}</h3>
-          <code className="truncate font-mono text-mono-sm text-tertiary">{stepKey}</code>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {actions}
-          <Button
-            variant="ghost"
-            icon={X}
-            aria-label={t("panel.close")}
-            title={t("panel.close")}
-            onClick={onClose}
-          />
-        </div>
-      </header>
-      {head === null ? (
-        <p className="text-small text-secondary">{t("panel.notStarted")}</p>
-      ) : (
-        <>
-          <HeadFacts head={head} />
-          <AsyncContent
-            state={loadableOf(read)}
-            skeleton={<Skeleton className="h-16 w-full rounded-md" />}
-            errorTitle={t("panel.error")}
-            onRetry={refresh}
-          >
-            {(step) => (
-              <div className="flex flex-col gap-4">
-                <Values title={t("panel.gets")} values={step.values.inputs} tone="input" />
-                <Values title={t("panel.gave")} values={step.values.outputs} tone="output" />
-              </div>
-            )}
-          </AsyncContent>
-        </>
-      )}
-    </section>
+    <InspectorPanel label={title} look={look} title={title} subtitle={stepKey} onClose={onClose}>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+        {head === null ? (
+          <p className="text-small text-secondary">{t("panel.notStarted")}</p>
+        ) : (
+          <>
+            <HeadFacts head={head} />
+            <AsyncContent
+              state={loadableOf(read)}
+              skeleton={<Skeleton className="h-16 w-full rounded-md" />}
+              errorTitle={t("panel.error")}
+              onRetry={refresh}
+            >
+              {(step) => (
+                <div className="flex flex-col gap-4">
+                  <Values title={t("panel.gets")} values={step.values.inputs} tone="input" />
+                  <Values title={t("panel.gave")} values={step.values.outputs} tone="output" />
+                </div>
+              )}
+            </AsyncContent>
+            {actions}
+          </>
+        )}
+      </div>
+    </InspectorPanel>
   )
 }

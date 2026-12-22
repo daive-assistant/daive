@@ -6,9 +6,10 @@ import {
   type TargetRef,
   targetKey,
 } from "@daive/sdk/contracts"
-import { DaiveClient, reconnecting, watchStream } from "@daive/sdk/web"
+import { DaiveClient, reconnecting, runAtom, watchStream } from "@daive/sdk/web"
 import { Option, Stream } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
+import { withAsks } from "../model/asks.ts"
 import { WorkflowsClient } from "./atoms.ts"
 
 /** The heads of a run, by key. */
@@ -39,7 +40,10 @@ export const runStepsAtom = (run: string) => stepsByRun(run)
 const headsByRun = Atom.family((run: string) =>
   Atom.make((get): RunHeads | null => {
     const result = get(stepsByRun(run))
-    if (AsyncResult.isSuccess(result)) return result.value
+    if (AsyncResult.isSuccess(result)) {
+      const read = get(runAtom(run))
+      return AsyncResult.isSuccess(read) ? withAsks(result.value, read.value.waits) : result.value
+    }
     if (AsyncResult.isFailure(result)) {
       return Option.match(result.previousSuccess, {
         onNone: () => null,
@@ -50,7 +54,10 @@ const headsByRun = Atom.family((run: string) =>
   }),
 )
 
-/** The heads of `run` as they were last read; `null` before the first read, or when it failed. */
+/**
+ * The heads of `run` as they were last read, a step whose question waits for me told so; `null` before the first read, or when it
+ * failed.
+ */
 export const runHeadsAtom = (run: string): Atom.Atom<RunHeads | null> => headsByRun(run)
 
 const SEP = "\u0000"
@@ -69,6 +76,11 @@ const workflowByRun = Atom.family((run: string) =>
 
 /** The frozen copy of the workflow `run` runs (`ReadRunWorkflow`). */
 export const runWorkflowAtom = (run: string) => workflowByRun(run)
+
+/** What every kind of target makes of `text`: a reference (`team/api!42`), an address. */
+export const parsedTargetsAtom = Atom.family((text: string) =>
+  DaiveClient.query("ListParsedTargets", { text }),
+)
 
 /** Stops a run (the core's `StopRun`): it ends `cancelled`. */
 export const stopRunAtom = DaiveClient.mutation("StopRun")

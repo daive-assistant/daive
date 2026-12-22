@@ -4,16 +4,18 @@ import {
   FLOW_FRAME_HEADER,
   FLOW_FRAME_PADDING,
   FLOW_GAP,
-  type FlowNode,
   flowCardHeight,
-  flowFrameBoxes,
 } from "@daive/sdk/ui"
 import { describe, expect, it } from "@effect/vitest"
 import { Schema } from "effect"
 import { allSteps, type Step, type WorkflowDocument } from "../../shared/document.ts"
+import { locate } from "./edit.ts"
+import { insertAtExit } from "./exits.ts"
 import {
   CARD_HEIGHT,
   CARD_WIDTH,
+  cardHeightOf,
+  exitHeightOf,
   FRAME_HEADER,
   FRAME_PADDING,
   GAP,
@@ -89,19 +91,40 @@ interface Segment {
   readonly y2: number
 }
 
-/** The route of a line: along its card's row, up or down in its gap, along its target's row. */
+/** How far from the cards a line that passes under a block goes down, then up again. */
+const DIVE = 12
+
+const cardOf = (graph: Graph, id: string) => {
+  const node = graph.nodes.find((one) => one.id === id)
+  if (node === undefined) throw new Error(`no card ${id}`)
+  return {
+    node,
+    box: { ...node.position, width: CARD_WIDTH, height: cardHeightOf(node.exits.length) },
+  }
+}
+
+/** Where a line leaves its card, and where it reaches the next one. */
+const endsOf = (graph: Graph, edge: GraphEdge) => {
+  const { node, box } = cardOf(graph, edge.source)
+  const index = node.exits.findIndex((exit) => exit.id === edge.exit)
+  const to = cardOf(graph, edge.target).box
+  return {
+    index,
+    from: { x: box.x + CARD_WIDTH, y: box.y + exitHeightOf(node.exits.length, index) },
+    to: { x: to.x, y: to.y + CARD_HEIGHT / 2 },
+  }
+}
+
+/** The way of a line that follows a step or a block: straight on, or at the height it was given. */
 const routeOf = (graph: Graph, edge: GraphEdge): ReadonlyArray<Segment> => {
-  const at = (id: string) => graph.nodes.find((node) => node.id === id)?.position ?? { x: 0, y: 0 }
-  const from = at(edge.source)
-  const to = at(edge.target)
-  const sx = from.x + CARD_WIDTH
-  const sy = from.y + CARD_HEIGHT / 2
-  const tx = to.x
-  const ty = to.y + CARD_HEIGHT / 2
+  const { from, to } = endsOf(graph, edge)
+  const route = edge.route ?? from.y
   return [
-    { x1: sx, y1: sy, x2: edge.via, y2: sy },
-    { x1: edge.via, y1: sy, x2: edge.via, y2: ty },
-    { x1: edge.via, y1: ty, x2: tx, y2: ty },
+    { x1: from.x, y1: from.y, x2: from.x + DIVE, y2: from.y },
+    { x1: from.x + DIVE, y1: from.y, x2: from.x + DIVE, y2: route },
+    { x1: from.x + DIVE, y1: route, x2: to.x - DIVE, y2: route },
+    { x1: to.x - DIVE, y1: route, x2: to.x - DIVE, y2: to.y },
+    { x1: to.x - DIVE, y1: to.y, x2: to.x, y2: to.y },
   ].filter((one) => one.x1 !== one.x2 || one.y1 !== one.y2)
 }
 
@@ -118,12 +141,13 @@ const crosses = (a: Segment, b: Segment): boolean => {
 }
 
 /** Whether a segment passes through the inside of a card's box. */
-const throughCard = (segment: Segment, box: { x: number; y: number }) => {
-  const right = box.x + CARD_WIDTH
-  const bottom = box.y + CARD_HEIGHT
+const throughCard = (
+  segment: Segment,
+  box: { x: number; y: number; width: number; height: number },
+) => {
   const xs = [Math.min(segment.x1, segment.x2), Math.max(segment.x1, segment.x2)] as const
   const ys = [Math.min(segment.y1, segment.y2), Math.max(segment.y1, segment.y2)] as const
-  return xs[0] < right && xs[1] > box.x && ys[0] < bottom && ys[1] > box.y
+  return xs[0] < box.x + box.width && xs[1] > box.x && ys[0] < box.y + box.height && ys[1] > box.y
 }
 
 const overlap = (
@@ -134,7 +158,11 @@ const overlap = (
 describe("graphOf", () => {
   it("lays out with the geometry of the SDK's canvas", () => {
     expect(CARD_WIDTH).toBe(FLOW_CARD_WIDTH)
-    expect(CARD_HEIGHT).toBe(flowCardHeight({ exits: [{ id: "next" }] }))
+    for (const count of [1, 2, 5]) {
+      const exits = Array.from({ length: count }, (_, index) => ({ id: String(index) }))
+      expect(cardHeightOf(count)).toBe(flowCardHeight({ exits }))
+    }
+    expect(cardHeightOf(1)).toBe(CARD_HEIGHT)
     expect(GAP).toBe(FLOW_GAP)
     expect(FRAME_PADDING).toBe(FLOW_FRAME_PADDING)
     expect(FRAME_HEADER).toBe(FLOW_FRAME_HEADER)
@@ -146,28 +174,24 @@ describe("graphOf", () => {
     ([seed]) => {
       const document = drawn(seed)
       const graph = graphOf(document, null, {})
-      // Every step has its card (a block, its frame), once; every card but the start is reached.
+      // Every step has its card, once; every card but the start is reached, by one line.
       const ids = graph.nodes.map((node) => node.id)
-      expect(new Set(ids).size).toBe(ids.length)
-      for (const { step } of allSteps(document.steps)) {
-        if (step.kind === "if" || step.kind === "parallel") {
-          expect(graph.frames.some((frame) => frame.id === step.id)).toBe(true)
-        } else if (step.kind === "each" || step.kind === "repeat") {
-          expect(graph.frames.some((frame) => frame.id === step.id)).toBe(true)
-        } else expect(ids).toContain(step.id)
+      expect(ids).toEqual([START, ...allSteps(document.steps).map(({ step }) => step.id)])
+      expect(graph.edges.map((edge) => edge.target).sort()).toEqual(
+        ids.filter((id) => id !== START).sort(),
+      )
+      // A line leaves an exit of its card, and says where a step put on it goes: before its target.
+      for (const edge of graph.edges) {
+        expect(endsOf(graph, edge).index).toBeGreaterThanOrEqual(0)
+        const next = insertAtExit(document, edge, { id: "new", kind: "ask", question: "" })
+        const at = locate(next, "new")
+        expect(at?.slot).toEqual(locate(next, edge.target)?.slot)
+        expect((at?.index ?? 0) + 1).toBe(locate(next, edge.target)?.index)
       }
-      const reached = new Set(graph.edges.map((edge) => edge.target))
-      for (const node of graph.nodes) if (node.id !== START) expect(reached).toContain(node.id)
       // No two cards on each other; two frames either nested or apart; a card in its frames only.
-      for (const [index, a] of graph.nodes.entries()) {
-        for (const b of graph.nodes.slice(index + 1)) {
-          expect(
-            overlap(
-              { ...a.position, width: CARD_WIDTH, height: CARD_HEIGHT },
-              { ...b.position, width: CARD_WIDTH, height: CARD_HEIGHT },
-            ),
-          ).toBe(false)
-        }
+      const cards = graph.nodes.map((node) => cardOf(graph, node.id))
+      for (const [index, a] of cards.entries()) {
+        for (const b of cards.slice(index + 1)) expect(overlap(a.box, b.box)).toBe(false)
       }
       for (const [index, a] of graph.frames.entries()) {
         for (const b of graph.frames.slice(index + 1)) {
@@ -176,52 +200,38 @@ describe("graphOf", () => {
             b.nodes.every((id) => a.nodes.includes(id))
           if (!nested) expect(overlap(a.box, b.box)).toBe(false)
         }
-        for (const node of graph.nodes) {
-          const inside = overlap(a.box, {
-            ...node.position,
-            width: CARD_WIDTH,
-            height: CARD_HEIGHT,
-          })
-          expect(inside).toBe(a.nodes.includes(node.id))
+        for (const { node, box } of cards) {
+          expect(overlap(a.box, box)).toBe(a.nodes.includes(node.id))
         }
       }
-      // The frames are where the canvas draws them: around their cards, with the room left.
-      const flowNodes: ReadonlyArray<FlowNode> = graph.nodes.map((node) => ({
-        id: node.id,
-        icon: (() => null) as never,
-        tint: "zinc",
-        label: node.title,
-        exits: [{ id: "next" }],
-        hasInput: true,
-        position: node.position,
-      }))
-      const boxes = flowFrameBoxes(
-        graph.frames.map((frame) => ({ id: frame.id, label: "", nodes: frame.nodes })),
-        flowNodes,
-        Object.fromEntries(graph.nodes.map((node) => [node.id, node.position])),
-      )
-      // A block whose only content is another block has the same cards as it: the canvas cannot
-      // tell which is inside the other (`flowFrameBoxes`), nor draw the blocks around them, so
-      // only the others are compared.
-      const cardsOf = (frame: Graph["frames"][number]) => [...frame.nodes].sort().join(" ")
-      const twinned = graph.frames.filter(
-        (frame) => graph.frames.filter((other) => cardsOf(other) === cardsOf(frame)).length > 1,
-      )
-      for (const frame of graph.frames) {
-        const around = twinned.some((twin) => twin.nodes.every((id) => frame.nodes.includes(id)))
-        if (!around) expect(boxes[frame.id]).toEqual(frame.box)
+      // The parts of a block leave its card in their order, top to bottom: their lines never cross.
+      const into = graph.edges.filter((edge) => edge.exit.startsWith("part"))
+      for (const { id } of graph.nodes) {
+        const ends = into.filter((edge) => edge.source === id).map((edge) => endsOf(graph, edge))
+        for (const [index, one] of ends.entries()) {
+          const next = ends[index + 1]
+          if (next === undefined) continue
+          expect(next.index).toBeGreaterThan(one.index)
+          expect(next.to.y).toBeGreaterThan(one.to.y)
+        }
       }
-      // Lines never cross one another, nor go through a card.
-      const routes = graph.edges.map((edge) => ({ edge, segments: routeOf(graph, edge) }))
+      // The others never cross one another, nor go through a card, nor through a frame they are
+      // not in.
+      const routes = graph.edges
+        .filter((edge) => !into.includes(edge))
+        .map((edge) => ({ edge, segments: routeOf(graph, edge) }))
       for (const [index, a] of routes.entries()) {
         for (const b of routes.slice(index + 1)) {
           for (const one of a.segments) {
             for (const other of b.segments) expect(crosses(one, other)).toBe(false)
           }
         }
-        for (const node of graph.nodes) {
-          if (node.id === a.edge.source || node.id === a.edge.target) continue
-          for (const one of a.segments) expect(throughCard(one, node.position)).toBe(false)
+        for (const { box } of cards) {
+          for (const one of a.segments) expect(throughCard(one, box)).toBe(false)
+        }
+        for (const frame of graph.frames) {
+          if (frame.nodes.includes(a.edge.source)) continue
+          for (const one of a.segments) expect(throughCard(one, frame.box)).toBe(false)
         }
       }
     },

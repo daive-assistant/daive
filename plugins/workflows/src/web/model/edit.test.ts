@@ -2,10 +2,14 @@ import { describe, expect, it } from "@effect/vitest"
 import { Schema } from "effect"
 import { allSteps, type Step, WorkflowDocument } from "../../shared/document.ts"
 import {
+  addChoice,
+  amended,
+  duplicateStep,
   freshId,
   historyOf,
   idsOf,
   insertAfter,
+  labelChoice,
   locate,
   moveStep,
   newStep,
@@ -207,5 +211,59 @@ describe("the bench's edits", () => {
     history = pushed(history, removeStep(two, "a"))
     expect(history.future).toEqual([])
     expect(pushed(history, history.present)).toBe(history)
+  })
+
+  it("keeps the letters of one field as one step of undo", () => {
+    const document = { version: 1, label: "", steps: [] } as const
+    const typed = amended(pushed(historyOf(document), { ...document, label: "a" }), {
+      ...document,
+      label: "ab",
+    })
+    expect(typed.present.label).toBe("ab")
+    expect(undone(typed).present).toBe(document)
+  })
+
+  it("copies a step with what it holds, each with an id of its own, read in the copy", () => {
+    const document: WorkflowDocument = {
+      version: 1,
+      label: "",
+      steps: [
+        {
+          id: "each",
+          kind: "each",
+          of: "{{ review.findings }}",
+          steps: [
+            { id: "fix", kind: "action", action: "agent:fix" },
+            { id: "ask", kind: "ask", question: "Keep {{ fix.report }}?" },
+          ],
+        },
+        { id: "last", kind: "ask", question: "Done?" },
+      ],
+    }
+    const { document: next, copy } = duplicateStep(document, "each")
+    expect(copy).toBe("each-2")
+    expect(next.steps.map((step) => step.id)).toEqual(["each", "each-2", "last"])
+    expect(next.steps[1]).toEqual({
+      id: "each-2",
+      kind: "each",
+      of: "{{ review.findings }}",
+      steps: [
+        { id: "fix-2", kind: "action", action: "agent:fix" },
+        { id: "ask-2", kind: "ask", question: "Keep {{ fix-2.report }}?" },
+      ],
+    })
+    expect(duplicateStep(document, "gone")).toEqual({ document, copy: null })
+  })
+})
+
+describe("the answers of a question", () => {
+  it("are read by a name made from their label, free among the others", () => {
+    const yes = addChoice([], "Yes")
+    expect(yes).toEqual([{ name: "yes", label: "Yes" }])
+    expect(addChoice(yes, "Yes!").map((one) => one.name)).toEqual(["yes", "yes_2"])
+    expect(labelChoice(yes, 0, "À relire, 2 fois")).toEqual([
+      { name: "a_relire_2_fois", label: "À relire, 2 fois" },
+    ])
+    expect(labelChoice(yes, 0, "42")[0]?.name).toBe("answer")
   })
 })

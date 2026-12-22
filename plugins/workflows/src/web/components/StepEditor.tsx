@@ -11,39 +11,45 @@ import {
   type Launchable,
   parseFilter,
   printFilter,
-  type RunStepHead,
   subjectKey,
   type Text,
   type TrustedValue,
-  textOf,
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import {
-  Badge,
   Button,
   Checkbox,
   Field,
+  FormSection,
+  IconButton,
   Input,
-  ReferenceField,
+  IssueList,
+  type LucideIcon,
   SegmentedControl,
   Select,
 } from "@daive/sdk/ui"
 import { ConditionsField, type FilterWords } from "@daive/sdk/web"
-import { CornerDownRight, Plus, TriangleAlert } from "lucide-react"
+import { ArrowDownToLine, LifeBuoy, Plus, Trash2 } from "lucide-react"
 import { type ReactNode, useMemo, useState } from "react"
 import { WorkflowsMessages } from "../../messages.ts"
-import type { Given, Step, WorkflowDocument } from "../../shared/document.ts"
+import type { Step, WorkflowDocument } from "../../shared/document.ts"
 import { inputSpecsOf } from "../../shared/keep.ts"
 import {
   conditionSubject,
   grammarOf,
   type Known,
   knownAt,
+  knownInside,
   type Ref,
   type Trusted,
+  targetKindOf,
   waitGrammarOf,
 } from "../../shared/refs.ts"
-import { GivenField, referenceGroupsOf } from "./GivenField.tsx"
+import { addChoice, labelChoice } from "../model/edit.ts"
+import { targetGivenOf } from "../model/given.ts"
+import { titleOf } from "../model/graph.ts"
+import { useCardLook } from "./canvasNodes.ts"
+import { GivenField, TextWithValues } from "./GivenField.tsx"
 
 /** A condition's text as a tree for the editor; an empty tree for a text it cannot read. */
 const treeOf = (grammar: FilterGrammar, text: string): FilterGroup => {
@@ -74,7 +80,9 @@ const ConditionField = ({
   readonly now: FilterSubject | null
 }) => {
   const t = useT(WorkflowsMessages)
-  const [tree, setTree] = useState<FilterGroup>(() => treeOf(grammar, value))
+  const [held, setHeld] = useState(() => ({ text: value, tree: treeOf(grammar, value) }))
+  // Changed from elsewhere (undone, applied from the JSON, written by Claude): read again.
+  if (held.text !== value) setHeld({ text: value, tree: treeOf(grammar, value) })
   const parsed = value.trim() === "" ? null : parseFilter(grammar, value)
   const first = grammar.fields[0]?.name ?? ""
   const worth =
@@ -99,12 +107,13 @@ const ConditionField = ({
             <ConditionsField
               grammar={grammar}
               words={WORDS}
-              value={tree}
+              value={held.tree}
               firstField={first}
               empty={t("bench.noCondition")}
               onChange={(next) => {
-                setTree(next)
-                onChange(printFilter(grammar, completeFilter(grammar, next)))
+                const text = printFilter(grammar, completeFilter(grammar, next))
+                setHeld({ text, tree: next })
+                onChange(text)
               }}
             />
           )}
@@ -119,35 +128,56 @@ export interface StepEditorProps {
   readonly step: Step
   readonly catalog: CatalogSnapshot
   readonly onChange: (step: Step) => void
-  /** What the step was given and gave on the last try; `null` before one. */
-  readonly last: {
-    readonly head: RunStepHead | null
-    readonly inputs: Readonly<Record<string, TrustedValue>>
-    readonly outputs: Readonly<Record<string, TrustedValue>>
-  } | null
+  /** What each of its inputs was on the last try; `null` before one. */
+  readonly last: Readonly<Record<string, TrustedValue>> | null
   /** What a reference read on the last try, for what a condition is worth now. */
   readonly read: (ref: Ref) => Trusted | null
   /** The issues of the step, in words. */
   readonly issues: ReadonlyArray<Text>
-  /** Blocks around it, outermost first: each opens its own panel. */
-  readonly within: ReadonlyArray<Step>
   /** The steps of its list, itself included: what a wait's `fresh` may name. */
   readonly siblings: ReadonlyArray<Step>
-  readonly onOpen: (id: string) => void
-  /** Adds a step first in the part `part` of this block. */
-  readonly onAddInside: (part: number) => void
-  /** The step's own buttons: Run to here, Run the other items. */
-  readonly actions: ReactNode
-  /** A line the bench says of it: never run, not in this project, not followed. */
-  readonly notes: ReactNode
 }
+
+const knownBefore = (document: WorkflowDocument, step: Step, catalog: CatalogSnapshot) =>
+  knownAt(document, step.id, catalog)
 
 /** The actions a step may call: the listed ones (a draft never calls a draft). */
 const actionsOf = (catalog: CatalogSnapshot): ReadonlyArray<Launchable> => catalog.launchables
 
+/** One numbered card of the panel. */
+const Part = ({
+  id,
+  icon,
+  step,
+  title,
+  description,
+  issues = 0,
+  children,
+}: {
+  readonly id: string
+  readonly icon: LucideIcon
+  readonly step: number
+  readonly title: ReactNode
+  readonly description?: ReactNode
+  readonly issues?: number
+  readonly children: ReactNode
+}) => (
+  <FormSection
+    id={id}
+    variant="step"
+    icon={icon}
+    step={step}
+    title={title}
+    description={description}
+    status={issues > 0 ? { issues } : undefined}
+  >
+    <div className="flex flex-col gap-4">{children}</div>
+  </FormSection>
+)
+
 /**
- * The panel of a step on the bench: what it is, what it gets (each input, a reference or a value,
- * the last try's value underneath), what it gave, and what it does if it fails.
+ * The settings of a step, in the editor's panel: what it is and does, what it gets (each input, a
+ * reference or a value, the last try's value underneath), and what the workflow does if it fails.
  */
 export const StepEditor = ({
   document,
@@ -157,109 +187,73 @@ export const StepEditor = ({
   last,
   read,
   issues,
-  within,
   siblings,
-  onOpen,
-  onAddInside,
-  actions,
-  notes,
 }: StepEditorProps) => {
   const t = useT(WorkflowsMessages)
   const text = useText()
-  const known = useMemo(() => knownAt(document, step.id, catalog), [document, step.id, catalog])
+  // A repeat's condition is read after each turn: what its steps gave is known too.
+  const known = useMemo(
+    () => (step.kind === "repeat" ? knownInside : knownBefore)(document, step, catalog),
+    [document, step, catalog],
+  )
   const grammar = useMemo(() => grammarOf(known), [known])
   const now = useMemo(
     () => (last === null ? null : conditionSubject(known, read)),
     [last, known, read],
   )
+  const lookOf = useCardLook()
   const set = (change: Partial<Step>) => onChange({ ...step, ...change } as Step)
 
-  const inputsOf = (specs: ReadonlyArray<InputSpec>, given: Readonly<Record<string, Given>>) => (
-    <section className="flex flex-col gap-3" aria-label={t("bench.gets")}>
-      <h4 className="text-caption font-medium text-tertiary uppercase">{t("bench.gets")}</h4>
-      {specs.map((spec) => (
-        <GivenField
-          key={spec.name}
-          spec={spec}
-          value={given[spec.name]}
-          known={known}
-          last={last?.inputs[spec.name]}
-          onChange={(value) => {
-            const next = { ...given }
-            if (value === undefined) delete next[spec.name]
-            else next[spec.name] = value
-            set({ inputs: next } as Partial<Step>)
-          }}
-        />
-      ))}
-    </section>
+  const specs = inputSpecsOf(step, catalog) ?? []
+  const takes = useMemo(
+    () => targetGivenOf(document, step, known, catalog),
+    [document, step, known, catalog],
   )
+  const workflowKind = targetKindOf(document)
+  // The target itself is told once, by what the step works on.
+  const told = (spec: InputSpec) =>
+    typeof spec.type === "object" &&
+    "target" in spec.type &&
+    takes.kind === spec.type.target &&
+    inputs[spec.name] === undefined
+  const inputs = step.kind === "action" || step.kind === "function" ? (step.inputs ?? {}) : {}
 
   const body = (() => {
     switch (step.kind) {
       case "action": {
         const all = actionsOf(catalog)
-        const specs = inputSpecsOf(step, catalog) ?? []
         return (
-          <>
-            <Field label={t("bench.action")}>
-              {(ids) => (
-                <Select
-                  id={ids.id}
-                  aria-describedby={ids.describedBy}
-                  value={step.action}
-                  placeholder={t("bench.pickAction")}
-                  options={all.map((one) => ({
-                    value: subjectKey(one.subject),
-                    label: text(one.label),
-                  }))}
-                  onChange={(value: string) => set({ action: value })}
-                />
-              )}
-            </Field>
-            {inputsOf(specs, step.inputs ?? {})}
-          </>
+          <Field label={t("bench.action")}>
+            {(ids) => (
+              <Select
+                id={ids.id}
+                aria-describedby={ids.describedBy}
+                value={step.action}
+                placeholder={t("bench.pickAction")}
+                options={all.map((one) => ({
+                  value: subjectKey(one.subject),
+                  label: text(one.label),
+                }))}
+                onChange={(value: string) => set({ action: value })}
+              />
+            )}
+          </Field>
         )
       }
       case "function": {
-        const specs = inputSpecsOf(step, catalog) ?? []
-        const fn = catalog.functions.find((one) => one.id === step.function)
         return (
-          <>
-            <Field label={t("bench.function")}>
-              {(ids) => (
-                <Select
-                  id={ids.id}
-                  aria-describedby={ids.describedBy}
-                  value={step.function}
-                  placeholder={t("bench.pickFunction")}
-                  options={catalog.functions.map((one) => ({ value: one.id, label: one.id }))}
-                  onChange={(value: string) => set({ function: value })}
-                />
-              )}
-            </Field>
-            {fn?.effect === "write" ? null : (
-              <Field label={t("bench.retries")}>
-                {() => (
-                  <SegmentedControl
-                    aria-label={t("bench.retries")}
-                    value={String(step.retries ?? 0)}
-                    options={["0", "1", "2", "3"].map((one) => ({
-                      value: one,
-                      label: one === "0" ? t("bench.retriesNone") : one,
-                    }))}
-                    onChange={(value) => {
-                      const { retries: _retries, ...rest } = step
-                      onChange(
-                        value === "0" ? rest : { ...rest, retries: Number(value) as 1 | 2 | 3 },
-                      )
-                    }}
-                  />
-                )}
-              </Field>
+          <Field label={t("bench.function")}>
+            {(ids) => (
+              <Select
+                id={ids.id}
+                aria-describedby={ids.describedBy}
+                value={step.function}
+                placeholder={t("bench.pickFunction")}
+                options={catalog.functions.map((one) => ({ value: one.id, label: one.id }))}
+                onChange={(value: string) => set({ function: value })}
+              />
             )}
-            {inputsOf(specs, step.inputs ?? {})}
-          </>
+          </Field>
         )
       }
       case "ask":
@@ -275,15 +269,21 @@ export const StepEditor = ({
                 />
               )}
             </Field>
-            <ReferenceField
+            <TextWithValues
               label={t("bench.show")}
               value={step.show ?? ""}
               multiline
-              groups={referenceGroupsOf(known)}
-              known={(path) => known.some((one) => one.ref === path)}
+              known={known}
               onChange={(value) => {
                 const { show: _show, ...rest } = step
                 onChange(value === "" ? rest : { ...rest, show: value })
+              }}
+            />
+            <Answers
+              choices={step.choices ?? []}
+              onChange={(choices) => {
+                const { choices: _choices, ...rest } = step
+                onChange(choices.length === 0 ? rest : { ...rest, choices })
               }}
             />
           </>
@@ -342,20 +342,29 @@ export const StepEditor = ({
         return (
           <>
             {step.cases.map((one, index) => (
-              <ConditionField
+              <Removable
                 key={index}
-                label={t("bench.case", { index: index + 1 })}
-                value={one.when}
-                grammar={grammar}
-                now={now}
-                onChange={(when) =>
-                  set({
-                    cases: step.cases.map((it, at) => (at === index ? { ...it, when } : it)),
-                  })
+                label={t("editor.removeCase")}
+                onRemove={
+                  step.cases.length < 2
+                    ? null
+                    : () => set({ cases: step.cases.filter((_, at) => at !== index) })
                 }
-              />
+              >
+                <ConditionField
+                  label={t("bench.case", { index: index + 1 })}
+                  value={one.when}
+                  grammar={grammar}
+                  now={now}
+                  onChange={(when) =>
+                    set({
+                      cases: step.cases.map((it, at) => (at === index ? { ...it, when } : it)),
+                    })
+                  }
+                />
+              </Removable>
             ))}
-            <span className="flex flex-wrap gap-2">
+            <span>
               <Button
                 variant="ghost"
                 size="sm"
@@ -364,16 +373,6 @@ export const StepEditor = ({
               >
                 {t("bench.addCase")}
               </Button>
-              {step.otherwise === undefined ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon={Plus}
-                  onClick={() => set({ otherwise: [] })}
-                >
-                  {t("bench.addOtherwise")}
-                </Button>
-              ) : null}
             </span>
           </>
         )
@@ -381,50 +380,60 @@ export const StepEditor = ({
         return (
           <>
             {step.branches.map((one, index) => (
-              <Field key={index} label={t("bench.branch", { index: index + 1 })}>
-                {(ids) => (
-                  <Input
-                    id={ids.id}
-                    aria-describedby={ids.describedBy}
-                    value={one.label}
-                    onChange={(event) =>
-                      set({
-                        branches: step.branches.map((it, at) =>
-                          at === index ? { ...it, label: event.target.value } : it,
-                        ),
-                      })
-                    }
-                  />
-                )}
-              </Field>
+              <Removable
+                key={index}
+                label={t("editor.removeBranch")}
+                onRemove={
+                  step.branches.length < 2
+                    ? null
+                    : () => set({ branches: step.branches.filter((_, at) => at !== index) })
+                }
+              >
+                <Field label={t("bench.branch", { index: index + 1 })}>
+                  {(ids) => (
+                    <Input
+                      id={ids.id}
+                      aria-describedby={ids.describedBy}
+                      value={one.label}
+                      onChange={(event) =>
+                        set({
+                          branches: step.branches.map((it, at) =>
+                            at === index ? { ...it, label: event.target.value } : it,
+                          ),
+                        })
+                      }
+                    />
+                  )}
+                </Field>
+              </Removable>
             ))}
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={Plus}
-              onClick={() =>
-                set({
-                  branches: [
-                    ...step.branches,
-                    { label: String(step.branches.length + 1), steps: [] },
-                  ],
-                })
-              }
-            >
-              {t("bench.addBranch")}
-            </Button>
+            <span>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={Plus}
+                onClick={() =>
+                  set({
+                    branches: [
+                      ...step.branches,
+                      { label: String(step.branches.length + 1), steps: [] },
+                    ],
+                  })
+                }
+              >
+                {t("bench.addBranch")}
+              </Button>
+            </span>
           </>
         )
       case "each":
         return (
           <>
-            <ReferenceField
+            <TextWithValues
               label={t("bench.of")}
               value={step.of}
-              groups={referenceGroupsOf(
-                known.filter((one) => typeof one.type === "object" && "list" in one.type),
-              )}
-              known={(path) => known.some((one) => one.ref === path)}
+              known={known}
+              offered={known.filter((one) => typeof one.type === "object" && "list" in one.type)}
               onChange={(value) => set({ of: value })}
             />
             <Field label={t("bench.atOnce")}>
@@ -473,129 +482,210 @@ export const StepEditor = ({
     }
   })()
 
-  const outputs = Object.entries(last?.outputs ?? {})
-  const parts =
-    step.kind === "if"
-      ? [
-          ...step.cases.map((_, index) => index),
-          ...(step.otherwise === undefined ? [] : [step.cases.length]),
-        ]
-      : step.kind === "parallel"
-        ? step.branches.map((_, index) => index)
-        : step.kind === "each" || step.kind === "repeat"
-          ? [0]
-          : []
-
+  const calls = step.kind === "action" || step.kind === "function"
+  const fn =
+    step.kind === "function" ? catalog.functions.find((one) => one.id === step.function) : undefined
   return (
-    <div className="flex flex-col gap-4" data-step={step.id}>
-      {within.length === 0 ? null : (
-        <nav
-          aria-label={t("bench.within")}
-          className="flex flex-wrap items-center gap-1 text-small"
-        >
-          <span className="text-tertiary">{t("bench.within")}</span>
-          {within.map((block) => (
-            <Button key={block.id} variant="ghost" size="sm" onClick={() => onOpen(block.id)}>
-              {block.label ?? block.id}
-            </Button>
-          ))}
-        </nav>
-      )}
-      <Field label={t("bench.stepLabel")}>
-        {(ids) => (
-          <Input
-            id={ids.id}
-            aria-describedby={ids.describedBy}
-            value={step.label ?? ""}
-            placeholder={step.id}
-            onChange={(event) => {
-              const { label: _label, ...rest } = step
-              onChange(
-                event.target.value === ""
-                  ? (rest as Step)
-                  : ({ ...rest, label: event.target.value } as Step),
-              )
-            }}
-          />
-        )}
-      </Field>
-      {issues.length === 0 ? null : (
-        <ul className="flex flex-col gap-1">
-          {issues.map((issue, index) => (
-            <li key={index} className="flex items-center gap-2 text-small text-danger">
-              <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
-              <TextView text={issue} />
-            </li>
-          ))}
-        </ul>
-      )}
-      {notes}
-      {body}
-      {parts.length === 0 ? null : (
-        <span className="flex flex-wrap gap-2">
-          {parts.map((part) => (
-            <Button
-              key={part}
-              variant="secondary"
-              size="sm"
-              icon={CornerDownRight}
-              onClick={() => onAddInside(part)}
-            >
-              {parts.length === 1
-                ? t("bench.addHere")
-                : `${t("bench.addHere")} · ${
-                    step.kind === "if" && part === step.cases.length
-                      ? t("bench.otherwise")
-                      : step.kind === "if"
-                        ? t("bench.case", { index: part + 1 })
-                        : t("bench.branch", { index: part + 1 })
-                  }`}
-            </Button>
-          ))}
-        </span>
-      )}
-      {outputs.length === 0 ? null : (
-        <section className="flex flex-col gap-1.5" aria-label={t("bench.gave")}>
-          <h4 className="text-caption font-medium text-tertiary uppercase">{t("bench.gave")}</h4>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-small">
-            {outputs.map(([name, one]) => (
-              <div key={name} className="contents">
-                <dt className="text-secondary">{name}</dt>
-                <dd
-                  className="truncate text-primary"
-                  title={one.value === null ? "" : textOf(one.value)}
-                >
-                  {one.value === null ? "—" : textOf(one.value)}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      )}
-      {step.kind === "action" || step.kind === "function" ? (
-        <Field label={t("bench.ifFails")}>
-          {() => (
-            <SegmentedControl
-              aria-label={t("bench.ifFails")}
-              value={step.ifFails ?? "stop"}
-              options={[
-                { value: "stop", label: t("bench.ifFailsStop") },
-                { value: "continue", label: t("bench.ifFailsContinue") },
-              ]}
-              onChange={(value) => {
-                const { ifFails: _ifFails, ...rest } = step
+    <div className="flex flex-col gap-3" data-step={step.id}>
+      <Part
+        id="step-what"
+        icon={lookOf(step.kind, step).icon}
+        step={1}
+        title={t("editor.what")}
+        issues={issues.length}
+      >
+        <Field label={t("bench.stepLabel")}>
+          {(ids) => (
+            <Input
+              id={ids.id}
+              aria-describedby={ids.describedBy}
+              value={step.label ?? ""}
+              placeholder={text(titleOf({ ...step, label: "" }, catalog))}
+              onChange={(event) => {
+                const { label: _label, ...rest } = step
                 onChange(
-                  value === "stop" ? (rest as Step) : ({ ...rest, ifFails: "continue" } as Step),
+                  event.target.value === ""
+                    ? (rest as Step)
+                    : ({ ...rest, label: event.target.value } as Step),
                 )
               }}
             />
           )}
         </Field>
+        {body}
+        <IssueList issues={issues.map((issue, index) => <TextView key={index} text={issue} />)} />
+      </Part>
+      {calls ? (
+        <Part id="step-gets" icon={ArrowDownToLine} step={2} title={t("editor.gets")}>
+          {takes.kind === null ? null : (
+            <GivenField
+              spec={{
+                name: "target",
+                label: WorkflowsMessages.text("given.target"),
+                type: { target: takes.kind },
+              }}
+              value={calls ? step.target : undefined}
+              known={known}
+              last={undefined}
+              fromTarget={workflowKind === null ? null : t("given.workflowTarget")}
+              onChange={(value) => {
+                const { target: _target, ...rest } = step as Extract<Step, { kind: "action" }>
+                onChange(typeof value === "string" ? { ...rest, target: value } : rest)
+              }}
+            />
+          )}
+          {specs.length === 0 && takes.kind === null ? (
+            <p className="text-small text-secondary">{t("editor.getsNothing")}</p>
+          ) : (
+            specs
+              .filter((spec) => !told(spec))
+              .map((spec) => (
+                <GivenField
+                  key={spec.name}
+                  spec={spec}
+                  value={inputs[spec.name]}
+                  known={known}
+                  last={last?.[spec.name]}
+                  fromTarget={
+                    inputs[spec.name] === undefined && takes.filled.has(spec.name)
+                      ? t("given.fromTarget")
+                      : null
+                  }
+                  onChange={(value) => {
+                    const next = { ...inputs }
+                    if (value === undefined) delete next[spec.name]
+                    else next[spec.name] = value
+                    set({ inputs: next } as Partial<Step>)
+                  }}
+                />
+              ))
+          )}
+        </Part>
       ) : null}
-      {actions}
+      {calls ? (
+        <Part
+          id="step-fails"
+          icon={LifeBuoy}
+          step={3}
+          title={t("bench.ifFails")}
+          description={t("editor.failsHelp")}
+        >
+          <SegmentedControl
+            aria-label={t("bench.ifFails")}
+            value={step.ifFails ?? "stop"}
+            options={[
+              { value: "stop", label: t("bench.ifFailsStop") },
+              { value: "continue", label: t("bench.ifFailsContinue") },
+            ]}
+            onChange={(value) => {
+              const { ifFails: _ifFails, ...rest } = step
+              onChange(
+                value === "stop" ? (rest as Step) : ({ ...rest, ifFails: "continue" } as Step),
+              )
+            }}
+          />
+          {step.kind !== "function" || fn?.effect === "write" ? null : (
+            <Field label={t("bench.retries")}>
+              {() => (
+                <SegmentedControl
+                  aria-label={t("bench.retries")}
+                  value={String(step.retries ?? 0)}
+                  options={["0", "1", "2", "3"].map((one) => ({
+                    value: one,
+                    label: one === "0" ? t("bench.retriesNone") : one,
+                  }))}
+                  onChange={(value) => {
+                    const { retries: _retries, ...rest } = step
+                    onChange(
+                      value === "0" ? rest : { ...rest, retries: Number(value) as 1 | 2 | 3 },
+                    )
+                  }}
+                />
+              )}
+            </Field>
+          )}
+        </Part>
+      ) : null}
     </div>
   )
 }
+
+/** The answers of a question, each a button of its card; none: « Go on » alone. */
+const Answers = ({
+  choices,
+  onChange,
+}: {
+  readonly choices: NonNullable<Extract<Step, { kind: "ask" }>["choices"]>
+  readonly onChange: (choices: NonNullable<Extract<Step, { kind: "ask" }>["choices"]>) => void
+}) => {
+  const t = useT(WorkflowsMessages)
+  const next =
+    choices.length === 0
+      ? t("editor.answerYes")
+      : choices.length === 1
+        ? t("editor.answerNo")
+        : t("editor.answer", { index: choices.length + 1 })
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-2">
+      <legend className="mb-1.5 text-body font-medium text-primary">{t("editor.answers")}</legend>
+      {choices.length === 0 ? (
+        <p className="text-small text-secondary">{t("editor.noAnswers")}</p>
+      ) : (
+        choices.map((one, index) => (
+          <div key={index} className="flex items-center gap-1">
+            <Input
+              className="min-w-0 flex-1"
+              aria-label={t("editor.answer", { index: index + 1 })}
+              value={one.label}
+              onChange={(event) => onChange(labelChoice(choices, index, event.target.value))}
+            />
+            <IconButton
+              icon={Trash2}
+              size="sm"
+              label={t("editor.removeAnswer")}
+              onClick={() => onChange(choices.filter((_, at) => at !== index))}
+            />
+          </div>
+        ))
+      )}
+      <span>
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={Plus}
+          onClick={() => onChange(addChoice(choices, next))}
+        >
+          {t("editor.addAnswer")}
+        </Button>
+      </span>
+    </fieldset>
+  )
+}
+
+/** A case or a branch, with its button to remove it, and what it holds with it. */
+const Removable = ({
+  label,
+  onRemove,
+  children,
+}: {
+  readonly label: string
+  /** `null` for the last one: a block keeps one. */
+  readonly onRemove: (() => void) | null
+  readonly children: ReactNode
+}) => (
+  <div className="relative">
+    {children}
+    {onRemove === null ? null : (
+      <IconButton
+        icon={Trash2}
+        size="sm"
+        label={label}
+        className="absolute -top-1 right-0"
+        onClick={onRemove}
+      />
+    )}
+  </div>
+)
 
 /**
  * `Ignore what was already there when “Fix” began`: the field of the target compared, read as the
@@ -649,10 +739,4 @@ const FreshField = ({
       )}
     </div>
   )
-}
-
-/** A badge for a kind of step. */
-export const KindBadge = ({ step }: { readonly step: Step }) => {
-  const text = useText()
-  return <Badge tone="neutral">{text(WorkflowsMessages.text(`step.${step.kind}`))}</Badge>
 }
