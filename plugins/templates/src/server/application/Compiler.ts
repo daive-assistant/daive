@@ -154,15 +154,21 @@ export class Compiler extends Context.Service<
                 killSignal: "SIGKILL",
               }),
             )
+            /** What the process writes, refused as soon as it is over the limit. */
+            const textOf = (bytes: typeof handle.stdout) =>
+              Stream.runFoldEffect(
+                Stream.decodeText(bytes),
+                () => "",
+                (text, part) =>
+                  text.length + part.length > LIMITS.answerBytes
+                    ? Effect.fail(failed("it answered too much"))
+                    : Effect.succeed(text + part),
+              )
             const [out, err, code] = yield* Effect.all(
-              [
-                Stream.mkString(Stream.decodeText(handle.stdout)),
-                Stream.mkString(Stream.decodeText(handle.stderr)),
-                handle.exitCode,
-              ],
+              [textOf(handle.stdout), textOf(handle.stderr), handle.exitCode],
               { concurrency: "unbounded" },
             )
-            const answer = out.length > LIMITS.answerBytes ? Option.none() : decodeAnswer(out)
+            const answer = decodeAnswer(out)
             if (Option.isNone(answer)) {
               const reason = err.trim().split("\n").slice(-3).join(" ").slice(0, 400)
               return yield* failed(reason === "" ? `exit ${code}` : reason)

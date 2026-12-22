@@ -84,7 +84,7 @@ Tailwind's classes work too, with Daive's colors by name: `text-secondary`, `bg-
 
 ## The data {#data}
 
-- **From one of my scripts.** `data.script` names it, and its declared outputs are the `data` of the view, by name. It runs each time Claude shows the template, as any run: it is in **Runs**, and it asks me what it would ask otherwise. Each input of the script takes the template's of the same name, or the one that `data.inputs` says.
+- **From one of my scripts.** `data.script` names it, and its declared outputs are the `data` of the view, by name. It runs each time Claude shows the template, as any run: it is in **Runs**, and a script that is not as I approved it asks me before it starts. Claude shows a view without asking me, so the script must only read: one that declares writes is refused. Each input of the script takes the template's of the same name, or the one that `data.inputs` says.
 - **From Claude**, when the template names no script: Claude passes the data as it shows the view.
 - **From a sample**, in the editor: `fixtures/<name>.json` holds `inputs` and `data`, and shows the view without running anything.
 

@@ -90,7 +90,7 @@ export const scriptInputs = (
 /** What is wrong with a template's data given my scripts of now; none without a script. */
 export const dataIssues = (
   file: TemplateFile,
-  scripts: ReadonlyArray<Pick<MyScript, "name" | "inputs" | "issues">>,
+  scripts: ReadonlyArray<Pick<MyScript, "name" | "inputs" | "issues" | "writes">>,
 ): ReadonlyArray<Issue> => {
   if (file.data === undefined) return []
   const { script: name } = file.data
@@ -101,6 +101,10 @@ export const dataIssues = (
   const issues: Array<Issue> = []
   if (script.issues.length > 0) {
     issues.push(issueOf(TemplatesMessages.text("issue.scriptIssues", { name }), "data.script"))
+  }
+  // A view only shows: Claude opens one without a card, so its script may write nothing unasked.
+  if (script.writes.length > 0) {
+    issues.push(issueOf(TemplatesMessages.text("issue.scriptWrites", { name }), "data.script"))
   }
   const mapping = mappingOf(file, script)
   for (const input of Object.keys(mapping)) {
