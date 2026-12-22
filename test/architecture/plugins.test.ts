@@ -106,7 +106,11 @@ describe("the plugins of this repository", () => {
     (folder) => {
       const json = packageJsonOf(folder)
       assert.strictEqual(json?.name, `@daive/plugin-${folderName(folder)}`)
-      const listed = Object.keys((json?.dependencies ?? {}) as Record<string, string>)
+      // A plugin it needs is the project's own copy: a peer of a published plugin (`manifests.rules.ts`).
+      const listed = Object.keys({
+        ...((json?.dependencies ?? {}) as Record<string, string>),
+        ...((json?.peerDependencies ?? {}) as Record<string, string>),
+      })
       for (const needed of declaredOf(rawManifestOf(folder))) {
         assert.include(listed, `@daive/plugin-${needed}`, `${folder}: package.json lists ${needed}`)
       }

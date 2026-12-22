@@ -615,11 +615,10 @@ importers:
         version: 19.3.1
 
   plugins/mcp-tools:
-    dependencies:
+    devDependencies:
       '@daive/plugin-scripts':
         specifier: workspace:*
         version: link:../scripts
-    devDependencies:
       '@daive/sandbox':
         specifier: workspace:*
         version: link:../../packages/sandbox
@@ -760,11 +759,10 @@ importers:
         version: 19.3.1
 
   plugins/skills:
-    dependencies:
+    devDependencies:
       '@daive/plugin-agents':
         specifier: workspace:*
         version: link:../agents
-    devDependencies:
       '@daive/sandbox':
         specifier: workspace:*
         version: link:../../packages/sandbox
@@ -797,11 +795,10 @@ importers:
         version: 19.3.1
 
   plugins/templates:
-    dependencies:
+    devDependencies:
       '@daive/plugin-scripts':
         specifier: workspace:*
         version: link:../scripts
-    devDependencies:
       '@daive/sandbox':
         specifier: workspace:*
         version: link:../../packages/sandbox
