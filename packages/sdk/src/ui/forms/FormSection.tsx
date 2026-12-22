@@ -13,6 +13,17 @@ export type FormSectionStatus = "done" | "pending" | "empty" | { readonly issues
 export const issuesOf = (status: FormSectionStatus | undefined): number =>
   typeof status === "object" ? status.issues : 0
 
+/**
+ * Where a group of sections stands as one: every issue of theirs, else to complete while one of
+ * them is, else complete once one of them is.
+ */
+export const mergedStatus = (statuses: ReadonlyArray<FormSectionStatus>): FormSectionStatus => {
+  const issues = statuses.reduce((sum, status) => sum + issuesOf(status), 0)
+  if (issues > 0) return { issues }
+  if (statuses.includes("pending")) return "pending"
+  return statuses.includes("done") ? "done" : "empty"
+}
+
 export interface FormSectionProps {
   /** The anchor an outline scrolls to. */
   readonly id: string
@@ -38,6 +49,8 @@ export interface FormSectionProps {
   readonly docs?: ReactNode
   /** On the right of the title. */
   readonly actions?: ReactNode
+  /** `step`: its title's level, `h2` by default; `h3` under the title of a wizard's step. */
+  readonly level?: 2 | 3 | undefined
   readonly children: ReactNode
   readonly className?: string | undefined
 }
@@ -96,6 +109,42 @@ const PlainSection = ({
   )
 }
 
+/** The docs of a section, on demand: the "Docs" button and, once pressed, what it unfolds. */
+export const useSectionDocs = (
+  docs: ReactNode,
+): { readonly toggle: ReactNode; readonly panel: ReactNode } => {
+  const t = useT(ComponentsMessages)
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  if (docs === undefined) return { toggle: null, panel: null }
+  return {
+    toggle: (
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-controls={id}
+        className={cx(
+          "inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-small font-medium transition-colors duration-fast",
+          open ? "bg-working-soft text-accent" : "text-secondary hover:bg-hover hover:text-primary",
+          focusRing,
+        )}
+      >
+        <BookOpen aria-hidden className="size-3.5" />
+        {t("docs")}
+      </button>
+    ),
+    panel: open ? (
+      <div
+        id={id}
+        className="space-y-2.5 rounded-xl bg-sunken/60 px-4 py-3.5 text-[13px] leading-relaxed text-secondary ring-1 ring-default/70 [&_li]:ml-4 [&_li]:list-disc [&_ul]:space-y-1"
+      >
+        {docs}
+      </div>
+    ) : null,
+  }
+}
+
 const StepSection = ({
   id,
   title,
@@ -107,13 +156,14 @@ const StepSection = ({
   optional = false,
   docs,
   actions,
+  level = 2,
   children,
   className,
 }: FormSectionProps) => {
   const t = useT(ComponentsMessages)
+  const Heading = level === 3 ? "h3" : "h2"
   const titleId = useId()
-  const docsId = useId()
-  const [open, setOpen] = useState(false)
+  const unfolded = useSectionDocs(docs)
   const failing = issuesOf(status) > 0
   return (
     <section
@@ -138,7 +188,7 @@ const StepSection = ({
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <h2
+          <Heading
             id={titleId}
             className="flex flex-wrap items-center gap-x-2 text-[15px] leading-6 font-semibold text-primary"
           >
@@ -146,7 +196,7 @@ const StepSection = ({
             {optional ? (
               <span className="text-small font-normal text-tertiary">{t("optional")}</span>
             ) : null}
-          </h2>
+          </Heading>
           {description === undefined && help === undefined ? null : (
             <p className="mt-0.5 text-body text-secondary">
               {description}
@@ -158,35 +208,11 @@ const StepSection = ({
         {actions === undefined && docs === undefined ? null : (
           <div className="flex shrink-0 items-center gap-2">
             {actions}
-            {docs === undefined ? null : (
-              <button
-                type="button"
-                onClick={() => setOpen(!open)}
-                aria-expanded={open}
-                aria-controls={docsId}
-                className={cx(
-                  "inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-small font-medium transition-colors duration-fast",
-                  open
-                    ? "bg-working-soft text-accent"
-                    : "text-secondary hover:bg-hover hover:text-primary",
-                  focusRing,
-                )}
-              >
-                <BookOpen aria-hidden className="size-3.5" />
-                {t("docs")}
-              </button>
-            )}
+            {unfolded.toggle}
           </div>
         )}
       </header>
-      {docs === undefined || !open ? null : (
-        <div
-          id={docsId}
-          className="mx-5 mt-4 space-y-2.5 rounded-xl bg-sunken/60 px-4 py-3.5 text-[13px] leading-relaxed text-secondary ring-1 ring-default/70 [&_li]:ml-4 [&_li]:list-disc [&_ul]:space-y-1"
-        >
-          {docs}
-        </div>
-      )}
+      {unfolded.panel === null ? null : <div className="mx-5 mt-4">{unfolded.panel}</div>}
       <div className="flex flex-col gap-4 px-5 pt-4 pb-5">{children}</div>
     </section>
   )

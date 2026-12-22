@@ -215,6 +215,7 @@ export {
   type FormSectionProps,
   type FormSectionStatus,
   issuesOf,
+  mergedStatus,
   SectionStatus,
 } from "./forms/FormSection.tsx"
 export {
@@ -257,6 +258,14 @@ export {
 export { SchemaFields, type SchemaFieldsProps, type SecretBinding } from "./forms/SchemaFields.tsx"
 export { SecretField, type SecretFieldProps, type SecretStatusLike } from "./forms/SecretField.tsx"
 export { controlOf, type FieldDescriptor, type FieldGroup, groupFields } from "./forms/schema.ts"
+export {
+  useWizard,
+  Wizard,
+  type WizardControl,
+  type WizardProps,
+  type WizardSection,
+  type WizardStep,
+} from "./forms/Wizard.tsx"
 export { type ShownCap, type ShownCapInput, shownCapOf } from "./frame/shownCap.ts"
 export {
   ActivityBadgeView,

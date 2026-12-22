@@ -3,6 +3,7 @@ import {
   type Ref,
   type TextareaHTMLAttributes,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
 } from "react"
@@ -63,6 +64,20 @@ export const Textarea = ({
   }, [minRows, maxRows])
 
   useLayoutEffect(fit, [fit, props.value])
+
+  // Hidden, it has no height to measure: measured again as it shows.
+  useEffect(() => {
+    const node = own.current
+    if (node === null || minRows === undefined || typeof ResizeObserver === "undefined") return
+    let shown = true
+    const observer = new ResizeObserver(([entry]) => {
+      const now = (entry?.contentRect.width ?? 0) > 0
+      if (now && !shown) fit()
+      shown = now
+    })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [fit, minRows])
 
   return (
     <textarea

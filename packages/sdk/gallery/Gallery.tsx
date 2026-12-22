@@ -95,6 +95,7 @@ import { PaletteSection } from "./sections/Palette.tsx"
 import { PickersSection } from "./sections/Pickers.tsx"
 import { PiecesSection } from "./sections/Pieces.tsx"
 import { V0Section } from "./sections/V0.tsx"
+import { WizardSection } from "./sections/Wizard.tsx"
 
 type T = ReturnType<typeof useT<"components.gallery", (typeof GalleryMessages.messages)["en"]>>
 
@@ -134,6 +135,7 @@ export const Gallery = () => {
         {shown("choices") ? <Choices t={t} /> : null}
         {shown("pickers") ? <PickersSection /> : null}
         {shown("forms") ? <FormsSection /> : null}
+        {shown("wizard") ? <WizardSection /> : null}
         {shown("badges") ? <Badges t={t} /> : null}
         {shown("data") ? <DataSection /> : null}
         {shown("charts") ? <ChartsSection /> : null}
