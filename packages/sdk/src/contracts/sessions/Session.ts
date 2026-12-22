@@ -11,13 +11,14 @@ import { ReceiptSummary } from "../receipts/Receipt.ts"
 import { RunResult } from "../runs/RunResult.ts"
 import {
   ANY_KIND,
+  type FieldAbout,
   type FieldType,
   isListType,
   isRecordType,
   isTextType,
-  type RecordType,
   type ScalarType,
 } from "../values/FieldType.ts"
+import { aboutWords } from "../values/modelSchema.ts"
 import { Text } from "../values/Text.ts"
 import type { Value } from "../values/Value.ts"
 import { WorkspaceId } from "../workspaces/Workspace.ts"
@@ -955,8 +956,15 @@ const scalarSchema = (type: ScalarType): { [key: string]: Value } => {
   switch (type) {
     case "number":
       return { type: "number" }
+    case "integer":
+      return { type: "integer" }
     case "boolean":
       return { type: "boolean" }
+    case "datetime":
+      return {
+        type: "string",
+        description: "ISO-8601 date with its time, e.g. 2026-12-11T10:42:00Z",
+      }
     case "date":
       return {
         type: "string",
@@ -984,20 +992,30 @@ const scalarSchema = (type: ScalarType): { [key: string]: Value } => {
   }
 }
 
-/** A record: an object of its fields, the required ones listed. */
-const recordSchema = (type: RecordType): { [key: string]: Value } => ({
-  type: "object",
-  properties: Object.fromEntries(
-    Object.entries(type.record).map(([name, field]) => [name, fieldSchema(field)]),
-  ),
-  required: [...(type.required ?? [])],
-})
+/** `schema`, with what the person says of its field before what its type says. */
+const described = (
+  schema: { [key: string]: Value },
+  about: FieldAbout | undefined,
+): { [key: string]: Value } => {
+  const words = [aboutWords(about), schema.description].filter((one) => typeof one === "string")
+  return words.length === 0 ? schema : { ...schema, description: words.join(" ") }
+}
 
 const fieldSchema = (type: FieldType): { [key: string]: Value } => {
-  if (isRecordType(type)) return recordSchema(type)
-  if (!isListType(type)) return scalarSchema(type)
-  const item = type.list
-  return { type: "array", items: isRecordType(item) ? recordSchema(item) : scalarSchema(item) }
+  if (isListType(type)) {
+    return { type: "array", items: described(fieldSchema(type.list), type.item) }
+  }
+  if (!isRecordType(type)) return scalarSchema(type)
+  return {
+    type: "object",
+    properties: Object.fromEntries(
+      Object.entries(type.record).map(([name, field]) => [
+        name,
+        described(fieldSchema(field), type.about?.[name]),
+      ]),
+    ),
+    required: [...(type.required ?? [])],
+  }
 }
 
 const nullable = (schema: { [key: string]: Value }): { [key: string]: Value } => ({

@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
+import { Schema } from "effect"
 import { CatalogRegistry } from "../../i18n/index.ts"
 import { coreCatalogs } from "../index.ts"
-import { assignable } from "./FieldType.ts"
+import { assignable, FieldType } from "./FieldType.ts"
 import { issueText } from "./Issue.ts"
 import {
   base64Bytes,
@@ -11,6 +12,8 @@ import {
   FILE_LIMITS,
   textOf,
   VALUE_LIMITS,
+  type Value,
+  valueIssues,
 } from "./Value.ts"
 
 const ref = { kind: "forge.merge_request", id: "gid://1", label: "team/api!42" }
@@ -190,6 +193,19 @@ describe("checkValue on files", () => {
 })
 
 describe("textOf", () => {
+  it("tells an object from a target by its type, when it is known", () => {
+    const made = { kind: "bug", id: "7", label: "Crash" }
+    const record: FieldType = { record: { kind: "string", id: "string", label: "string" } }
+    assert.strictEqual(textOf(made, { target: "*" }), "Crash")
+    assert.strictEqual(textOf(made, record), JSON.stringify(made))
+    assert.strictEqual(textOf([made], { list: record }), `- ${JSON.stringify(made)}`)
+    assert.strictEqual(textOf([made], { list: { target: "*" } }), "- Crash")
+    // Not known: only what is a target and nothing more reads as one.
+    assert.strictEqual(textOf(made), "Crash")
+    const more = { ...made, line: 3 }
+    assert.strictEqual(textOf(more), JSON.stringify(more))
+  })
+
   it("reads a value the way a prompt shows it", () => {
     assert.strictEqual(textOf(null), "")
     assert.strictEqual(textOf("hi"), "hi")
@@ -243,5 +259,61 @@ describe("coerceOutput", () => {
       _tag: "Unparsed",
       text: "team/api!42",
     })
+  })
+})
+
+describe("valueIssues", () => {
+  const people: FieldType = {
+    list: {
+      record: {
+        name: "string",
+        age: "integer",
+        seen: { list: "datetime" },
+        address: { record: { city: "string" }, required: ["city"] },
+      },
+      required: ["name"],
+    },
+  }
+  const told = (type: FieldType, value: Value) =>
+    valueIssues(type, value).map((one) => [one.code.replace("core.value.", ""), one.at])
+
+  it("tells every problem at its place, however deep", () => {
+    assert.deepStrictEqual(
+      told(people, [
+        { name: "Ada", age: 36, seen: ["2026-12-11T10:42:00Z"], address: { city: "Paris" } },
+        { age: 1.5, seen: ["2026-12-11", null], address: {} },
+        null,
+      ]),
+      [
+        ["fieldMissing", "1.name"],
+        ["notInteger", "1.age"],
+        ["notDatetime", "1.seen.0"],
+        ["notDatetime", "1.seen.1"],
+        ["fieldMissing", "1.address.city"],
+        ["notRecord", "2"],
+      ],
+    )
+    assert.deepStrictEqual(told({ list: { list: "string" } }, [["a"], "b", null]), [
+      ["notList", "1"],
+      ["notList", "2"],
+    ])
+  })
+
+  it("does not take what every object has for a field", () => {
+    const inherited = Schema.decodeUnknownSync(FieldType)({
+      record: { toString: "string" },
+      required: ["toString"],
+    })
+    assert.deepStrictEqual(told(inherited, {}), [["fieldMissing", "toString"]])
+  })
+
+  it("stops telling past what helps", () => {
+    assert.strictEqual(
+      told(
+        { list: "number" },
+        Array.from({ length: 200 }, () => "x"),
+      ).length,
+      50,
+    )
   })
 })

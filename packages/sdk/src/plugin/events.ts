@@ -2,10 +2,10 @@ import {
   CUSTOM_OWNER,
   customEventName,
   type EventDeclaration,
+  type FlatScalarType,
   type NoticeKind,
   type NotificationLevel,
   type RecordFieldType,
-  type ScalarType,
   type Text,
 } from "../contracts/index.ts"
 
@@ -26,7 +26,7 @@ export interface FieldDecl<A, Optional extends boolean = boolean> {
   readonly "~value"?: A
 }
 
-const scalar = <A>(type: ScalarType): FieldDecl<A, false> => ({ type, optional: false })
+const scalar = <A>(type: FlatScalarType): FieldDecl<A, false> => ({ type, optional: false })
 
 /** The fields of an event's data, by name: references and states, never text someone wrote. */
 export const field = {
@@ -47,7 +47,7 @@ export const field = {
   choice: <const V extends string>(values: ReadonlyArray<V>) => scalar<V>({ choice: [...values] }),
   /** A list of one scalar field. */
   list: <A>(of: FieldDecl<A, false>): FieldDecl<ReadonlyArray<A>, false> => ({
-    type: { list: of.type as ScalarType },
+    type: { list: of.type as FlatScalarType },
     optional: false,
   }),
   /** A field the data may leave out. */

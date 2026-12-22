@@ -7,6 +7,7 @@ import {
   launchableOf,
   offeredLaunchables,
   startValueOf,
+  unfitInputs,
   withInput,
   withoutInput,
   withSubject,
@@ -55,6 +56,30 @@ describe("what an action field edits", () => {
     expect(fixed).toEqual({ ...value, inputs: { tone: "calm" } })
     expect(withoutInput(fixed, "tone")).toEqual(value)
     expect(withSubject(fixed, onWorkspace.subject, onWorkspace).inputs).toEqual({})
+  })
+
+  it("fixes an object or a list with its fields, never a target nor a file", () => {
+    const controlOf = (type: InputSpec["type"]) => fixedControlOf(input("x", { type }))?._tag
+    const person = { record: { city: "string" }, required: ["city"] } as const
+    expect(controlOf(person)).toBe("Fields")
+    expect(controlOf({ list: "string" })).toBe("Fields")
+    expect(controlOf({ list: person })).toBe("Fields")
+    for (const type of [
+      { target: "*" },
+      { list: { target: "*" } },
+      "file",
+      { record: { logo: "file" } },
+    ] as const) {
+      expect(controlOf(type)).toBeUndefined()
+    }
+    const start = (more: Partial<InputSpec>) => startValueOf(input("x", more), { _tag: "Fields" })
+    expect(start({ type: person })).toEqual({})
+    expect(start({ type: { list: "string" } })).toEqual([])
+    expect(start({ type: person, default: { city: "Paris" } })).toEqual({ city: "Paris" })
+    const takes = { inputs: [input("who", { type: person }), input("tone")] }
+    expect(unfitInputs(takes, { who: {}, tone: 3 }).map((one) => one.name)).toEqual(["who"])
+    expect(unfitInputs(takes, { who: { city: "Paris" } })).toEqual([])
+    expect(unfitInputs(takes, {})).toEqual([])
   })
 
   it("tells where an input comes from, and the control that fixes it", () => {

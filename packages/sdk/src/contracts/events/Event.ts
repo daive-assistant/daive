@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { EntityRef, entityKindOf } from "../store/Entity.ts"
-import { RecordFieldType, RecordType } from "../values/FieldType.ts"
+import { FlatRecordType, RecordFieldType } from "../values/FieldType.ts"
 import { Text } from "../values/Text.ts"
 import { Trust } from "../values/Trust.ts"
 import { Value } from "../values/Value.ts"
@@ -148,7 +148,7 @@ export const EventKind = Schema.Struct({
   label: Text,
   description: Schema.String,
   /** Its data: named fields, a scalar or a list of one each; those in `required` must be there. */
-  data: RecordType,
+  data: FlatRecordType,
   /** The kind of entity it happens to, whole (`forge.merge_request`), when it happens to one. */
   entity: Schema.optionalKey(Schema.String),
   version: Schema.Number,

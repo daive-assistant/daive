@@ -81,7 +81,7 @@ const pieceOf = (
   if (typeof value === "number") return Number.isFinite(value) ? { value, trust: "own" } : null
   if (typeof value === "boolean") return { value, trust: "own" }
   // A target says its label; any other object, its JSON.
-  const text = textOf(value)
+  const text = textOf(value, type)
   const choices = typeof type === "object" && "choice" in type ? type.choice : null
   const inert = eventString(text)
   if (choices?.includes(text) === true || isReference(inert)) {
