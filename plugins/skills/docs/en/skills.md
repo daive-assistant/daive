@@ -36,7 +36,9 @@ The search reads the name, the description and the tools. The search and the fil
 
 ## Write a skill {#editor}
 
-The editor has a form for every field Claude Code knows, the instructions, and the files beside `SKILL.md`. It shows what will be written before I save. What it does not know in the frontmatter, comments included, stays as I wrote it. A frontmatter that does not read opens as text, with the reason.
+The editor has a form for every field Claude Code knows, in five steps: **Identity** (its name, its description, who runs it), **Instructions** (with the files beside `SKILL.md`), **How it runs** (its model, its tools, the files that call for it), **Advanced** and **Review**. The line of steps at the top opens any of them at once; **Review** says in a line what each holds, and is where a new skill is created. A saved one has **Save** at every step.
+
+It shows what will be written before I save. What it does not know in the frontmatter, comments included, stays as I wrote it. A frontmatter that does not read opens as text, with the reason.
 
 Changing the name renames the folder. A save is refused when the file changed since I opened it: I reload it first.
 

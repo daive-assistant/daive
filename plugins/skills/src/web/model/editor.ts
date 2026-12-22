@@ -199,6 +199,28 @@ export const SECTIONS = [
 ] as const
 export type SectionId = (typeof SECTIONS)[number]
 
+/** The steps the form shows them in, one at a time; `review` shows the file it writes. */
+export const STEPS = {
+  identity: ["identity", "invocation"],
+  instructions: ["instructions", "files"],
+  execution: ["execution", "tools", "activation"],
+  advanced: ["advanced"],
+  review: [],
+} as const satisfies Record<string, ReadonlyArray<SectionId>>
+export type StepId = keyof typeof STEPS
+
+export const STEP_IDS = [
+  "identity",
+  "instructions",
+  "execution",
+  "advanced",
+  "review",
+] as const satisfies ReadonlyArray<StepId>
+
+/** The step `section` is in. */
+export const stepOf = (section: SectionId): StepId =>
+  STEP_IDS.find((step) => STEPS[step].some((one) => one === section)) ?? "identity"
+
 /** Where an issue's field lies. */
 export const sectionOfField = (at: string | undefined): SectionId => {
   switch (at) {
@@ -208,6 +230,8 @@ export const sectionOfField = (at: string | undefined): SectionId => {
       return "identity"
     case "arguments":
     case "argumentHint":
+    case "disableModelInvocation":
+    case "userInvocable":
       return "invocation"
     case "body":
       return "instructions"
@@ -231,6 +255,15 @@ export const sectionOfField = (at: string | undefined): SectionId => {
     default:
       return "identity"
   }
+}
+
+/** Whether `section` says something: only its fields that would be written count. */
+export const isFilled = (state: EditorState, section: SectionId): boolean => {
+  if (section === "instructions") return state.body.trim() !== ""
+  const fields = cleanFields(state.fields)
+  return (Object.keys(NO_FIELDS) as Array<FieldName>).some(
+    (field) => fields[field] !== null && sectionOfField(field) === section,
+  )
 }
 
 export const sectionAnchor = (section: SectionId) => `skill-${section}`

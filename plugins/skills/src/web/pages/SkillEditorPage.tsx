@@ -8,7 +8,6 @@ import {
   EditorLayout,
   ErrorState,
   FormActionBar,
-  FormOutline,
   FormSection,
   type FormSectionStatus,
   Page,
@@ -18,6 +17,8 @@ import {
   PromptBlock,
   Select,
   SkeletonText,
+  useWizard,
+  Wizard,
 } from "@daive/sdk/ui"
 import {
   causeTextOf,
@@ -56,6 +57,7 @@ import {
 } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { SkillsMessages } from "../../messages.ts"
+import { invocationOf } from "../../shared/rules.ts"
 import {
   type DraftSkill,
   MINE,
@@ -69,7 +71,7 @@ import {
 } from "../../shared/skill.ts"
 import { startingPointOf, startOf } from "../../shared/startingPoints.ts"
 import { MakeAgentButton } from "../components/AgentDialog.tsx"
-import { DraftFilesList, FilesSection } from "../components/editor/FilesSection.tsx"
+import { DraftFilesList, FilesSection, useOpenedFile } from "../components/editor/FilesSection.tsx"
 import {
   ActivationSection,
   AdvancedSection,
@@ -98,14 +100,18 @@ import {
   type EditorState,
   editorIssues,
   isDirty,
+  isFilled,
   isPortable,
-  SECTIONS,
   type SectionId,
+  STEP_IDS,
+  STEPS,
+  type StepId,
   sectionAnchor,
   sectionOfField,
   stateOfDetail,
   stateOfDraft,
   stateOfNew,
+  stepOf,
 } from "../model/editor.ts"
 import { editorPath } from "../model/list.ts"
 
@@ -120,18 +126,6 @@ const ICONS: Readonly<Record<SectionId, typeof Tag>> = {
   activation: FileText,
   advanced: Settings2,
   files: Files,
-}
-
-/** Scrolls to the field of `issue` and puts the focus in it. */
-const reveal = (issue: Issue) => {
-  requestAnimationFrame(() => {
-    const element =
-      document.querySelector<HTMLElement>(`[data-field="${issue.at ?? ""}"]`) ??
-      document.getElementById(sectionAnchor(sectionOfField(issue.at)))
-    if (element === null) return
-    element.scrollIntoView({ block: "center", behavior: "smooth" })
-    element.querySelector<HTMLElement>("textarea, input, button")?.focus({ preventScroll: true })
-  })
 }
 
 /** What the save writes, read from the server as the form changes (debounced). */
@@ -208,6 +202,14 @@ const Editor = ({
   const [serverIssues, setServerIssues] = useState<ReadonlyArray<Issue>>([])
   const [failure, setFailure] = useState<ReactNode>(null)
   const [pending, setPending] = useState(false)
+  // What I type in a skill of mine is not kept through a reload: only a draft finds its step again.
+  const wizard = useWizard(STEP_IDS, draft === undefined ? null : `${PLUGIN_ID}.draft:${draft.id}`)
+  /** Shows the step of `issue`, the focus in its field. */
+  const reveal = (issue: Issue) => {
+    const section = sectionOfField(issue.at)
+    wizard.reveal(stepOf(section), `[data-field="${issue.at ?? ""}"]`, `#${sectionAnchor(section)}`)
+  }
+  const file = useOpenedFile(place, base?.summary.folder ?? "")
   const isNew = state.previous === null
   const dirty = isDirty(state, initial)
 
@@ -289,7 +291,7 @@ const Editor = ({
   const dock = useSkillDock(subject, claude, unmade ? ensureMade : undefined)
 
   // Closing the tab loses what is not on disk: the browser asks.
-  const unwritten = dirty && (draft === undefined || unmade)
+  const unwritten = (dirty && (draft === undefined || unmade)) || file.unsaved
   useEffect(() => {
     if (!unwritten) return
     const warn = (event: BeforeUnloadEvent) => event.preventDefault()
@@ -331,6 +333,13 @@ const Editor = ({
       }
     }
     const sent = draftOf(state, initial)
+    if (file.opened !== null && file.unsaved && sent.folder !== state.previous) {
+      // Its folder renamed, the editor opens again there: what I typed in this file would go.
+      setPending(false)
+      setFailure(t("files.saveFirst", { path: file.opened.path }))
+      wizard.reveal(stepOf("files"), `#${sectionAnchor("files")} textarea`)
+      return
+    }
     const exit =
       draft !== undefined
         ? await promote({ payload: { id: draft.id, place, draft: sent } })
@@ -345,6 +354,7 @@ const Editor = ({
     setPending(false)
     if (Exit.isSuccess(exit) && draft !== undefined) {
       // Saved: the draft is a skill now, its author with it; its editor takes over.
+      wizard.forget()
       navigate(pluginRoute(PLUGIN_ID, editorPath(exit.value.summary)), { replace: true })
       return
     }
@@ -384,18 +394,21 @@ const Editor = ({
   )
 
   const props: SectionProps = { state, set, issues: byField }
+  const filesShown = base?.files ?? draftFile?.files ?? filesOfStart(draft?.start ?? null)
   const countOf = (section: SectionId) =>
     shown.filter((issue) => sectionOfField(issue.at) === section).length
   const statusOf = (section: SectionId): FormSectionStatus => {
     const count = countOf(section)
-    return count > 0 ? { issues: count } : "done"
+    if (count > 0) return { issues: count }
+    // What a new one lacks is not a problem yet: it is to fill in.
+    if (own.some((issue) => sectionOfField(issue.at) === section)) return "pending"
+    const filled =
+      section === "files"
+        ? filesShown.some((one) => one.path !== SKILL_FILE)
+        : isFilled(state, section)
+    if (filled) return "done"
+    return section === "instructions" ? "pending" : "empty"
   }
-  const sections = state.mode === "raw" ? (["files"] as const) : SECTIONS
-  const outline = sections.map((section) => ({
-    id: sectionAnchor(section),
-    title: t(`section.${section}`),
-    status: statusOf(section),
-  }))
   const body = (section: SectionId) => {
     switch (section) {
       case "identity":
@@ -420,15 +433,9 @@ const Editor = ({
         )
       case "files":
         return base === undefined ? (
-          <DraftFilesList files={draftFile?.files ?? filesOfStart(draft?.start ?? null)} />
+          <DraftFilesList files={filesShown} />
         ) : (
-          <FilesSection
-            place={place}
-            folder={base.summary.folder}
-            files={base.files}
-            more={base.moreFiles}
-            writable
-          />
+          <FilesSection file={file} files={filesShown} more={base.moreFiles} writable />
         )
     }
   }
@@ -442,6 +449,71 @@ const Editor = ({
         ? t("editor.newTitle")
         : `/${base?.summary.command ?? name}`
   const portable = isPortable(state.fields)
+  const written = (
+    <PreviewCard title={t("editor.written")} icon={FileText}>
+      <div className="flex flex-col gap-2" data-testid="written">
+        <PromptBlock
+          source={preview?.text ?? ""}
+          placeholders={state.fields.arguments ?? []}
+          placeholderSyntax="dollar"
+          className="max-h-[28rem] overflow-auto"
+        />
+        {state.mode === "form" ? (
+          <p className="text-[11px] text-tertiary" data-testid="portable">
+            {portable ? t("editor.portable") : t("editor.claudeOnly")}
+          </p>
+        ) : null}
+      </div>
+    </PreviewCard>
+  )
+  const cardOf = (section: SectionId) => ({
+    id: sectionAnchor(section),
+    icon: ICONS[section],
+    title: t(`section.${section}`),
+    description: t(`section.${section}Description`),
+    optional: section !== "identity" && section !== "instructions",
+    status: statusOf(section),
+    children: body(section),
+  })
+  const summaries = useStepSummaries(state)
+  const steps = STEP_IDS.map((step) => ({
+    id: step,
+    title: t(`step.${step}`),
+    description: t(`step.${step}Description`),
+    summary: summaries[step],
+    sections: STEPS[step].map(cardOf),
+  }))
+  const barWith = (moves: {
+    readonly previous?: ReactNode
+    readonly next?: ReactNode
+    readonly acts: boolean
+  }) => (
+    <FormActionBar
+      persistent
+      width="full"
+      dirty={dirty}
+      pending={pending}
+      error={failure}
+      saveWhenClean={isNew}
+      saveLabel={isNew ? t("editor.create") : t("editor.save")}
+      issueCount={shown.length}
+      onShowIssues={() => {
+        setShowAll(true)
+        const first = own[0]
+        if (first !== undefined) reveal(first)
+      }}
+      closeHref={hrefOf(LIST)}
+      previous={moves.previous}
+      next={moves.next}
+      showSave={moves.acts}
+      onSave={() => void submit()}
+      onDiscard={() => {
+        setState(initial)
+        setServerIssues([])
+        setFailure(null)
+      }}
+    />
+  )
 
   return (
     <DockedPage
@@ -542,31 +614,9 @@ const Editor = ({
             {t("editor.rawMode", { reason: base?.yamlError ?? draftFile?.yamlError ?? "" })}
           </Banner>
         ) : null}
-        <EditorLayout
-          responsive="container"
-          top={<FormOutline variant="chips" sections={outline} />}
-          aside={
-            <>
-              <FormOutline sections={outline} />
-              <PreviewCard title={t("editor.written")} icon={FileText}>
-                <div className="flex flex-col gap-2" data-testid="written">
-                  <PromptBlock
-                    source={preview?.text ?? ""}
-                    placeholders={state.fields.arguments ?? []}
-                    placeholderSyntax="dollar"
-                    className="max-h-[28rem] overflow-auto"
-                  />
-                  {state.mode === "form" ? (
-                    <p className="text-[11px] text-tertiary" data-testid="portable">
-                      {portable ? t("editor.portable") : t("editor.claudeOnly")}
-                    </p>
-                  ) : null}
-                </div>
-              </PreviewCard>
-            </>
-          }
-        >
-          {state.mode === "raw" ? (
+        {state.mode === "raw" ? (
+          // A header that does not read has no fields to go through: the file itself, whole.
+          <EditorLayout responsive="container" aside={written}>
             <CodeEditor
               aria-label="SKILL.md"
               value={state.raw}
@@ -576,45 +626,19 @@ const Editor = ({
               minLines={16}
               header={<EditorBar file="SKILL.md" />}
             />
-          ) : null}
-          {sections.map((section, index) => (
-            <FormSection
-              key={section}
-              id={sectionAnchor(section)}
-              variant="step"
-              icon={ICONS[section]}
-              step={index + 1}
-              title={t(`section.${section}`)}
-              description={t(`section.${section}Description`)}
-              optional={section !== "identity" && section !== "instructions"}
-              status={statusOf(section)}
-            >
-              {body(section)}
-            </FormSection>
-          ))}
-          <FormActionBar
-            persistent
-            width="full"
-            dirty={dirty}
-            pending={pending}
-            error={failure}
-            saveWhenClean={isNew}
-            saveLabel={isNew ? t("editor.create") : t("editor.save")}
-            issueCount={shown.length}
-            onShowIssues={() => {
-              setShowAll(true)
-              const first = own[0]
-              if (first !== undefined) reveal(first)
-            }}
-            closeHref={hrefOf(LIST)}
-            onSave={() => void submit()}
-            onDiscard={() => {
-              setState(initial)
-              setServerIssues([])
-              setFailure(null)
-            }}
+            <FormSection {...cardOf("files")} variant="step" />
+            {barWith({ acts: true })}
+          </EditorLayout>
+        ) : (
+          <Wizard
+            {...wizard}
+            steps={steps}
+            intent={isNew ? "create" : "edit"}
+            responsive="container"
+            aside={written}
+            footer={barWith}
           />
-        </EditorLayout>
+        )}
       </div>
     </DockedPage>
   )
@@ -665,9 +689,45 @@ const Unreadable = ({ cause }: { readonly cause: ReactNode }) => {
   )
 }
 
+/** What each step holds, in a few words, for the recap of the last one. */
+const useStepSummaries = ({
+  fields,
+  body,
+}: EditorState): Readonly<Partial<Record<StepId, string>>> => {
+  const t = useT(SkillsMessages)
+  const listed = (parts: ReadonlyArray<string | null>) =>
+    parts.filter((part) => part !== null && part.trim() !== "").join(" · ")
+  const tools = [...(fields.allowedTools ?? []), ...(fields.disallowedTools ?? [])]
+  const name = (fields.name ?? "").trim()
+  const execution = listed([
+    fields.model,
+    fields.effort,
+    fields.context === "fork" ? t("details.fork") : null,
+    tools.length === 0 ? null : t("recap.toolRules", { count: tools.length }),
+    (fields.paths ?? []).join(", "),
+  ])
+  const advanced = listed([
+    fields.hooks === null ? null : t("field.hooks"),
+    fields.metadata === null ? null : t("field.metadata"),
+    fields.license === null ? null : t("field.license"),
+    fields.compatibility === null ? null : t("field.compatibility"),
+  ])
+  return {
+    identity: listed([
+      name === "" ? null : `/${name}`,
+      t(`invocation.${invocationOf(fields)}.label`),
+      fields.description,
+    ]),
+    instructions: body.trim().slice(0, 300),
+    execution: execution === "" ? t("recap.asSession") : execution,
+    advanced: advanced === "" ? t("recap.nothing") : advanced,
+  }
+}
+
 /** A skill I can't edit here: everything shown, nothing editable, and why. */
 const ReadOnlySkill = ({ detail }: { readonly detail: SkillDetail }) => {
   const t = useT(SkillsMessages)
+  const file = useOpenedFile(detail.summary.place, detail.summary.folder)
   const title = `/${detail.summary.command}`
   return (
     <Page
@@ -702,13 +762,7 @@ const ReadOnlySkill = ({ detail }: { readonly detail: SkillDetail }) => {
             className="px-3.5 py-2.5"
           />
         </div>
-        <FilesSection
-          place={detail.summary.place}
-          folder={detail.summary.folder}
-          files={detail.files}
-          more={detail.moreFiles}
-          writable={false}
-        />
+        <FilesSection file={file} files={detail.files} more={detail.moreFiles} writable={false} />
       </div>
     </Page>
   )

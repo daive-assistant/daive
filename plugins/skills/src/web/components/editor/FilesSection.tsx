@@ -5,7 +5,7 @@ import { failureTextOf } from "@daive/sdk/web"
 import { useAtomSet } from "@effect/atom-react"
 import { Exit } from "effect"
 import { File, FileCode, FilePlus, Folder, Link2, Save } from "lucide-react"
-import { type FormEvent, useState } from "react"
+import { useState } from "react"
 import { SkillsMessages } from "../../../messages.ts"
 import { SKILL_FILE, type SkillFile, type SkillPlace } from "../../../shared/skill.ts"
 import { readSkillFileAtom, saveSkillFileAtom } from "../../data/atoms.ts"
@@ -56,21 +56,11 @@ export const DraftFilesList = ({ files }: { readonly files: ReadonlyArray<SkillF
   )
 }
 
-/** "Files": the supporting files, a text one opened and saved on its own. */
-export const FilesSection = ({
-  place,
-  folder,
-  files,
-  more,
-  writable,
-}: {
-  readonly place: SkillPlace
-  readonly folder: string
-  readonly files: ReadonlyArray<SkillFile>
-  readonly more: number
-  readonly writable: boolean
-}) => {
-  const t = useT(SkillsMessages)
+/**
+ * The supporting file of the skill in `folder` open in the editor, saved on its own. The page holds
+ * it: what I type there outlives the section, and counts in what closing the tab would lose.
+ */
+export const useOpenedFile = (place: SkillPlace, folder: string) => {
   const read = useAtomSet(readSkillFileAtom, { mode: "promiseExit" })
   const save = useAtomSet(saveSkillFileAtom, { mode: "promiseExit" })
   const [opened, setOpened] = useState<Opened | null>(null)
@@ -79,7 +69,16 @@ export const FilesSection = ({
   const [adding, setAdding] = useState("")
   const [pending, setPending] = useState(false)
 
+  const unsaved = opened !== null && opened.text !== opened.saved
+  /** Another file never takes the place of one I did not save. */
+  const kept = (): boolean => {
+    if (!unsaved) return false
+    setError(SkillsMessages.text("files.saveFirst", { path: opened.path }))
+    return true
+  }
+
   const open = async (path: string) => {
+    if (kept()) return
     setError(null)
     setNotice(null)
     const exit = await read({ payload: { place, folder, path } })
@@ -101,7 +100,7 @@ export const FilesSection = ({
   }
 
   const write = async () => {
-    if (opened === null) return
+    if (opened === null || pending) return
     setPending(true)
     const exit = await save({
       payload: { place, folder, path: opened.path, text: opened.text, base: opened.base },
@@ -112,17 +111,53 @@ export const FilesSection = ({
       return
     }
     setError(null)
-    setOpened({ ...opened, saved: opened.text, base: exit.value.digest })
+    // What I typed while it was written stays, to save next.
+    setOpened((now) =>
+      now?.path === opened.path ? { ...now, saved: opened.text, base: exit.value.digest } : now,
+    )
   }
 
-  const add = (event: FormEvent) => {
-    event.preventDefault()
+  const add = () => {
     const path = adding.trim()
-    if (path === "") return
+    if (path === "" || kept()) return
+    setError(null)
     setOpened({ path, text: "", saved: "", base: null })
     setAdding("")
   }
 
+  return {
+    opened,
+    notice,
+    error,
+    pending,
+    adding,
+    setAdding,
+    open,
+    add,
+    write,
+    type: (text: string) => setOpened((now) => (now === null ? null : { ...now, text })),
+    close: () => {
+      setError(null)
+      setOpened(null)
+    },
+    /** Something of it is not on disk. */
+    unsaved,
+  }
+}
+
+/** "Files": the supporting files, a text one opened (`useOpenedFile`) and saved on its own. */
+export const FilesSection = ({
+  file: { opened, notice, error, pending, adding, setAdding, open, add, write, type, close },
+  files,
+  more,
+  writable,
+}: {
+  readonly file: ReturnType<typeof useOpenedFile>
+  readonly files: ReadonlyArray<SkillFile>
+  readonly more: number
+  readonly writable: boolean
+}) => {
+  const t = useT(SkillsMessages)
   return (
     <div className="flex flex-col gap-3">
       <ul className="flex flex-col">
@@ -172,7 +207,7 @@ export const FilesSection = ({
           <CodeEditor
             aria-label={opened.path}
             value={opened.text}
-            onChange={(text) => setOpened({ ...opened, text })}
+            onChange={type}
             placeholders={[]}
             placeholderSyntax="dollar"
             minLines={8}
@@ -190,7 +225,7 @@ export const FilesSection = ({
               >
                 {t("files.save", { path: opened.path })}
               </Button>
-              <Button variant="ghost" size="sm" onClick={() => setOpened(null)}>
+              <Button variant="ghost" size="sm" onClick={close}>
                 {t("files.close")}
               </Button>
             </div>
@@ -198,7 +233,13 @@ export const FilesSection = ({
         </div>
       )}
       {writable ? (
-        <form onSubmit={add} className="flex items-center gap-2">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            add()
+          }}
+          className="flex flex-wrap items-center gap-2"
+        >
           <Input
             aria-label={t("files.addLabel")}
             className="max-w-xs font-mono"
