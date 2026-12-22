@@ -14,11 +14,12 @@ import { AsyncResult, Atom } from "effect/reactivity"
 import type { RpcGroup } from "effect/rpc"
 import { ScheduleMessages } from "../../messages.ts"
 import { SchedulesPlugin } from "../../shared/plugin.ts"
+import { PLUGIN_ID } from "../../shared/routes.ts"
 import type { ScheduleRpcs } from "../../shared/rpcs.ts"
+import type { EditorDraft } from "../model/editor.ts"
 import { stateContextOf, stateOf, waitsForMe } from "../model/state.ts"
 
-/** The plugin's id: its page is `/p/schedules`, its rules are owned by it. */
-export const PLUGIN_ID = "schedules"
+export { PLUGIN_ID }
 
 /** How many of a schedule's last runs its pane reads. */
 const LAST_RUNS = 20
@@ -48,6 +49,33 @@ export const saveScheduleAtom = ScheduleClient.mutation("SaveSchedule")
 export const setScheduleHereAtom = ScheduleClient.mutation("SetScheduleHere")
 export const deleteScheduleAtom = ScheduleClient.mutation("DeleteSchedule")
 
+/** My drafts of new schedules, the latest change first. */
+export const scheduleDraftsAtom = watchAtom(ScheduleClient, "WatchScheduleDrafts", undefined)
+
+/** The draft `id` as its file is now: Claude writes in it while I look. */
+export const scheduleDraftFileAtom = Atom.family((id: string) =>
+  watchAtom(ScheduleClient, "WatchScheduleDraft", { id }),
+)
+export const createScheduleDraftAtom = ScheduleClient.mutation("CreateScheduleDraft")
+export const writeScheduleDraftAtom = ScheduleClient.mutation("WriteScheduleDraft")
+export const discardScheduleDraftAtom = ScheduleClient.mutation("DiscardScheduleDraft")
+export const promoteScheduleDraftAtom = ScheduleClient.mutation("PromoteScheduleDraft")
+export const openAuthorAtom = ScheduleClient.mutation("OpenAuthor")
+
+/** What the editor holds while I am elsewhere. */
+export interface EditorState {
+  readonly draft: EditorDraft
+  /** The sections I touched: a new schedule shows their problems only. */
+  readonly touched: ReadonlyArray<string>
+  /** Show every problem: I asked to create it as it is. */
+  readonly showAll: boolean
+}
+
+/** What the editor of `edit:<name>` or `draft:<id>` holds; `null` until I change something. */
+export const editorStateAtom = Atom.family((_key: string) =>
+  Atom.make<EditorState | null>(null).pipe(Atom.keepAlive),
+)
+
 /**
  * The firings of every schedule's rule since `after` (today's midnight), each with its due time
  * (`Firing.due`), the newest first: what the agenda shows above « now ».
@@ -60,7 +88,10 @@ export const firingsAtom = Atom.family((after: number) =>
   }),
 )
 
-/** The runs every schedule's rule launched, the newest first: the agenda joins them to its firings. */
+/**
+ * The runs every schedule's rule launched, the newest first: the agenda joins them to its firings,
+ * the list says each schedule's last one.
+ */
 export const agendaRunsAtom = watchAtom(DaiveClient, "WatchRuns", {
   rule: { owner: PLUGIN_ID },
   limit: AGENDA_RUNS,

@@ -11,8 +11,8 @@ import { NEW_SESSION } from "../../shared/document.ts"
 import { workspaceOfEntry } from "../../shared/entry.ts"
 import type { ScheduleEntry } from "../../shared/rpcs.ts"
 import { setScheduleHereAtom } from "../data/atoms.ts"
+import { labelOf } from "../model/label.ts"
 import { startLineOf } from "../model/startLine.ts"
-import { labelOf } from "./ScheduleList.tsx"
 import type { ScheduleWorld } from "./world.ts"
 
 /** The message of a new session: the prompt Claude will get, which I did not write. */

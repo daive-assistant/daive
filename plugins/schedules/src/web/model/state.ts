@@ -1,4 +1,10 @@
-import { type Launchable, type RuleView, subjectKey, type Workspace } from "@daive/sdk/contracts"
+import {
+  type Launchable,
+  type RuleView,
+  subjectKey,
+  upcoming,
+  type Workspace,
+} from "@daive/sdk/contracts"
 import { workspaceOfEntry } from "../../shared/entry.ts"
 import type { ScheduleEntry } from "../../shared/rpcs.ts"
 
@@ -53,6 +59,33 @@ export const stateOf = (entry: ScheduleEntry, context: StateContext): ScheduleSt
 
 /** Whether `entry` runs on this machine: listed under « All schedules ». */
 export const isOnHere = (entry: ScheduleEntry): boolean => entry.here?.on === true
+
+/** The states in which a schedule rings nothing here, whatever it says. */
+const SILENT: ReadonlySet<ScheduleState> = new Set([
+  "unreadable",
+  "gone",
+  "actionGone",
+  "needsFolder",
+  "offHere",
+])
+
+/** From when `entry` rings on this machine; `null`: never as it stands (off, broken, paused). */
+export const ringsFrom = (entry: ScheduleEntry, state: ScheduleState): number | null =>
+  SILENT.has(state) ? null : (entry.here?.from ?? null)
+
+/** The next `count` times `entry` rings here, none when it does not. Pure. */
+export const nextTimesOf = (
+  entry: ScheduleEntry,
+  state: ScheduleState,
+  now: number,
+  zone: string,
+  count: number,
+): ReadonlyArray<number> => {
+  const from = ringsFrom(entry, state)
+  const when = entry.document?.when
+  if (from === null || when === undefined || when._tag === "Once") return []
+  return upcoming(when, Math.max(now, from), count, zone)
+}
 
 /** What the page reads of the core, each `null` while it is read. */
 export interface StateSources {

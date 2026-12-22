@@ -1,55 +1,71 @@
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
 import { Button } from "@daive/sdk/ui"
+import { useAtomValue } from "@effect/atom-react"
+import { AsyncResult } from "effect/reactivity"
+import { PowerOff } from "lucide-react"
+import { useState } from "react"
 import { ScheduleMessages } from "../../messages.ts"
-import { type AgendaDay, isPast, type AgendaRow as Row } from "../model/agenda.ts"
-import { AgendaRow, rowKeyOf } from "./AgendaRow.tsx"
+import type { ScheduleEntry } from "../../shared/rpcs.ts"
+import { agendaRunsAtom, firingsAtom, presenceAtom } from "../data/atoms.ts"
+import {
+  AGENDA_DAYS,
+  type AgendaDay,
+  type AgendaSchedule,
+  agendaOf,
+  isPast,
+  midnightOf,
+  type AgendaRow as Row,
+} from "../model/agenda.ts"
+import { labelOf } from "../model/label.ts"
+import { ringsFrom } from "../model/state.ts"
+import { AGENDA_TIME, AgendaRow, rowKeyOf } from "./AgendaRow.tsx"
+import { clockOf } from "./time.ts"
+import type { ScheduleWorld } from "./world.ts"
 
-/** The line « now »: a separator named for screen readers « Now, 14:32 ». */
-const NowLine = ({ now }: { readonly now: number }) => {
+/** The line « now », between what happened today and what comes. */
+const NowLine = ({ world }: { readonly world: ScheduleWorld }) => {
   const t = useT(ScheduleMessages)
-  const f = useFormatters()
-  const time = f.time(now)
+  const time = clockOf(world.now, world)
   return (
-    <li className="flex items-center gap-2 px-2 py-1 text-small text-accent">
+    <li className="flex items-center gap-4 px-4 py-1">
+      <span aria-hidden className={`${AGENDA_TIME} font-medium text-accent!`}>
+        {time}
+      </span>
       <hr
         aria-label={t("agenda.nowLabel", { time })}
-        className="m-0 flex-1 border-0 border-t border-dashed border-current"
+        className="m-0 h-0.5 flex-1 rounded-full border-0 bg-accent"
       />
-      <span aria-hidden>{t("agenda.now", { time })}</span>
-      <span aria-hidden className="h-px flex-1 border-t border-dashed border-current" />
     </li>
   )
 }
 
-/** A grey band of today: Daive was not running from `from` to `to`. */
+/** Hours of today when Daive was not running: nothing could start then. */
 interface Band {
   readonly _tag: "Band"
   readonly from: number
   readonly to: number
 }
 
-/** « ░ 00:00 to 08:41  Daive was not running »: not a line the keyboard walks. */
-const BandLine = ({ band }: { readonly band: Band }) => {
+const BandLine = ({ band, world }: { readonly band: Band; readonly world: ScheduleWorld }) => {
   const t = useT(ScheduleMessages)
-  const f = useFormatters()
   return (
-    <li className="flex items-center gap-3 rounded-md bg-sunken px-2 py-1 text-small text-secondary">
-      <span className="w-12 shrink-0 font-mono" aria-hidden>
-        ░
+    <li className="flex items-center gap-4 bg-sunken px-4 py-2 text-small text-secondary">
+      <span className={AGENDA_TIME}>{clockOf(band.from, world)}</span>
+      <span className="flex w-7 shrink-0 justify-center">
+        <PowerOff aria-hidden className="size-3.5 text-tertiary" />
       </span>
-      <span className="w-40 shrink-0 truncate">
-        {t("agenda.notRunningSpan", { from: f.time(band.from), to: f.time(band.to) })}
+      <span className="min-w-0 flex-1">
+        {t("agenda.notRunning", { until: clockOf(band.to, world) })}
       </span>
-      <span className="min-w-0 flex-1">{t("agenda.notRunning")}</span>
     </li>
   )
 }
 
 /**
- * The lines of a day in order, today's grey bands among them by time, and today's « now » line
- * before the first one to come.
+ * The lines of a day in order, today's hours without Daive among them by time, and today's « now »
+ * line before the first one to come.
  */
-const rowsWithNow = (day: AgendaDay): ReadonlyArray<Row | Band | "now"> => {
+const linesOf = (day: AgendaDay): ReadonlyArray<Row | Band | "now"> => {
   if (!day.today) return day.rows
   const at = day.rows.findIndex((row) => !isPast(row))
   const cut = at === -1 ? day.rows.length : at
@@ -61,78 +77,105 @@ const rowsWithNow = (day: AgendaDay): ReadonlyArray<Row | Band | "now"> => {
   return [...past, "now", ...day.rows.slice(cut)]
 }
 
+/** A schedule as the agenda reads it; `null` when it has no moment to show. */
+const agendaScheduleOf = (entry: ScheduleEntry, world: ScheduleWorld): AgendaSchedule | null =>
+  entry.document === null
+    ? null
+    : {
+        name: entry.name,
+        label: labelOf(entry),
+        when: entry.document.when,
+        from: ringsFrom(entry, world.stateOf(entry)),
+      }
+
 /**
- * The agenda (screen 1): the days from this morning on, today's « now » line between what
- * happened and what comes, at most 20 lines a day and how many more. A day with nothing to come
- * is left out, today apart. Today's hours when Daive was not running are grey bands. With a schedule open (`focus`), only its lines stay clear.
+ * The agenda: a card a day from this morning on, what ran, what was skipped or missed and what
+ * comes, at most 20 lines a day and how many more. A day with nothing is left out, today apart.
  */
 export const Agenda = ({
-  days,
-  now,
-  focus,
-  selected,
-  onOpen,
-  onMore,
+  entries,
+  world,
 }: {
-  readonly days: ReadonlyArray<AgendaDay>
-  readonly now: number
-  /** The schedule open in the pane: the others' lines are dimmed. */
-  readonly focus: string | null
-  /** The key of the line the keyboard is on (`rowKeyOf`). */
-  readonly selected: string | null
-  readonly onOpen: (row: Row) => void
-  /** Show seven more days; absent: no more to show. */
-  readonly onMore?: (() => void) | undefined
+  readonly entries: ReadonlyArray<ScheduleEntry>
+  readonly world: ScheduleWorld
 }) => {
   const t = useT(ScheduleMessages)
   const f = useFormatters()
-  const titleOf = (day: AgendaDay, index: number) => {
-    const date = f.longDate(day.start)
-    if (day.today) return t("agenda.today", { date })
-    if (index === 1) return t("agenda.tomorrow", { date })
-    return date
-  }
+  const [count, setCount] = useState(AGENDA_DAYS)
+  const firings = useAtomValue(firingsAtom(midnightOf(world.now, world.zone)))
+  const runs = useAtomValue(agendaRunsAtom)
+  const presence = useAtomValue(presenceAtom)
+  const days = agendaOf({
+    schedules: entries.flatMap((entry) => agendaScheduleOf(entry, world) ?? []),
+    firings: AsyncResult.isSuccess(firings) ? firings.value : [],
+    runs: AsyncResult.isSuccess(runs) ? runs.value : [],
+    now: world.now,
+    zone: world.zone,
+    days: count,
+    presence: AsyncResult.isSuccess(presence) ? presence.value : null,
+  })
+  const actions = new Map(entries.map((entry) => [entry.name, entry.document?.action ?? null]))
+  const nameOf = (day: AgendaDay, index: number) =>
+    day.today ? t("agenda.today") : index === 1 ? t("agenda.tomorrow") : null
+  const nothingToCome = days.every((day) => day.rows.every(isPast))
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-5">
+      {AsyncResult.isFailure(firings) || AsyncResult.isFailure(runs) ? (
+        <p role="alert" className="text-small text-danger">
+          {t("agenda.error")}
+        </p>
+      ) : null}
       {days.map((day, index) =>
         !day.today && day.rows.length === 0 ? null : (
-          <section key={day.start} aria-label={titleOf(day, index)} className="flex flex-col gap-1">
-            <h3 className="px-2 text-small font-semibold text-primary">{titleOf(day, index)}</h3>
-            <ul className="flex flex-col">
-              {rowsWithNow(day).map((row) =>
+          <section
+            key={day.start}
+            aria-labelledby={`day-${day.start}`}
+            className="flex min-w-0 flex-col gap-3 @[800px]:grid @[800px]:grid-cols-[11rem_minmax(0,1fr)] @[800px]:gap-x-6"
+          >
+            <h2 id={`day-${day.start}`} className="flex flex-col @[800px]:pt-2.5">
+              {nameOf(day, index) === null ? null : (
+                <span className="text-body font-semibold text-primary">{nameOf(day, index)}</span>
+              )}
+              <span
+                className={
+                  nameOf(day, index) === null
+                    ? "text-body font-semibold text-primary"
+                    : "text-small text-secondary"
+                }
+              >
+                {f.longDate(day.start)}
+              </span>
+            </h2>
+            <ul className="flex flex-col divide-y divide-subtle overflow-hidden rounded-xl border border-default bg-raised">
+              {linesOf(day).map((row) =>
                 row === "now" ? (
-                  <NowLine key="now" now={now} />
+                  <NowLine key="now" world={world} />
                 ) : row._tag === "Band" ? (
-                  <BandLine key={`band:${row.from}`} band={row} />
+                  <BandLine key={`band:${row.from}`} band={row} world={world} />
                 ) : (
                   <AgendaRow
                     key={rowKeyOf(row)}
                     row={row}
-                    now={now}
-                    selected={selected === rowKeyOf(row)}
-                    dimmed={focus !== null && row.name !== focus}
-                    onOpen={onOpen}
+                    action={actions.get(row.name) ?? null}
+                    world={world}
                   />
                 ),
               )}
             </ul>
             {day.more === 0 ? null : (
-              <p className="px-2 text-small text-secondary">{t("agenda.more", { n: day.more })}</p>
+              <p className="text-small text-secondary @[800px]:col-start-2">
+                {t("agenda.more", { n: day.more })}
+              </p>
             )}
           </section>
         ),
       )}
-      {onMore === undefined ? null : (
-        <div>
-          <Button size="sm" variant="ghost" onClick={onMore}>
-            {t("agenda.nextWeek")}
-          </Button>
-        </div>
-      )}
+      {nothingToCome ? <p className="text-body text-secondary">{t("agenda.empty")}</p> : null}
+      <div>
+        <Button variant="secondary" size="sm" onClick={() => setCount((now) => now + AGENDA_DAYS)}>
+          {t("agenda.nextWeek")}
+        </Button>
+      </div>
     </div>
   )
 }
-
-/** The lines the keyboard walks, in the order the agenda shows them. */
-export const agendaRowsOf = (days: ReadonlyArray<AgendaDay>): ReadonlyArray<Row> =>
-  days.flatMap((day) => day.rows)

@@ -10,8 +10,8 @@ import {
 } from "@daive/sdk/contracts"
 import { NAME_PATTERN } from "../../shared/document.ts"
 import { workspaceOfEntry } from "../../shared/entry.ts"
+import { scheduleRoute } from "../../shared/routes.ts"
 import type { ScheduleEntry } from "../../shared/rpcs.ts"
-import { scheduleRoute } from "./routes.ts"
 
 /** What a schedule's rule is made of, besides the entry: the workspaces, and its action as the catalog has it now. */
 export interface RuleContext {
