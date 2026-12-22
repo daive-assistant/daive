@@ -4,14 +4,14 @@
  * file for it: the sources are in the job, what they import goes through `resolveImport`, and no
  * configuration is looked for (no `tsconfig.json`, no Tailwind `@config` nor `@plugin`).
  */
-import { readdirSync, readFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { readFileSync } from "node:fs"
 import { wordsOf } from "./classes.ts"
 import { LIBRARY, resolveImport } from "./imports.ts"
 import type { CompileAnswer, CompileJob, CompileProblem } from "./job.ts"
 
 /** The modules of the bundle: where it starts, and the template's own files. */
 const ENTRY = "\0daive:entry"
+const NOT_LOADED = "\0daive:not-loaded"
 const OWN = "\0daive:template/"
 
 /** What is wrong in the template: told as a problem, never as a crash. */
@@ -65,7 +65,7 @@ const templatePlugin = (job: CompileJob) => {
   }
   return {
     name: "daive-template",
-    resolveId(source: string, importer: string | undefined) {
+    resolveId(source: string, importer: string | undefined, asked?: { readonly kind?: string }) {
       if (source === ENTRY) return ENTRY
       if (importer === ENTRY && source === job.view) return `${OWN}${job.view}`
       const from = ownPath(importer)
@@ -79,6 +79,9 @@ const templatePlugin = (job: CompileJob) => {
         }
         return found._tag === "Own" ? `${OWN}${found.path}` : modules[found.specifier]
       }
+      // What the SDK's components load on demand (every language's grammar) would all go in the one
+      // script: it fails to load instead, which they do without.
+      if (asked?.kind === "dynamic-import") return NOT_LOADED
       // React's and the library's own imports: one React for all; the rest is the bundler's.
       return modules[source] ?? null
     },
@@ -93,6 +96,9 @@ const templatePlugin = (job: CompileJob) => {
             "mountTemplate(createRoot, View)",
           ].join("\n"),
         }
+      }
+      if (id === NOT_LOADED) {
+        return { moduleType: "js", code: `throw new Error("Not in a template")` }
       }
       const path = ownPath(id)
       if (path === null) return null
@@ -111,6 +117,10 @@ const bundle = async (job: CompileJob): Promise<string> => {
     platform: "browser",
     tsconfig: false,
     logLevel: "silent",
+    // The library and the SDK only define things: what the template does not use is left out.
+    treeshake: {
+      moduleSideEffects: (id: string) => id === ENTRY || id === NOT_LOADED || ownPath(id) !== null,
+    },
     transform: {
       jsx: { runtime: "automatic", development: false },
       define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -133,8 +143,11 @@ const refuse = (what: string) => async () => {
   throw new Problem(`A template's stylesheet has no ${what}.`)
 }
 
-/** The theme, the classes the template and the library use, then the template's own styles. */
-const styles = async (job: CompileJob): Promise<string> => {
+/**
+ * The theme, the classes the template uses, then its own styles. The classes are read from its
+ * sources and from `js`, the script it became: of the library and the SDK, only what is in it.
+ */
+const styles = async (job: CompileJob, js: string): Promise<string> => {
   const loaded = (await import(job.modules.tailwind)) as Tailwind & { readonly default?: Tailwind }
   const { compile } = loaded.default ?? loaded
   const own = Object.entries(job.files).filter(([path]) => path.endsWith(".css"))
@@ -148,11 +161,8 @@ const styles = async (job: CompileJob): Promise<string> => {
       content: id === "tailwindcss" ? readFileSync(job.modules.tailwindCss, "utf8") : "",
     }),
   })
-  const library = dirname(job.modules.library)
   const words = [
-    ...readdirSync(library)
-      .filter((name) => /\.(?:tsx?|js)$/.test(name) && !/\.(?:test|d)\.tsx?$/.test(name))
-      .map((name) => readFileSync(join(library, name), "utf8")),
+    js,
     ...Object.entries(job.files).flatMap(([path, text]) => (path.endsWith(".css") ? [] : [text])),
   ].flatMap(wordsOf)
   for (const [path, text] of own) {
@@ -219,7 +229,8 @@ const problemsOf = (error: unknown, job: CompileJob): ReadonlyArray<CompileProbl
 }
 
 const answerOf = async (job: CompileJob): Promise<CompileAnswer> => {
-  const [js, css] = await Promise.allSettled([bundle(job), styles(job)])
+  const [js] = await Promise.allSettled([bundle(job)])
+  const [css] = await Promise.allSettled([styles(job, js.status === "fulfilled" ? js.value : "")])
   if (js.status === "fulfilled" && css.status === "fulfilled") {
     return { ok: true, js: js.value, css: css.value }
   }

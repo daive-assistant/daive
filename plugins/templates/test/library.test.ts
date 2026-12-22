@@ -1,5 +1,6 @@
+import { ACTION_ICONS } from "@daive/sdk/ui"
 import { assert, describe, it } from "@effect/vitest"
-import { LIBRARY_TYPES } from "../src/shared/library.ts"
+import { ICON_NAMES, LIBRARY_TYPES } from "../src/shared/library.ts"
 import * as library from "../src/web/library/index.tsx"
 
 describe("the library of the templates", () => {
@@ -10,5 +11,12 @@ describe("the library of the templates", () => {
     const { mountTemplate, ...given } = library
     assert.isFunction(mountTemplate)
     assert.sameMembers(declared, Object.keys(given))
+  })
+
+  it("names the icons of the SDK", () => {
+    assert.sameMembers(
+      [...ICON_NAMES],
+      ACTION_ICONS.map((one) => one.name),
+    )
   })
 })

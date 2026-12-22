@@ -3,7 +3,8 @@ import { Schema } from "effect"
 /** The languages of the interface. English is the reference, and the only one today. */
 export const LANGUAGES = ["en"] as const
 export type Language = (typeof LANGUAGES)[number]
-export const Language = Schema.Literals(LANGUAGES)
+// Pure: a bundle that only formats (a compiled template) leaves `Schema` out.
+export const Language = /* @__PURE__ */ Schema.Literals(LANGUAGES)
 
 /** The BCP 47 locale each language formats dates, numbers and lists with. */
 export const LOCALES: { readonly [L in Language]: string } = { en: "en-US" }
