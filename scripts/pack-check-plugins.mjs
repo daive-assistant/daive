@@ -33,10 +33,10 @@ import { pathToFileURL } from "node:url"
  * `log` its run's log. A plan that still needs something is said with its needs, and nothing is
  * launched.
  *
- *   … --call <plugin id> <module> <group> <rpc> …   also calls that RPC of that plugin
+ *   … --call <plugin id> <module> <group> <rpc> [--payload <json>] …   also calls that RPC
  *
- * With `--call`, the answer also holds `called`: what the RPC `rpc`, which takes no payload,
- * answered, its group being the export `group` of `module`, the file both sides of the plugin
+ * With `--call`, the answer also holds `called`: what the RPC `rpc` answered to the payload given
+ * (none without `--payload`), its group being the export `group` of `module`, the file both sides of the plugin
  * import (a TypeScript source, for a plugin written in the project).
  */
 const args = process.argv.slice(2)
@@ -47,6 +47,7 @@ const takeOption = (name, count) => {
 }
 const launchKey = takeOption("--launch", 1)?.join("") ?? null
 const call = takeOption("--call", 4)
+const payload = takeOption("--payload", 1)?.[0]
 const [url, origin, accessFile, core, ...pluginFolders] = args
 if (
   url === undefined ||
@@ -57,7 +58,7 @@ if (
   (call !== null && call.length !== 4)
 ) {
   console.error(
-    "Usage: pack-check-plugins.mjs <server url> <origin> <access file> <installed @daive/core folder> [<installed plugin folder>…] [--launch <kind>:<name>] [--call <plugin id> <module> <group> <rpc>]",
+    "Usage: pack-check-plugins.mjs <server url> <origin> <access file> <installed @daive/core folder> [<installed plugin folder>…] [--launch <kind>:<name>] [--call <plugin id> <module> <group> <rpc> [--payload <json>]]",
   )
   process.exit(2)
 }
@@ -103,7 +104,7 @@ const callPlugin = ([id, module, group, rpc]) =>
   Effect.gen(function* () {
     const held = yield* Effect.promise(() => import(pathToFileURL(resolve(module)).href))
     const client = yield* clientAt(pluginRpcPath(id), held[group])
-    return yield* client[rpc]()
+    return yield* client[rpc](payload === undefined ? undefined : JSON.parse(payload))
   })
 
 /** The first answer of `stream` that `keep` keeps. */

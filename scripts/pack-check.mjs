@@ -52,7 +52,7 @@ import { fileURLToPath } from "node:url"
  * name the kinds the plugins register (`catalogExpected`), what a plugin's seed writes as the
  * person's must be under the sandbox's home and never in the project (`authoredProblems`), each
  * seeded action of `LAUNCHED_BY_PROOF` must launch as I would launch it and end `succeeded` with
- * its outputs (`launchProblems`), and what it built must hold the plugins' web sides and their
+ * its outputs (`launchProblems`), each call of `CALLED_BY_PROOF` must answer, and what it built must hold the plugins' web sides and their
  * classes. The sandbox is stopped by its pid, and its ports are free again.
  *
  * The second proof (`proveGuide`): a person writes a plugin in a project of their own. The project
@@ -106,6 +106,11 @@ const REQUIRED_FILES = {
     "dist/runtime/fakes/code-server.js",
     "dist/runtime/fakes/extensionHost.js",
   ],
+  // The compiler of the views, a process of its own, and the library it bundles in each of them.
+  "@daive/plugin-templates": [
+    ...["compile", "imports", "classes"].map((name) => `dist/runtime/${name}.js`),
+    ...["index", "components", "mount", "show"].map((name) => `dist/web/library/${name}.js`),
+  ],
 }
 
 /**
@@ -124,8 +129,11 @@ const TARGET_KINDS = {
  */
 const AUTHORED_BY_SEED = {
   "@daive/plugin-agents": "its seed ready writes the template agents as mine",
+  "@daive/plugin-loops": "its seed ready writes a kept loop as mine",
+  "@daive/plugin-mcp-tools": "its seed ready writes three tools as mine",
   "@daive/plugin-schedules": "its seed ready writes its schedules as mine",
   "@daive/plugin-scripts": "its seed ready writes its scripts as mine, each in its folder",
+  "@daive/plugin-templates": "its seed ready writes its templates as mine, each in its folder",
   "@daive/plugin-workflows": "its seed ready writes two workflows as mine",
 }
 
@@ -139,6 +147,25 @@ const LAUNCHED_BY_PROOF = {
     action: "script:list-targets",
     proves:
       "Node strips the types of a script under the home, daive:core resolves to the installed dist/runtime/core.js, and its socket answers",
+  },
+}
+
+/**
+ * What a published plugin's own page asks it, by package, once its seed `ready` is there: the RPC,
+ * its payload, what is wrong with the answer (`null` when nothing is), and what it proves.
+ */
+const CALLED_BY_PROOF = {
+  "@daive/plugin-templates": {
+    module: "dist/shared/index.js",
+    group: "TemplatesRpcs",
+    rpc: "CompileTemplate",
+    payload: { name: "review-report" },
+    wrong: (answer) =>
+      answer?._tag === "Compiled" && answer.code.js !== "" && answer.code.css !== ""
+        ? null
+        : JSON.stringify(answer?.problems ?? answer),
+    proves:
+      "its compiler starts from the installed dist/runtime/compile.js and finds the bundler, Tailwind, React and its library",
   },
 }
 
@@ -899,6 +926,20 @@ const prove = async (packed, to) => {
       said(
         `${proof.action} launched as mine and ended succeeded with ${Object.keys(launched.outputs).join(", ")}: ${proof.proves}`,
       )
+    }
+    // What a plugin's page asks its server, answered from the installed layout.
+    for (const plugin of plugins) {
+      const { name } = plugin
+      const proof = CALLED_BY_PROOF[name]
+      if (proof === undefined) continue
+      const module = realpathSync(join(site, "node_modules", ...name.split("/"), proof.module))
+      const { called } = ask(
+        ...["--call", idOf(plugin), module, proof.group, proof.rpc],
+        ...["--payload", JSON.stringify(proof.payload)],
+      )
+      const wrong = proof.wrong(called)
+      if (wrong !== null) throw new Error(`${name}, ${proof.rpc}: ${wrong}`)
+      said(`${name} answers ${proof.rpc}: ${proof.proves}`)
     }
   })
 }
