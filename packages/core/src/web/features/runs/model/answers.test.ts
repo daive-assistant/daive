@@ -154,6 +154,20 @@ describe("who answers for a run", () => {
     expect(answersHrefOf(answers.ref as AnswersRef)).toBe("/sessions/s-1")
   })
 
+  it("a tool I gave Claude, from a session: no card asked me", () => {
+    const of = run({
+      _tag: "Session",
+      session: "s-1",
+      toolUse: "t-1",
+      by: "claude",
+      tool: "mcp-tools.disk_usage",
+    })
+    expect(answersOf(of).key).toBe("tool")
+    expect(sentenceOf(of, "Fix the login")).toBe(
+      "Claude started it from “Fix the login”, with a tool I gave it. It may do no more than that session.",
+    )
+  })
+
   it("me, from a session", () => {
     const of = run({ _tag: "Session", session: "s-1", toolUse: null, by: "me" })
     expect(answersOf(of)).toEqual({

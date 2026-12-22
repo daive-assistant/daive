@@ -23,6 +23,7 @@ import { Runs } from "./application/Runs.ts"
 import { SessionActionKindLive } from "./application/SessionActionKind.ts"
 import { SessionLaunches } from "./application/SessionLaunches.ts"
 import { SessionRunToolsLive } from "./application/SessionRunTools.ts"
+import { ToolLaunches } from "./application/ToolLaunches.ts"
 
 export { SilentRunNotices } from "./adapters/SilentRunNotices.ts"
 export {
@@ -61,6 +62,7 @@ export {
   sessionDefinitions,
 } from "./application/SessionActionKind.ts"
 export { type Launched, SessionLaunches } from "./application/SessionLaunches.ts"
+export { TOOL_RUN_SECONDS, ToolLaunches } from "./application/ToolLaunches.ts"
 export { fitData } from "./domain/eventData.ts"
 export { gateStateOf } from "./domain/gate.ts"
 export {
@@ -71,7 +73,7 @@ export {
   refusedBelow,
   startedAlone,
 } from "./domain/grants.ts"
-export { LAUNCH_TEXTS, needsEnglish } from "./domain/launchTexts.ts"
+export { englishReader, LAUNCH_TEXTS, needsEnglish } from "./domain/launchTexts.ts"
 export { endNoticeOf, noticeOf, RUN_NOTICE_KINDS, runNoticeKey } from "./domain/notices.ts"
 export { chainOf, runEventsOf } from "./domain/runEvents.ts"
 export { INDEX_LIMIT, summaryOf, triggerKeyOf } from "./domain/runRecord.ts"
@@ -100,6 +102,7 @@ export const RunsLive = Layer.mergeAll(SessionRunToolsLive, RunReportsLive).pipe
       ChildSessionsLive,
       SessionActionKindLive,
       SessionLaunches.layer,
+      ToolLaunches.layer,
     ).pipe(
       Layer.provideMerge(Launcher.layer),
       Layer.provideMerge(Checks.layer),

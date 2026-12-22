@@ -31,6 +31,7 @@ export {
   outputTrust,
   type PreparedCall,
   parametersOf,
+  parametersOfInputs,
   prepareCall,
   previewOf,
   producedBy,

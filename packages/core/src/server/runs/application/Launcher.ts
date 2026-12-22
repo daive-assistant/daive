@@ -57,6 +57,7 @@ import {
   ranksFor,
   reusedRunsOf,
   ruleKeyOf,
+  type Session,
   SessionOrigin,
   SessionSpec,
   type Subject,
@@ -130,7 +131,14 @@ import {
   rootOf,
   sameClaims,
 } from "../domain/gate.ts"
-import { ancestorsOf, grantOf, openingMode, refusedBelow, startedAlone } from "../domain/grants.ts"
+import {
+  type Ancestor,
+  ancestorsOf,
+  grantOf,
+  openingMode,
+  refusedBelow,
+  startedAlone,
+} from "../domain/grants.ts"
 import { WRITE_NOT_LOGGED } from "../domain/modelTexts.ts"
 import { SESSION_KIND, startedAloneAtATime } from "../domain/notices.ts"
 import { repairMessage, worthRepairing } from "../domain/repairMessage.ts"
@@ -359,6 +367,22 @@ export class Launcher extends Context.Service<
       by: LaunchedBy,
       options: { readonly tell: Run["tell"]; readonly outside: boolean; readonly grant: Grant },
     ) => Effect.Effect<ReadonlyArray<Run>, LaunchRefused>
+    /**
+     * A launch by the tool `tool` (`<plugin>.<name>`) of the session `session`, to answer its call
+     * `toolUse` (`SessionCall.launch`): no card asked me, so it may do no more than the session
+     * (its grant, narrowed; nobody behind it, or a dry run, stays so). A step of the run the
+     * session works for while that one lives, so that it counts in its tree, waits on it and stops
+     * with it; else a root, whose end the call tells Claude. The session counts as its ancestor
+     * (`refusedBelow`); what it read outside marks the run.
+     */
+    readonly launchByTool: (
+      request: LaunchRequest,
+      from: {
+        readonly session: string
+        readonly toolUse: string | null
+        readonly tool: string
+      },
+    ) => Effect.Effect<Run, LaunchRefused>
     /** A child of the run `parent`, launched by its body (`RunScope.children.launch`). */
     readonly launchChild: (parent: string, child: ChildLaunch) => Effect.Effect<Run, LaunchRefused>
     /**
@@ -1900,7 +1924,7 @@ export class Launcher extends Context.Service<
             targets,
             placement: made.placement,
             launchedBy: by,
-            parent: by._tag === "Run" ? by.run : null,
+            parent: made.parent?.id ?? (by._tag === "Run" ? by.run : null),
             grant,
             paused: false,
             abandoning: false,
@@ -2256,6 +2280,113 @@ export class Launcher extends Context.Service<
         }
       })
 
+      /** The session `id`, or why nothing is launched from it. */
+      const sessionOf = (id: string) =>
+        sessions
+          .get(id)
+          .pipe(Effect.mapError(() => refusedLaunch([], LaunchMessages.text("sessionGone"))))
+
+      /** `session` as the ancestor of what it launches: the runs it launched, and their steps. */
+      const sessionAbove = (session: Session) =>
+        Effect.map(SubscriptionRef.get(store.runs), (runs): Ancestor => {
+          const ofSession = (run: Run | undefined) =>
+            run?.launchedBy._tag === "Session" && run.launchedBy.session === session.id
+          return {
+            grant: session.grant,
+            started: [...runs.values()].filter(
+              (run) => ofSession(run) || ancestorRunsOf(runs, run.id).some(ofSession),
+            ).length,
+          }
+        })
+
+      /** Refuses one more launch below `ancestors`, nearest first, past what one of them allows. */
+      const withinBounds = (ancestors: ReadonlyArray<Ancestor>) => {
+        switch (refusedBelow(ancestors)) {
+          case "depth":
+            return Effect.fail(
+              refusedLaunch(
+                [],
+                RunMessages.text("limit.depth", { n: ancestors.at(-1)?.grant.depth ?? 0 }),
+              ),
+            )
+          case "starts": {
+            const full = ancestors.find((one) => one.started >= one.grant.starts)
+            return Effect.fail(
+              refusedLaunch([], RunMessages.text("limit.starts", { n: full?.grant.starts ?? 0 })),
+            )
+          }
+          case null:
+            return Effect.void
+        }
+      }
+
+      const launchByTool = Effect.fn("runs.Launcher.launchByTool")(function* (
+        asked: LaunchRequest,
+        from: {
+          readonly session: string
+          readonly toolUse: string | null
+          readonly tool: string
+        },
+      ) {
+        yield* gate.settled
+        yield* workspaces.recheck
+        const request = { ...asked, session: from.session }
+        /** The run it works for, while it lives. */
+        const parentOf = (session: Session) =>
+          Effect.map(SubscriptionRef.get(store.runs), (runs) => {
+            const run = session.run === null ? undefined : runs.get(session.run)
+            return run !== undefined && isLive(run.status) ? run : undefined
+          })
+        const above = yield* parentOf(yield* sessionOf(from.session))
+        const { plan, launchable, targets, placement, role } = yield* planned(
+          request,
+          "Session",
+          above === undefined ? [] : yield* chainOf(above.id),
+        )
+        return yield* oneAtATime(
+          Effect.gen(function* () {
+            // As they are now, under the lock: two calls at once never both take the last place.
+            const session = yield* sessionOf(from.session)
+            const parent = yield* parentOf(session)
+            const runs = yield* SubscriptionRef.get(store.runs)
+            yield* withinBounds([
+              yield* sessionAbove(session),
+              ...(parent === undefined ? [] : ancestorsOf(runs, parent.id)),
+            ])
+            return yield* create({
+              grant: grantOf({
+                _tag: "Claude",
+                session: session.grant,
+                mode: session.permissionMode,
+              }),
+              request: { ...request, seen: plan.seen ?? "" },
+              by: {
+                _tag: "Session",
+                session: session.id,
+                toolUse: from.toolUse,
+                by: "claude",
+                tool: from.tool,
+              },
+              launchable,
+              role,
+              targets,
+              placement,
+              inputs: plan.inputs.map(({ name, value, source, trust }) => ({
+                name,
+                value,
+                source,
+                trust: session.readOutside ? "outside" : trust,
+              })),
+              parent,
+              fromParent: null,
+              readOutside: session.readOutside,
+              // Its call gives Claude its end: nobody else owes it, nor tells me it ended.
+              tell: "told",
+            })
+          }),
+        )
+      })
+
       const launchAll = Effect.fn("runs.Launcher.launchAll")(function* (
         requests: ReadonlyArray<LaunchRequest>,
         by: LaunchedBy,
@@ -2271,9 +2402,7 @@ export class Launcher extends Context.Service<
         yield* workspaces.recheck
         const from = by._tag === "Session" ? by.session : null
         if (from !== null) {
-          const session = yield* sessions
-            .get(from)
-            .pipe(Effect.mapError(() => refusedLaunch([], LaunchMessages.text("sessionGone"))))
+          const session = yield* sessionOf(from)
           if (session.grant.behind === "nobody" || session.grant.shadow) {
             return yield* refusedLaunch([], LaunchMessages.text("nobodyBehind"))
           }
@@ -2315,28 +2444,7 @@ export class Launcher extends Context.Service<
           Effect.gen(function* () {
             if (from !== null) {
               // The session counts as the ancestor of what it launched, counted under the lock.
-              const session = yield* sessions
-                .get(from)
-                .pipe(Effect.mapError(() => refusedLaunch([], LaunchMessages.text("sessionGone"))))
-              // Its tree: the runs it launched, and their steps at any depth.
-              const runs = yield* SubscriptionRef.get(store.runs)
-              const started = [...runs.keys()].filter((id) => {
-                const root = rootOf(runs, id)?.launchedBy
-                return root?._tag === "Session" && root.session === from
-              }).length
-              const bound = refusedBelow([{ grant: session.grant, started }])
-              if (bound === "depth") {
-                return yield* refusedLaunch(
-                  [],
-                  RunMessages.text("limit.depth", { n: session.grant.depth }),
-                )
-              }
-              if (bound === "starts") {
-                return yield* refusedLaunch(
-                  [],
-                  RunMessages.text("limit.starts", { n: session.grant.starts }),
-                )
-              }
+              yield* withinBounds([yield* sessionAbove(yield* sessionOf(from))])
             }
             return yield* createMany(ready, group, true)
           }),
@@ -2422,17 +2530,7 @@ export class Launcher extends Context.Service<
               const there = yield* stepOf(parentId, child.step)
               if (there !== undefined) return there
             }
-            const ancestors = ancestorsOf(yield* SubscriptionRef.get(store.runs), parent.id)
-            const bound = refusedBelow(ancestors)
-            if (bound === "depth") {
-              const n = ancestors.at(-1)?.grant.depth ?? 0
-              return yield* refusedLaunch([], RunMessages.text("limit.depth", { n }))
-            }
-            if (bound === "starts") {
-              const full = ancestors.find((one) => one.started >= one.grant.starts)
-              const n = full?.grant.starts ?? 0
-              return yield* refusedLaunch([], RunMessages.text("limit.starts", { n }))
-            }
+            yield* withinBounds(ancestorsOf(yield* SubscriptionRef.get(store.runs), parent.id))
             return yield* create({
               grant: grantOf({ _tag: "Step", parent: parent.grant }),
               request: { ...request, seen: plan.seen ?? "" },
@@ -2999,6 +3097,7 @@ export class Launcher extends Context.Service<
         launch,
         launchMany,
         launchAll,
+        launchByTool,
         launchChild,
         launchNumbered,
         launchByTrigger,

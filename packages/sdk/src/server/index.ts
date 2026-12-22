@@ -148,6 +148,8 @@ export interface ServerPlugin {
   readonly events?: ReadonlyArray<EventDeclaration> | undefined
   /** Its store: the kinds of rows it keeps and the data sources that read them. */
   readonly store?: StoreSpec | undefined
+  /** The names of the tools its handle declares: none a tool the person makes may take. */
+  readonly tools?: ReadonlyArray<string> | undefined
 }
 
 /** The RPCs of the handle `H`, `never` when it has none. */
@@ -192,4 +194,5 @@ export const defineServerPlugin = <
   notices: plugin.declared.notices,
   events: plugin.declared.events,
   ...(plugin.declared.store === undefined ? {} : { store: plugin.declared.store }),
+  tools: Object.keys(plugin.tools),
 })

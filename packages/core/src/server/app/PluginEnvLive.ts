@@ -9,6 +9,7 @@ import {
   NotificationsMessages,
   PluginsMessages,
   Refused,
+  SessionsMessages,
 } from "@daive/sdk/contracts"
 import { type EntityEventRef, type EventRef, valuesOf } from "@daive/sdk/plugin"
 import * as Sdk from "@daive/sdk/server"
@@ -27,7 +28,12 @@ import {
 } from "effect"
 import { HttpClient } from "effect/http"
 import { ChildProcessSpawner } from "effect/process"
-import { Catalog, catalogFacetOf, declaredActionKindsProblem } from "../catalog/index.ts"
+import {
+  Catalog,
+  catalogFacetOf,
+  declaredActionKindsProblem,
+  parametersOfInputs,
+} from "../catalog/index.ts"
 import { EventKinds, Events } from "../events/index.ts"
 import { NoticeKinds, NotificationCenter } from "../notifications/index.ts"
 import {
@@ -41,7 +47,15 @@ import {
   scrubPatterns,
 } from "../platform/index.ts"
 import { type PluginDeclarations, PluginEnvFactory, type PluginIdentity } from "../plugins/index.ts"
-import { RunBody, RunLog, RunStore, Runs, runsFacetOf } from "../runs/index.ts"
+import {
+  englishReader,
+  RunBody,
+  RunLog,
+  RunStore,
+  Runs,
+  runsFacetOf,
+  ToolLaunches,
+} from "../runs/index.ts"
 import { HeldSessions, ToolRegistry } from "../sessions/index.ts"
 import { PluginSettingsStore, Preferences, Secrets, SettingsChecks } from "../settings/index.ts"
 import { DataSources, fingerprintTextOf, isOwnWrite, Stores } from "../store/index.ts"
@@ -136,6 +150,8 @@ export const PluginEnvLive = Layer.effect(
     const engine = yield* TriggerEngine
     const runsFacet = runsFacetOf(yield* Runs, yield* RunLog, engine.resumeFor)
     const preferences = yield* Preferences
+    const english = englishReader()
+    const toolLaunches = yield* ToolLaunches
     // A plugin's requests get a client span, and no trace header: what this machine traces is
     // not the outside service's business.
     const http = HttpClient.transformResponse(
@@ -319,6 +335,38 @@ export const PluginEnvLive = Layer.effect(
       }),
     })
 
+    /**
+     * `behaviour`, of the tool `tool` of `plugin`, its handler able to launch an action for the
+     * session that calls (`SessionCall.launch`): one of a kind this plugin, or one its manifest
+     * depends on or uses, declares. A tool never launches the core's `session` kind, nor what the
+     * plugin has no business with.
+     */
+    const launching = <A>(
+      plugin: PluginIdentity,
+      tool: string,
+      behaviour: Sdk.ToolBehaviour<A>,
+    ): Sdk.ToolBehaviour<A> => {
+      const { id, dependencies = [], uses = [] } = plugin.manifest
+      return {
+        ...behaviour,
+        handler: (args, call) =>
+          behaviour.handler(args, {
+            ...call,
+            launch: (launch) =>
+              Effect.gen(function* () {
+                const { kind } = launch.subject
+                const owner = (yield* Ref.get(declaredKinds)).get(kind)
+                if (owner === undefined || ![id, ...dependencies, ...uses].includes(owner)) {
+                  return yield* Effect.fail({
+                    message: `${id} may not launch an action of the kind "${kind}": it is not of a plugin it depends on.`,
+                  })
+                }
+                return yield* toolLaunches.launch(call, `${id}.${tool}`, launch)
+              }),
+          }),
+      }
+    }
+
     return PluginEnvFactory.of({
       storeFingerprintOf: (store) => (store === null ? null : fingerprintTextOf(store)),
       declareWithoutServer: Effect.fn("app.PluginEnvFactory.declareWithoutServer")(function* (
@@ -467,12 +515,35 @@ export const PluginEnvLive = Layer.effect(
           Context.add(Sdk.SessionTools, {
             register: (tool, behaviour) =>
               tool.plugin === id
-                ? registry.register(id, Sdk.sessionToolOf(tool, behaviour))
+                ? registry.register(
+                    id,
+                    Sdk.sessionToolOf(tool, launching(plugin, tool.name, behaviour)),
+                  )
                 : Effect.die(
                     new Error(
                       `${id} registers the tool "${tool.name}" of ${tool.plugin}: a plugin registers the tools of its own handle.`,
                     ),
                   ),
+            registerMade: (made, behaviour) => {
+              const names = made.inputs.map((input) => input.name)
+              const twice = names.find((name, i) => names.indexOf(name) !== i)
+              return twice !== undefined
+                ? Effect.fail(
+                    new Refused({
+                      message: SessionsMessages.text("toolInputTwice", { name: twice }),
+                    }),
+                  )
+                : registry.registerMade(
+                    id,
+                    {
+                      ...launching(plugin, made.name, behaviour),
+                      name: made.name,
+                      description: made.description,
+                      parameters: parametersOfInputs(made.inputs, english.englishOf),
+                    },
+                    declarations.tools,
+                  )
+            },
             names: registry.names,
           }),
           Context.add(Sdk.SessionRules, {

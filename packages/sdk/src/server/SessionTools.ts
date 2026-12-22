@@ -1,7 +1,65 @@
 import { Context, type Effect, type Schema, type Scope } from "effect"
-import type { OperationPreview, Session, Text, Trust } from "../contracts/index.ts"
+import type {
+  InputSpec,
+  OperationPreview,
+  Refused,
+  RunResult,
+  Session,
+  Subject,
+  TargetRef,
+  Text,
+  Trust,
+  Value,
+} from "../contracts/index.ts"
 import type { DeclaredToolRef } from "../plugin/index.ts"
 import type { OperationFailed } from "./OperationFailed.ts"
+
+/** An action a tool launches for the session that calls it (`SessionCall.launch`). */
+export interface ToolLaunch {
+  /**
+   * The action: of a kind this plugin registers, or one it depends on or uses does (its manifest's
+   * `dependencies` and `uses`). Any other is refused.
+   */
+  readonly subject: Subject
+  /** What it works on; without one, the session's workspace for an action on a workspace. */
+  readonly target?: TargetRef
+  /**
+   * Its inputs, by name; a `{ target }` one may be a reference or a URL. Those of a session that
+   * read outside text are outside text.
+   */
+  readonly inputs?: Readonly<Record<string, Value>>
+  /**
+   * The seconds it may take, in the queue included: 300 without it, 3,600 at most. The time it
+   * waits for the person is not counted, up to an hour.
+   */
+  readonly timeoutSeconds?: number
+}
+
+/** The end of a run a tool launched, as its handler reads it. */
+export interface ToolRun {
+  /** Its id: its page is `/runs/<id>`. */
+  readonly run: string
+  /**
+   * `stopped`: the person stopped it, or it went past its time (`error` says which). `interrupted`:
+   * Daive stopped meanwhile, or the person paused it.
+   */
+  readonly status: "succeeded" | "failed" | "stopped" | "interrupted"
+  /** Its declared outputs, by name. */
+  readonly outputs: Readonly<Record<string, Value>>
+  /** What it says of its work, when it says something. */
+  readonly result: RunResult | null
+  /** Why it did not succeed, in English. */
+  readonly error: string | null
+  /** The end of its log, already shown under the call in the conversation. */
+  readonly log: string
+  /** It read text written outside: the session is already marked. */
+  readonly readOutside: boolean
+  /**
+   * What the handler gives the model of it: its status, its outputs (left out, `cut`, when they
+   * are too long to read), its result and its error; fenced as data when it read outside text.
+   */
+  readonly forModel: Readonly<Record<string, unknown>>
+}
 
 /** A call from a session of Daive: the session that called. */
 export interface SessionCall {
@@ -31,6 +89,18 @@ export interface SessionCall {
    * duration. Kept in memory only, as the traces are; scrub it first.
    */
   readonly log?: (text: string) => Effect.Effect<void>
+  /**
+   * Launches an action for this session and waits for its end: given to the tools a plugin
+   * registers, never to the core's own. A run like any other, with its page, its log and its
+   * cards: a step of the run the session works for while that one lives, else a run launched from
+   * the session. It may do no more than the session: nobody behind the session, nobody behind the
+   * run; a dry run's session gives a dry run. It counts in the queue, and in what the session may
+   * start. It approves nothing: what asks the person still asks, on a card shown under the call.
+   *
+   * It is stopped when the call ends without it: its time passed, the turn was stopped. Fails with
+   * why, in English, when it cannot be launched; one that failed is an end like another.
+   */
+  readonly launch?: (launch: ToolLaunch) => Effect.Effect<ToolRun, { readonly message: string }>
   /** Claude Code's id for this call; absent for a nested one. */
   readonly toolUse?: string
 }
@@ -140,6 +210,30 @@ export const sessionToolOf = <P>(
   parameters: tool.parameters,
 })
 
+/**
+ * A tool the person made with a plugin (a file of theirs), as opposed to one its handle declares:
+ * what the model reads of it. Its full name is under the plugin's (`toolNameOf`): the tool
+ * `disk_usage` of `mcp-tools` is `mcp__daive__mcp_tools_disk_usage`.
+ */
+export interface MadeTool {
+  /**
+   * Lower case, digits and underscores, starting with a letter, 40 characters at most; neither a
+   * name of the plugin's handle nor one it registered already.
+   */
+  readonly name: string
+  /** What the model reads to decide when to call it, as the person wrote it. */
+  readonly description: string
+  /**
+   * What a call takes, as the inputs of an action: the model sees each with its type, its choices,
+   * whether it must give it, and its `help` (else its `label`) with its default. An input with a
+   * default may be left out: the call's arguments then have none.
+   */
+  readonly inputs: ReadonlyArray<InputSpec>
+}
+
+/** The arguments of a call of a tool the person made: the inputs the model gave, by name. */
+export type MadeToolArgs = Readonly<Record<string, Value>>
+
 export { toolNameOf } from "../plugin/index.ts"
 
 /** The tools plugins give the sessions. */
@@ -156,6 +250,18 @@ export class SessionTools extends Context.Service<
       tool: DeclaredToolRef<P>,
       behaviour: ToolBehaviour<NoInfer<P>>,
     ) => Effect.Effect<void, never, Scope.Scope>
+    /**
+     * Gives sessions the tool `made` the person made, done as `behaviour` says, until the scope
+     * closes: to change one, close the scope it was registered in, then register it again. A
+     * session already open has it as it is now with its next process; a call of one that is gone
+     * is refused. The same guards as any other tool: one that `writes` without `confirm` is a bug
+     * of the plugin. `Refused`, with why for the person, when its name is not one or is taken, or
+     * when two of its inputs have the same name: a file of theirs never fails the plugin's load.
+     */
+    readonly registerMade: (
+      made: MadeTool,
+      behaviour: ToolBehaviour<MadeToolArgs>,
+    ) => Effect.Effect<void, Refused, Scope.Scope>
     /**
      * The names of every tool given to sessions now, as `toolNameOf` writes them
      * (`hello_greet`); the model sees each behind `mcp__daive__`.

@@ -1,5 +1,6 @@
 import {
   type ActionKindInfo,
+  effectiveBindings,
   type FieldType,
   fenceUntrusted,
   type HoldReason,
@@ -10,7 +11,9 @@ import {
   type ReportedRun,
   type Run,
   type RunSummary,
+  type Session,
   subjectKey,
+  type TargetRef,
   type Value,
   WORKSPACE_KIND,
   worksAsSubagentOf,
@@ -116,6 +119,19 @@ export const launchableFromSession = (
   kinds: ReadonlyArray<ActionKindInfo>,
 ): boolean =>
   launchable.subject.kind !== SESSION_KIND && !worksAsSubagentOf(kinds, launchable.subject.kind)
+
+/**
+ * What an action launched from `session` works on when no target is named: the session's workspace,
+ * when the action works on one and the session is in one; else `null`.
+ */
+export const workspaceTargetOf = (
+  launchable: Pick<Launchable, "bindings">,
+  session: Pick<Session, "workspace">,
+): TargetRef | null =>
+  session.workspace !== null &&
+  effectiveBindings(launchable.bindings).some((binding) => binding.kind === WORKSPACE_KIND)
+    ? { kind: WORKSPACE_KIND, id: session.workspace }
+    : null
 
 /**
  * Whether the launch card asks me `need` as a field (a value, the workspace, a read, a target to

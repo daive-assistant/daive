@@ -156,6 +156,7 @@ layer(TestApp({ plugins: [GREETER] }), { excludeTestServices: true })(
               notices: [],
               events: [],
               store: null,
+              tools: [],
             },
           )
           const settings = Context.get(env, Sdk.PluginSettings)

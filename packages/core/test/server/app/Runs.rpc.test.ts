@@ -1261,7 +1261,7 @@ describe("the mode of a rule's run launched alone", () => {
             options: {},
           },
           yield* Effect.scope,
-          { settings: [], notices: [], events: [], store: null },
+          { settings: [], notices: [], events: [], store: null, tools: [] },
         )
         const facet = Context.get(env, Sessions)
         const held = yield* HeldSessions

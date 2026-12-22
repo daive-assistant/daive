@@ -33,6 +33,8 @@ export interface PluginDeclarations {
   readonly events: ReadonlyArray<EventDeclaration>
   /** Its store, `null` when it keeps none. */
   readonly store: StoreSpec | null
+  /** The names of the tools its handle declares. */
+  readonly tools: ReadonlyArray<string>
 }
 
 /**

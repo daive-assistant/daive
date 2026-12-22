@@ -27,6 +27,7 @@ import {
   Wrench,
 } from "lucide-react"
 import { type ReactNode, useContext, useMemo } from "react"
+import { CallAsks } from "../../../runs/index.ts"
 import { SessionsWebMessages } from "../../messages.ts"
 import type { ToolItem } from "../../model/conversationModel.ts"
 import type { Row } from "../../model/rowsModel.ts"
@@ -408,10 +409,13 @@ export const CallLine = ({
   )
 }
 
+/** What the names of Daive's own tools start with, in Claude Code. */
+const DAIVE_TOOLS = "mcp__daive__"
+
 /**
  * A call of a tool: its line, and its body once opened (`open`, kept by its row). A plugin's
  * `toolCards` draws the body of its tools (and of any tool it chose to draw), under the same line.
- * Its request shows under it. The call that started a task is the task's line (`TaskLine`). In a
+ * Its request shows under it, and what the run a tool of Daive launched for it asks of me. The call that started a task is the task's line (`TaskLine`). In a
  * group (`grouped`), the line
  * sits in the group's box; the same node either way, so that a group that forms keeps it.
  */
@@ -464,6 +468,11 @@ export const ToolCard = ({
       {children === undefined || children === null ? null : (
         <div className="mt-1.5 ml-5">{children}</div>
       )}
+      {callStateOf(item, ended) === "running" && item.use.tool.startsWith(DAIVE_TOOLS) ? (
+        <div className="mt-1.5 ml-5 empty:hidden">
+          <CallAsks session={facts.id} call={item.use.id} />
+        </div>
+      ) : null}
     </div>
   )
 }

@@ -136,6 +136,45 @@ const fieldSchema = (type: FieldType): Schema.Top => {
 }
 
 /**
+ * What a model reads of the input `spec`: its `help`, else its `label`, the words of its choices,
+ * its default.
+ */
+const describedInput = (spec: InputSpec, englishOf: (text: Text) => string): string => {
+  const choices = Object.entries(spec.choiceLabels ?? {})
+    .map(([value, label]) => `${value}: ${englishOf(label)}`)
+    .join("; ")
+  const scalar = isListType(spec.type) ? spec.type.list : spec.type
+  return [
+    englishOf(spec.help ?? spec.label),
+    ...(typeof scalar === "object" && "target" in scalar ? ["A reference or a URL."] : []),
+    ...(choices === "" ? [] : [`Choices: ${choices}.`]),
+    ...((spec.default ?? null) === null ? [] : [`Default: ${JSON.stringify(spec.default)}.`]),
+  ]
+    .filter((sentence) => sentence.trim() !== "")
+    .join(" ")
+}
+
+/**
+ * The parameters of a tool the person made (`MadeTool.inputs`): each input as plain JSON, with what
+ * it is; one with a default may be left out.
+ */
+export const parametersOfInputs = (
+  inputs: ReadonlyArray<InputSpec>,
+  englishOf: (text: Text) => string,
+): Schema.Struct<Schema.Struct.Fields> =>
+  Schema.Struct(
+    Object.fromEntries(
+      inputs.map((spec) => {
+        const schema = fieldSchema(spec.type).annotate({
+          description: describedInput(spec, englishOf),
+        })
+        const given = isRequired(spec) && (spec.default ?? null) === null
+        return [spec.name, given ? schema : Schema.optionalKey(schema)]
+      }),
+    ),
+  )
+
+/**
  * The parameters of the derived tool: `target` (a reference or URL of the operation's kind,
  * optional; none for an operation that takes no target), then the operation's inputs, as plain
  * JSON. A target-typed input is a reference.

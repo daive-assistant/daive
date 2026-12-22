@@ -358,6 +358,8 @@ export const RunsWebMessages = defineMessages("web.runs", {
       `A step of “${p.parent}”. It may do no more than it.`,
     "answers.claude": (p: { session: string }) =>
       `Claude started it from “${p.session}”, with my yes. It may do no more than that session.`,
+    "answers.tool": (p: { session: string }) =>
+      `Claude started it from “${p.session}”, with a tool I gave it. It may do no more than that session.`,
     "answers.meFrom": (p: { session: string }) =>
       `I started it from “${p.session}”. Daive writes nothing outside for it without my yes.`,
     "answers.unreadable": "Daive cannot read what this run was allowed. It may only read.",

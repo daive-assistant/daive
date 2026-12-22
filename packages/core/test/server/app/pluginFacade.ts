@@ -20,7 +20,7 @@ export const facadeOf = (id: string, kinds: ReadonlyArray<string> = []) =>
         options: {},
       },
       yield* Effect.scope,
-      { settings: [], notices: [], events: [], store: null },
+      { settings: [], notices: [], events: [], store: null, tools: [] },
     )
     return Context.get(env, Sdk.Sessions)
   })

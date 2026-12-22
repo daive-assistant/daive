@@ -89,7 +89,8 @@ export type LaunchRequest = typeof LaunchRequest.Type
  * - `Run`: a step of another run: `step` names it (`agent#1`, a name of the kind's own).
  * - `Trigger`: a plugin launched it alone (`Triggers` facet): `trigger` is `<plugin>/<id>`.
  * - `Rule`: the firing engine launched it for a rule.
- * - `Session`: launched from a session, after my yes (Claude's card, or my own launch from it).
+ * - `Session`: launched from a session, after my yes (Claude's card, or my own launch from it), or by
+ *   a tool a plugin gives the session (`tool`).
  */
 export const LaunchedBy = Schema.TaggedUnion({
   Me: {},
@@ -114,14 +115,16 @@ export const LaunchedBy = Schema.TaggedUnion({
     scheduled: Schema.optionalKey(Schema.Literal(true)),
   },
   /**
-   * From the session `session`, always after my yes: `by: "claude"`, Claude proposed it and I said
-   * yes on its card (`toolUse`, the call of that card); `by: "me"`, I opened the launch dialog from
-   * it (`toolUse: null`).
+   * From the session `session`, after my yes: `by: "claude"`, Claude proposed it and I said yes on
+   * its card (`toolUse`, the call of that card); `by: "me"`, I opened the launch dialog from it
+   * (`toolUse: null`). With `tool`, no card asked me: Claude called that tool of a plugin
+   * (`<plugin>.<name>`), which launched it to answer the call `toolUse` (`SessionCall.launch`).
    */
   Session: {
     session: Schema.String,
     toolUse: Schema.NullOr(Schema.String),
     by: Schema.Literals(["claude", "me"]),
+    tool: Schema.optionalKey(Schema.String),
   },
 })
 export type LaunchedBy = typeof LaunchedBy.Type
