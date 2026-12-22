@@ -6,6 +6,9 @@ import { isMac } from "../internal/platform.ts"
 import { ComponentsMessages } from "../messages.ts"
 import { Button } from "../primitives/Button.tsx"
 
+/** Between the moves of a wizard, the status takes a line of its own where all do not fit. */
+const STEPPED_STATUS = "order-first basis-full @[640px]:order-none @[640px]:basis-0"
+
 /** How long the second click of "Discard" is awaited. */
 const CONFIRM_DELAY_MS = 4000
 
@@ -37,6 +40,15 @@ export interface FormActionBarProps {
   readonly closeLabel?: ReactNode
   /** More buttons before "Close" ("Run"). */
   readonly actions?: ReactNode
+  /** Back to the step before, in a `Wizard`: first on the left. */
+  readonly previous?: ReactNode
+  /** On to the next step, in a `Wizard`: last before the save button. */
+  readonly next?: ReactNode
+  /**
+   * `false` leaves the save button out: a wizard that creates, before its last step, where "Next"
+   * is what to do. `Mod+S` still saves.
+   */
+  readonly showSave?: boolean | undefined
   /** Saving needs no change (a new one, created as it stands): the button stays enabled. */
   readonly saveWhenClean?: boolean | undefined
   /** `form`: as wide as a `Form` (640 px); `full`: the column's width (a guided editor). */
@@ -47,7 +59,8 @@ export interface FormActionBarProps {
 /**
  * The bar at the bottom of a form, v0's: sticky, translucent and blurred, what is pending on the
  * left (an error, the issues to fix, a pulsing amber dot while changes are not saved), then
- * [Discard] [actions] [Close] [✓ Save ⌘S]. `Mod+S` saves from
+ * [Discard] [actions] [Close] [✓ Save ⌘S], and a wizard's moves at both ends: [Previous] before
+ * all, [Next] before Save. `Mod+S` saves from
  * anywhere on the page while it has changes.
  */
 export const FormActionBar = ({
@@ -65,6 +78,9 @@ export const FormActionBar = ({
   closeHref,
   closeLabel,
   actions,
+  previous,
+  next,
+  showSave = true,
   saveWhenClean = false,
   width = "form",
   className,
@@ -131,6 +147,7 @@ export const FormActionBar = ({
   )
   // A calm bar with nothing to do ("No changes") stays at the foot of the form, in its
   // place: it floats over the fields only once there is something to save, or a button to reach.
+  const stepped = (previous ?? next ?? null) !== null
   const floats =
     dirty ||
     hasError ||
@@ -138,6 +155,7 @@ export const FormActionBar = ({
     pending ||
     saveWhenClean ||
     actions !== undefined ||
+    stepped ||
     closeHref !== undefined
   return (
     <div
@@ -150,13 +168,14 @@ export const FormActionBar = ({
       <section
         aria-label={dirty ? t("unsaved") : t("formActions")}
         className={cx(
-          "flex flex-wrap items-center gap-3 rounded-2xl border border-default/80 bg-overlay/90 px-4 py-3",
+          "@container flex flex-wrap items-center gap-3 rounded-2xl border border-default/80 bg-overlay/90 px-4 py-3",
           "text-body shadow-md backdrop-blur-md",
           dirty && "motion-safe:animate-toast-in",
         )}
       >
-        <div className="min-w-0 flex-1">{status}</div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        {previous}
+        <div className={cx("min-w-0 flex-1", stepped && STEPPED_STATUS)}>{status}</div>
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
           {dirty ? (
             <Button
               variant={confirming ? "danger-solid" : "ghost"}
@@ -180,18 +199,21 @@ export const FormActionBar = ({
               {closeLabel ?? t("close")}
             </Button>
           )}
-          <Button
-            variant="primary"
-            icon={Check}
-            pending={pending}
-            shortcut="Mod+S"
-            showShortcut
-            disabled={!dirty && !saveWhenClean}
-            disabledReason={disabledReason}
-            onClick={onSave}
-          >
-            {saveLabel ?? t("save")}
-          </Button>
+          {next}
+          {showSave ? (
+            <Button
+              variant="primary"
+              icon={Check}
+              pending={pending}
+              shortcut="Mod+S"
+              showShortcut
+              disabled={!dirty && !saveWhenClean}
+              disabledReason={disabledReason}
+              onClick={onSave}
+            >
+              {saveLabel ?? t("save")}
+            </Button>
+          ) : null}
         </div>
       </section>
     </div>
