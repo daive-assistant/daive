@@ -1,6 +1,6 @@
 {
   "name": "@daive/plugin-gitlab",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "My open merge requests and those I review, read from GitLab, in Daive, with notifications and writes that ask first.",
   "license": "MIT",
   "homepage": "https://daive-assistant.github.io/daive/",

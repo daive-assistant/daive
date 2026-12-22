@@ -1,6 +1,6 @@
 {
   "name": "@daive/plugin-loops",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Claude starts over until a check I chose says it is done.",
   "license": "MIT",
