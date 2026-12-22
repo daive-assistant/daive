@@ -37,11 +37,13 @@ import {
   useActionLinks,
   useAutosave,
   useDraftPage,
+  useDropUnread,
   useHost,
   useLaunch,
   usePageContext,
   useQuery,
   useShortcut,
+  useUnreadProblem,
 } from "@daive/sdk/web"
 import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Cause, Exit, Option } from "effect"
@@ -545,7 +547,10 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
   // The buffer, against the folder as it is read.
   // What I did not save (or a draft did not write) when I left this editor is taken up again,
   // against the folder as it was read now: a change on disk since is a conflict for me to settle.
-  const [kept, keep] = useAtom(unsavedBufferAtom(bufferKey(subject)))
+  const place = bufferKey(subject)
+  const [kept, keep] = useAtom(unsavedBufferAtom(place))
+  const unread = useUnreadProblem([`${place}:inputs`, `${place}:outputs`])
+  const dropUnread = useDropUnread()
   const [state, dispatch] = useReducer(reduceBuffer, initial, (disk) =>
     kept === null ? initialBuffer(disk) : reduceBuffer(kept, { _tag: "Disk", disk }),
   )
@@ -774,6 +779,11 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
       showFirstIssue(localIssues)
       return null
     }
+    if (unread !== null) {
+      setNaming(false)
+      host.toast({ tone: "danger", title: unread })
+      return null
+    }
     // Claude may write at any moment of its turn: a save would approve what I did not see.
     if (writing) {
       refused(
@@ -975,8 +985,9 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
           key: "discard",
           label: t("editor.discardChanges"),
           icon: RotateCcw,
-          disabled: !dirty,
+          disabled: !dirty && unread === null,
           onSelect: () => {
+            dropUnread(place)
             dispatch({ _tag: "Discard" })
             setTouched(new Set())
             setAttempted(false)
@@ -1261,7 +1272,7 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
     stale ||
     unplaced.length > 0
 
-  const panes: PaneProps = { draft: buffer, change, errorAt }
+  const panes: PaneProps = { draft: buffer, change, errorAt, issues: shown, place }
   // Claude's turn ended: what it wrote is on disk, and so is what a save would approve.
   const dock = useAuthorDock(subject, claude, approval.refresh, unmade ? ensureMade : undefined)
 
@@ -1436,6 +1447,7 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
             }
             leaving.current = true
             keep(null)
+            dropUnread(place)
             host.toast({ tone: "success", title: ScriptMessages.text("draft.discarded") })
             navigate(listRoute(), { replace: true })
           }}

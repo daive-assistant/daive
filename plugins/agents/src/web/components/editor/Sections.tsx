@@ -6,9 +6,7 @@ import {
   effectsText,
   type InputSpec,
   type Issue,
-  isLiteral,
   issueText,
-  literal,
   type OperationInfo,
   restrictedTo,
   type SessionToolInfo,
@@ -37,12 +35,15 @@ import {
   OutputEditor,
   RecommendedStages,
   SessionToolsPicker,
+  SpecsEditor,
+  useStillFilled,
   WorkspacesField,
 } from "@daive/sdk/web"
 import { Info, Plus, ShieldAlert, TriangleAlert, X } from "lucide-react"
 import { type ReactNode, type RefObject, useId, useRef, useState } from "react"
 import { AgentMessages } from "../../../messages.ts"
 import { type Autonomy, MODELS, nameOf } from "../../../shared/document.ts"
+import { placeholder } from "../../../shared/issues.ts"
 import { subagentStandingOf } from "../../../shared/subagent.ts"
 import {
   addCheck,
@@ -55,7 +56,6 @@ import {
   insertAt,
   placementOf,
   removeCheck,
-  removeInput,
   reorderChecks,
   repairsOf,
   setAutonomy,
@@ -63,6 +63,7 @@ import {
   setEffects,
   setEffort,
   setField,
+  setInputs,
   setLabel,
   setModel,
   setName,
@@ -75,23 +76,17 @@ import {
   typedInputName,
   undeclaredOf,
   updateCheck,
-  updateInput,
   usageOf,
   withBindings,
 } from "../../model/editor.ts"
-import {
-  isSimpleType,
-  kindWords,
-  SIMPLE_TYPES,
-  type SimpleType,
-  useKindLabel,
-  useModelLabel,
-} from "../labels.ts"
+import { kindWords, useKindLabel, useModelLabel } from "../labels.ts"
 import { Anchor, EffortBars, EMPTY_BOX, Hint, Issues, PlaceholderChip } from "./parts.tsx"
 
 /** What every section of the editor works with. */
 export interface SectionProps {
   readonly draft: Draft
+  /** Whose editor it is: where a JSON Schema that does not read yet is kept (`SpecsEditor`). */
+  readonly place: string
   /** A change of the person: `field` is touched (its issues show from now on). */
   readonly change: (next: Draft, field: string) => void
   readonly touch: (field: string) => void
@@ -232,31 +227,19 @@ export const IdentitySection = ({ draft, change, touch, issues }: SectionProps) 
 
 // ── Inputs ─────────────────────────────────────────────────────────────────────────────────
 
-const InputRow = ({
+/** What an input's row says after its label: where its value comes from, and that nothing reads it. */
+const InputNote = ({
   input,
-  index,
   props,
 }: {
   readonly input: InputSpec
-  readonly index: number
   readonly props: SectionProps
 }) => {
   const t = useT(AgentMessages)
   const text = useText()
   const kindLabel = useKindLabel(props.kinds)
-  const { draft, change, issues } = props
-  const document = draft.document
-  const [renaming, setRenaming] = useState(false)
+  const document = props.draft.document
   const count = usageOf(document).get(input.name) ?? 0
-  const nameIssues = issues.get(`inputs.${index}.name`)
-  const labelIssues = issues.get(`inputs.${index}.label`)
-  const target =
-    typeof input.type === "object" && "target" in input.type ? input.type.target : undefined
-  const typeValue: SimpleType | "other" | "target" = isSimpleType(input.type)
-    ? input.type
-    : target !== undefined
-      ? "target"
-      : "other"
   // Where its value comes from, on each kind that fills it: a field of the target, of the
   // workspace, or typed at launch.
   const sources = document.bindings.flatMap((binding) => {
@@ -281,110 +264,14 @@ const InputRow = ({
   })
   const source = sources.length > 0 ? `← ${sources.join(", ")}` : t("inputs.typedAtLaunch")
   return (
-    <li className="flex flex-col gap-1.5 px-3 py-2">
-      <div className="grid grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)_minmax(0,10rem)_auto_auto] items-center gap-2">
-        <Anchor field={`inputs.${index}.name`} className="min-w-0">
-          {renaming ? (
-            <input
-              // biome-ignore lint/a11y/noAutofocus: opened by a click on the chip, to type at once
-              autoFocus
-              aria-label={t("inputs.rename", { name: input.name })}
-              defaultValue={input.name}
-              onBlur={(event) => {
-                setRenaming(false)
-                const next = typedInputName(event.target.value.trim())
-                if (next !== "" && next !== input.name)
-                  change(updateInput(draft, index, { name: next }), `inputs.${index}.name`)
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur()
-                if (event.key === "Escape") {
-                  event.currentTarget.value = input.name
-                  event.currentTarget.blur()
-                }
-              }}
-              className="h-7 w-full rounded-md border border-focus bg-field px-2 font-mono text-[12px] text-primary outline-hidden ring-4 ring-focus/15"
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setRenaming(true)}
-              aria-label={t("inputs.rename", { name: input.name })}
-              title={count === 0 ? t("inputs.unusedTitle") : t("inputs.used", { count })}
-              className="flex max-w-full items-center gap-1 rounded-md focus-visible:outline-2 focus-visible:outline-focus"
-            >
-              <span className="min-w-0 truncate">
-                <PlaceholderChip
-                  name={input.name}
-                  tone={nameIssues === undefined ? "violet" : "red"}
-                />
-              </span>
-            </button>
-          )}
-        </Anchor>
-        <Anchor field={`inputs.${index}.label`} className="min-w-0">
-          <Input
-            size="sm"
-            aria-label={t("inputs.labelOf", { name: input.name })}
-            invalid={labelIssues !== undefined}
-            placeholder={t("inputs.label")}
-            value={isLiteral(input.label) ? input.label.literal : text(input.label)}
-            trailing={
-              <span className="max-w-[55%] truncate text-[11px] text-tertiary" title={source}>
-                {count === 0 ? (
-                  <span className="mr-1.5 text-waiting" title={t("inputs.unusedTitle")}>
-                    {t("inputs.unused")}
-                  </span>
-                ) : null}
-                {source}
-              </span>
-            }
-            onChange={(event) =>
-              change(
-                updateInput(draft, index, { label: literal(event.target.value) }),
-                `inputs.${index}.label`,
-              )
-            }
-          />
-        </Anchor>
-        <Select<SimpleType | "other" | "target">
-          size="sm"
-          aria-label={t("inputs.typeOf", { name: input.name })}
-          className="w-full"
-          value={typeValue}
-          onChange={(value) => {
-            if (value !== "other" && value !== "target")
-              change(updateInput(draft, index, { type: value }), `inputs.${index}.type`)
-          }}
-          options={[
-            ...SIMPLE_TYPES.map((type) => ({ value: type, label: t(`type.${type}`) })),
-            ...(target === undefined
-              ? []
-              : [
-                  {
-                    value: "target" as const,
-                    label: t("type.target", { kind: kindLabel(target) }),
-                  },
-                ]),
-            ...(typeValue === "other" ? [{ value: "other" as const, label: t("type.other") }] : []),
-          ]}
-        />
-        <Switch
-          checked={input.required !== false}
-          onChange={(required) =>
-            change(updateInput(draft, index, { required }), `inputs.${index}.required`)
-          }
-          label={<span className="text-small text-secondary">{t("inputs.required")}</span>}
-        />
-        <IconButton
-          icon={X}
-          size="sm"
-          label={t("inputs.remove", { name: input.name })}
-          onClick={() => change(removeInput(draft, index), "inputs")}
-        />
-      </div>
-      <Issues issues={[...(nameIssues ?? []), ...(labelIssues ?? [])]} />
-    </li>
+    <span title={source}>
+      {count === 0 ? (
+        <span className="mr-1.5 text-waiting" title={t("inputs.unusedTitle")}>
+          {t("inputs.unused")}
+        </span>
+      ) : null}
+      {source}
+    </span>
   )
 }
 
@@ -392,8 +279,9 @@ export const InputsSection = (props: SectionProps) => {
   const t = useT(AgentMessages)
   const text = useText()
   const id = useId()
-  const { draft, change } = props
+  const { draft, change, place } = props
   const document = draft.document
+  const stillFilled = useStillFilled(document.bindings)
   const [typed, setTyped] = useState("")
   const candidate = typed.trim()
   const problem = inputNameProblem(candidate, document.inputs)
@@ -404,51 +292,53 @@ export const InputsSection = (props: SectionProps) => {
   }
   return (
     <Anchor field="inputs" className="flex flex-col gap-3">
-      {document.inputs.length === 0 ? (
-        <p className={EMPTY_BOX}>{t("inputs.none")}</p>
-      ) : (
-        <ul
-          aria-label={t("section.inputs")}
-          className="divide-y divide-subtle rounded-xl border border-default"
-        >
-          {document.inputs.map((input, index) => (
-            <InputRow key={`${input.name}-${index}`} input={input} index={index} props={props} />
-          ))}
-        </ul>
-      )}
-      <div className="flex gap-2">
-        <Input
-          id={id}
-          className="min-w-0 flex-1 font-mono"
-          leading={<span className="font-mono text-disabled">{"{{"}</span>}
-          value={typed}
-          onChange={(event) => setTyped(typedInputName(event.target.value))}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter") return
-            event.preventDefault()
-            add()
-          }}
-          placeholder="branch"
-          autoComplete="off"
-          spellCheck={false}
-          aria-label={t("inputs.newInput")}
-          invalid={problem !== null}
-          aria-describedby={`${id}-problem`}
-        />
-        <Button
-          variant="secondary"
-          icon={Plus}
-          onClick={add}
-          disabled={candidate === "" || problem !== null}
-        >
-          {t("inputs.addShort")}
-        </Button>
-      </div>
-      {problem === null ? null : (
-        <p id={`${id}-problem`} className="text-small text-danger">
-          {t(`inputs.problem.${problem}`)}
-        </p>
-      )}
+      <SpecsEditor
+        kind="inputs"
+        place={`${place}:inputs`}
+        specs={document.inputs}
+        issues={[...props.issues.values()].flat()}
+        noteOf={(input) => <InputNote input={input} props={props} />}
+        refOf={(path) => (path.length === 1 ? placeholder(path[0] ?? "") : null)}
+        stillRead={stillFilled}
+        onChange={(inputs) => change(setInputs(draft, inputs), "inputs")}
+        add={
+          <>
+            <div className="flex gap-2">
+              <Input
+                id={id}
+                className="min-w-0 flex-1 font-mono"
+                leading={<span className="font-mono text-disabled">{"{{"}</span>}
+                value={typed}
+                onChange={(event) => setTyped(typedInputName(event.target.value))}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter") return
+                  event.preventDefault()
+                  add()
+                }}
+                placeholder="branch"
+                autoComplete="off"
+                spellCheck={false}
+                aria-label={t("inputs.newInput")}
+                invalid={problem !== null}
+                aria-describedby={`${id}-problem`}
+              />
+              <Button
+                variant="secondary"
+                icon={Plus}
+                onClick={add}
+                disabled={candidate === "" || problem !== null}
+              >
+                {t("inputs.addShort")}
+              </Button>
+            </div>
+            {problem === null ? null : (
+              <p id={`${id}-problem`} className="text-small text-danger">
+                {t(`inputs.problem.${problem}`)}
+              </p>
+            )}
+          </>
+        }
+      />
       <Issues issues={props.issues.get("inputs")} />
     </Anchor>
   )
@@ -935,7 +825,7 @@ export const ToolsSection = (props: SectionProps) => {
 
 // ── Output ─────────────────────────────────────────────────────────────────────────────────
 
-export const OutputSection = ({ draft, change, issues }: SectionProps) => {
+export const OutputSection = ({ draft, change, issues, place }: SectionProps) => {
   const t = useT(AgentMessages)
   const document = draft.document
   // Every issue about the output, wherever it shows: the form, then its fields.
@@ -951,6 +841,7 @@ export const OutputSection = ({ draft, change, issues }: SectionProps) => {
         form={document.output}
         outputs={document.outputs ?? []}
         issues={outputIssues}
+        place={`${place}:outputs`}
         onChange={(form, outputs) => change(setOutput(draft, form, outputs), "output")}
       />
     </Anchor>

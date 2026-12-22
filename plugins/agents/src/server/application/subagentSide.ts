@@ -41,7 +41,7 @@ export const subagentSideOf = (store: AgentStore["Service"]): SubagentSide => {
           ? Effect.fail(
               new RunFailed({ message: AgentMessages.text("run.missing", { name: def.name }) }),
             )
-          : Effect.succeed(renderTemplate(document.instructions, inputs).text),
+          : Effect.succeed(renderTemplate(document.instructions, inputs, document.inputs).text),
       ),
   }
 }

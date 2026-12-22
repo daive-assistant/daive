@@ -8,6 +8,7 @@ import {
   isLiteral,
   isRecordType,
   isRequired,
+  isRequiredField,
   launchableIn,
   lowestTrust,
   parseSubjectKey,
@@ -27,7 +28,8 @@ import { allSteps, childrenOf, type Given, type Step, type WorkflowDocument } fr
  * 1. A string that is only one reference is the typed value; otherwise each reference in it becomes
  *    its text (`textOf`).
  * 2. In an array, a reference to a list is spread.
- * 3. A dot on a list of records takes that field of each: `{{ review.findings.file }}`.
+ * 3. A dot on a list of records takes that field of each: `{{ review.findings.file }}`; when that
+ *    field is a list, theirs are put together.
  * 4. A step of an `each`, read from outside, is the list of its results, in order, without the
  *    empty ones, flattened. A step of a `repeat`, read from outside, is its last turn's.
  * 5. Every step has `ok` (always sure) and `error`. An `ask` has `choice` and its fields. A `wait`
@@ -102,7 +104,8 @@ export const valueAt = (value: Value, path: ReadonlyArray<string>): Value => {
     if (field === "count" && !value.some((one) => isRecordValue(one) && "count" in one)) {
       return valueAt(value.length, rest)
     }
-    return value.map((one) => valueAt(one, path))
+    // A list in each of them is one list of all (`findings.tags`), as its type says (`typeAt`).
+    return value.flatMap((one) => valueAt(one, path))
   }
   if (isRecordValue(value)) return valueAt(value[field] ?? null, rest)
   return null
@@ -183,6 +186,11 @@ export interface Known {
   readonly type: FieldType
   /** It always holds a value when the step begins (rule 7). */
   readonly sure: boolean
+  /**
+   * It is not sure only because it is, or is in, a field its object may leave out: the object
+   * itself is there. It is worth a word (`adviceOf`), not a problem.
+   */
+  readonly optional?: true
   readonly trust: Trust
 }
 
@@ -201,7 +209,7 @@ interface Reading {
 const PLAIN: Reading = { seen: "plain", maybe: false }
 
 const seenType = (type: FieldType, seen: Seen): FieldType =>
-  seen !== "list" ? type : isListType(type) ? type : ({ list: type } as FieldType)
+  seen !== "list" || isListType(type) ? type : { list: type }
 
 /** The fields of the workflow's target, when it has one kind; the shared ones of several. */
 const targetFields = (
@@ -306,6 +314,33 @@ const ownValues = (
   }
 }
 
+/** How sure a field in `known` is, when the objects on the way to it always hold it or not. */
+const sureOf = (known: Known, always: boolean): Pick<Known, "sure" | "optional"> =>
+  known.sure && !always ? { sure: false, optional: true } : { sure: known.sure }
+
+/** A name a reference may follow a dot with. */
+const FIELD = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+/** `known`, and each field of it when it is an object, at any depth: sure when every object says so. */
+const withFields = (known: Known): ReadonlyArray<Known> => {
+  const { type } = known
+  if (!isRecordType(type)) return [known]
+  return [
+    known,
+    ...Object.entries(type.record).flatMap(([name, field]) =>
+      FIELD.test(name)
+        ? withFields({
+            ...known,
+            ref: `${known.ref}.${name}`,
+            label: `${known.label} · ${type.about?.[name]?.label ?? name}`,
+            type: field,
+            ...sureOf(known, isRequiredField(type, name)),
+          })
+        : [],
+    ),
+  ]
+}
+
 /** What `step`, done before, lets a later step read, with the steps inside it (rules 4, 5, 7). */
 const exposed = (
   step: Step,
@@ -314,13 +349,15 @@ const exposed = (
   catalog: CatalogSnapshot,
 ): ReadonlyArray<Known> => {
   const maybe = reading.maybe || step.ifFails === "continue"
-  const own = ownValues(step, document, catalog).map((value) => ({
-    ref: `${step.id}.${value.name}`,
-    label: `${step.label ?? step.id} · ${value.label}`,
-    type: seenType(value.type, reading.seen),
-    sure: value.name === "ok" ? true : value.sure && !maybe,
-    trust: value.trust,
-  }))
+  const own = ownValues(step, document, catalog).flatMap((value) =>
+    withFields({
+      ref: `${step.id}.${value.name}`,
+      label: `${step.label ?? step.id} · ${value.label}`,
+      type: seenType(value.type, reading.seen),
+      sure: value.name === "ok" ? true : value.sure && !maybe,
+      trust: value.trust,
+    }),
+  )
   const inner: Reading =
     step.kind === "if"
       ? { ...reading, maybe: true }
@@ -365,18 +402,33 @@ export const typeAt = (type: FieldType, path: ReadonlyArray<string>): FieldType 
   const [field, ...rest] = path
   if (field === undefined) return type
   if (isListType(type)) {
-    const item = type.list as FieldType
-    if (isRecordType(item) && item.record[field] !== undefined) {
-      const inner = typeAt(item.record[field] as FieldType, rest)
-      return inner === null ? null : isListType(inner) ? inner : ({ list: inner } as FieldType)
-    }
-    return field === "count" ? typeAt("number", rest) : null
+    const item = type.list
+    const within =
+      (isRecordType(item) && Object.hasOwn(item.record, field)) ||
+      (isListType(item) && field !== "count")
+    if (!within) return field === "count" ? typeAt("integer", rest) : null
+    const inner = typeAt(item, path)
+    return inner === null ? null : isListType(inner) ? inner : { list: inner }
   }
   if (isRecordType(type)) {
-    const inner = type.record[field]
-    return inner === undefined ? null : typeAt(inner as FieldType, rest)
+    const inner = Object.hasOwn(type.record, field) ? type.record[field] : undefined
+    return inner === undefined ? null : typeAt(inner, rest)
   }
   return null
+}
+
+/** Whether a value of `type` always holds what `path` reads in it (`typeAt`): no field left out on the way. */
+const alwaysAt = (type: FieldType, path: ReadonlyArray<string>): boolean => {
+  const [field, ...rest] = path
+  if (field === undefined) return true
+  if (isListType(type)) {
+    // The number of items is always there; a field of each is when each of them holds it.
+    const counts = field === "count" && !(isRecordType(type.list) && "count" in type.list.record)
+    return counts || alwaysAt(type.list, path)
+  }
+  if (!isRecordType(type)) return true
+  const inner = Object.hasOwn(type.record, field) ? type.record[field] : undefined
+  return inner !== undefined && isRequiredField(type, field) && alwaysAt(inner, rest)
 }
 
 /** What `ref` reads among `known`: the longest known prefix, then the path under it. */
@@ -386,21 +438,26 @@ export const knownRef = (known: ReadonlyArray<Known>, ref: Ref): Known | null =>
     const prefix = parts.slice(0, size).join(".")
     const found = known.find((one) => one.ref === prefix)
     if (found === undefined) continue
-    const type = typeAt(found.type, parts.slice(size))
-    return type === null ? null : { ...found, ref: ref.text, type }
+    const path = parts.slice(size)
+    const type = typeAt(found.type, path)
+    return type === null
+      ? null
+      : { ...found, ref: ref.text, type, ...sureOf(found, alwaysAt(found.type, path)) }
   }
   return null
 }
 
 /** What the workflow knows before any step: its inputs, its target and the target's fields. */
 const knownAtStart = (document: WorkflowDocument, catalog: CatalogSnapshot): Array<Known> => {
-  const known: Array<Known> = (document.inputs ?? []).map((input) => ({
-    ref: `input.${input.name}`,
-    label: labelOf(input.label, input.name),
-    type: input.type,
-    sure: isRequired(input) || input.default !== undefined,
-    trust: "own",
-  }))
+  const known: Array<Known> = (document.inputs ?? []).flatMap((input) =>
+    withFields({
+      ref: `input.${input.name}`,
+      label: labelOf(input.label, input.name),
+      type: input.type,
+      sure: isRequired(input) || input.default !== undefined,
+      trust: "own",
+    }),
+  )
   const kind = targetKindOf(document)
   if (kind !== null) {
     known.push({ ref: "target", label: "target", type: { target: kind }, sure: true, trust: "own" })
@@ -435,7 +492,7 @@ export const knownAt = (
     if (block?.kind === "each") {
       const list = loneRef(block.of)
       const found = list === null ? null : knownRef(known, list)
-      const item = found !== null && isListType(found.type) ? (found.type.list as FieldType) : null
+      const item = found !== null && isListType(found.type) ? found.type.list : null
       if (item !== null) {
         known.push({
           ref: "item",
@@ -446,13 +503,15 @@ export const knownAt = (
         })
         if (isRecordType(item)) {
           for (const [name, type] of Object.entries(item.record)) {
-            known.push({
-              ref: `item.${name}`,
-              label: name,
-              type: type as FieldType,
-              sure: item.required?.includes(name) ?? false,
-              trust: found?.trust ?? "own",
-            })
+            known.push(
+              ...withFields({
+                ref: `item.${name}`,
+                label: item.about?.[name]?.label ?? name,
+                type,
+                sure: isRequiredField(item, name),
+                trust: found?.trust ?? "own",
+              }),
+            )
           }
         }
       }
@@ -506,7 +565,7 @@ const fieldsOf = (known: Known): ReadonlyArray<FilterField> => {
   const type = known.type
   if (isListType(type)) return [{ name: `${name}.count`, type: "number" }]
   if (type === "boolean") return [{ name, type: "flag" }]
-  if (type === "number") return [{ name, type: "number" }]
+  if (type === "number" || type === "integer") return [{ name, type: "number" }]
   if (type === "branch" || type === "path") return [{ name, type: "glob" }]
   if (type === "string" || type === "text" || type === "markdown" || type === "url") {
     return [{ name, type: "contains" }]
@@ -550,6 +609,8 @@ export const conditionSubject = (
   for (const one of known) {
     const value = read(refOf(one.ref))?.value ?? null
     const name = conditionName(one.ref)
+    // As in the grammar, the first of a name is the one it reads.
+    if (Object.hasOwn(subject, name) || Object.hasOwn(subject, `${name}.count`)) continue
     if (isListType(one.type)) {
       subject[`${name}.count`] = Array.isArray(value) ? value.length : null
     } else {

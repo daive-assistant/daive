@@ -2,9 +2,8 @@ import {
   assignable,
   type InputSpec,
   isFileType,
-  isListType,
-  isRecordType,
   isRequired,
+  isTextType,
   type TrustedValue,
   textOf,
   type Value,
@@ -26,7 +25,7 @@ import { Braces, X } from "lucide-react"
 import { useMemo } from "react"
 import { WorkflowsMessages } from "../../messages.ts"
 import type { Given } from "../../shared/document.ts"
-import { type Known, loneRef, refText } from "../../shared/refs.ts"
+import { type Known, knownRef, loneRef, refOf, refText } from "../../shared/refs.ts"
 
 /**
  * What a reference reads, grouped by where it comes from, the nearest first: each step before, then
@@ -70,7 +69,7 @@ export const TextWithValues = ({
         value={value}
         onChange={onChange}
         groups={referenceGroupsOf(offered)}
-        known={(path) => known.some((one) => one.ref === path)}
+        known={(path) => knownRef(known, refOf(path)) !== null}
         multiline={multiline}
       />
     )}
@@ -79,11 +78,11 @@ export const TextWithValues = ({
 
 /** Whether an input takes text that may hold references: a text field. */
 const isText = (spec: InputSpec): boolean =>
-  typeof spec.type === "string" &&
-  ["string", "text", "markdown", "url", "branch", "path", "date"].includes(spec.type)
+  isTextType(spec.type) || spec.type === "date" || spec.type === "datetime"
 
 /** A value as it reads under the field: the last try's. */
-const shownOf = (value: Value): string => (value === null ? "—" : textOf(value))
+const shownOf = (value: Value, type: InputSpec["type"]): string =>
+  value === null ? "—" : textOf(value, type)
 
 export interface GivenFieldProps {
   readonly spec: InputSpec
@@ -100,8 +99,8 @@ export interface GivenFieldProps {
 /**
  * One input of a step: a reference chip (`review.findings`), or the control of its type
  * (`inputFieldsOf`) for a value I type, with the real value of the last try underneath. A text
- * holds references among its words (`{{` opens the choice). A target, a record or a file is only ever a
- * reference. The references of another type are offered greyed, with why.
+ * holds references among its words (`{{` opens the choice). A target or a file is only ever a
+ * reference; an object or a list is one, or what I type in it. The references of another type are offered greyed, with why.
  */
 export const GivenField = ({
   spec,
@@ -120,11 +119,7 @@ export const GivenField = ({
     [known, spec.type],
   )
   const groups = useMemo(() => referenceGroupsOf(fits), [fits])
-  const refOnly =
-    (typeof spec.type === "object" && "target" in spec.type) ||
-    isRecordType(spec.type) ||
-    isFileType(spec.type) ||
-    (isListType(spec.type) && isRecordType(spec.type.list))
+  const refOnly = (typeof spec.type === "object" && "target" in spec.type) || isFileType(spec.type)
   const field = inputFieldsOf([spec])[0]
 
   const picker: ReadonlyArray<MenuEntry> = known.map((one) => ({
@@ -154,8 +149,8 @@ export const GivenField = ({
 
   const lastValue =
     last === undefined ? undefined : (
-      <span className="block truncate" title={shownOf(last.value)}>
-        {shownOf(last.value)}
+      <span className="block truncate" title={shownOf(last.value, spec.type)}>
+        {shownOf(last.value, spec.type)}
       </span>
     )
 
@@ -167,7 +162,7 @@ export const GivenField = ({
           fields={[field]}
           values={{ [spec.name]: value ?? spec.default ?? undefined }}
           onChange={(_name, next) =>
-            onChange(next === undefined || next === "" ? undefined : (next as Value))
+            onChange(next == null || next === "" ? undefined : (next as Value))
           }
         />
         <span>{pick}</span>
@@ -203,7 +198,7 @@ export const GivenField = ({
               value={typeof value === "string" ? value : value === undefined ? "" : textOf(value)}
               onChange={(next) => onChange(next === "" ? undefined : next)}
               groups={groups}
-              known={(path) => known.some((one) => one.ref === path)}
+              known={(path) => knownRef(known, refOf(path)) !== null}
               multiline={field?.kind === "multiline" || field?.kind === "markdown"}
             />
           ) : (

@@ -200,7 +200,7 @@ export const FunctionStep: Schema.Codec<FunctionStep> = Schema.Struct({
   retries: Schema.optionalKey(Schema.Literals([1, 2, 3])),
 })
 
-export const AskStep: Schema.Codec<AskStep> = Schema.Struct({
+export const AskStep: Schema.Codec<AskStep, unknown> = Schema.Struct({
   ...common,
   kind: Schema.Literal("ask"),
   question: Schema.String,
@@ -220,11 +220,12 @@ export const WaitStep: Schema.Codec<WaitStep> = Schema.Struct({
   upTo: Schema.optionalKey(Span),
 })
 
-const Steps: Schema.Codec<ReadonlyArray<Step>> = Schema.Array(
-  Schema.suspend((): Schema.Codec<Step> => Step),
+// The file's side is any JSON here: the type of a field reads from more than one notation.
+const Steps: Schema.Codec<ReadonlyArray<Step>, unknown> = Schema.Array(
+  Schema.suspend((): Schema.Codec<Step, unknown> => Step),
 )
 
-export const IfStep: Schema.Codec<IfStep> = Schema.Struct({
+export const IfStep: Schema.Codec<IfStep, unknown> = Schema.Struct({
   ...common,
   kind: Schema.Literal("if"),
   cases: Schema.Array(
@@ -233,13 +234,13 @@ export const IfStep: Schema.Codec<IfStep> = Schema.Struct({
   otherwise: Schema.optionalKey(Steps),
 })
 
-export const ParallelStep: Schema.Codec<ParallelStep> = Schema.Struct({
+export const ParallelStep: Schema.Codec<ParallelStep, unknown> = Schema.Struct({
   ...common,
   kind: Schema.Literal("parallel"),
   branches: Schema.Array(Schema.Struct({ label: Schema.String, steps: Steps })),
 })
 
-export const EachStep: Schema.Codec<EachStep> = Schema.Struct({
+export const EachStep: Schema.Codec<EachStep, unknown> = Schema.Struct({
   ...common,
   kind: Schema.Literal("each"),
   of: Schema.String,
@@ -247,7 +248,7 @@ export const EachStep: Schema.Codec<EachStep> = Schema.Struct({
   steps: Steps,
 })
 
-export const RepeatStep: Schema.Codec<RepeatStep> = Schema.Struct({
+export const RepeatStep: Schema.Codec<RepeatStep, unknown> = Schema.Struct({
   ...common,
   kind: Schema.Literal("repeat"),
   until: Schema.String,
@@ -255,7 +256,7 @@ export const RepeatStep: Schema.Codec<RepeatStep> = Schema.Struct({
   steps: Steps,
 })
 
-export const Step: Schema.Codec<Step> = Schema.Union([
+export const Step: Schema.Codec<Step, unknown> = Schema.Union([
   ActionStep,
   FunctionStep,
   AskStep,

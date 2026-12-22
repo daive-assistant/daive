@@ -38,8 +38,10 @@ import {
   runAtom,
   SessionDock,
   useAutosave,
+  useDropUnread,
   useHost,
   useShortcut,
+  useUnreadProblem,
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Cause, Exit, Option } from "effect"
@@ -67,7 +69,13 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { WorkflowsMessages } from "../../messages.ts"
 import { BENCH_ITEMS, draftActionName } from "../../shared/bench.ts"
 import { issuesOf } from "../../shared/check.ts"
-import { allSteps, printDocument, type Step, type WorkflowDocument } from "../../shared/document.ts"
+import {
+  allSteps,
+  type Placed,
+  printDocument,
+  type Step,
+  type WorkflowDocument,
+} from "../../shared/document.ts"
 import { type Ref, type Trusted, valueAt } from "../../shared/refs.ts"
 import type { BenchState, From, WorkflowEntry } from "../../shared/rpcs.ts"
 import { discardBenchAtom, keepBenchAtom, openBenchAtom, writeBenchAtom } from "../data/atoms.ts"
@@ -114,6 +122,7 @@ import { paletteOf, stepOfType } from "../model/palette.ts"
 import { benchRoute, listRoute, workflowRoute } from "../routes.ts"
 import { useAuthorDock, useAuthorWriting } from "./AuthorDock.tsx"
 import { useCanvas, useCardLook, useStepTitle } from "./canvasNodes.ts"
+import { fieldsPlace } from "./FieldsEditor.tsx"
 import { InspectorPanel } from "./InspectorPanel.tsx"
 import { IssuesMenu } from "./IssuesMenu.tsx"
 import { JsonPanel } from "./JsonPanel.tsx"
@@ -535,7 +544,18 @@ export const Editor = ({
 
   const keep = useAtomSet(keepBenchAtom, { mode: "promiseExit" })
   const discard = useAtomSet(discardBenchAtom, { mode: "promiseExit" })
+  const unread = useUnreadProblem([
+    fieldsPlace(id, null),
+    ...[...steps.values()].flatMap(({ step }) =>
+      step.kind === "ask" ? [fieldsPlace(id, step.id)] : [],
+    ),
+  ])
+  const dropUnread = useDropUnread()
   const save = async () => {
+    if (unread !== null) {
+      host.toast({ tone: "danger", title: unread })
+      return
+    }
     if (present.steps.length === 0 || (!made && name !== null)) return
     const refusal = await makeDraft()
     setFailure(refusal)
@@ -561,6 +581,7 @@ export const Editor = ({
       onLeaving(false)
       return
     }
+    dropUnread(id)
     navigate(name === null ? listRoute() : workflowRoute(name))
   }
   const copyIt = async () => {
@@ -707,7 +728,7 @@ export const Editor = ({
     )
   }
 
-  const stepPanel = ({ step, within }: { step: Step; within: ReadonlyArray<Step> }) => {
+  const stepPanel = ({ step, at, within }: Placed) => {
     const stepKey = keyOfStep(present, step.id) ?? step.id
     const head = heads?.get(stepKey) ?? null
     const last = values.get(stepKey)
@@ -841,7 +862,9 @@ export const Editor = ({
               onEdit={change}
               last={last?.values.inputs ?? null}
               read={read}
-              issues={(byCard.get(step.id) ?? []).map(issueText)}
+              issues={byCard.get(step.id) ?? []}
+              at={at}
+              bench={id}
               siblings={place === null ? [] : (stepsAt(present, place.slot) ?? [])}
             />
           </TabPanel>
@@ -885,6 +908,7 @@ export const Editor = ({
     />
   ) : selected === START ? (
     <LaunchInspector
+      bench={id}
       document={present}
       catalog={catalog}
       issues={byCard.get(START) ?? []}

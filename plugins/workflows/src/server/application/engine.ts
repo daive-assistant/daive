@@ -10,6 +10,8 @@ import {
   filterMatches,
   isEnded,
   isStepEnded,
+  issuePlace,
+  issueText,
   isTextKey,
   type LabelledRef,
   launchableIn,
@@ -1386,8 +1388,12 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
       if (given === undefined) continue
       const found = resolve(given, (ref) => readRef(top, ref))
       if (found.value === null) continue
-      if (checkValue(spec.type, found.value) !== null) {
-        return yield* new RunFailed({ message: text("end.outputWrong", { name: spec.name }) })
+      const wrong = checkValue(spec.type, found.value)
+      if (wrong !== null) {
+        const name = issuePlace(spec.name, wrong)
+        return yield* new RunFailed({
+          message: text("end.outputWrong", { name, reason: issueText(wrong) }),
+        })
       }
       yield* scope.output(spec.name, found.value)
     }

@@ -9,13 +9,17 @@ import {
   isListType,
   isRequired,
   issueOf,
+  issuePlace,
+  issueText,
   type Launchable,
   launchableIn,
   type OperationInfo,
   parseFilter,
   parseSubjectKey,
   roleOf,
+  someType,
   type Text,
+  valueIssues,
 } from "@daive/sdk/contracts"
 import { WorkflowsMessages } from "../messages.ts"
 import {
@@ -80,6 +84,21 @@ const kindOfTargetType = (type: FieldType): string | null =>
   typeof type === "object" && "target" in type ? type.target : null
 
 /**
+ * Whether a value maybe empty is a problem: the step that gives it may not have run, or its output
+ * is optional. A field an object may leave out is only worth a word (`adviceOf`): a workflow that
+ * reads one runs, and says so on its card.
+ */
+const isMissing = (gives: Pick<Known, "sure" | "optional">): boolean =>
+  !gives.sure && gives.optional !== true
+
+/** Whether `given` is an object or a list I typed whole: no reference in it, no target to find. */
+const isWholeValue = (type: FieldType, given: Given): boolean =>
+  typeof given === "object" &&
+  given !== null &&
+  refsIn(given).length === 0 &&
+  !someType(type, (one) => kindOfTargetType(one) !== null)
+
+/**
  * What is wrong with the workflow `name`, each `Issue` at its place in the document
  * (`steps.1.steps.0.inputs.findings`): its `workflows.issue.*` codes. Pure: the bench shows them on
  * the cards as I type, the list shows them by file, and a workflow with any is never launched.
@@ -115,11 +134,11 @@ export const issuesOf = (
     known: ReadonlyArray<Known>,
     given: Given,
     at: string,
-  ): { readonly type: FieldType; readonly sure: boolean } | null => {
+  ): Pick<Known, "type" | "sure" | "optional"> | null => {
     const lone = typeof given === "string" ? loneRef(given) : null
     if (lone !== null) {
       const one = checkRef(known, lone, at)
-      return one === null ? null : { type: one.type, sure: one.sure }
+      return one
     }
     const refs = refsIn(given)
     for (const ref of refs) checkRef(known, ref, at)
@@ -138,12 +157,23 @@ export const issuesOf = (
       const where = `${at}.inputs.${input}`
       const spec = specs.find((one) => one.name === input)
       const gives = checkGiven(known, given, where)
+      if (spec !== undefined && isWholeValue(spec.type, given)) {
+        for (const issue of valueIssues(spec.type, given)) {
+          add(
+            text("issue.givenWrong", {
+              input: issuePlace(spec.name, issue),
+              reason: issueText(issue),
+            }),
+            issue.at === undefined ? where : `${where}.${issue.at}`,
+          )
+        }
+      }
       if (spec === undefined || gives === null) continue
       const lone = typeof given === "string" ? loneRef(given) : null
       const shown = lone?.text ?? input
       if (!assignable(gives.type, spec.type)) {
         add(text("issue.refType", { ref: shown, input }), where)
-      } else if (!gives.sure && isRequired(spec) && spec.default === undefined) {
+      } else if (isMissing(gives) && isRequired(spec) && spec.default === undefined) {
         add(text("issue.refMaybe", { ref: shown, input }), where)
       }
     }
@@ -165,7 +195,7 @@ export const issuesOf = (
     if (gives === null) return null
     const kind = kindOfTargetType(gives.type)
     if (kind === null) add(text("issue.refType", { ref: target, input: "target" }), `${at}.target`)
-    else if (!gives.sure) {
+    else if (isMissing(gives)) {
       add(text("issue.refMaybe", { ref: target, input: "target" }), `${at}.target`)
     }
     return kind
@@ -341,7 +371,8 @@ const writesHere = (catalog: CatalogSnapshot, step: Step): boolean => {
 /**
  * What is worth a word about a workflow, by step; it blocks nothing. Several steps writing in the
  * same folder at once; a write inside `each`, which asks once per item; a write right after a
- * question, which asks twice; an exclusive workflow called for each item on the same target.
+ * question, which asks twice; an exclusive workflow called for each item on the same target; a
+ * required input, or a target, read from a field its object may leave out.
  */
 export const adviceOf = (
   document: WorkflowDocument,
@@ -349,8 +380,29 @@ export const adviceOf = (
 ): ReadonlyArray<Advice> => {
   const advice: Array<Advice> = []
   const text = WorkflowsMessages.text
+  /** The fields an object may leave out that `step` reads where it needs a value. */
+  const optionalsOf = (step: Step) => {
+    if (step.kind !== "action" && step.kind !== "function") return
+    const specs =
+      (step.kind === "action"
+        ? actionOf(catalog, step.action)?.action.inputs
+        : functionOf(catalog, step.function)?.inputs) ?? []
+    const needed: ReadonlyArray<readonly [input: string, given: Given | undefined]> = [
+      ["target", step.target],
+      ...specs
+        .filter((spec) => isRequired(spec) && spec.default === undefined)
+        .map((spec) => [spec.name, step.inputs?.[spec.name]] as const),
+    ]
+    const known = knownAt(document, step.id, catalog)
+    for (const [input, given] of needed) {
+      const lone = typeof given === "string" ? loneRef(given) : null
+      if (lone === null || knownRef(known, lone)?.optional !== true) continue
+      advice.push({ step: step.id, text: text("advice.refOptional", { ref: lone.text, input }) })
+    }
+  }
   const visit = (steps: ReadonlyArray<Step>, inEach: number) => {
     steps.forEach((step, index) => {
+      optionalsOf(step)
       if (step.kind === "parallel") {
         const writing = step.branches.filter((branch) =>
           flat(branch.steps).some((one) => writesHere(catalog, one)),

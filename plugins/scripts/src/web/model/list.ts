@@ -1,4 +1,3 @@
-import type { FieldType } from "@daive/sdk/contracts"
 import { foldText } from "@daive/sdk/ui"
 import type { ScriptInfo } from "../../shared/script.ts"
 
@@ -67,41 +66,6 @@ export const visibleScripts = (
   scripts
     .filter((script) => passes(script, filter) && matchesQuery(script, query))
     .toSorted((a, b) => a.name.localeCompare(b.name))
-
-/**
- * The simple types the editor offers; a choice, a target or a list is written in `script.json`.
- * A script reads its inputs as an object, so plain several-line `text` is offered here.
- */
-export const SIMPLE_TYPES = [
-  "string",
-  "text",
-  "markdown",
-  "number",
-  "boolean",
-  "url",
-  "branch",
-  "path",
-  "date",
-] as const
-export type SimpleType = (typeof SIMPLE_TYPES)[number]
-
-/** `type` when it is one the editor offers, else `null` (shown as written, not editable). */
-export const simpleTypeOf = (type: FieldType): SimpleType | null =>
-  typeof type === "string" && (SIMPLE_TYPES as ReadonlyArray<string>).includes(type)
-    ? (type as SimpleType)
-    : null
-
-/** How a type reads when it is not a simple one: `choice`, `target`, `list`, `record`. */
-export const complexTypeOf = (type: FieldType): "choice" | "target" | "list" | "record" | null =>
-  typeof type === "string"
-    ? null
-    : "list" in type
-      ? "list"
-      : "record" in type
-        ? "record"
-        : "choice" in type
-          ? "choice"
-          : "target"
 
 /** From how many scripts the list offers its search and filters. */
 export const SEARCH_FROM = 4

@@ -1,5 +1,6 @@
 import { literal } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
+import type { ScriptFile } from "../../shared/script.ts"
 import { isStarter, starterOf } from "../../shared/starters.ts"
 import {
   draftIssues,
@@ -9,16 +10,12 @@ import {
   insertTextOf,
   issueShows,
   issuesAt,
-  labelTextOf,
   launchIssuesOf,
   newDraft,
-  newInput,
-  newOutput,
-  removeAt,
-  replaceAt,
   sameDraft,
   slugOf,
   unplacedIssues,
+  withInputs,
   withPlacement,
 } from "./draft.ts"
 
@@ -146,19 +143,24 @@ describe("the pieces of a form", () => {
     })
   })
 
-  it("names inputs, outputs and slugs", () => {
-    assert.strictEqual(newInput([{ name: "input_1" }]).name, "input_2")
-    assert.strictEqual(newInput([]).name, "input_1")
-    assert.strictEqual(newOutput([{ name: "output_1" }, { name: "output_2" }]).name, "output_3")
+  it("names a script from words", () => {
     assert.strictEqual(slugOf("Ready for review !"), "ready-for-review")
     assert.strictEqual(slugOf("Naïve résumé"), "naive-resume")
   })
 
-  it("reads a label, replaces and removes by index", () => {
-    assert.strictEqual(labelTextOf(literal("Name")), "Name")
-    assert.strictEqual(labelTextOf({ key: "scripts.kind" }), "scripts.kind")
-    assert.deepStrictEqual(replaceAt([1, 2, 3], 1, 9), [1, 9, 3])
-    assert.deepStrictEqual(removeAt([1, 2, 3], 0), [2, 3])
+  it("carries a renamed input into what fills it and what is named after it", () => {
+    const file: ScriptFile = {
+      ...emptyFile(),
+      inputs: [{ name: "branch", type: "branch", label: literal("Branch") }],
+      bindings: [{ kind: "*", inputs: { branch: { from: "target", field: "branch" } } }],
+      placement: { _tag: "Isolated", name: "branch" },
+    }
+    const renamed = withInputs(file, [{ name: "source", type: "branch", label: literal("Branch") }])
+    assert.deepStrictEqual(renamed.bindings, [
+      { kind: "*", inputs: { source: { from: "target", field: "branch" } } },
+    ])
+    assert.deepStrictEqual(renamed.placement, { _tag: "Isolated", name: "source" })
+    assert.deepStrictEqual(withInputs(file, []).bindings, [{ kind: "*" }])
   })
 
   it("inserts how the default export reads an input", () => {

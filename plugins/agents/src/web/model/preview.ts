@@ -1,6 +1,7 @@
 import {
   type Effects,
   type Effort,
+  type InputSpec,
   type PlacementRule,
   type PlannedInput,
   type Trust,
@@ -94,10 +95,12 @@ export type ReadPart =
 export const readPartsOf = (
   instructions: string,
   inputs: ReadonlyArray<Pick<PlannedInput, "name" | "value" | "trust" | "state">>,
+  specs: ReadonlyArray<Pick<InputSpec, "name" | "type">> = [],
 ): ReadonlyArray<ReadPart> =>
   segmentsOf(instructions).map((part): ReadPart => {
     if ("text" in part) return part
     const input = inputs.find((one) => one.name === part.input)
     if (input === undefined || input.state !== "ready") return { missing: part.input }
-    return { name: part.input, value: textOf(input.value), trust: input.trust }
+    const type = specs.find((one) => one.name === part.input)?.type
+    return { name: part.input, value: textOf(input.value, type), trust: input.trust }
   })

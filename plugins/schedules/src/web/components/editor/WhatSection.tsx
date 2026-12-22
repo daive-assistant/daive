@@ -13,6 +13,7 @@ import {
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import {
   Banner,
+  Button,
   Field,
   Input,
   RadioGroup,
@@ -21,7 +22,7 @@ import {
   Switch,
   Textarea,
 } from "@daive/sdk/ui"
-import { hrefOf, useKindLook, useSubjectLook } from "@daive/sdk/web"
+import { FieldsInput, hrefOf, useKindLook, useSubjectLook } from "@daive/sdk/web"
 import { ExternalLink, TriangleAlert } from "lucide-react"
 import { useState } from "react"
 import { ScheduleMessages } from "../../../messages.ts"
@@ -61,7 +62,36 @@ const ActionInput = ({
       : typeof fallback === "string" || typeof fallback === "number"
         ? t("what.byDefault", { value: String(fallback) })
         : ""
-  const asks = origin === "open" && input.required === true && value === undefined
+  const asks = origin === "open" && input.required !== false && value === undefined
+  if (control?._tag === "Fields") {
+    return (
+      <div className="flex min-w-0 flex-col items-start gap-1.5">
+        <div className="w-full min-w-0">
+          <FieldsInput
+            input={input}
+            help={input.help}
+            value={value ?? fallback}
+            onChange={(next) => onChange(next ?? undefined)}
+          />
+        </div>
+        {value === undefined ? (
+          <p className={`text-small ${asks ? "text-warning" : "text-tertiary"}`}>
+            {asks
+              ? t("what.asks")
+              : origin === "target"
+                ? t("what.fromWorkspace")
+                : fallback === undefined
+                  ? null
+                  : t("what.default")}
+          </p>
+        ) : (
+          <Button variant="ghost" size="sm" onClick={() => onChange(undefined)}>
+            {t("what.leaveOut")}
+          </Button>
+        )}
+      </div>
+    )
+  }
   return (
     <Field
       label={label}

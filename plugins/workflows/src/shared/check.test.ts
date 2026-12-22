@@ -1,8 +1,9 @@
+import { literal } from "@daive/sdk/contracts"
 import { describe, expect, it } from "@effect/vitest"
 import { WorkflowsMessages } from "../messages.ts"
 import { adviceOf, issuesOf } from "./check.ts"
-import type { Step, WorkflowDocument } from "./document.ts"
-import { catalog, input, MR } from "./testFixtures.ts"
+import type { Given, Step, WorkflowDocument } from "./document.ts"
+import { catalog, FINDING, input, MR } from "./testFixtures.ts"
 
 const doc = (
   steps: ReadonlyArray<Step>,
@@ -196,6 +197,17 @@ describe("issuesOf", () => {
     ).toEqual([["refMaybe", "steps.1.inputs.findings"]])
   })
 
+  it("givenWrong: an object or a list typed whole, each problem at its place", () => {
+    const given = (findings: Given) => doc([{ ...fix(""), inputs: { findings } } as Step])
+    expect(issues(given([{ file: "a.ts", title: "A" }]))).toEqual([])
+    expect(issues(given([{ file: "a.ts", title: "A", line: "x" }, { file: "b.ts" }]))).toEqual([
+      ["givenWrong", "steps.0.inputs.findings.0.line"],
+      ["givenWrong", "steps.0.inputs.findings.1.title"],
+    ])
+    // What holds a reference is only known when it runs.
+    expect(issues(given([{ file: "{{ target.title }}", title: "A", line: "x" }]))).toEqual([])
+  })
+
   it("inputMissing: a required input given nothing", () => {
     expect(issues(doc([{ id: "fix", kind: "action", action: "agent:fix-findings" }]))).toEqual([
       ["inputMissing", "steps.0.inputs.findings"],
@@ -342,6 +354,30 @@ describe("adviceOf", () => {
         ]),
       ),
     ).toEqual([["post", WorkflowsMessages.text("advice.writeInEach")]])
+  })
+
+  it("says that a required input reads a field its object may leave out, and stays launchable", () => {
+    const team = (required: ReadonlyArray<string>) =>
+      doc([fix("{{ input.team.findings }}")], {
+        inputs: [
+          {
+            name: "team",
+            label: literal("Team"),
+            type: { record: { findings: { list: FINDING } }, required },
+          },
+        ],
+      })
+    expect(issues(team([]))).toEqual([])
+    expect(advice(team([]))).toEqual([
+      [
+        "fix",
+        WorkflowsMessages.text("advice.refOptional", {
+          ref: "input.team.findings",
+          input: "findings",
+        }),
+      ],
+    ])
+    expect(advice(team(["findings"]))).toEqual([])
   })
 
   it("says that a write right after a question asks twice", () => {

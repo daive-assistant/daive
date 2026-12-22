@@ -19,6 +19,7 @@ import {
   textOutputSpec,
   UNTRUSTED_NOTICE,
   UserMessage,
+  type Value,
 } from "@daive/sdk/contracts"
 import {
   type ActionKind,
@@ -65,7 +66,7 @@ type Call =
   | { readonly _tag: "usage"; readonly costUsd: number; readonly turns: number }
   | { readonly _tag: "limit" }
   | { readonly _tag: "produced"; readonly id: string }
-  | { readonly _tag: "output"; readonly name: string }
+  | { readonly _tag: "output"; readonly name: string; readonly value: Value }
   | { readonly _tag: "kindWait"; readonly id: string; readonly until: number | null }
   | { readonly _tag: "unwait"; readonly id: string }
 
@@ -88,7 +89,7 @@ const recordingScope = (
         calls.push({ _tag: "open", spec })
         return own
       }),
-    output: (name) => Effect.sync(() => void calls.push({ _tag: "output", name })),
+    output: (name, value) => Effect.sync(() => void calls.push({ _tag: "output", name, value })),
     result: (result) => Effect.sync(() => void calls.push({ _tag: "result", result })),
     waitForReply: (session) => Effect.sync(() => void calls.push({ _tag: "wait", session })),
     wait: ({ id, until }) =>
@@ -492,6 +493,12 @@ describe("a run of an agent", () => {
         outputs: [
           { name: "count", type: "number", label: literal("Count"), description: "A count." },
           { name: "mr", type: { target: MR_42.kind }, label: literal("MR"), description: "An MR." },
+          {
+            name: "found",
+            type: { list: { record: { mr: { target: MR_42.kind } } } },
+            label: literal("Found"),
+            description: "What it found.",
+          },
         ],
       }
       const answer = (data: Record<string, unknown>) =>
@@ -503,6 +510,7 @@ describe("a run of an agent", () => {
           "agents.run.outputNoTarget",
         ],
         [{ mr: 42 }, "agents.run.outputInvalid"],
+        [{ found: [{ mr: "nowhere!7" }] }, "agents.run.outputNoTarget"],
       ] as const
       for (const [data, key] of cases) {
         const fake = yield* fakeSessions({ answers: [[answer(data), finished(0.1)]] })
@@ -516,7 +524,11 @@ describe("a run of an agent", () => {
       const fake = yield* fakeSessions({
         answers: [
           [
-            answer({ count: 3, mr: "https://gitlab.example.test/team/api/-/merge_requests/42" }),
+            answer({
+              count: 3,
+              mr: "https://gitlab.example.test/team/api/-/merge_requests/42",
+              found: [{ mr: "https://gitlab.example.test/team/api/-/merge_requests/42" }],
+            }),
             finished(0.1),
           ],
         ],
@@ -526,8 +538,10 @@ describe("a run of an agent", () => {
       yield* run(kind, "start", scope)
       assert.deepStrictEqual(
         calls.flatMap((call) => (call._tag === "output" ? [call.name] : [])),
-        ["count", "mr"],
+        ["count", "mr", "found"],
       )
+      const found = calls.find((call) => call._tag === "output" && call.name === "found")
+      assert.deepStrictEqual(found?._tag === "output" ? found.value : null, [{ mr: MR_42 }])
     }),
   )
 

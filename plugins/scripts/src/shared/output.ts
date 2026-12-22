@@ -4,16 +4,19 @@ import {
   isListType,
   isRequired,
   issueOf,
+  issuePlace,
   issueText,
   type OutputSpec,
   type Value,
+  withNamedTargets,
 } from "@daive/sdk/contracts"
 import { ScriptMessages } from "../messages.ts"
 
 /**
  * The declared outputs of a script, read from what its default export returned.
- * - `Parsed`: `values` are checked; `unparsed` are the `{ target }` outputs given as text, for the
- *   server to hand to `Catalog.parse` (a text that names nothing fails as a wrong value would).
+ * - `Parsed`: `values` are checked, a target in them maybe still named by a text; `unparsed` are the
+ *   `{ target }` outputs given as text. The server reads both with `Catalog.parse` (a text that
+ *   names nothing fails as a wrong value would).
  * - `Invalid`: the run fails with `issue` (`output.missing`, `output.invalid`).
  */
 export type ReturnedOutputs =
@@ -35,7 +38,7 @@ const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
 /**
  * Reads the declared outputs of `value`, what a script's default export returned (as JSON): each
  * declared name of the object, `null` as absent, checked with `checkValue`; a `{ target }` output
- * given as a string is left `unparsed`. The object's other keys are not outputs: they go to the
+ * given as a string is left `unparsed`, one inside a list or an object stays as it was written. The object's other keys are not outputs: they go to the
  * run's log. A value that is not an object gives no output, so a required one is then missing.
  * Pure.
  */
@@ -59,10 +62,15 @@ export const outputsOfReturned = (
       unparsed[spec.name] = given
       continue
     }
-    const problem = checkValue(spec.type, given as Value)
+    const named = withNamedTargets(spec.type, given as Value, ({ kind, text }) => ({
+      kind,
+      id: text,
+      label: text,
+    }))
+    const problem = checkValue(spec.type, named)
     if (problem !== null) {
       const text = ScriptMessages.text("output.invalid", {
-        name: spec.name,
+        name: issuePlace(spec.name, problem),
         reason: issueText(problem),
       })
       return { _tag: "Invalid", issue: issueOf(text, spec.name) }

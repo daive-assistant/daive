@@ -200,46 +200,9 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "editor.tryBar": "Each step runs for real.",
 
     // The fields I am asked, and what the workflow gives
-    "fields.name": "Name",
-    "fields.name.taken": "Another one has this name.",
-    "fields.name.reserved": "Daive uses this name already.",
-    "fields.label": "Label",
-    "fields.type": "Type",
-    "fields.type.string": "Line",
-    "fields.type.text": "Text",
-    "fields.type.markdown": "Markdown",
-    "fields.type.number": "Number",
-    "fields.type.boolean": "Yes or no",
-    "fields.type.choice": "Choice",
-    "fields.type.list": "List of lines",
-    "fields.type.date": "Date",
-    "fields.type.url": "Link",
-    "fields.type.branch": "Branch",
-    "fields.type.path": "Path",
-    "fields.type.items": "List",
-    "fields.type.record": "Record",
-    "fields.type.target": "Target",
-    "fields.type.other": "Set in the JSON",
-    "fields.optional": (p: { type: string }) => `${p.type}, optional`,
-    "fields.choices": "Its values",
-    "fields.choicesHelp": "At least one.",
-    "fields.first": "first",
-    "fields.second": "second",
-    "fields.default": "Default",
-    "fields.none": "None",
-    "fields.yes": "Yes",
-    "fields.no": "No",
-    "fields.required": "Required",
-    "fields.readAs": "How a step reads it",
     "fields.reads": "What it reads",
     "fields.output": (p: { name: string }) => `the output ${p.name}`,
-    "fields.wrong": "Has a problem",
-    "fields.addInput": "Add an input",
-    "fields.addField": "Add a field",
     "fields.addOutput": "Add an output",
-    "fields.remove": (p: { name: string }) => `Remove ${p.name}`,
-    "fields.removeIt": "Remove it",
-    "fields.keep": "Keep it",
     "fields.stillRead": (p: { count: number; what: string }, f: Formatters) =>
       f.plural(p.count, {
         one: `${p.what} reads it. Without it, that is a problem to fix.`,
@@ -457,8 +420,8 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "step.budget": "Budget",
     "wait.step": (p: { step: string }) => `Waits for “${p.step}”`,
     "end.budget": "Stopped at its budget.",
-    "end.outputWrong": (p: { name: string }) =>
-      `The output ${p.name} is not of the type the workflow gives.`,
+    "end.outputWrong": (p: { name: string; reason: string }) =>
+      `The output ${p.name} is not of the type the workflow gives. ${p.reason}`,
     "run.missing": (p: { name: string }) => `The workflow ${p.name} is not in this project.`,
     "run.invalid": (p: { name: string }) =>
       `The workflow ${p.name} has problems: fix its file first.`,
@@ -509,6 +472,7 @@ export const WorkflowsMessages = defineMessages("workflows", {
       `${p.ref} is not of the type ${p.input} takes.`,
     "issue.refMaybe": (p: { ref: string; input: string }) =>
       `${p.ref} may be empty, and ${p.input} needs a value.`,
+    "issue.givenWrong": (p: { input: string; reason: string }) => `${p.input}: ${p.reason}`,
     "issue.inputMissing": (p: { input: string }) => `${p.input} needs a value.`,
     "issue.targetKind": (p: { action: string; kind: string }) =>
       `${p.action} does not take a target of the kind ${p.kind}.`,
@@ -553,6 +517,8 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "advice.sameFolder": "Several steps write in the same folder at once. Give each its own copy.",
     "advice.writeInEach":
       "A write inside For each asks once per item. Draft inside, write once after.",
+    "advice.refOptional": (p: { ref: string; input: string }) =>
+      `${p.ref} may be left out, and ${p.input} needs a value.`,
     "advice.askedTwice": "The write after this question asks too: you would be asked twice.",
     "advice.exclusive":
       "This workflow is exclusive: inside For each on the same target, its runs go one at a time. Mark it shared.",

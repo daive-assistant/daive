@@ -1,15 +1,15 @@
 import {
   type Issue,
-  isListType,
+  isFileType,
   issueOf,
   type OperationInfo,
   type OutputSpec,
+  someType,
 } from "@daive/sdk/contracts"
 import { ScriptMessages } from "../messages.ts"
 import { isScriptName, type ScriptFile } from "./script.ts"
 
-const isFileOutput = (spec: OutputSpec): boolean =>
-  spec.type === "file" || (isListType(spec.type) && spec.type.list === "file")
+const isFileOutput = (spec: OutputSpec): boolean => someType(spec.type, isFileType)
 
 /**
  * What is wrong with a script as written, whatever the machine: its name, its description, an

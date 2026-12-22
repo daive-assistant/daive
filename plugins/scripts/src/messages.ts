@@ -176,19 +176,6 @@ export const ScriptMessages = defineMessages("scripts", {
     "delete.done": (p: { name: string }) => `Script ${p.name} deleted`,
 
     // How a field type reads.
-    "type.string": "text",
-    "type.text": "long text",
-    "type.markdown": "markdown",
-    "type.number": "number",
-    "type.boolean": "yes or no",
-    "type.url": "URL",
-    "type.branch": "branch",
-    "type.path": "path",
-    "type.date": "date",
-    "type.choice": "choice",
-    "type.target": "target",
-    "type.list": "list",
-    "type.record": "record",
     /** `name (type)`, in a row of the list. */
     "type.field": (p: { name: string; type: string }) => `${p.name} (${p.type})`,
 
@@ -277,21 +264,7 @@ export const ScriptMessages = defineMessages("scripts", {
 
     // Inputs and outputs.
     "editor.inputs": "Inputs",
-    "editor.addInput": "Add an input",
-    "editor.noInputs": "No inputs: it needs nothing.",
-    "editor.inputName": "Name",
-    "editor.inputLabel": "Label",
-    "editor.required": "Required",
-    "editor.removeInput": (p: { name: string }) => `Remove the input ${p.name}`,
     "editor.outputs": "Outputs",
-    "editor.addOutput": "Add an output",
-    "editor.noOutputs": "No outputs: it gives nothing back.",
-    "editor.outputDescription": "What it is (in English, for a model)",
-    "editor.removeOutput": (p: { name: string }) => `Remove the output ${p.name}`,
-    "editor.typeInFile": (p: { type: string }) => `${p.type}, set in script.json`,
-    "editor.typeOf": (p: { name: string }) => `Type of ${p.name}`,
-    "editor.labelOf": (p: { name: string }) => `Label of ${p.name}`,
-    "editor.descriptionOf": (p: { name: string }) => `What ${p.name} is, in English`,
     "editor.nameOfInputInvalid":
       "A name takes lower case letters, digits and _, and starts with a letter.",
     "editor.kindMissing": "Pick a kind of target.",

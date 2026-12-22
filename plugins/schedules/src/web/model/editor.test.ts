@@ -1,4 +1,10 @@
-import { DEFAULT_LATE, type Workspace } from "@daive/sdk/contracts"
+import {
+  type CatalogSnapshot,
+  DEFAULT_LATE,
+  literal,
+  type Value,
+  type Workspace,
+} from "@daive/sdk/contracts"
 import { describe, expect, it } from "@effect/vitest"
 import type { ScheduleDocument } from "../../shared/document.ts"
 import { sentenceOf } from "../../shared/sentence.ts"
@@ -49,6 +55,29 @@ describe("the editor of a schedule", () => {
   it("puts what is missing in its section", () => {
     expect(new Set(sections(emptyDocument([])))).toEqual(new Set(["identity", "what", "where"]))
     expect(sections(DOCUMENT)).toEqual([])
+  })
+
+  it("says an object given to its action with a field still empty", () => {
+    const person = {
+      name: "person",
+      label: literal("Person"),
+      type: { record: { city: "string" }, required: ["city"] },
+    } as const
+    const catalog = {
+      launchables: [
+        { subject: { kind: "script", name: "greet" }, inputs: [person], bindings: [], issues: [] },
+      ],
+      actionKinds: [],
+    } as unknown as CatalogSnapshot
+    const at = (value: Value) =>
+      editorIssues(
+        { ...DOCUMENT, action: "script:greet", inputs: { person: value } },
+        catalog,
+        "UTC",
+        NOW,
+      ).map(sectionOf)
+    expect(at({})).toEqual(["what"])
+    expect(at({ city: "Paris" })).toEqual([])
   })
 
   it("tells a one-time run apart: it is a launch, not a schedule", () => {
