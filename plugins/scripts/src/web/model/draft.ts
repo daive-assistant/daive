@@ -1,18 +1,17 @@
 import {
   type ActionDef,
   BindingIssueMessages,
+  bindingsFollowing,
   DefIssueMessages,
   type InputSpec,
   type Issue,
   type IssuesContext,
   issueOf,
-  isTextKey,
   launchableIssues,
   launchableOfAction,
-  literal,
-  type OutputSpec,
+  nameChanges,
   type PlacementRule,
-  type Text,
+  placementFollowing,
 } from "@daive/sdk/contracts"
 import { scriptFileIssues } from "../../shared/issues.ts"
 import type { ScriptSource } from "../../shared/rpcs.ts"
@@ -149,27 +148,16 @@ export const slugOf = (words: string): string =>
     .replace(/^-+|-+$/g, "")
     .slice(0, 64)
 
-/** The text of a label the editor shows in a field: a literal as is, a key by its name. */
-export const labelTextOf = (label: Text): string => (isTextKey(label) ? label.key : label.literal)
-
-/** A new input, its name not taken. */
-export const newInput = (taken: ReadonlyArray<{ readonly name: string }>): InputSpec => {
-  const names = new Set(taken.map((one) => one.name))
-  let n = 1
-  while (names.has(`input_${n}`)) n++
-  return { name: `input_${n}`, type: "string", label: literal(`input_${n}`) }
-}
-
-/** A new output, its name not taken. */
-export const newOutput = (taken: ReadonlyArray<{ readonly name: string }>): OutputSpec => {
-  const names = new Set(taken.map((one) => one.name))
-  let n = 1
-  while (names.has(`output_${n}`)) n++
+/** The file with its inputs become `inputs`: what fills one, or is named after it, follows it. */
+export const withInputs = (file: ScriptFile, inputs: ReadonlyArray<InputSpec>): ScriptFile => {
+  const changes = nameChanges(file.inputs, inputs)
   return {
-    name: `output_${n}`,
-    type: "string",
-    label: literal(`output_${n}`),
-    description: "",
+    ...file,
+    inputs,
+    bindings: bindingsFollowing(file.bindings, changes),
+    ...(file.placement === undefined
+      ? {}
+      : { placement: placementFollowing(file.placement, changes) }),
   }
 }
 
@@ -195,14 +183,6 @@ export const withPlacement = (
       return { ...rest, placement: { _tag: "TargetBranch" } }
   }
 }
-
-/** Replaces the item at `index` of `items`. */
-export const replaceAt = <A>(items: ReadonlyArray<A>, index: number, item: A): ReadonlyArray<A> =>
-  items.map((one, at) => (at === index ? item : one))
-
-/** `items` without the one at `index`. */
-export const removeAt = <A>(items: ReadonlyArray<A>, index: number): ReadonlyArray<A> =>
-  items.filter((_, at) => at !== index)
 
 /** What the insert button types for the input `name`: how the default export reads it. */
 export const insertTextOf = (name: string): string => `input.${name}`

@@ -9,6 +9,10 @@ export interface PaneProps {
   readonly change: (update: (draft: Draft) => Draft) => void
   /** The sentences of the issues at `at`, when they are shown; `undefined` when none. */
   readonly errorAt: (at: string) => ReactNode
+  /** Every issue shown now. */
+  readonly issues: ReadonlyArray<Issue>
+  /** Whose editor it is: where a JSON Schema that does not read yet is kept (`SpecsEditor`). */
+  readonly place: string
 }
 
 /** The sentences of `issues`, one a line. */
@@ -38,17 +42,3 @@ export const PaneHeading = ({
     {actions}
   </div>
 )
-
-/** The errors of a row, under it, one a line. */
-export const RowErrors = ({ errors }: { readonly errors: ReadonlyArray<ReactNode> }) => {
-  const shown = errors.filter((error) => error !== undefined && error !== null)
-  return shown.length === 0 ? null : (
-    <p className="text-small text-danger">
-      {shown.map((error, index) => (
-        <span key={index} className="block">
-          {error}
-        </span>
-      ))}
-    </p>
-  )
-}

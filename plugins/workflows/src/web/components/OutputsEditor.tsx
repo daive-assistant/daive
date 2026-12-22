@@ -1,18 +1,15 @@
-import { type CatalogSnapshot, isListType, isRecordType } from "@daive/sdk/contracts"
+import type { CatalogSnapshot } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
 import { Button } from "@daive/sdk/ui"
+import { FIELD_ROWS, FieldRow, NameField, useTypeWords } from "@daive/sdk/web"
 import { Plus } from "lucide-react"
 import { useMemo, useRef, useState } from "react"
 import { WorkflowsMessages } from "../../messages.ts"
 import type { WorkflowDocument } from "../../shared/document.ts"
-import { knownAtEnd, knownRef, loneRef, type Readers } from "../../shared/refs.ts"
-import { addOutput, outputsOf, removeOutput, setOutput, typeKeyOf } from "../model/fields.ts"
-import { FieldRow, NameField, ROWS } from "./FieldRows.tsx"
+import { knownAtEnd, knownRef, loneRef } from "../../shared/refs.ts"
+import { addOutput, outputsOf, removeOutput, setOutput } from "../model/fields.ts"
 import type { Change } from "./FieldsEditor.tsx"
 import { TextWithValues } from "./GivenField.tsx"
-
-/** Nothing in a workflow reads its own outputs. */
-const NOBODY: Readers = { steps: [], outputs: [] }
 
 /** What the workflow gives once over: a name, and the value it reads; its type is that value's. */
 export const OutputsEditor = ({
@@ -30,20 +27,18 @@ export const OutputsEditor = ({
   const add = useRef<HTMLSpanElement | null>(null)
   const known = useMemo(() => knownAtEnd(document, catalog), [document, catalog])
   const outputs = outputsOf(document)
+  const typeWords = useTypeWords()
   /** The type of what is read, in words; a text around references is a text. */
   const typeOf = (given: string): string => {
     if (given.trim() === "") return ""
     const lone = loneRef(given)
-    const read = lone === null ? { type: "text" as const } : knownRef(known, lone)
-    if (read === null) return ""
-    const key = typeKeyOf(read.type)
-    if (key !== null) return t(`fields.type.${key}`)
-    if (isListType(read.type)) return t("fields.type.items")
-    return t(isRecordType(read.type) ? "fields.type.record" : "fields.type.target")
+    if (lone === null) return typeWords("text")
+    const read = knownRef(known, lone)
+    return read === null ? "" : typeWords(read.type)
   }
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <ul className={ROWS}>
+      <ul className={FIELD_ROWS}>
         {outputs.map(([name, given], index) => (
           <FieldRow
             key={index}
@@ -53,7 +48,6 @@ export const OutputsEditor = ({
             open={open === index}
             onToggle={() => setOpen((now) => (now === index ? null : index))}
             invalid={given.trim() === ""}
-            readers={NOBODY}
             onRemove={() => {
               setOpen(null)
               onChange((now) => removeOutput(now, index))
@@ -63,7 +57,6 @@ export const OutputsEditor = ({
             <NameField
               name={name}
               others={outputs.flatMap(([one], at) => (at === index ? [] : [one]))}
-              form="outputs"
               focused={added === index}
               onRename={(to) => onChange((now) => setOutput(now, index, [to, given]))}
             />

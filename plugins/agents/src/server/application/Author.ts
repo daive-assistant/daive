@@ -5,6 +5,7 @@ import {
   type Issue,
   isUnderWay,
   Refused,
+  TYPE_GUIDE,
 } from "@daive/sdk/contracts"
 import { authorSessions, Catalog, PluginContext, Sessions, SessionTools } from "@daive/sdk/server"
 import { Effect, Layer, Option, Stream } from "effect"
@@ -35,7 +36,7 @@ export const DOCUMENT_REFERENCE = `The document (version 1):
 - label: its title in menus; description: one sentence of what it does.
 - button: { label?, icon?, color? }: the button that offers it when it is recommended on a target; only when the person asks for one. label: a shorter title for it (e.g. "Rebase"); icon: a lucide icon name such as "git-branch", "git-merge", "rocket", "wrench", "bug", "eye", "reply" or "sparkles" (one Daive does not draw shows a play icon); color: one of "violet", "indigo", "blue", "sky", "teal", "emerald", "amber", "orange", "red", "pink", "fuchsia" or "graphite" (violet without it). Without it, the button shows the label and a play icon, in violet.
 - instructions: what Claude reads first, in Markdown. {{ input }} inserts an input's value. Text written by others is quoted as untrusted when inserted.
-- inputs: [{ name, type, label: { literal }, required? }]. name: lower case, digits and _. type: "string", "markdown", "number", "boolean", "branch", "url", "path", "date", or { target: "<kind>" } for a target itself. Declare every {{ name }} the instructions use.
+- inputs: [{ name, type, label: { literal }, required? }]. name: lower case, digits and _. type: see Types. Declare every {{ name }} the instructions use; an object or a list is inserted whole, as JSON: there is no {{ name.field }}.
 - bindings: [{ kind, inputs?, recommendAt?, recommendIn?, recommendWhen? }]: the kinds of target it is offered on. inputs maps an input name to its source: { from: "target" } (the target itself), { from: "target", field: "<field>" } (e.g. "branch", "url", "title", "source_branch", "target_branch", "failed_jobs" for a merge request), or { from: "workspace", field: "id" | "name" | "path" | "remote" | "default_branch" }. Common kinds: "gitlab.merge_request", "workspace". recommendAt: stage ids where it is offered first (e.g. "pipelineFailed", "conflicts", "threads" for a merge request). recommendIn: view ids of the kind where it is offered first, after the stages (e.g. "mine", "toReview", or a view the person made). recommendWhen: ids of filters the person made on the kind (e.g. "f1"): it is offered first on the targets that pass one, after the stages and the views.
 - workspaces: [{ "repo": "<host/path>" or null, "name": "<name>" }]: the only workspaces it is offered and launched in; only when the person asks for it. Leave it out for all of them.
 - placement: { _tag: "Here" } (the workspace's main folder, the default), { _tag: "Isolated", name?: "<input>" } (a worktree of its own named after an input), or { _tag: "TargetBranch" } (a worktree on the target's branch).
@@ -43,9 +44,11 @@ export const DOCUMENT_REFERENCE = `The document (version 1):
 - model: "opus", "sonnet", "haiku" or a full model id; effort: "low", "medium", "high", "xhigh", "max". Leave them out for the person's defaults.
 - limits: { turns }: turns of one answer, 1 to 500.
 - output: how what it gives back at the end shows; leave it out for none (the verdict only). { "form": "fields" }: the outputs, as a list of labels and values. { "form": "text" }: one Markdown text, the output named "text" (outputs: [{ "name": "text", "type": "markdown", "label": { "literal": "Text" }, "description": "<what Claude writes, in English>" }]).
-- outputs: [{ name, type, label: { literal }, description, required? }]: the fields Claude declares with its verdict. description is what Claude reads to fill it, in English. type as an input's, or { list: "string" }, never "file".
+- outputs: [{ name, type, label: { literal }, description, required? }]: the fields Claude declares with its verdict. description is what Claude reads to fill it, in English. type: see Types; an object or a list of objects gives the reader, or the next step, fields to use apart.
 - effects: "read" (changes nothing), "local" (changes files here) or "external" (pushes or publishes).
 - tools: ids of the operations of target kinds its sessions may use (e.g. "gitlab.read_merge_request", "gitlab.post_review"), or of tools a plugin offers to actions ("<plugin>.<name>"); name only what exists. An operation that writes outside always asks the person first, at every call.
+
+Types: ${TYPE_GUIDE}
 
 Example: { "version": 1, "name": "fix-ci", "label": "Fix the CI", "description": "Finds why the pipeline failed, fixes it on the branch and pushes.", "instructions": "The pipeline of {{ mr }} failed on branch {{ branch }}. Failed jobs:\\n{{ failed_jobs }}\\n\\nFind the cause, fix it, run the tests, then commit and push on this branch.", "inputs": [{ "name": "mr", "type": { "target": "gitlab.merge_request" }, "label": { "literal": "Merge request" } }, { "name": "branch", "type": "branch", "label": { "literal": "Branch" } }, { "name": "failed_jobs", "type": "markdown", "label": { "literal": "Failed jobs" } }], "bindings": [{ "kind": "gitlab.merge_request", "inputs": { "mr": { "from": "target" }, "branch": { "from": "target", "field": "source_branch" }, "failed_jobs": { "from": "target", "field": "failed_jobs" } }, "recommendAt": ["pipelineFailed"] }], "placement": { "_tag": "TargetBranch" }, "effects": "external", "limits": { "turns": 60 } }`
 

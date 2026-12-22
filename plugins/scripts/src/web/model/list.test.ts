@@ -3,13 +3,11 @@ import { assert, describe, it } from "@effect/vitest"
 import type { ScriptInfo } from "../../shared/script.ts"
 import { emptyFile } from "./draft.ts"
 import {
-  complexTypeOf,
   FLASH_MS,
   filterCounts,
   flashes,
   kindsOf,
   matchesQuery,
-  simpleTypeOf,
   targetOnlyKinds,
   visibleScripts,
 } from "./list.ts"
@@ -83,21 +81,5 @@ describe("the list", () => {
         script("both", { bindings: [{ kind: "gitlab.merge_request" }, { kind: "workspace" }] }),
       ),
     )
-  })
-})
-
-describe("the types the editor offers", () => {
-  it("offers the simple types only", () => {
-    assert.strictEqual(simpleTypeOf("number"), "number")
-    assert.strictEqual(simpleTypeOf("file"), null)
-    assert.strictEqual(simpleTypeOf({ choice: ["a"] }), null)
-  })
-
-  it("names the others by their shape", () => {
-    assert.isNull(complexTypeOf("string"))
-    assert.strictEqual(complexTypeOf({ choice: ["a"] }), "choice")
-    assert.strictEqual(complexTypeOf({ target: "gitlab.merge_request" }), "target")
-    assert.strictEqual(complexTypeOf({ list: "string" }), "list")
-    assert.strictEqual(complexTypeOf({ record: { a: "string" } }), "record")
   })
 })

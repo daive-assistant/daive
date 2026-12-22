@@ -197,7 +197,7 @@ export const KeepDialog = ({
                     label={t("keep.inputOf", { input: text(one.input.label), step: one.stepLabel })}
                   />
                   <span className="truncate text-small text-secondary">
-                    {one.value === null ? "—" : textOf(one.value)}
+                    {one.value === null ? "—" : textOf(one.value, one.input.type)}
                   </span>
                 </div>
               )

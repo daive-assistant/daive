@@ -31,9 +31,11 @@ import {
   type PageProps,
   useAutosave,
   useDraftPage,
+  useDropUnread,
   usePageContext,
   useQuery,
   useShortcut,
+  useUnreadProblem,
 } from "@daive/sdk/web"
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Cause, Exit, Option } from "effect"
@@ -333,7 +335,10 @@ const Editor = ({
   const touch = (field: string) => {
     if (!state.touched.includes(field)) setStored({ ...state, touched: [...state.touched, field] })
   }
+  const unread = useUnreadProblem([`${stateKey}:inputs`, `${stateKey}:outputs`])
+  const dropUnread = useDropUnread()
   const discard = () => {
+    dropUnread(stateKey)
     setStored(null)
     setServerIssues([])
     setFailure(null)
@@ -346,6 +351,10 @@ const Editor = ({
       setStored({ ...state, showAll: true })
       const first = firstIssue(blocking)
       if (first !== null) reveal(first)
+      return
+    }
+    if (unread !== null) {
+      setFailure(<TextView text={unread} />)
       return
     }
     setPending(true)
@@ -397,6 +406,7 @@ const Editor = ({
   const sections = sectionsShown(document, kinds)
   const props: SectionProps = {
     draft,
+    place: stateKey,
     change,
     touch,
     issues: byAnchor,

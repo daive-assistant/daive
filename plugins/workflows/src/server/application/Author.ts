@@ -11,6 +11,7 @@ import {
   subjectKey,
   type Text,
   type TrustedValue,
+  TYPE_GUIDE,
 } from "@daive/sdk/contracts"
 import { CatalogRegistry } from "@daive/sdk/i18n"
 import {
@@ -54,7 +55,7 @@ export const WORKFLOW_REFERENCE = `A workflow is a JSON file: a tree of steps th
 
 The document (version 1):
 - version: 1. label: its title. description: one sentence of what it does, optional.
-- inputs: [{ name, type, label: { literal }, required? }]: what the person gives at launch, read as {{ input.<name> }}. name: lower case, digits and _.
+- inputs: [{ name, type, label: { literal }, required? }]: what the person gives at launch, read as {{ input.<name> }}. name: lower case, digits and _. type: see Types.
 - bindings: [{ kind }]: the kinds of target it starts from (e.g. "gitlab.merge_request"), read as {{ target }} and {{ target.<field> }}. None: it starts on a workspace.
 - workspaces: [{ "repo": "<host/path>" or null, "name": "<name>" }]: the only workspaces it is offered and launched in; only when the person asks for it. Leave it out for all of them.
 - budget: dollars a run may spend before it asks the person (1 to 100, 10 without it). shared: true lets two runs act on the same target at once.
@@ -71,10 +72,12 @@ Every step has id (lower case letters, digits and dashes, unique in the file, ne
 - repeat: { until: <condition>, upTo: 1 to ${LIMITS.turns}, steps }. Its steps again until the condition holds after a turn; {{ turn }} inside.
 - wait: { for: "<span>" } or { until: <condition on target.* only>, upTo: "<span>", fresh?: { field, since: "<step before it>" } }. A span is "10 minutes", "2 hours", "1 day". fresh: passes only once the target's field changed since that step began (an old pipeline is not the new one).
 
-References: {{ step.output }}, {{ input.name }}, {{ target.field }}, {{ item.field }}. A value that is a reference alone keeps its type (a list stays a list); inside other text it is text. A step reads only what is done before it: call ${toolOf("find_references")} with the step's id for the exact list, never guess one.
-Conditions: a filter on references without braces, dashes in a step id written as _: review.findings.count > 0, ci.pipeline:success, target.pipeline:success OR target.pipeline:failed.
+Types, of inputs and of the fields of a question: ${TYPE_GUIDE}
 
-Example: { "version": 1, "label": "Review, then fix", "bindings": [{ "kind": "gitlab.merge_request" }], "steps": [{ "id": "review", "kind": "action", "action": "agent:review" }, { "id": "fix", "kind": "if", "cases": [{ "when": "review.findings.count > 0", "steps": [{ "id": "fixing", "kind": "action", "action": "agent:fix-findings", "inputs": { "findings": "{{ review.findings }}" } }] }] }] }`
+References: {{ step.output }}, {{ input.name }}, {{ target.field }}, {{ item.field }}, and a field of an object at any depth: {{ input.person.city }}; of a list of objects, the list of that field: {{ review.findings.file }}. A value that is a reference alone keeps its type (a list stays a list); inside other text it is text. A step reads only what is done before it: call ${toolOf("find_references")} with the step's id for the exact list, never guess one.
+Conditions: a filter on references without braces, dashes in a step id written as _: review.findings.count>0, ci.pipeline:success, target.pipeline:success OR target.pipeline:failed.
+
+Example: { "version": 1, "label": "Review, then fix", "bindings": [{ "kind": "gitlab.merge_request" }], "steps": [{ "id": "review", "kind": "action", "action": "agent:review" }, { "id": "fix", "kind": "if", "cases": [{ "when": "review.findings.count>0", "steps": [{ "id": "fixing", "kind": "action", "action": "agent:fix-findings", "inputs": { "findings": "{{ review.findings }}" } }] }] }] }`
 
 /**
  * What the Author reads at the end of Claude Code's system prompt: it writes the draft's

@@ -37,6 +37,20 @@ describe("outputsOfReturned", () => {
     })
   })
 
+  it("lets a target inside a list or an object be named by a text", () => {
+    const found = output("found", {
+      list: { record: { mr: { target: "gitlab.merge_request" }, line: "integer" } },
+    })
+    const value = [{ mr: "team/api!42", line: 3 }]
+    assert.deepStrictEqual(outputsOfReturned({ found: value }, [found]), {
+      _tag: "Parsed",
+      values: { found: value },
+      unparsed: {},
+    })
+    const wrong = outputsOfReturned({ found: [{ mr: 42 }] }, [found])
+    assert.strictEqual(wrong._tag, "Invalid")
+  })
+
   it("reads null as absent", () => {
     assert.deepStrictEqual(outputsOfReturned({ count: 1, ok: null }, outputs), {
       _tag: "Parsed",

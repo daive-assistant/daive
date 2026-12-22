@@ -8,11 +8,12 @@ import {
   type FilterSubject,
   filterMatches,
   type InputSpec,
+  type Issue,
+  issueText,
   type Launchable,
   parseFilter,
   printFilter,
   subjectKey,
-  type Text,
   type TrustedValue,
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
@@ -28,7 +29,7 @@ import {
   SegmentedControl,
   Select,
 } from "@daive/sdk/ui"
-import { ConditionsField, type FilterWords } from "@daive/sdk/web"
+import { ConditionsField, type FilterWords, StillRead } from "@daive/sdk/web"
 import { ArrowDownToLine, LifeBuoy, ListChecks, Plus, TextCursorInput, Trash2 } from "lucide-react"
 import { type ReactNode, useMemo, useRef, useState } from "react"
 import { WorkflowsMessages } from "../../messages.ts"
@@ -50,8 +51,7 @@ import { answerReaders, labelAnswer } from "../model/fields.ts"
 import { targetGivenOf } from "../model/given.ts"
 import { titleOf } from "../model/graph.ts"
 import { useCardLook } from "./canvasNodes.ts"
-import { StillRead } from "./FieldRows.tsx"
-import { type Change, FieldsEditor } from "./FieldsEditor.tsx"
+import { type Change, FieldsEditor, useStillRead } from "./FieldsEditor.tsx"
 import { GivenField, TextWithValues } from "./GivenField.tsx"
 
 /** A condition's text as a tree for the editor; an empty tree for a text it cannot read. */
@@ -137,8 +137,12 @@ export interface StepEditorProps {
   readonly last: Readonly<Record<string, TrustedValue>> | null
   /** What a reference read on the last try, for what a condition is worth now. */
   readonly read: (ref: Ref) => Trusted | null
-  /** The issues of the step, in words. */
-  readonly issues: ReadonlyArray<Text>
+  /** The issues of the step, each at its place in the document. */
+  readonly issues: ReadonlyArray<Issue>
+  /** Where the step is in the document (`steps.1.steps.0`). */
+  readonly at: string
+  /** The draft it is in. */
+  readonly bench: string
   /** The steps of its list, itself included: what a wait's `fresh` may name. */
   readonly siblings: ReadonlyArray<Step>
 }
@@ -193,8 +197,12 @@ export const StepEditor = ({
   last,
   read,
   issues,
+  at,
+  bench,
   siblings,
 }: StepEditorProps) => {
+  // A field of a question tells its own, on its row.
+  const own = issues.filter((issue) => issue.at?.startsWith(`${at}.fields.`) !== true)
   const t = useT(WorkflowsMessages)
   const text = useText()
   // A repeat's condition is read after each turn: what its steps gave is known too.
@@ -487,7 +495,7 @@ export const StepEditor = ({
         icon={lookOf(step.kind, step).icon}
         step={1}
         title={t("editor.what")}
-        issues={issues.length}
+        issues={own.length}
       >
         <Field label={t("bench.stepLabel")}>
           {(ids) => (
@@ -508,7 +516,9 @@ export const StepEditor = ({
           )}
         </Field>
         {body}
-        <IssueList issues={issues.map((issue, index) => <TextView key={index} text={issue} />)} />
+        <IssueList
+          issues={own.map((issue, index) => <TextView key={index} text={issueText(issue)} />)}
+        />
       </Part>
       {step.kind === "ask" ? (
         <>
@@ -519,7 +529,14 @@ export const StepEditor = ({
             title={t("editor.form")}
             description={t("editor.formHelp")}
           >
-            <FieldsEditor document={document} form={step.id} onChange={onEdit} />
+            <FieldsEditor
+              bench={bench}
+              document={document}
+              form={step.id}
+              issues={issues}
+              at={`${at}.fields`}
+              onChange={onEdit}
+            />
           </Part>
           <Part
             id="step-answers"
@@ -638,6 +655,7 @@ const Answers = ({
   readonly onEdit: Change
 }) => {
   const t = useT(WorkflowsMessages)
+  const stillRead = useStillRead()
   const [removing, setRemoving] = useState<number | null>(null)
   const add = useRef<HTMLSpanElement | null>(null)
   const choices = step.choices ?? []
@@ -691,11 +709,9 @@ const Answers = ({
                 />
               </div>
               {removing === index && readers.steps.length > 0 ? (
-                <StillRead
-                  readers={readers}
-                  onKeep={() => setRemoving(null)}
-                  onRemove={() => remove(index)}
-                />
+                <StillRead onKeep={() => setRemoving(null)} onRemove={() => remove(index)}>
+                  {stillRead(readers)}
+                </StillRead>
               ) : null}
             </div>
           )

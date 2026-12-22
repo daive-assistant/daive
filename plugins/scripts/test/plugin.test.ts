@@ -167,8 +167,8 @@ const save = (ctx: Ctx, name: string, code: string, file: Partial<ScriptFile> = 
     return saved
   })
 
-/** Launches the script `name` on the workspace as the dialog would, with `inputs`. */
-const launchAsMe = (ctx: Ctx, name: string, inputs: Readonly<Record<string, Value>> = {}) =>
+/** What the dialog asks to launch the script `name` on the workspace with `inputs`. */
+const requestOf = (ctx: Ctx, name: string, inputs: Readonly<Record<string, Value>> = {}) =>
   Effect.gen(function* () {
     const { client } = ctx
     const snapshot = yield* first(client.WatchCatalog(), (it: CatalogSnapshot) =>
@@ -189,7 +189,14 @@ const launchAsMe = (ctx: Ctx, name: string, inputs: Readonly<Record<string, Valu
       choices: { inputs, workspace: null },
     })
     if (planned.request === null) return yield* Effect.die(JSON.stringify(planned.needs))
-    const { run } = yield* client.Launch({ request: planned.request })
+    return planned.request
+  })
+
+/** Launches the script `name` on the workspace as the dialog would, with `inputs`. */
+const launchAsMe = (ctx: Ctx, name: string, inputs: Readonly<Record<string, Value>> = {}) =>
+  Effect.gen(function* () {
+    const request = yield* requestOf(ctx, name, inputs)
+    const { run } = yield* ctx.client.Launch({ request })
     return run.id
   })
 
@@ -412,6 +419,73 @@ describe("the scripts plugin", () => {
         assert.include(log, `working in ${ctx.folder}`)
         // What it returned beside its outputs is in its log, not in the run.
         assert.include(log, 'returned {"extra":1}')
+      }),
+    ),
+  )
+
+  it.live("takes and gives objects and lists at any depth, each problem at its place", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        const person = {
+          record: { name: "string", age: "integer", tags: { list: "string" } },
+          required: ["name"],
+        } as const
+        const people = { list: person } as const
+        yield* save(
+          ctx,
+          "older",
+          [
+            "export default async function ({ team }) {",
+            "  const people = team.people.map((one) => ({ ...one, age: one.age + 0.5 * team.years }))",
+            "  return { people }",
+            "}",
+            "",
+          ].join("\n"),
+          {
+            inputs: [
+              {
+                name: "team",
+                type: { record: { people, years: "integer" }, required: ["people", "years"] },
+                label: { literal: "Team" },
+              },
+            ],
+            outputs: [
+              { name: "people", type: people, label: { literal: "People" }, description: "Older." },
+            ],
+          },
+        )
+        // Its file says them as a JSON Schema, and is read again as written.
+        const file = join(ctx.home, "authored", "scripts", "older", "script.json")
+        const written = JSON.parse(readFileSync(file, "utf8"))
+        assert.strictEqual(written.inputs[0].type.type, "object")
+        assert.deepStrictEqual(written.outputs[0].type.items.required, ["name"])
+
+        const ada = { name: "Ada", age: 36, tags: ["math"] }
+        const good = yield* launchAsMe(ctx, "older", { team: { people: [ada], years: 2 } })
+        const run = yield* succeeded(ctx, good)
+        assert.deepStrictEqual(run.outputs, { people: [{ ...ada, age: 37 }] })
+
+        // A value that does not fit is refused by the server, at its place.
+        const request = yield* requestOf(ctx, "older", { team: { people: [ada], years: 2 } })
+        const refused = yield* Effect.flip(
+          ctx.client.Launch({
+            request: { ...request, inputs: { team: { people: [ada, { age: "x" }], years: 2 } } },
+          }),
+        )
+        const needs = refused._tag === "LaunchRefused" ? refused.needs : []
+        assert.deepStrictEqual(
+          needs.map((need) => (need._tag === "Input" ? [need.name, need.issue?.at] : need._tag)),
+          [
+            ["team", "people.1.name"],
+            ["team", "people.1.age"],
+          ],
+        )
+
+        // What it gives back is checked as deep.
+        const bad = yield* launchAsMe(ctx, "older", { team: { people: [ada], years: 1 } })
+        const failed = yield* ended(ctx, bad)
+        assert.strictEqual(failed.status, "failed")
+        assert.include(JSON.stringify(failed.error), "people.0.age")
       }),
     ),
   )

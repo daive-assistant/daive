@@ -1,8 +1,7 @@
 import {
   type Binding,
   type ButtonFile,
-  bindingsWithInputRenamed,
-  bindingsWithoutInput,
+  bindingsFollowing,
   bindingsWithStage,
   CHECKS_AT_MOST,
   type CheckSpec,
@@ -13,9 +12,11 @@ import {
   isRestricted,
   issueOf,
   literal,
+  nameChanges,
   type OutputForm,
   type OutputSpec,
   type PlacementRule,
+  placementFollowing,
   recommendable,
   recommendsAnywhere,
   type TargetKindInfo,
@@ -354,42 +355,23 @@ export const declareInputs = (
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
 /**
- * Changes the input at `index`. A new name is carried into the instructions' placeholders, the
- * bindings that fill it and the placement named after it, so that renaming never breaks what
- * used it.
+ * Its inputs, as the shared `SpecsEditor` gives them. A new name is carried into the
+ * instructions' placeholders, the bindings that fill it and the placement named after it, so that
+ * renaming never breaks what used it; what filled an input that is gone goes with it.
  */
-export const updateInput = (draft: Draft, index: number, change: Partial<InputSpec>): Draft => {
-  const before = draft.document.inputs[index]
-  if (before === undefined) return draft
-  const after: InputSpec = { ...before, ...change }
-  const inputs = draft.document.inputs.map((one, at) => (at === index ? after : one))
-  if (after.name === before.name) return withDocument(draft, { ...draft.document, inputs })
-  const pattern = new RegExp(`\\{\\{\\s*${escapeRegExp(before.name)}\\s*\\}\\}`, "g")
-  const placement = draft.document.placement
+export const setInputs = (draft: Draft, inputs: ReadonlyArray<InputSpec>): Draft => {
+  const { instructions, bindings, placement } = draft.document
+  const changes = nameChanges(draft.document.inputs, inputs)
   return withDocument(draft, {
     ...draft.document,
     inputs,
-    instructions: draft.document.instructions.replace(pattern, placeholder(after.name)),
-    bindings: bindingsWithInputRenamed(draft.document.bindings, before.name, after.name),
-    ...(placement?._tag === "Isolated" && placement.name === before.name
-      ? { placement: { ...placement, name: after.name } }
-      : {}),
-  })
-}
-
-/** Removes the input at `index`, and what fills it in the bindings. */
-export const removeInput = (draft: Draft, index: number): Draft => {
-  const gone = draft.document.inputs[index]
-  if (gone === undefined) return draft
-  const inputs = draft.document.inputs.filter((_, at) => at !== index)
-  // Another input of the same name (a duplicate being fixed) is still filled.
-  const still = inputs.some((one) => one.name === gone.name)
-  return withDocument(draft, {
-    ...draft.document,
-    inputs,
-    bindings: still
-      ? draft.document.bindings
-      : bindingsWithoutInput(draft.document.bindings, gone.name),
+    instructions: changes.renamed.reduce(
+      (now, { from, to }) =>
+        now.replace(new RegExp(`\\{\\{\\s*${escapeRegExp(from)}\\s*\\}\\}`, "g"), placeholder(to)),
+      instructions,
+    ),
+    bindings: bindingsFollowing(bindings, changes),
+    ...(placement === undefined ? {} : { placement: placementFollowing(placement, changes) }),
   })
 }
 
@@ -725,12 +707,13 @@ export const countBySection = (issues: ReadonlyArray<Issue>): ReadonlyMap<Sectio
 export const fieldOf = (issue: Issue): string => (issue.at ?? "").split(".")[0] ?? ""
 
 /**
- * The element an issue points at, as precisely as the page has one: an input's or a check's own
- * field (`inputs.2.name`, `checks.commands.1.run`), else its field (`instructions`). A key of `data-field` on the page.
+ * The element an issue points at, as precisely as the page has one: an input's or an output's row
+ * (`inputs.2`), a check's own field (`checks.commands.1.run`), else its field (`instructions`). A key of `data-field` on the page.
  */
 export const anchorOf = (issue: Issue): string => {
   const at = issue.at ?? ""
-  if (/^inputs\.\d+\.(name|label|type)$/.test(at)) return at
+  const row = /^(inputs|outputs)\.\d+(?=\.|$)/.exec(at)
+  if (row !== null) return row[0]
   if (/^checks\.commands\.\d+\.(name|run|timeout)$/.test(at)) return at
   const field = fieldOf(issue)
   return field === "" ? "label" : field === "effort" ? "model" : field

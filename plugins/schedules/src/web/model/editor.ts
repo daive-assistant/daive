@@ -4,9 +4,13 @@ import {
   fingerprint,
   hintOfWorkspace,
   type Issue,
+  isLiteral,
   issueOf,
   type LatePolicy,
+  launchableOf,
+  parseSubjectKey,
   subjectKey,
+  unfitInputs,
   type Value,
   type When,
   type Workspace,
@@ -110,9 +114,17 @@ export const withSentence = (
   }
 }
 
+/** The objects and lists it starts its action with that do not fit their type yet. */
+const unfitOf = (document: ScheduleDocument, catalog: CatalogSnapshot | null) => {
+  const subject = parseSubjectKey(document.action)
+  const action =
+    catalog === null || subject === null ? undefined : launchableOf(catalog.launchables, subject)
+  return action === undefined ? [] : unfitInputs(action, document.inputs)
+}
+
 /**
- * What keeps `document` from being saved: the file's own problems, and a workspace, which a file
- * may lack and a schedule needs to run.
+ * What keeps `document` from being saved: the file's own problems, a workspace, which a file
+ * may lack and a schedule needs to run, and the objects and lists it starts its action with.
  */
 export const editorIssues = (
   document: ScheduleDocument,
@@ -124,6 +136,14 @@ export const editorIssues = (
   ...(document.workspace === undefined
     ? [issueOf(ScheduleMessages.text("issue.noWorkspace"), "workspace")]
     : []),
+  ...unfitOf(document, catalog).map((input) =>
+    issueOf(
+      ScheduleMessages.text("issue.inputWrong", {
+        input: isLiteral(input.label) ? input.label.literal : input.name,
+      }),
+      "inputs",
+    ),
+  ),
 ]
 
 /** Whether `issue` only says that a one-time run is a launch: the editor launches it instead. */

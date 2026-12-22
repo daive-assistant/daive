@@ -5,6 +5,7 @@ import {
   eventGrammar,
   InputName,
   type Issue,
+  isFileType,
   isLiteral,
   issueOf,
   listenIdOf,
@@ -12,6 +13,7 @@ import {
   parseFilter,
   type SessionListen,
   type SessionToolInfo,
+  someType,
   type TargetKindInfo,
 } from "@daive/sdk/contracts"
 import { Schema } from "effect"
@@ -84,7 +86,7 @@ export const agentIssues = (document: AgentDocument): ReadonlyArray<Issue> => {
     if (output.description.trim() === "") {
       add(AgentMessages.text("issue.outputDescriptionEmpty"), `${at}.description`)
     }
-    if (output.type === "file") add(AgentMessages.text("issue.outputFile"), `${at}.type`)
+    if (someType(output.type, isFileType)) add(AgentMessages.text("issue.outputFile"), `${at}.type`)
   })
 
   document.bindings.forEach((binding, index) => {

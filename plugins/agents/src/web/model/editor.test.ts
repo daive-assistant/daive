@@ -2,6 +2,7 @@ import {
   bindingsWithKind,
   bindingsWithSource,
   type FieldInfo,
+  type InputSpec,
   literal,
   type TargetKindInfo,
   type Text,
@@ -33,7 +34,6 @@ import {
   issuesByAnchor,
   newCheckName,
   removeCheck,
-  removeInput,
   reorderChecks,
   repairsOf,
   SECTIONS,
@@ -41,6 +41,7 @@ import {
   sectionsShown,
   setButton,
   setEffort,
+  setInputs,
   setLabel,
   setModel,
   setName,
@@ -56,7 +57,6 @@ import {
   typeOfName,
   undeclaredOf,
   updateCheck,
-  updateInput,
   usageOf,
   withBindings,
 } from "./editor.ts"
@@ -206,6 +206,14 @@ describe("the editor's draft", () => {
     assert.deepStrictEqual(on.document.bindings[0]?.recommendAt, ["conflicts"])
   })
 
+  /** The inputs of `draft`, the one at `index` changed, or taken away. */
+  const inputsWith = (draft: Draft, index: number, change: Partial<InputSpec> | null) =>
+    draft.document.inputs.flatMap((one, at) =>
+      at !== index ? [one] : change === null ? [] : [{ ...one, ...change }],
+    )
+  const updateInput = (draft: Draft, index: number, change: Partial<InputSpec> | null) =>
+    setInputs(draft, inputsWith(draft, index, change))
+
   it("carries a renamed input into the instructions and the bindings", () => {
     const draft = updateInput(draftOfSaved(fixCi(), "d"), 2, { name: "jobs" })
     assert.include(draft.document.instructions, "{{ jobs }}")
@@ -228,12 +236,12 @@ describe("the editor's draft", () => {
   })
 
   it("removes what fills an input with it, unless another of the same name stays", () => {
-    const removed = removeInput(draftOfSaved(fixCi(), "d"), 1)
+    const removed = updateInput(draftOfSaved(fixCi(), "d"), 1, null)
     assert.isUndefined(removed.document.bindings[0]?.inputs?.branch)
     assert.lengthOf(removed.document.inputs, 2)
     const branch = { name: "branch", type: "branch" as const, label: literal("Branch") }
     const twice = draftOfSaved({ ...fixCi(), inputs: [...fixCi().inputs, branch] }, "d")
-    assert.isDefined(removeInput(twice, 3).document.bindings[0]?.inputs?.branch)
+    assert.isDefined(updateInput(twice, 3, null).document.bindings[0]?.inputs?.branch)
   })
 
   it("names an isolated copy after an input, or after the agent", () => {
@@ -265,7 +273,7 @@ describe("the issues of the editor", () => {
   it("are shown under their field, an input's at the input itself", () => {
     const { blocking } = editorIssues(broken, NO_CATALOG)
     const anchors = [...issuesByAnchor(blocking).keys()]
-    assert.deepStrictEqual(anchors, ["name", "label", "inputs.0.label", "instructions", "limits"])
+    assert.deepStrictEqual(anchors, ["name", "label", "inputs.0", "instructions", "limits"])
     assert.strictEqual(anchorOf({ code: "x", at: "bindings.0.kind" }), "bindings")
     assert.strictEqual(anchorOf({ code: "x", at: "effort" }), "model")
     assert.strictEqual(anchorOf({ code: "x" }), "label")

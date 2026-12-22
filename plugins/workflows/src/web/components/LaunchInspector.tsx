@@ -15,12 +15,15 @@ import { OutputsEditor } from "./OutputsEditor.tsx"
  * at launch, what it gives once over, its budget.
  */
 export const LaunchInspector = ({
+  bench,
   document,
   catalog,
   issues,
   onChange,
   onClose,
 }: {
+  /** The draft it edits. */
+  readonly bench: string
   readonly document: WorkflowDocument
   readonly catalog: CatalogSnapshot
   /** The problems of the workflow itself (`inputs.0.default`, `outputs.report`). */
@@ -36,14 +39,6 @@ export const LaunchInspector = ({
     const count = issuesOf(part).length
     return count === 0 ? undefined : { issues: count }
   }
-  const wrong = (part: "inputs" | "outputs") => (
-    <IssueList
-      className="mt-3"
-      issues={issuesOf(part).map((issue, index) => (
-        <TextView key={index} text={issueText(issue)} />
-      ))}
-    />
-  )
   return (
     <InspectorPanel
       label={t("editor.inspector")}
@@ -120,8 +115,14 @@ export const LaunchInspector = ({
           description={t("editor.inputsHelp")}
           status={statusOf("inputs")}
         >
-          <FieldsEditor document={document} form={null} onChange={onChange} />
-          {wrong("inputs")}
+          <FieldsEditor
+            bench={bench}
+            document={document}
+            form={null}
+            issues={issues}
+            at="inputs"
+            onChange={onChange}
+          />
         </FormSection>
         <FormSection
           id="launch-outputs"
@@ -133,7 +134,12 @@ export const LaunchInspector = ({
           status={statusOf("outputs")}
         >
           <OutputsEditor document={document} catalog={catalog} onChange={onChange} />
-          {wrong("outputs")}
+          <IssueList
+            className="mt-3"
+            issues={issuesOf("outputs").map((issue, index) => (
+              <TextView key={index} text={issueText(issue)} />
+            ))}
+          />
         </FormSection>
         <FormSection
           id="launch-budget"

@@ -4,6 +4,7 @@ import {
   OUTPUT_LIMITS,
   type OutputSpec,
   outputsSize,
+  readTargets,
   type Text,
   type Value,
 } from "@daive/sdk/contracts"
@@ -186,13 +187,29 @@ export const makeScriptKind = Effect.gen(function* () {
       }
     })
 
-  /** The `{ target }` outputs written as text, as targets the catalog knows. */
+  /** What the script gave, each target it named by a text as one the catalog knows. */
   const resolveTargets = (
     outputs: ReadonlyArray<OutputSpec>,
+    given: Readonly<Record<string, Value>>,
     unparsed: Readonly<Record<string, string>>,
   ) =>
     Effect.gen(function* () {
       const resolved: Record<string, Value> = {}
+      for (const [name, value] of Object.entries(given)) {
+        const spec = outputs.find((one) => one.name === name)
+        if (spec === undefined) {
+          resolved[name] = value
+          continue
+        }
+        const read = yield* readTargets(spec.type, value, catalog.parse)
+        const [unknown] = read.unknown
+        if (unknown !== undefined) {
+          return yield* failed(
+            ScriptMessages.text("output.unparsed", { name: `${name}.${unknown.at}` }),
+          )
+        }
+        resolved[name] = read.value
+      }
       for (const [name, text] of Object.entries(unparsed)) {
         const spec = outputs.find((one) => one.name === name)
         const refs: ReadonlyArray<LabelledRef> = (yield* catalog.parse(text)).map((summary) => ({
@@ -246,10 +263,7 @@ export const makeScriptKind = Effect.gen(function* () {
         })
         .pipe(Effect.mapError((ended) => failed(ended.message)))
 
-      const outputs: Readonly<Record<string, Value>> = {
-        ...result.outputs,
-        ...(yield* resolveTargets(judged.file.outputs, result.unparsed)),
-      }
+      const outputs = yield* resolveTargets(judged.file.outputs, result.outputs, result.unparsed)
       // Said here with a sentence: past its limit the core takes an output for a bug of the kind.
       if (outputsSize(outputs) > OUTPUT_LIMITS.json) {
         return yield* failed(ScriptMessages.text("output.tooLarge", { bytes: OUTPUT_LIMITS.json }))

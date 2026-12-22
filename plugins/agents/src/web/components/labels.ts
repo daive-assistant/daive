@@ -1,9 +1,4 @@
-import {
-  type Effort,
-  type FieldType,
-  type TargetKindInfo,
-  WORKSPACE_KIND,
-} from "@daive/sdk/contracts"
+import { type Effort, type TargetKindInfo, WORKSPACE_KIND } from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
 import { type IconComponent, useTargetKindIcon } from "@daive/sdk/web"
 import { Folder } from "lucide-react"
@@ -35,25 +30,6 @@ export const useKindIcon = (): ((kind: string | null) => IconComponent) => {
   const iconOf = useTargetKindIcon()
   return (kind) => (kind === null ? Folder : iconOf(kind))
 }
-
-/**
- * The simple types an input takes in the editor; the others are kept as they are. An agent's
- * inputs go into its prompt, where several lines are `markdown`: plain `text` is not offered.
- */
-export const SIMPLE_TYPES = [
-  "string",
-  "markdown",
-  "number",
-  "boolean",
-  "branch",
-  "url",
-  "path",
-  "date",
-] as const
-export type SimpleType = (typeof SIMPLE_TYPES)[number]
-
-export const isSimpleType = (type: FieldType): type is SimpleType =>
-  typeof type === "string" && (SIMPLE_TYPES as ReadonlyArray<string>).includes(type)
 
 /** A model in words: "Default" when none is set, "Sonnet" for an alias, else its id. */
 export const useModelLabel = () => {

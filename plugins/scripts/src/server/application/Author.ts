@@ -4,6 +4,7 @@ import {
   isUnderWay,
   Refused,
   type SessionSummary,
+  TYPE_GUIDE,
 } from "@daive/sdk/contracts"
 import {
   authorSessions,
@@ -55,8 +56,8 @@ export const SCRIPT_REFERENCE = `A script is a folder: \`script.json\` says what
 \`script.json\` (version 1):
 - version: 1.
 - title: optional, what menus show (the folder's name without it). description: one sentence of what it does, required.
-- inputs: [{ name, type, label: { literal }, required? }]. name: lower case, digits and _. type: "string", "text", "markdown", "number", "boolean", "branch", "url", "path", "date", or { target: "<kind>" }. Each reaches the program by name in its first argument.
-- outputs: [{ name, type, label: { literal }, description, required? }]: read from what the program returns, by name. description is in English. Never of type "file".
+- inputs: [{ name, type, label: { literal }, required? }]. name: lower case, digits and _. type: see Types. Each reaches the program by name in its first argument.
+- outputs: [{ name, type, label: { literal }, description, required? }]: read from what the program returns, by name. description is in English. type: see Types; what the program returns is checked against it, at any depth.
 - bindings: [{ kind, inputs? }]: the kinds of target it launches from (e.g. "gitlab.merge_request"); inputs maps an input to { from: "target" } (the target itself) or { from: "target", field: "<field>" }. None: it launches on a workspace.
 - workspaces: [{ "repo": "<host/path>" or null, "name": "<name>" }]: the only workspaces it is offered and launched in; only when the person asks for it. Leave it out for all of them.
 - placement: { _tag: "Here" } (the workspace's folder, the default), { _tag: "Isolated", name?: "<input>" } (a worktree of its own) or { _tag: "TargetBranch" } (a worktree on the target's branch).
@@ -69,6 +70,8 @@ export const SCRIPT_REFERENCE = `A script is a folder: \`script.json\` says what
 - Its default export is called once: \`export default async function (input, daive) { ... return { <output>: <value> } }\`. \`input\` holds the inputs by name; \`daive\` is \`daive:core\`. What it returns gives its outputs; what it prints goes to the run's log; what it throws fails the run.
 - \`daive:core\`: \`target\` (what it was launched on, or null), \`log\`, \`git\` and \`exec\` (commands run with no shell, each value one argument), \`notify\`, \`actions.launch\` and \`scripts.run\` (an agent or another script as a step of its run), \`runs.wait\`, \`targets\`, \`stores\`, \`state\` (a small store of its own between runs), \`ask\` (one question to Claude).
 - \`daive:<plugin>\`: the plugin's functions, \`await addLabels(target, { labels: ["ready"] })\`, or \`(input)\` for one that takes no target, and its store, \`store.merge_request.rows({ where: { state: "opened" }, limit: 50 })\`.
+
+Types: ${TYPE_GUIDE}
 
 Example, \`script.json\`: { "version": 1, "title": "Count my open merge requests", "description": "Counts the open merge requests Daive keeps.", "inputs": [], "outputs": [{ "name": "count", "type": "number", "label": { "literal": "Open" }, "description": "How many merge requests are open." }], "bindings": [], "effects": "read" }
 and \`script.ts\`:

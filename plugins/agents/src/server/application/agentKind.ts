@@ -1,8 +1,11 @@
 import {
   checkValue,
   isSleeping,
+  issuePlace,
+  issueText,
   literal,
   type OutputSpec,
+  readTargets,
   renderTemplate,
   type Text,
   type Value,
@@ -71,16 +74,18 @@ export const makeAgentKind = Effect.gen(function* () {
   /** Fails the run when `value`, declared by Claude, does not fit the output `spec`. */
   const checkOutput = (spec: OutputSpec, value: Value) =>
     Effect.gen(function* () {
-      let checked: Value = value
-      if (typeof spec.type === "object" && "target" in spec.type && typeof value === "string") {
-        const [found] = yield* catalog.parse(value)
-        if (found === undefined) {
-          return yield* failed(AgentMessages.text("run.outputNoTarget", { name: spec.name }))
-        }
-        checked = { kind: found.ref.kind, id: found.ref.id, label: found.label }
+      const { value: checked, unknown } = yield* readTargets(spec.type, value, catalog.parse)
+      const [first] = unknown
+      if (first !== undefined) {
+        const name = first.at === "" ? spec.name : `${spec.name}.${first.at}`
+        return yield* failed(AgentMessages.text("run.outputNoTarget", { name }))
       }
-      if (checkValue(spec.type, checked) !== null) {
-        return yield* failed(AgentMessages.text("run.outputInvalid", { name: spec.name }))
+      const wrong = checkValue(spec.type, checked)
+      if (wrong !== null) {
+        const name = issuePlace(spec.name, wrong)
+        return yield* failed(
+          AgentMessages.text("run.outputInvalid", { name, reason: issueText(wrong) }),
+        )
       }
       return checked
     })
@@ -241,7 +246,7 @@ export const makeAgentKind = Effect.gen(function* () {
     start: (scope) =>
       Effect.gen(function* () {
         const document = yield* agentOf(scope)
-        const prompt = renderTemplate(document.instructions, scope.inputs).text
+        const prompt = renderTemplate(document.instructions, scope.inputs, document.inputs).text
         const since = yield* Clock.currentTimeMillis
         // What it listens to is read now, from my agents and the kinds of event of now.
         const agents = (yield* store.current).flatMap((entry) =>

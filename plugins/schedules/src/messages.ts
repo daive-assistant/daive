@@ -24,6 +24,8 @@ export const ScheduleMessages = defineMessages("schedules", {
     "issue.noWorkspace": "Pick the workspace it runs in.",
     "issue.elsewhere": (p: { workspaces: string }) => `What it runs only works in ${p.workspaces}.`,
     "issue.action": (p: { action: string }) => `“${p.action}” does not name an action.`,
+    "issue.inputWrong": (p: { input: string }) =>
+      `“${p.input}” has a value to fix: a field in it is missing or wrong.`,
     "issue.once": "A one-time run is a launch: use Launch at instead.",
     "issue.tooOftenSession":
       "A new session more than 4 times a day fills my sessions. Make it an agent.",
@@ -257,7 +259,8 @@ export const ScheduleMessages = defineMessages("schedules", {
     "what.default": "Its default",
     "what.fromWorkspace": "From the workspace",
     "what.asks": "Left empty, each time waits for me to fill it.",
-    "what.notHere": "Only a launch can fill this one.",
+    "what.leaveOut": "Leave it out",
+    "what.notHere": "A target or a file is not fixed here: a launch gives it.",
     "what.noMessage": "Without a message, the session opens and waits for me.",
     "what.yes": "Yes",
     "what.no": "No",

@@ -10,19 +10,26 @@ import {
   rangesOf,
   Tooltip,
 } from "@daive/sdk/ui"
-import { hrefOf, navigate, useActionLinks, useLaunch, useSubjectLook } from "@daive/sdk/web"
+import {
+  hrefOf,
+  navigate,
+  useActionLinks,
+  useLaunch,
+  useSubjectLook,
+  useTypeWords,
+} from "@daive/sdk/web"
 import { Copy, Ellipsis, Pencil, Play, Sparkles, Trash2, TriangleAlert } from "lucide-react"
 import { ScriptMessages } from "../../messages.ts"
 import { SCRIPT_KIND, type ScriptInfo } from "../../shared/script.ts"
 import { targetOnlyKinds } from "../model/list.ts"
 import { editorRoute, newRoute } from "../routes.ts"
 import { useAuthorWriting } from "./AuthorDock.tsx"
-import { useKindIcon, useKindLabel, useTypeLabel } from "./labels.ts"
+import { useKindIcon, useKindLabel } from "./labels.ts"
 
 /** `iid (number), label (text)`. */
 const useFields = () => {
   const t = useT(ScriptMessages)
-  const typeLabel = useTypeLabel()
+  const typeLabel = useTypeWords()
   return (items: ReadonlyArray<{ readonly name: string; readonly type: FieldType }>) =>
     items.map((one) => t("type.field", { name: one.name, type: typeLabel(one.type) })).join(", ")
 }

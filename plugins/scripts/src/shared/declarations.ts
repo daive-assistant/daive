@@ -1,7 +1,11 @@
 import {
+  aboutWords,
   type FieldType,
   type InputSpec,
+  isListType,
+  isRecordType,
   isRequired,
+  isRequiredField,
   isTextKey,
   type RecordType,
   type ScalarType,
@@ -29,6 +33,7 @@ const scalarTypeOf = (type: ScalarType): string => {
   if (typeof type === "string") {
     switch (type) {
       case "number":
+      case "integer":
         return "number"
       case "boolean":
         return "boolean"
@@ -44,25 +49,22 @@ const scalarTypeOf = (type: ScalarType): string => {
 
 const recordTypeOf = (type: RecordType): string => {
   const fields = Object.entries(type.record).map(([name, field]) => {
-    const required = type.required?.includes(name) ?? false
-    const value =
-      typeof field === "object" && "list" in field
-        ? `ReadonlyArray<${scalarTypeOf(field.list)}>`
-        : scalarTypeOf(field)
-    return `readonly ${keyOf(name)}${required ? "" : "?"}: ${required ? value : `${value} | null`}`
+    const required = isRequiredField(type, name)
+    const about = Object.hasOwn(type.about ?? {}, name) ? type.about?.[name] : undefined
+    const words = aboutWords(about)
+    const value = tsTypeOf(field)
+    return `${words === undefined ? "" : `/** ${commentOf(words)} */ `}readonly ${keyOf(name)}${required ? "" : "?"}: ${required ? value : `${value} | null`}`
   })
   return fields.length === 0 ? "Readonly<Record<string, unknown>>" : `{ ${fields.join("; ")} }`
 }
 
-/** The TypeScript type of a value of `type`, as a script receives it. */
-export const tsTypeOf = (type: FieldType): string => {
-  if (typeof type === "object" && "list" in type) {
-    const item = type.list
-    return `ReadonlyArray<${typeof item === "object" && "record" in item ? recordTypeOf(item) : scalarTypeOf(item)}>`
-  }
-  if (typeof type === "object" && "record" in type) return recordTypeOf(type)
-  return scalarTypeOf(type)
-}
+/** The TypeScript type of a value of `type`, whatever its depth, as a script receives it. */
+export const tsTypeOf = (type: FieldType): string =>
+  isListType(type)
+    ? `ReadonlyArray<${tsTypeOf(type.list)}>`
+    : isRecordType(type)
+      ? recordTypeOf(type)
+      : scalarTypeOf(type)
 
 /** What a `Text` says in a file for a reader: a literal as written, nothing for a catalog key. */
 const wordsOf = (text: Text | undefined): string =>

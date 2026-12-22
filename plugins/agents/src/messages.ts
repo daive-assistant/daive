@@ -244,45 +244,16 @@ export const AgentMessages = defineMessages("agents", {
     "field.model": "Model",
     "field.effort": "Effort",
 
-    "inputs.add": "Add an input",
     "inputs.addShort": "Add",
-    "inputs.empty": "No input: the instructions are enough.",
-    "inputs.none": "No inputs: the agent launches without asking for anything.",
     "inputs.newInput": "New input",
-    "inputs.name": "Name",
-    "inputs.label": "Label",
-    "inputs.type": "Type",
-    "inputs.required": "Required",
-    "inputs.remove": (p: { name: string }) => `Remove the input ${p.name}`,
-    "inputs.fromTarget": "Read from the target",
     "inputs.problem.invalid": "An input: lower case, digits and _, starting with a letter.",
     "inputs.problem.exists": "This input already exists.",
     "inputs.problem.reserved": "daive_ is reserved for Daive.",
-    "inputs.used": (p: { count: number }, f: Formatters) =>
-      f.plural(p.count, {
-        one: "Used once in the instructions",
-        other: `Used ${p.count} times in the instructions`,
-      }),
     "inputs.unused": "unused",
     "inputs.unusedTitle": "The instructions do not use it.",
     "inputs.typedAtLaunch": "typed at launch",
     "inputs.undeclared": "Used without being declared:",
     "inputs.declare": "Declare",
-    "inputs.rename": (p: { name: string }) => `Rename the input ${p.name}`,
-    "inputs.typeOf": (p: { name: string }) => `Type of ${p.name}`,
-    "inputs.labelOf": (p: { name: string }) => `Label of ${p.name}`,
-    "inputs.requiredOf": (p: { name: string }) => `${p.name} is required`,
-
-    "type.string": "Text",
-    "type.markdown": "Long text",
-    "type.number": "Number",
-    "type.boolean": "Yes or no",
-    "type.branch": "Branch",
-    "type.url": "Link",
-    "type.path": "Path",
-    "type.date": "Date",
-    "type.other": "Other",
-    "type.target": (p: { kind: string }) => p.kind,
 
     "targets.sentence": (p: { kind: string }) =>
       `Every ${p.kind} offers it in its menu, and the launch prefills its inputs.`,
@@ -589,8 +560,8 @@ export const AgentMessages = defineMessages("agents", {
     "run.blocked": "The agent is blocked and waits for my answer.",
     "run.limit": "The agent reached its turn limit.",
     "run.asleep": "The agent sleeps until what it waits for happens, or its deadline.",
-    "run.outputInvalid": (p: { name: string }) =>
-      `The value Claude declared for the output ${p.name} does not fit its type.`,
+    "run.outputInvalid": (p: { name: string; reason: string }) =>
+      `The value Claude declared for the output ${p.name} does not fit its type. ${p.reason}`,
     "run.outputNoTarget": (p: { name: string }) =>
       `The output ${p.name} Claude declared names no target Daive knows.`,
     "run.failed": (p: { reason: string }) => `Claude Code failed: ${p.reason}`,

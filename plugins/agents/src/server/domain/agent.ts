@@ -1,9 +1,10 @@
 import {
   type ActionDef,
   buttonLookOf,
-  checkValue,
   type EventKind,
   isRequired,
+  issuePlace,
+  issueWords,
   literal,
   OUTPUT_LIMITS,
   type OutputSpec,
@@ -13,6 +14,8 @@ import {
   type SessionListen,
   type SessionResultSpec,
   type Value,
+  valueIssues,
+  withNamedTargets,
 } from "@daive/sdk/contracts"
 import type { RunSessionSpec } from "@daive/sdk/server"
 import {
@@ -92,6 +95,9 @@ export const resultSpecOf = (document: AgentDocument): SessionResultSpec => ({
 /** How many times a run asks its session to declare its result again. */
 export const MAX_CORRECTIONS = 2
 
+/** At most this many problems of one output are told at once: the others come at the next try. */
+const MAX_PROBLEMS = 10
+
 /**
  * What is wrong with `data`, declared with the verdict `ok` against `outputs`, in English for the
  * model: a required field missing, a value of another type, the whole over its limit. A target
@@ -110,10 +116,15 @@ export const outputProblemsOf = (
       continue
     }
     kept[spec.name] = value
-    const target = typeof spec.type === "object" && "target" in spec.type
-    if (target && typeof value === "string") continue
-    if (checkValue(spec.type, value) !== null) {
-      problems.push(`\`${spec.name}\` does not fit its type ${JSON.stringify(spec.type)}`)
+    const named = withNamedTargets(spec.type, value, ({ kind, text }) => ({
+      kind,
+      id: text,
+      label: text,
+    }))
+    for (const issue of valueIssues(spec.type, named).slice(0, MAX_PROBLEMS)) {
+      problems.push(
+        `\`${issuePlace(spec.name, issue)}\` does not fit its type (${issueWords(issue)})`,
+      )
     }
   }
   if (outputsSize(kept) > OUTPUT_LIMITS.json) {

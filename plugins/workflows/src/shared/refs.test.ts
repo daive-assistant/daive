@@ -1,4 +1,4 @@
-import { literal, parseFilter } from "@daive/sdk/contracts"
+import { type FieldType, literal, parseFilter } from "@daive/sdk/contracts"
 import { describe, expect, it } from "@effect/vitest"
 import type { WorkflowDocument } from "./document.ts"
 import {
@@ -8,8 +8,10 @@ import {
   grammarOf,
   type Known,
   knownAt,
+  knownRef,
   lastTurn,
   type Ref,
+  refOf,
   refsIn,
   renameStep,
   resolve,
@@ -17,7 +19,7 @@ import {
   valueAt,
   waitGrammarOf,
 } from "./refs.ts"
-import { catalog, FINDING, MR } from "./testFixtures.ts"
+import { catalog, FINDING, input, MR } from "./testFixtures.ts"
 
 const findings = [
   { file: "api.ts", line: 88, title: "Missing null check" },
@@ -88,6 +90,67 @@ describe("the threads", () => {
       catalog,
     )
     expect(known(all, "review.findings")?.type).toEqual({ list: FINDING })
+  })
+
+  it("(3) goes as deep as an object does, lists on the way put together", () => {
+    const people = [
+      { name: "Ada", home: { city: "London" }, tags: ["a", "b"] },
+      { name: "Alan", home: { city: "Wilmslow" }, tags: ["c"] },
+    ]
+    expect(valueAt(people, ["home", "city"])).toEqual(["London", "Wilmslow"])
+    expect(valueAt(people, ["tags"])).toEqual(["a", "b", "c"])
+    const all = knownAt(
+      doc([{ id: "last", kind: "ask", question: "Done?" }], {
+        inputs: [
+          input("team", {
+            record: {
+              lead: {
+                record: { name: "string", age: "integer" },
+                about: { age: { label: "Age" } },
+              },
+              people: { list: { record: { tags: { list: "string" } } } },
+            },
+          }),
+        ],
+      }),
+      "last",
+      catalog,
+    )
+    expect(known(all, "input.team.lead.age")).toMatchObject({
+      type: "integer",
+      label: "team · lead · Age",
+      sure: false,
+      optional: true,
+      trust: "own",
+    })
+    const tags = knownRef(all, refOf("input.team.people.tags"))
+    expect(tags).toMatchObject({ type: { list: "string" }, sure: false, optional: true })
+    expect(knownRef(all, refOf("input.team.nobody"))).toBeNull()
+    const grammar = grammarOf(all)
+    expect(parseFilter(grammar, "input.team.lead.age>30")._tag).toBe("Ok")
+  })
+
+  it("is as sure of a field in an object as each object on the way to it is", () => {
+    const team = (required: ReadonlyArray<string>): FieldType => ({
+      record: {
+        lead: { record: { name: "string", age: "integer" }, required: ["name"] },
+        people: { list: { record: { name: "string", age: "integer" }, required: ["name"] } },
+      },
+      required,
+    })
+    const sure = (type: FieldType, ref: string) => {
+      const last = { id: "last", kind: "ask", question: "Done?" } as const
+      const all = knownAt(doc([last], { inputs: [input("team", type)] }), "last", catalog)
+      return knownRef(all, refOf(ref))?.sure
+    }
+    const whole = team(["lead", "people"])
+    expect(sure(whole, "input.team.lead.name")).toBe(true)
+    expect(sure(whole, "input.team.lead.age")).toBe(false)
+    expect(sure(whole, "input.team.people.name")).toBe(true)
+    expect(sure(whole, "input.team.people.age")).toBe(false)
+    expect(sure(whole, "input.team.people.count")).toBe(true)
+    expect(sure(team([]), "input.team.lead.name")).toBe(false)
+    expect(sure(team([]), "input.team.people.count")).toBe(false)
   })
 
   it("(4) an each read from outside is the list of its results; a repeat, its last turn", () => {

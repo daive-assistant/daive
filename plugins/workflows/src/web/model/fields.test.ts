@@ -1,28 +1,21 @@
-import { literal } from "@daive/sdk/contracts"
+import { type InputSpec, literal } from "@daive/sdk/contracts"
 import { describe, expect, it } from "@effect/vitest"
 import { issuesOf } from "../../shared/check.ts"
 import type { WorkflowDocument } from "../../shared/document.ts"
 import { catalog, input, MR } from "../../shared/testFixtures.ts"
 import { historyOf, pushed, undone } from "./edit.ts"
 import {
-  addField,
   addOutput,
   answerReaders,
+  type FormOf,
   fieldReaders,
   fieldsOf,
   labelAnswer,
-  nameProblem,
   outputsOf,
-  removeField,
   removeOutput,
-  renameField,
-  setField,
+  reservedIn,
+  setFields,
   setOutput,
-  typedName,
-  withDefault,
-  withRequired,
-  withType,
-  withTypeKey,
 } from "./fields.ts"
 
 const document: WorkflowDocument = {
@@ -63,12 +56,29 @@ const document: WorkflowDocument = {
   outputs: { about: "{{ input.focus }}", said: "{{ go.note }}" },
 }
 
+/** The fields of `form`, the one at `index` changed, or taken away; a label follows its name. */
+const changed = (
+  from: WorkflowDocument,
+  form: FormOf,
+  index: number,
+  change: Partial<InputSpec> | null,
+): WorkflowDocument =>
+  setFields(
+    from,
+    form,
+    fieldsOf(from, form).flatMap((one, at) =>
+      at !== index
+        ? [one]
+        : change === null
+          ? []
+          : [{ ...one, ...change, label: literal(change.name ?? one.name) }],
+    ),
+  )
+
 describe("the inputs of a workflow", () => {
   it("renames one with whatever reads it, in one edit", () => {
-    const next = renameField(document, null, 0, "scope")
+    const next = changed(document, null, 0, { name: "scope" })
     expect(next.inputs?.map((one) => one.name)).toEqual(["scope", "focus_more"])
-    // A label never changed follows the name.
-    expect(next.inputs?.[0]?.label).toEqual(literal("scope"))
     expect(next.steps[0]).toMatchObject({
       inputs: { findings: "{{ input.focus_more }}", focus: "Look at {{ input.scope }} first" },
     })
@@ -84,10 +94,28 @@ describe("the inputs of a workflow", () => {
     expect(undone(pushed(historyOf(document), next)).present).toBe(document)
   })
 
-  it("keeps the name it has when the other is taken, or is not one", () => {
-    expect(renameField(document, null, 0, "focus_more")).toBe(document)
-    expect(renameField(document, null, 0, "")).toBe(document)
-    expect(renameField(document, null, 7, "scope")).toBe(document)
+  it("renames a field in one, at any depth, with whatever reads it", () => {
+    const person: InputSpec = {
+      ...input("person", "string"),
+      type: { record: { home: { record: { city: "string" } } } },
+    }
+    const reading: WorkflowDocument = {
+      ...document,
+      inputs: [person],
+      steps: [
+        { id: "go", kind: "ask", question: "{{ input.person.home.city }}?" },
+        { id: "far", kind: "if", cases: [{ when: "input.person.home.city:Paris", steps: [] }] },
+      ],
+      outputs: { all: "{{ input.person }}" },
+    }
+    const next = changed(changed(reading, null, 0, { name: "who" }), null, 0, {
+      type: { record: { home: { record: { town: "string" } } } },
+    })
+    expect(next.steps).toMatchObject([
+      { question: "{{ input.who.home.town }}?" },
+      { cases: [{ when: "input.who.home.town:Paris" }] },
+    ])
+    expect(next.outputs).toEqual({ all: "{{ input.who }}" })
   })
 
   it("says what reads one, by its card, before it goes", () => {
@@ -98,27 +126,17 @@ describe("the inputs of a workflow", () => {
   })
 
   it("removes one with what filled it; what read it is a problem to fix", () => {
-    const next = removeField(document, null, 0)
+    const next = changed(document, null, 0, null)
     expect(next.inputs?.map((one) => one.name)).toEqual(["focus_more"])
     expect(next.bindings).toEqual([{ kind: MR }])
     expect(issuesOf("test", next, catalog).map((one) => one.at)).toContain("steps.1.question")
-    expect("inputs" in removeField(next, null, 0)).toBe(false)
-  })
-
-  it("adds one with a free name", () => {
-    const next = addField(addField(document, null, "input"), null, "input")
-    expect(next.inputs?.slice(2).map((one) => one.name)).toEqual(["input", "input_2"])
-  })
-
-  it("changes one, its name apart", () => {
-    const next = setField(document, null, 0, { ...input("other", "number"), default: 3 })
-    expect(next.inputs?.[0]).toMatchObject({ name: "focus", type: "number", default: 3 })
+    expect("inputs" in changed(next, null, 0, null)).toBe(false)
   })
 })
 
 describe("the form of a question", () => {
   it("renames a field with whatever reads it", () => {
-    const next = renameField(document, "go", 0, "why")
+    const next = changed(document, "go", 0, { name: "why" })
     expect(fieldsOf(next, "go").map((one) => one.name)).toEqual(["why"])
     const check = next.steps[2]
     expect(check?.kind === "if" && check.cases[1]?.when).toBe("go.choice:no OR go.why:yes")
@@ -129,17 +147,12 @@ describe("the form of a question", () => {
   })
 
   it("takes no name a question gives already", () => {
-    expect(nameProblem("choice", [], "go")).toBe("reserved")
-    expect(nameProblem("choice", [], null)).toBeNull()
-    expect(nameProblem("daive_x", [], null)).toBe("reserved")
-    expect(renameField(document, "go", 0, "ok")).toBe(document)
+    expect(reservedIn("go")).toContain("choice")
+    expect(reservedIn(null)).toEqual([])
   })
 
-  it("adds and removes", () => {
-    const next = addField(document, "go", "field")
-    expect(fieldsOf(next, "go").map((one) => one.name)).toEqual(["note", "field"])
-    const none = removeField(removeField(next, "go", 1), "go", 0)
-    expect(none.steps[1]).not.toHaveProperty("fields")
+  it("is no form once it has no field", () => {
+    expect(changed(document, "go", 0, null).steps[1]).not.toHaveProperty("fields")
   })
 })
 
@@ -174,28 +187,5 @@ describe("the outputs of a workflow", () => {
     expect(outputsOf(named).map(([name]) => name)).toEqual(["subject", "said"])
     expect(setOutput(document, 0, ["said", ""])).toBe(document)
     expect("outputs" in removeOutput(removeOutput(document, 0), 0)).toBe(false)
-  })
-})
-
-describe("a field", () => {
-  it("is named as a step reads it", () => {
-    expect(typedName("À quoi ça sert ?")).toBe("a_quoi_ca_sert_")
-    expect(typedName("2 Turns")).toBe("turns")
-  })
-
-  it("keeps its default and the labels of its values while they fit its type", () => {
-    const spec = withDefault(input("n", "string"), "3")
-    expect(withType(spec, "text").default).toBe("3")
-    expect(withType(spec, "number")).not.toHaveProperty("default")
-    const choice = withTypeKey(spec, "choice", ["a", "b"])
-    expect(choice.type).toEqual({ choice: ["a", "b"] })
-    const labelled = { ...choice, choiceLabels: { a: literal("A"), b: literal("B") } }
-    expect(withType(labelled, { choice: ["b"] }).choiceLabels).toEqual({ b: literal("B") })
-    expect(withType(labelled, "string")).not.toHaveProperty("choiceLabels")
-  })
-
-  it("is required without saying so", () => {
-    expect(withRequired(input("n", "string"), false).required).toBe(false)
-    expect(withRequired(input("n", "string", false), true)).not.toHaveProperty("required")
   })
 })
