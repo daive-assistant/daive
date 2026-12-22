@@ -137,7 +137,8 @@ export class WorkflowRpcs extends RpcGroup.make(
   }),
   /**
    * Keeps the bench as the workflow `name` (`<project>/workflows/<name>.json`), labelled `label`,
-   * the inputs `ask` asked each time it is launched; the draft goes.
+   * the inputs `ask` asked each time it is launched; the draft goes. My save approves the writes it
+   * allows: with any, it is refused while Claude is in a turn in the draft.
    */
   Rpc.make("KeepBench", {
     payload: {
@@ -147,6 +148,22 @@ export class WorkflowRpcs extends RpcGroup.make(
       ask: Schema.Array(AskEachTime),
     },
     success: WorkflowEntry,
+    error: Refused,
+  }),
+  /**
+   * The workflows whose allowed writes I approved on this machine, by name: the digest of the
+   * document as I approved it (`documentDigest`). At once, and after each approval.
+   */
+  Rpc.make("WatchApprovals", {
+    success: Schema.Record(Schema.String, Schema.String),
+    stream: true,
+  }),
+  /**
+   * Approves the writes the workflow `name` allows, as the page shows it: refused when its file is
+   * no longer the document of digest `digest`.
+   */
+  Rpc.make("ApproveWrites", {
+    payload: { name: Schema.String, digest: Schema.String },
     error: Refused,
   }),
   /** Throws the bench's draft away, and its trace. */

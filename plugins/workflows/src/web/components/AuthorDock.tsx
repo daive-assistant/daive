@@ -6,8 +6,8 @@ import { Exit } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { useCallback, useMemo } from "react"
 import { WorkflowsMessages } from "../../messages.ts"
+import { authorWriting, draftsBeingWritten, isAuthorOf } from "../../shared/author.ts"
 import { openAuthorAtom, PLUGIN_ID } from "../data/atoms.ts"
-import { authorWriting, draftsBeingWritten, isAuthorOf } from "../model/author.ts"
 
 /** Whether Claude is in a turn in the draft `draft`: it may write its file at any moment. */
 export const useAuthorWriting = (draft: string): boolean => {

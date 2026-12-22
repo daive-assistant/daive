@@ -121,6 +121,10 @@ export const issuesOf = (
   const ids = idsOf(placed)
   const targetKind = targetKindOf(document)
 
+  for (const [index, id] of (document.writes ?? []).entries()) {
+    if (functionOf(catalog, id)?.effect === "write") continue
+    add(text("issue.notAWrite", { function: id }), `writes.${index}`)
+  }
   if (document.steps.length === 0) add(text("issue.empty"), "steps")
   if (placed.length > LIMITS.steps) add(text("issue.tooMany", { max: LIMITS.steps }), "steps")
 
@@ -388,8 +392,8 @@ const writesHere = (catalog: CatalogSnapshot, step: Step): boolean => {
 
 /**
  * What is worth a word about a workflow, by step; it blocks nothing. Several steps writing in the
- * same folder at once; a write inside `each`, which asks once per item; a write right after a
- * question, which asks twice; an exclusive workflow called for each item on the same target; a
+ * same folder at once; a write that asks inside `each` (once per item), or right after a question
+ * (twice); an exclusive workflow called for each item on the same target; a
  * required input, or a target, read from a field its object may leave out.
  */
 export const adviceOf = (
@@ -398,6 +402,9 @@ export const adviceOf = (
 ): ReadonlyArray<Advice> => {
   const advice: Array<Advice> = []
   const text = WorkflowsMessages.text
+  const allowed = new Set(document.writes ?? [])
+  const asks = (step: Step) =>
+    step.kind === "function" && isWrite(catalog, step) && !allowed.has(step.function)
   /** The fields an object may leave out that `step` reads where it needs a value. */
   const optionalsOf = (step: Step) => {
     if (step.kind !== "action" && step.kind !== "function") return
@@ -432,11 +439,11 @@ export const adviceOf = (
           advice.push({ step: step.id, text: text("advice.sameFolder") })
         }
       }
-      if (isWrite(catalog, step) && inEach > 0) {
+      if (asks(step) && inEach > 0) {
         advice.push({ step: step.id, text: text("advice.writeInEach") })
       }
       const next = steps[index + 1]
-      if (step.kind === "ask" && next !== undefined && isWrite(catalog, next)) {
+      if (step.kind === "ask" && next !== undefined && asks(next)) {
         advice.push({ step: step.id, text: text("advice.askedTwice") })
       }
       if (step.kind === "each" && (step.atOnce ?? DEFAULT_AT_ONCE) > 1) {

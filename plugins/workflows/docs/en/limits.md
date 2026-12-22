@@ -20,7 +20,7 @@ There are no expressions, no merge, no shared memory: a reference passes a value
 
 ## A write is never sent twice
 
-A write asks me every time, and is never tried again: a comment posted twice cannot be taken back. A write cut by a restart asks whether it was sent.
+A write asks me, unless I [allowed it](runs.md#writes), and is never tried again: a comment posted twice cannot be taken back. A write cut by a restart asks whether it was sent.
 
 ## One item while I try
 

@@ -7,7 +7,7 @@ A workflow is a tree of steps, never a free graph: what is drawn is what runs. I
 | Step | What it does |
 |---|---|
 | Action | Launches one of my actions (an agent, a script, a form or a page of Templates, another workflow) and waits for its end. |
-| Function | Calls a plugin's function: a read, or a write that asks me every time. |
+| Function | Calls a plugin's function: a read, or a write, which asks me unless I [allowed it](runs.md#writes). |
 | Code | Runs a few lines I write in the step, for it alone: [code in a step](code.md). |
 | Ask me | Asks me a question, and waits days if it must. |
 | If | Runs the steps of the first case whose condition holds, else **Otherwise**. |

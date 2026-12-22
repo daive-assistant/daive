@@ -10,9 +10,10 @@ import {
   type TargetRef,
   type Value,
 } from "@daive/sdk/contracts"
-import { Catalog, Runs } from "@daive/sdk/server"
+import { Catalog, Runs, Sessions } from "@daive/sdk/server"
 import { Context, Effect, Layer, Option, Stream } from "effect"
 import { WorkflowsMessages } from "../../messages.ts"
+import { authorWriting } from "../../shared/author.ts"
 import { BENCH_ITEMS } from "../../shared/bench.ts"
 import { issuesOf } from "../../shared/check.ts"
 import {
@@ -31,6 +32,7 @@ import { defsOf, NAME, WORKFLOW_KIND, type WorkflowFile } from "../domain/defs.t
 import { NO_TRACE, Traces } from "./Traces.ts"
 import { DRAFT_PREFIX, draftActionName, editedOf, WorkflowDrafts } from "./WorkflowDrafts.ts"
 import { WorkflowFiles } from "./WorkflowFiles.ts"
+import { WriteApprovals } from "./WriteApprovals.ts"
 
 export { BENCH_ITEMS } from "../../shared/bench.ts"
 
@@ -160,6 +162,8 @@ export class Bench extends Context.Service<
       const traces = yield* Traces
       const catalog = yield* Catalog
       const runs = yield* Runs
+      const sessions = yield* Sessions
+      const approvals = yield* WriteApprovals
 
       const snapshotNow = Stream.runHead(catalog.changes).pipe(
         Effect.flatMap((found) =>
@@ -388,6 +392,11 @@ export class Bench extends Context.Service<
             WorkflowsMessages.text("refused.askUnknown", { step, input: inputName }),
           )
         }
+        const allows = (asked.document.writes ?? []).length > 0
+        // My save approves them with the whole document: never one Claude is still changing.
+        if (allows && authorWriting(yield* sessions.list, id)) {
+          return yield* refused(WorkflowsMessages.text("refused.authorWriting"))
+        }
         const label = input.label.trim()
         const document: WorkflowDocument = {
           ...asked.document,
@@ -402,6 +411,7 @@ export class Bench extends Context.Service<
             title: document.label.trim() || name,
           })),
         )
+        if (allows) yield* approvals.approve(name, document)
         yield* traces.forget(id)
         const text = printDocument(document)
         const file: WorkflowFile = {

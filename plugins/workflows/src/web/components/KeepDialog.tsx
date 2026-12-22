@@ -174,6 +174,11 @@ export const KeepDialog = ({
           </span>
           {lastCostUsd === null ? null : <> {t("keep.lastCost", { amount: lastCostUsd })}</>}
         </p>
+        {(document.writes ?? []).length === 0 ? null : (
+          <p className="text-small text-secondary">
+            {t("keep.allows")} <span className="text-primary">{document.writes?.join(", ")}</span>
+          </p>
+        )}
         {askables.length === 0 ? null : (
           <section className="flex flex-col gap-2" aria-label={t("keep.askEachTime")}>
             <header className="flex justify-between text-caption font-medium text-tertiary uppercase">

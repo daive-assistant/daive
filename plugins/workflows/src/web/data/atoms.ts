@@ -36,6 +36,9 @@ export const noBenchAtom: Atom.Atom<AsyncResult.AsyncResult<BenchState, unknown>
 export const openBenchAtom = WorkflowsClient.mutation("OpenBench")
 export const writeBenchAtom = WorkflowsClient.mutation("WriteBench")
 export const keepBenchAtom = WorkflowsClient.mutation("KeepBench")
+/** What I approved on this machine, by workflow: the digest of its document as it was. */
+export const approvalsAtom = watchAtom(WorkflowsClient, "WatchApprovals", undefined)
+export const approveWritesAtom = WorkflowsClient.mutation("ApproveWrites")
 export const discardBenchAtom = WorkflowsClient.mutation("DiscardBench")
 /** Claude beside the bench of a draft: its latest conversation still held, or a new one. */
 export const openAuthorAtom = WorkflowsClient.mutation("OpenAuthor")

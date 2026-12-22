@@ -20,6 +20,7 @@ The panel of **Launch** has the workflow's own settings: its label, its descript
 
 - **What I give it**: the inputs asked at each launch. Each has a name, a type, a label, a default, and is required or not. The fields of a question are written the same way. An object has fields and a list has items, each of any type, at any depth; **JSON Schema** shows the whole as text, to write by hand, with **Beautify** to lay it out and each problem at its line. A value typed by hand there is taken when I leave the text; while it does not read, the workflow cannot be saved.
 - **What it gives**: its outputs, each a name and the value it reads. Its type is the type of that value.
+- **What it writes**: each write its **Function** steps make, with **Ask me** (the default) or **Allow**. See [Writes that do not ask](runs.md#writes).
 
 A reference goes into an object with a dot (`{{ input.person.city }}`), and gathers a field of each item of a list (`{{ review.findings.file }}`).
 

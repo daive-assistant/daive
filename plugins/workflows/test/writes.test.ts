@@ -1,7 +1,10 @@
-import { coreClient } from "@daive/sandbox/testing"
+import { coreClient, pluginClient, until } from "@daive/sandbox/testing"
+import { newDraftId } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import type { WorkflowDocument } from "../src/shared/document.ts"
+import { WorkflowsPlugin } from "../src/shared/plugin.ts"
+import { documentDigest } from "../src/shared/writes.ts"
 import {
   allow,
   answer,
@@ -49,7 +52,7 @@ const TIMEOUT = 60_000
 
 describe("a workflow's writes", () => {
   it.live(
-    "asks before each write, every time",
+    "asks before each write, every time, unless I allowed it",
     () =>
       withHome((home) =>
         onReady(
@@ -67,6 +70,56 @@ describe("a workflow's writes", () => {
           }),
           home,
         ),
+      ),
+    TIMEOUT,
+  )
+
+  it.live(
+    "what I allowed leaves without asking, as I approved it; a file changed since asks again",
+    () =>
+      onReady(
+        Effect.gen(function* () {
+          const workflows = yield* pluginClient(WorkflowsPlugin)
+          const document: WorkflowDocument = { ...ONE_COMMENT, writes: ["gitlab.post_comment"] }
+          const home = yield* homeOf
+
+          // A file that allows itself a write, as a `git pull` would bring it: it asks.
+          place(home, "pulled", document)
+          const pulled = yield* launch("pulled")
+          yield* allow(pulled, yield* card(pulled))
+          assert.strictEqual((yield* ended(pulled)).status, "succeeded")
+          assert.lengthOf(yield* commentsPosted, 1)
+
+          // Approved for another document than the file's: refused. As it is: no card.
+          const stale = documentDigest(ONE_COMMENT)
+          const refused = yield* Effect.exit(
+            workflows.ApproveWrites({ name: "pulled", digest: stale }),
+          )
+          assert.strictEqual(refused._tag, "Failure")
+          yield* workflows.ApproveWrites({ name: "pulled", digest: documentDigest(document) })
+          assert.strictEqual((yield* ended(yield* launch("pulled"))).status, "succeeded")
+          assert.lengthOf(yield* commentsPosted, 2)
+
+          // A try asks, whatever its draft allows; my save approves it.
+          const id = newDraftId(Date.now(), Math.random())
+          yield* workflows.OpenBench({ id, from: { _tag: "Nothing" } })
+          yield* workflows.WriteBench({ id, document, base: null })
+          const tried = yield* launch(id, undefined, true)
+          yield* allow(tried, yield* card(tried))
+          yield* ended(tried)
+          yield* workflows.KeepBench({ id, name: "saved", label: document.label, ask: [] })
+          assert.strictEqual((yield* ended(yield* launch("saved"))).status, "succeeded")
+          assert.lengthOf(yield* commentsPosted, 4)
+
+          // Changed by hand since: it asks again.
+          place(home, "saved", { ...document, label: "Changed" })
+          yield* until(workflows.WatchWorkflows(), (all) =>
+            all.some((one) => one.name === "saved" && one.document?.label === "Changed"),
+          )
+          const changed = yield* launch("saved")
+          yield* card(changed)
+          assert.lengthOf(yield* commentsPosted, 4)
+        }),
       ),
     TIMEOUT,
   )

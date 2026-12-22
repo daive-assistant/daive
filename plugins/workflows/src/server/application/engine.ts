@@ -166,6 +166,8 @@ export interface EngineInput {
   readonly readRun: (id: string) => Effect.Effect<Run | null>
   /** Runs the code of a step (`StepCode` of Scripts); `null` in a project without Scripts. */
   readonly runCode: ((code: CodeOfStep) => Effect.Effect<CodeOutputs, RunFailed>) | null
+  /** The writes I approved with this workflow: a function step makes them without asking. */
+  readonly allowedWrites: ReadonlySet<string>
 }
 
 type CodeOutputs = Readonly<Record<string, Value>>
@@ -224,7 +226,17 @@ const formOf = (title: Text, choices: ReadonlyArray<{ name: string; label: Text 
  */
 export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
   Effect.gen(function* () {
-    const { scope, document, catalog, target, readTarget, nextEvent, readRun, runCode } = input
+    const {
+      scope,
+      document,
+      catalog,
+      target,
+      readTarget,
+      nextEvent,
+      readRun,
+      runCode,
+      allowedWrites,
+    } = input
     const heads = new Map(yield* scope.steps.all)
     const outputs = new Map<string, Readonly<Record<string, TrustedValue>>>()
     /** Writes a dry run held back: what reads them stops the try. */
@@ -911,11 +923,12 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
             yield* Effect.sleep(delay)
           }
         }
-        // A write: the core's card every time, never approved beforehand; `sending` is on the disk
+        // A write: the core's card, unless I approved it with the workflow; `sending` is on the disk
         // before it leaves, so that a restart never sends it again in silence.
         const called = yield* scope
           .call({
             ...request,
+            ...(allowedWrites.has(fn.id) ? { approved: true } : {}),
             leaving: put({ ...(heads.get(key) ?? head), state: "sending" }),
           })
           .pipe(Effect.mapError((error) => failed(error.message)))

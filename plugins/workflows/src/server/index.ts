@@ -4,12 +4,14 @@ import { Effect, Layer, Stream } from "effect"
 import { WorkflowsMessages } from "../messages.ts"
 import { WorkflowsPlugin } from "../shared/plugin.ts"
 import { WorkflowRpcs } from "../shared/rpcs.ts"
+import { documentDigest } from "../shared/writes.ts"
 import { AuthorTools, makeOpenAuthor } from "./application/Author.ts"
 import { Bench } from "./application/Bench.ts"
 import { FrozenCopies } from "./application/FrozenCopies.ts"
 import { Traces } from "./application/Traces.ts"
 import { editedOf, WorkflowDrafts } from "./application/WorkflowDrafts.ts"
 import { WorkflowFiles } from "./application/WorkflowFiles.ts"
+import { WriteApprovals } from "./application/WriteApprovals.ts"
 import { registerWorkflowKind } from "./application/workflowKind.ts"
 import { WORKFLOW_KIND } from "./domain/defs.ts"
 
@@ -20,6 +22,7 @@ export { FrozenCopies } from "./application/FrozenCopies.ts"
 export { NO_TRACE, Traces } from "./application/Traces.ts"
 export { WorkflowDrafts } from "./application/WorkflowDrafts.ts"
 export { WorkflowFiles } from "./application/WorkflowFiles.ts"
+export { WriteApprovals } from "./application/WriteApprovals.ts"
 export { makeWorkflowKind } from "./application/workflowKind.ts"
 export * from "./domain/defs.ts"
 export * from "./domain/fates.ts"
@@ -31,6 +34,7 @@ const Handlers = WorkflowRpcs.toLayer(
     const frozen = yield* FrozenCopies
     const drafts = yield* WorkflowDrafts
     const bench = yield* Bench
+    const approvals = yield* WriteApprovals
     const runs = yield* Runs
     const openAuthor = yield* makeOpenAuthor
 
@@ -62,6 +66,20 @@ const Handlers = WorkflowRpcs.toLayer(
           ),
         ),
       DeleteWorkflow: ({ name }) => files.remove(name),
+      WatchApprovals: () => approvals.changes,
+      ApproveWrites: ({ name, digest }) =>
+        Effect.gen(function* () {
+          const document = (yield* files.get(name))?.entry.document ?? null
+          if (document === null) {
+            return yield* new Refused({
+              message: WorkflowsMessages.text("refused.unknown", { name }),
+            })
+          }
+          if (documentDigest(document) !== digest) {
+            return yield* new Refused({ message: WorkflowsMessages.text("refused.changed") })
+          }
+          yield* approvals.approve(name, document)
+        }),
       WatchBenches: () => drafts.changes,
       OpenBench: ({ id, from }) => bench.open(id, from),
       WatchBench: ({ id }) => bench.watch(id),
@@ -92,6 +110,7 @@ const Kind = Layer.effectDiscard(registerWorkflowKind)
 export default defineServerPlugin(WorkflowsPlugin, {
   layer: Layer.mergeAll(Handlers, Kind, AuthorTools).pipe(
     Layer.provideMerge(Bench.layer),
+    Layer.provideMerge(WriteApprovals.layer),
     Layer.provideMerge(FrozenCopies.layer),
     Layer.provideMerge(Traces.layer),
     Layer.provideMerge(WorkflowDrafts.layer),

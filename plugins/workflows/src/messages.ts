@@ -163,6 +163,19 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "editor.startsFromHelp": "What I launch it on. Nothing: it is launched by itself.",
     "editor.budget": "Its budget",
     "editor.budgetHelp": "Once a run has spent it, the run asks me before it goes on.",
+    "editor.writes": "What it writes",
+    "editor.writesHelp":
+      "Each write its steps make through a plugin: whether it asks me before it leaves. My save approves what I allow, on this machine; a try always asks.",
+    "editor.writesNone": "Its Function steps write nothing.",
+    "editor.writesCode": "The code of a step always asks. An action follows its own settings.",
+    "editor.writeAsks": "Ask me",
+    "editor.writeAllowed": "Allow",
+    "editor.writeOf": (p: { write: string }) => `${p.write}: ask me or allow`,
+    "editor.writesUnapproved":
+      "This workflow is not as I last approved it here: these writes ask me until I approve them.",
+    "editor.writesApprove": "Approve",
+    "editor.keptAllowing": (p: { writes: string }) =>
+      `Workflow kept. It writes without asking me: ${p.writes}.`,
     "editor.gets": "What it gets",
     "editor.getsNothing": "It takes nothing.",
     "editor.failsHelp": "What the workflow does when this step fails.",
@@ -312,7 +325,6 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "bench.keyAdd": "Add a step after it",
     "bench.keyDuplicate": "Duplicate the step",
     "bench.writeFailed": "The draft could not be written.",
-    "bench.keepFailed": "The workflow could not be kept.",
     "given.pick": "Use a value",
     "given.target": "Works on",
     "given.workflowTarget": "The workflow's target",
@@ -343,6 +355,7 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "keep.perRun": (p: { amount: number }, f: Formatters) => `${f.usd(p.amount)} a run`,
     "keep.lastCost": (p: { amount: number }, f: Formatters) =>
       `(a whole run cost ${f.usd(p.amount)} on the last try)`,
+    "keep.allows": "Writes without asking me:",
     "keep.askEachTime": "Ask each time",
     "keep.otherwise": "otherwise it keeps the value",
     "keep.inputOf": (p: { input: string; step: string }) => `${p.input} of “${p.step}”`,
@@ -446,6 +459,9 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "run.invalid": (p: { name: string }) =>
       `The workflow ${p.name} has problems: fix its file first.`,
     "run.noCopy": "This run kept no copy of its workflow.",
+    "refused.changed": "The workflow changed since: read it again before you approve it.",
+    "refused.authorWriting":
+      "Claude is still changing this workflow, and saving would approve its writes: wait for its answer.",
     "refused.authorNothing": "Claude writes in a draft: open the workflow first.",
     "refused.unknown": (p: { name: string }) => `No workflow is called ${p.name}.`,
     "refused.remove": (p: { reason: string }) => `The workflow could not be removed: ${p.reason}`,
@@ -514,6 +530,8 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "issue.waitNoLimit": "A wait says how long: a time, or a condition with Up to.",
     "issue.freshSince": (p: { since: string }) =>
       `${p.since} is not a step before this wait, in the same block.`,
+    "issue.notAWrite": (p: { function: string }) =>
+      `${p.function} is allowed without asking, and is not a write of this project.`,
     "issue.retryWrite": "A write is never tried again.",
     "issue.tooMany": (p: { max: number }) => `More than ${p.max} steps.`,
     "issue.tooDeep": (p: { max: number }) => `More than ${p.max} blocks inside each other.`,
