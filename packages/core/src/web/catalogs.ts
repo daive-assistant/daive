@@ -9,6 +9,7 @@ import { NotificationsWebMessages } from "./features/notifications/index.ts"
 import { RadarWebMessages } from "./features/radar/index.ts"
 import { ReviewsWebMessages } from "./features/reviews/index.ts"
 import { RunsWebMessages } from "./features/runs/index.ts"
+import { SchemasWebMessages } from "./features/schemas/index.ts"
 import { SessionsWebMessages } from "./features/sessions/index.ts"
 import { ClaudeWebMessages } from "./features/settings/index.ts"
 import { SettingsWebMessages } from "./features/settings/messages.ts"
@@ -28,6 +29,7 @@ export const shellCatalogs: ReadonlyArray<AnyCatalog> = [
   WorkspacesWebMessages,
   NotificationsWebMessages,
   SyncWebMessages,
+  SchemasWebMessages,
   CatalogWebMessages,
   RunsWebMessages,
   AutomationsWebMessages,

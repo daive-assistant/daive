@@ -77,6 +77,7 @@ const catalog: CatalogSnapshot = {
     agent("rebase", "Rebase", { icon: "git-branch", color: "teal" }),
   ],
   unlisted: [],
+  schemas: [],
 }
 
 const slots: PluginSlots = {

@@ -20,7 +20,11 @@ import {
   type SpecOf,
   type SpecsKind,
   schemaOfSpecs,
+  schemaOfType,
   specsOfSchema,
+  type TypeRead,
+  typeOfSchema,
+  type Value,
   valueIssues,
 } from "../contracts/index.ts"
 import { SdkWebMessages } from "./messages.ts"
@@ -101,6 +105,14 @@ export const typeOfKey = (key: TypeKey, first: ReadonlyArray<string>): FieldType
       return key
   }
 }
+
+/** How many levels of objects and lists are in a type, itself not counted (`TYPE_LIMITS.depth`). */
+export const depthOf = (type: FieldType): number =>
+  isListType(type)
+    ? 1 + depthOf(type.list)
+    : isRecordType(type)
+      ? Object.values(type.record).reduce((deepest, one) => Math.max(deepest, 1 + depthOf(one)), 0)
+      : 0
 
 /** How many fields and items a type describes, itself included. */
 export const fieldsIn = (type: FieldType): number => {
@@ -236,20 +248,26 @@ export const namesChanged = (from: string, to: string): ReadonlyArray<string> =>
 /** What a text of JSON Schema says, or its problems by line. */
 export type SpecsText<K extends SpecsKind> =
   | { readonly _tag: "Specs"; readonly specs: ReadonlyArray<SpecOf<K>> }
-  | {
-      readonly _tag: "Problems"
-      readonly problems: ReadonlyArray<{ readonly line: number; readonly issue: Issue }>
-      /** Laying it out would lose a name written twice. */
-      readonly twice: boolean
-    }
+  | HandProblems
 
-/** Reads what I wrote by hand; `before` as in `specsOfSchema`; no name of `reserved` is taken. */
-export const readSpecs = <K extends SpecsKind>(
+/** What is wrong in a JSON written by hand, by line. */
+export interface HandProblems {
+  readonly _tag: "Problems"
+  readonly problems: ReadonlyArray<{ readonly line: number; readonly issue: Issue }>
+  /** Laying it out would lose a name written twice. */
+  readonly twice: boolean
+}
+
+/** The JSON Schema of a type as the editor shows it. */
+export const printType = (type: FieldType): string => JSON.stringify(schemaOfType(type), null, 2)
+
+/** What a text of JSON says, each problem with its line; `read` says what its value is. */
+const readText = <A>(
   text: string,
-  kind: K,
-  before: ReadonlyArray<SpecOf<K>>,
-  reserved: ReadonlyArray<string> = [],
-): SpecsText<K> => {
+  read: (
+    value: Value,
+  ) => A | { readonly _tag: "Problems"; readonly problems: ReadonlyArray<Issue> },
+): Exclude<A, { readonly _tag: "Problems" }> | HandProblems => {
   const json = readJsonText(text)
   if (json._tag === "NotJson") {
     const { line, column } = json
@@ -260,19 +278,48 @@ export const readSpecs = <K extends SpecsKind>(
     const issue = issueOf(SchemaMessages.text("twice", { name: json.name }))
     return { _tag: "Problems", problems: [{ line: json.line, issue }], twice: true }
   }
-  const read = specsOfSchema(json.value, kind, before)
-  const problems =
-    read._tag === "Problems"
-      ? read.problems
-      : read.specs.flatMap(({ name }) =>
-          nameProblem(name, [], reserved) === "reserved"
-            ? [issueOf(SdkWebMessages.text("specs.name.reserved"), `properties.${name}`)]
-            : [],
-        )
-  if (read._tag === "Specs" && problems.length === 0) return read
-  return {
-    _tag: "Problems",
-    problems: problems.map((issue) => ({ line: json.lineOf(issue.at ?? ""), issue })),
-    twice: false,
+  const said = read(json.value)
+  if (typeof said === "object" && said !== null && "_tag" in said && said._tag === "Problems") {
+    const { problems } = said as { readonly problems: ReadonlyArray<Issue> }
+    return {
+      _tag: "Problems",
+      problems: problems.map((issue) => ({ line: json.lineOf(issue.at ?? ""), issue })),
+      twice: false,
+    }
   }
+  return said as Exclude<A, { readonly _tag: "Problems" }>
 }
+
+/** Reads the JSON Schema of one type, written by hand. */
+export const readType = (text: string): Extract<TypeRead, { _tag: "Type" }> | HandProblems =>
+  readText(text, typeOfSchema)
+
+/** Reads a value written by hand as JSON, and what is wrong in it for `type`. */
+export const readValue = (
+  text: string,
+  type: FieldType,
+): { readonly _tag: "Value"; readonly value: Value } | HandProblems =>
+  readText(text, (value) => {
+    const problems = value === null ? [] : valueIssues(type, value)
+    return problems.length === 0
+      ? { _tag: "Value" as const, value }
+      : { _tag: "Problems" as const, problems }
+  })
+
+/** Reads what I wrote by hand; `before` as in `specsOfSchema`; no name of `reserved` is taken. */
+export const readSpecs = <K extends SpecsKind>(
+  text: string,
+  kind: K,
+  before: ReadonlyArray<SpecOf<K>>,
+  reserved: ReadonlyArray<string> = [],
+): SpecsText<K> =>
+  readText(text, (value) => {
+    const read = specsOfSchema(value, kind, before)
+    if (read._tag === "Problems") return read
+    const problems = read.specs.flatMap(({ name }) =>
+      nameProblem(name, [], reserved) === "reserved"
+        ? [issueOf(SdkWebMessages.text("specs.name.reserved"), `properties.${name}`)]
+        : [],
+    )
+    return problems.length === 0 ? read : { _tag: "Problems" as const, problems }
+  })

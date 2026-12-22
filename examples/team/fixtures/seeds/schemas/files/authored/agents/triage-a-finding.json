@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "name": "triage-a-finding",
+  "label": "Triage a finding",
+  "description": "Says whether a finding of a review is worth a fix.",
+  "instructions": "Read {{ finding }} and the code it is about. Say whether it is right and worth a fix now, and how serious it is.",
+  "autonomy": "plan",
+  "inputs": [
+    {
+      "name": "finding",
+      "type": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "path",
+            "description": "The file it is in, from the root"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["minor", "major", "blocking"],
+            "x-daive-schema": "schemas.severity"
+          },
+          "message": {
+            "type": "string",
+            "format": "markdown",
+            "description": "What is wrong, and why"
+          }
+        },
+        "required": ["file", "severity", "message"],
+        "x-daive-schema": "schemas.finding"
+      },
+      "label": {
+        "literal": "Finding"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "name": "severity",
+      "type": {
+        "type": "string",
+        "enum": ["minor", "major", "blocking"],
+        "x-daive-schema": "schemas.severity"
+      },
+      "label": {
+        "literal": "Severity"
+      },
+      "description": "How much it matters"
+    }
+  ],
+  "bindings": [],
+  "effects": "local"
+}

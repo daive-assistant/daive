@@ -150,7 +150,7 @@ export const SettingsFrame = ({
                   )}
                 </div>
                 {actions === undefined ? null : (
-                  <div className="flex shrink-0 items-center gap-2">{actions}</div>
+                  <div className="flex flex-wrap items-center gap-2">{actions}</div>
                 )}
               </header>
             ) : null}

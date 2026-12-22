@@ -45,6 +45,7 @@ const withoutWorkflows: CatalogSnapshot = {
   ...catalog,
   launchables: catalog.launchables.filter((one) => one.subject.kind !== WORKFLOW_KIND),
   unlisted: [],
+  schemas: [],
 }
 
 describe("defsOf", () => {

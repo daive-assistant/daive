@@ -49,6 +49,8 @@ export const VALUES: Readonly<Record<string, string>> = {
   "platform.AppInfo.home": "the home's folder (`home.directory`), a string",
   "platform.DevChannel.asked":
     "what the command asks, a Stream (`Stream.never` when nobody watches)",
+  "schemas.SchemaDrafts.changes": "the drafts, a Stream (`drafts.changes`)",
+  "schemas.SchemaStore.folder": "the folder of the files (`files.folder`), a string",
 }
 
 /** The marks of `UNTRACED` and `VALUES` that name no entry of a service any more. */

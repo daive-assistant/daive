@@ -1,4 +1,4 @@
-import { literal, type Run, type Session, type SpendOwner } from "@daive/sdk/contracts"
+import { CORE_SOURCE, literal, type Run, type Session, type SpendOwner } from "@daive/sdk/contracts"
 import { Clock, Effect, Layer, Ref, Stream, SubscriptionRef } from "effect"
 import { RunStore } from "../runs/index.ts"
 import { HeldSessions, QuotaSpend, SPEND_WITHIN_MS, type Spend } from "../sessions/index.ts"
@@ -52,7 +52,10 @@ export const spendOwnerOf = (
         return { _tag: "MyRun", run: root.id, label: root.label }
     }
   }
-  if (session.origin !== null) return { _tag: "Plugin", plugin: session.origin.plugin }
+  // What the core opened for me (the author of a schema) is mine.
+  if (session.origin !== null && session.origin.plugin !== CORE_SOURCE) {
+    return { _tag: "Plugin", plugin: session.origin.plugin }
+  }
   return { _tag: "Mine", session: session.id, title: session.title }
 }
 

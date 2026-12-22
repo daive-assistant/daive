@@ -92,6 +92,7 @@ const catalog: CatalogSnapshot = {
   tools: [],
   launchables: [trial],
   unlisted: [],
+  schemas: [],
 }
 
 const api: Workspace = {

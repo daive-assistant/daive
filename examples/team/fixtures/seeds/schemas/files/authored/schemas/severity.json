@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "name": "severity",
+  "label": "Severity",
+  "description": "How much a problem matters.",
+  "schema": {
+    "type": "string",
+    "enum": ["minor", "major", "blocking"]
+  }
+}

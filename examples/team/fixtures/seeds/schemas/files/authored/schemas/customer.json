@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "name": "customer",
+  "label": "Customer",
+  "description": "Who an invoice is for.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "email": {
+        "type": "string",
+        "description": "Where the invoice is sent"
+      },
+      "since": {
+        "type": "string",
+        "format": "date"
+      },
+      "active": {
+        "type": "boolean"
+      }
+    },
+    "required": ["name", "email"]
+  }
+}

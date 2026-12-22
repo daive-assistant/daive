@@ -49,10 +49,38 @@ Lists and objects hold each other, 8 levels at most, with 200 fields at most in 
 }
 ```
 
-Of JSON Schema, Daive reads `type`, `enum` of texts, the `format`s above, `items`, `properties`, `required`, `title`, `description` and `x-daive-target`. Any other word (`$ref`, `anyOf`, `pattern`, `minimum`, `"additionalProperties": false`) is a problem said at its place, never ignored in silence.
+Of JSON Schema, Daive reads `type`, `enum` of texts, the `format`s above, `items`, `properties`, `required`, `title`, `description`, `x-daive-target` and `x-daive-schema`. Any other word (`$ref`, `anyOf`, `pattern`, `minimum`, `"additionalProperties": false`) is a problem said at its place, never ignored in silence.
 
 `title` and `description` say what a field of an object is, or an item of a list. An input itself has
 its `label`, `help` and `default` beside its type.
+
+## Schemas
+
+An object, a list or a choice used in several places may have a name. **Settings › Schemas** lists
+them all: mine, and those that come with Daive and the plugins (the fields of a target, a row of a
+store, what a function takes and gives), which are read only and can be duplicated.
+
+One of mine is `schemas/<name>.json` in the project, in git, read again as soon as it changes:
+
+```json
+{
+  "version": 1,
+  "name": "severity",
+  "label": "Severity",
+  "description": "How much a problem matters.",
+  "schema": { "type": "string", "enum": ["minor", "major", "blocking"] }
+}
+```
+
+It is edited as fields or as JSON, with a value to try beside it, or written with Claude. A new one is
+a draft until I create it. The type of any input or output, or of a field in one, can then be a
+schema, and a schema may hold others, never itself.
+
+**What uses a schema holds a copy of it**, whole, which says where it comes from
+(`"x-daive-schema": "schemas.severity"`). So a schema that changes, or goes, changes nothing that
+runs or that I approved. The editor of each use says when its copy is behind and offers **Update**;
+**Detach** makes it a type of its own. The page of a schema lists what uses it, and what is behind.
+A question a workflow asks is not in that list.
 
 ## Where a type is used
 

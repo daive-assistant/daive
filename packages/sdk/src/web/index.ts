@@ -49,6 +49,7 @@ export * from "./keep.ts"
 export * from "./linking.ts"
 export * from "./loadable.tsx"
 export * from "./messages.ts"
+export * from "./NamedTypes.tsx"
 export * from "./newDraft.ts"
 export * from "./newSession.ts"
 export * from "./OfferAloneSwitch.tsx"
@@ -58,6 +59,7 @@ export * from "./output.ts"
 export * from "./overlays.ts"
 export * from "./pageContext.ts"
 export * from "./plugin.ts"
+export * from "./pluginName.ts"
 export * from "./ReceiptMark.tsx"
 export * from "./RunBadges.tsx"
 export * from "./RunTileView.tsx"
@@ -67,12 +69,14 @@ export * from "./router.tsx"
 export * from "./routing.ts"
 export * from "./runLook.ts"
 export * from "./runs.ts"
+export * from "./SchemaEditor.tsx"
 export * from "./SessionDock.tsx"
 export * from "./SessionToolsPicker.tsx"
 export * from "./SightChanges.tsx"
 export * from "./SightView.tsx"
 export * from "./SpecsEditor.tsx"
 export * from "./StateMark.tsx"
+export * from "./sampleValue.ts"
 export * from "./saveQueue.ts"
 export * from "./seen.tsx"
 export * from "./sessions.ts"
@@ -85,6 +89,8 @@ export {
   freeName,
   type NameProblem,
   nameProblem,
+  printType,
+  readValue,
   typedName,
   withType,
 } from "./specs.ts"

@@ -104,7 +104,10 @@ export interface AuthoredFilesOptions<A, I> {
 }
 
 /** What it needs: the plugin's context, a file system, and the scope that keeps its watcher. */
-export type AuthoredFilesEnv = PluginContext | FileSystem.FileSystem | Path.Path | Scope.Scope
+export type AuthoredFilesEnv = PluginContext | AuthoredFilesAtEnv
+
+/** What a folder named by its path needs (`authoredFilesAt`). */
+export type AuthoredFilesAtEnv = FileSystem.FileSystem | Path.Path | Scope.Scope
 
 const signatureOf = <A>(folder: AuthoredFolder<A>): string =>
   JSON.stringify([
@@ -120,22 +123,33 @@ const parseJson = (text: string): Result.Result<unknown, string> => {
   }
 }
 
-/**
- * The folder of authored files `options.folder`: read now, kept up to date (a folder that is not
- * there yet is looked for again, one that goes is read as empty, a watcher that stopped started
- * again), written one file at a time. Its state lives in the effect that builds it.
- */
+/** The folder `options.folder` of what the person writes with this plugin (`authoredFilesAt`). */
 export const makeAuthoredFiles = <A, I>(
   options: AuthoredFilesOptions<A, I>,
 ): Effect.Effect<AuthoredFiles<A>, never, AuthoredFilesEnv> =>
   Effect.gen(function* () {
+    const path = yield* Path.Path
+    const { authoredDirectory } = yield* PluginContext
+    return yield* authoredFilesAt(
+      options.folder === undefined
+        ? authoredDirectory
+        : path.join(authoredDirectory, options.folder),
+      options,
+    )
+  })
+
+/**
+ * The folder of authored files `folder`: read now, kept up to date (a folder that is not
+ * there yet is looked for again, one that goes is read as empty, a watcher that stopped started
+ * again), written one file at a time. Its state lives in the effect that builds it.
+ */
+export const authoredFilesAt = <A, I>(
+  folder: string,
+  options: Omit<AuthoredFilesOptions<A, I>, "folder">,
+): Effect.Effect<AuthoredFiles<A>, never, AuthoredFilesAtEnv> =>
+  Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const context = yield* PluginContext
-    const folder =
-      options.folder === undefined
-        ? context.authoredDirectory
-        : path.join(context.authoredDirectory, options.folder)
     const idPattern = options.id ?? DEFAULT_ID
     const fileOf = (id: string) => path.join(folder, `${id}.json`)
     const decode = Schema.decodeUnknownResult(options.schema)

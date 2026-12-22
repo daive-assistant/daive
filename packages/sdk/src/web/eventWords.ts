@@ -1,12 +1,10 @@
 import { useAtomValue } from "@effect/atom-react"
-import { AsyncResult } from "effect/reactivity"
 import { MessagesSquare, Play, Puzzle, Radar, Tag } from "lucide-react"
 import type { EventKind } from "../contracts/index.ts"
 import { useT, useText } from "../i18n/react.tsx"
 import type { EventPickerGroup } from "../ui/index.ts"
 import { useTargetKindIcon } from "./BindingsEditor.tsx"
 import { catalogValueAtom } from "./catalog.ts"
-import { pluginsAtom } from "./core.ts"
 import {
   type EventKindSource,
   type EventTypeWord,
@@ -16,6 +14,7 @@ import {
 } from "./eventGroups.ts"
 import { SdkWebMessages } from "./messages.ts"
 import type { IconComponent } from "./plugin.ts"
+import { usePluginName } from "./pluginName.ts"
 
 /** A field's type in words ("text", "a choice"). */
 export const useEventTypeWords = (): ((type: EventTypeWord) => string) => {
@@ -28,19 +27,15 @@ export const useEventSourceLabel = (): ((source: EventKindSource) => string) => 
   const t = useT(SdkWebMessages)
   const text = useText()
   const catalog = useAtomValue(catalogValueAtom)
-  const plugins = useAtomValue(pluginsAtom)
+  const pluginName = usePluginName()
   return (source) => {
     switch (source._tag) {
       case "Target": {
         const info = catalog?.targetKinds.find((one) => one.kind === source.kind)
         return info === undefined ? source.kind : text(info.plural)
       }
-      case "Plugin": {
-        const plugin = AsyncResult.isSuccess(plugins)
-          ? plugins.value.find((one) => one.manifest.id === source.plugin)
-          : undefined
-        return plugin?.manifest.name ?? source.plugin
-      }
+      case "Plugin":
+        return pluginName(source.plugin)
       case "Runs":
         return t("events.group.runs")
       case "Sessions":

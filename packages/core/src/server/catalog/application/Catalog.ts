@@ -18,6 +18,7 @@ import {
   type LinkedTarget,
   launchableIssues,
   launchableOfAction,
+  type NamedSchema,
   type OperationInfo,
   operationToolName,
   otherEndOf,
@@ -277,6 +278,7 @@ const snapshotOfRegistry = (
   registry: Registry,
   events: ReadonlyArray<EventKind>,
   stores: ReadonlyArray<DeclaredStore>,
+  schemas: ReadonlyArray<NamedSchema>,
   tools: ReadonlyArray<RegisteredTool>,
 ): CatalogSnapshot => {
   const targetKinds = [...registry.targetKinds.values()].map((registered) =>
@@ -332,6 +334,7 @@ const snapshotOfRegistry = (
       operationInfoOf(owner, operation),
     ),
     stores,
+    schemas,
     tools: sessionToolsOf(tools, [...registry.operations.keys()]),
     launchables: actionKinds.flatMap(({ kind, definitions }) =>
       definitions.map((def) => launchableOfDef(kind, def)),
@@ -1031,11 +1034,12 @@ export class Catalog extends Context.Service<
           ),
           SubscriptionRef.changes(eventKinds),
           SubscriptionRef.changes(declaredStores),
+          sources.schemas,
           sessionTools.toolChanges,
         ).pipe(
-          Stream.mapEffect(([current, events, stores]) =>
+          Stream.mapEffect(([current, events, stores, schemas]) =>
             Effect.map(sessionTools.registered, (tools) =>
-              snapshotOfRegistry(current, events, stores, tools),
+              snapshotOfRegistry(current, events, stores, schemas, tools),
             ),
           ),
         ),

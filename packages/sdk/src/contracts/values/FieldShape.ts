@@ -19,6 +19,10 @@ import { Schema } from "effect"
  *   (`{ "record": { "file": "path", "line": "number", "tags": { "list": "string" } },
  *   "required": ["file"] }`); `about` says in words what a field is. A field not in `required`
  *   may be missing or `null`; a value may hold more fields than its type names.
+ * - A choice, a list or a record may be a copy of a schema of the catalog: `named` is that schema's
+ *   whole name (`schemas.finding`). The type says all it needs by itself, so nothing reads the
+ *   schema to use it: the link only tells, once the schema changed, that the copy is behind
+ *   (`namedSchemas.ts`).
  */
 export const TEXT_TYPES = ["string", "text", "markdown", "url", "branch", "path"] as const
 export type TextType = (typeof TEXT_TYPES)[number]
@@ -27,6 +31,7 @@ const FLAT_WORDS = [...TEXT_TYPES, "number", "boolean", "date", "file"] as const
 
 const ChoiceType = Schema.Struct({
   choice: Schema.Array(Schema.String).check(Schema.isMinLength(1)),
+  named: Schema.optionalKey(Schema.String),
 })
 const TargetType = Schema.Struct({ target: Schema.String })
 
@@ -48,6 +53,7 @@ export type FieldAbout = typeof FieldAbout.Type
 export interface ListType {
   readonly list: FieldModel
   readonly item?: FieldAbout
+  readonly named?: string
 }
 
 /** An object of named fields; `required` names the fields that must hold a value. */
@@ -55,6 +61,7 @@ export interface RecordType {
   readonly record: { readonly [name: string]: FieldModel }
   readonly required?: ReadonlyArray<string>
   readonly about?: { readonly [name: string]: FieldAbout }
+  readonly named?: string
 }
 
 /** What a type is once read. `FieldType.ts` exports it as `FieldType` too, beside its schema. */
@@ -64,11 +71,16 @@ export type FieldModel = ScalarType | ListType | RecordType
 export const FieldShape: Schema.Codec<FieldModel> = Schema.suspend(() =>
   Schema.Union([
     ScalarType,
-    Schema.Struct({ list: FieldShape, item: Schema.optionalKey(FieldAbout) }),
+    Schema.Struct({
+      list: FieldShape,
+      item: Schema.optionalKey(FieldAbout),
+      named: Schema.optionalKey(Schema.String),
+    }),
     Schema.Struct({
       record: Schema.Record(Schema.String, FieldShape),
       required: Schema.optionalKey(Schema.Array(Schema.String)),
       about: Schema.optionalKey(Schema.Record(Schema.String, FieldAbout)),
+      named: Schema.optionalKey(Schema.String),
     }),
   ]),
 )
@@ -109,19 +121,22 @@ export type FlatType = typeof FlatType.Type
 const isFlatScalar = (type: FieldModel): boolean =>
   typeof type === "string"
     ? type !== "integer" && type !== "datetime"
-    : "choice" in type || "target" in type
+    : ("choice" in type && type.named === undefined) || "target" in type
 
 const isFlatRecord = (type: RecordType): boolean =>
   type.about === undefined &&
+  type.named === undefined &&
   Object.values(type.record).every((field) =>
-    isListType(field) ? field.item === undefined && isFlatScalar(field.list) : isFlatScalar(field),
+    isListType(field)
+      ? field.item === undefined && field.named === undefined && isFlatScalar(field.list)
+      : isFlatScalar(field),
   )
 
 /** Whether the short notation says all of `type`. */
 export const isFlatType = (type: FieldModel): type is FlatType => {
   if (isRecordType(type)) return isFlatRecord(type)
   if (!isListType(type)) return isFlatScalar(type)
-  if (type.item !== undefined) return false
+  if (type.item !== undefined || type.named !== undefined) return false
   return isRecordType(type.list) ? isFlatRecord(type.list) : isFlatScalar(type.list)
 }
 

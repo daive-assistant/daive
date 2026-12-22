@@ -29,6 +29,8 @@ export const SchemaMessages = defineMessages("core.schema", {
       `“${p.name}” is required, but no field has this name.`,
     text: (p: { word: string }) => `“${p.word}” is a text.`,
     target: "The kind of the target is a text, such as gitlab.merge_request, or * for any.",
+    named: "The schema it is a copy of is a text, such as schemas.finding.",
+    namedElsewhere: "Only an object, a list or a choice is a copy of a schema.",
     nestedDefault: "Only an input itself has a default value, not a field in it.",
     tooDeep: (p: { max: number }) => `The fields go deeper than ${p.max} levels.`,
     tooMany: (p: { max: number }) => `There are more than ${p.max} fields in it.`,

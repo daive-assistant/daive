@@ -48,6 +48,8 @@ export interface FieldRowProps {
   readonly open: boolean
   readonly onToggle: () => void
   readonly invalid: boolean
+  /** A sign beside its type, seen while it is closed. */
+  readonly mark?: ReactNode
   /** Said before it goes, and my yes asked: what still reads it. `null`: it goes at once. */
   readonly stillRead?: string | null | undefined
   readonly onRemove: () => void
@@ -69,6 +71,7 @@ export const FieldRow = ({
   open,
   onToggle,
   invalid,
+  mark,
   stillRead = null,
   onRemove,
   at,
@@ -101,6 +104,7 @@ export const FieldRow = ({
               className="size-3.5 shrink-0 text-danger"
             />
           ) : null}
+          {mark}
           <span className="max-w-[45%] shrink-0 truncate pr-1 text-small text-tertiary">
             {type}
           </span>

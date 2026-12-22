@@ -98,6 +98,7 @@ const snapshotOf = (
   tools: [],
   launchables,
   unlisted: [],
+  schemas: [],
 })
 
 const pluginOf = (id: string, name: string) =>

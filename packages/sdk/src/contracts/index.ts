@@ -32,6 +32,8 @@ import { ReviewRpcs } from "./reviews/ReviewRpcs.ts"
 import { RunMessages } from "./runs/messages.ts"
 import { RunRpcs } from "./runs/RunRpcs.ts"
 import { SandboxMessages } from "./sandbox/messages.ts"
+import { SchemasMessages } from "./schemas/messages.ts"
+import { SchemaRpcs } from "./schemas/SchemaRpcs.ts"
 import { SessionsMessages } from "./sessions/messages.ts"
 import { SessionRpcs } from "./sessions/SessionRpcs.ts"
 import { SettingsMessages } from "./settings/messages.ts"
@@ -94,6 +96,8 @@ export * from "./launch/LaunchDraft.ts"
 export * from "./launch/LaunchTools.ts"
 export * from "./launch/menu.ts"
 export * from "./launch/messages.ts"
+export * from "./launch/NamedSchema.ts"
+export * from "./launch/namedSchemas.ts"
 export * from "./launch/newSession.ts"
 export * from "./launch/plan.ts"
 export * from "./notifications/messages.ts"
@@ -143,6 +147,9 @@ export type { DevtoolsHost } from "./sandbox/DevtoolsHost.ts"
 export * from "./sandbox/Faults.ts"
 export * from "./sandbox/messages.ts"
 export * from "./sandbox/SandboxRpcs.ts"
+export * from "./schemas/messages.ts"
+export * from "./schemas/SchemaDocument.ts"
+export * from "./schemas/SchemaRpcs.ts"
 export * from "./sessions/Command.ts"
 export * from "./sessions/EventLetter.ts"
 export * from "./sessions/Glimpse.ts"
@@ -236,6 +243,7 @@ export const CoreRpcs = PlatformRpcs.merge(
   WorkRpcs,
   ReviewRpcs,
   RadarRpcs,
+  SchemaRpcs,
 )
 
 /** The core's message catalogs, to register in the web's and the server's `CatalogRegistry`. */
@@ -267,4 +275,5 @@ export const coreCatalogs: ReadonlyArray<AnyCatalog> = [
   WorkMessages,
   ReviewsMessages,
   RadarMessages,
+  SchemasMessages,
 ]

@@ -86,6 +86,7 @@ const catalog: CatalogSnapshot = {
   tools: [],
   launchables: [launchable],
   unlisted: [],
+  schemas: [],
 }
 
 const workspace = (id: string): Workspace => ({
