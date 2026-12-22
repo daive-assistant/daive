@@ -1,0 +1,7 @@
+{
+  "id": "mcp-tools",
+  "name": "MCP Tools",
+  "description": "My scripts Claude can call during a session: I promote a script, say when to use it, and choose who has it.",
+  "category": "tooling",
+  "dependencies": ["scripts"]
+}

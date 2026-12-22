@@ -18,9 +18,12 @@ export default defineConfig({
     "@daive/plugin-gitlab",
     "@daive/plugin-linear",
     "@daive/plugin-loops",
+    "@daive/plugin-mcp-tools",
     "@daive/plugin-multiplex",
     "@daive/plugin-schedules",
     "@daive/plugin-scripts",
+    "@daive/plugin-skills",
+    "@daive/plugin-templates",
     "@daive/plugin-workflows",
   ],
 })

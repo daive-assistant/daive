@@ -29,9 +29,12 @@ export const PUBLISHED: ReadonlyArray<string> = [
   "plugins/gitlab",
   "plugins/linear",
   "plugins/loops",
+  "plugins/mcp-tools",
   "plugins/multiplex",
   "plugins/schedules",
   "plugins/scripts",
+  "plugins/skills",
+  "plugins/templates",
   "plugins/vscode",
   "plugins/workflows",
 ]
