@@ -9,9 +9,9 @@ import { modeOf } from "../model/mode.ts"
 import { ModeMark } from "./ModeMark.tsx"
 
 /**
- * The mode I am in, as a small round mark floating in the bottom right corner of the window in
- * both modes: a click (or `g f`) goes to the other one, where I was in it. It hangs on the corner
- * of the page's card, small enough to leave free the Send button of a composer docked there.
+ * The mode I am in, as a round mark floating in the top right corner of the page in both modes: a
+ * click (or `g f`) goes to the other one, where I was in it. The shell places it, and keeps its
+ * room free in the bar or the header it floats on (`--corner-top`, `--corner-room`).
  */
 export const ModeSwitch = () => {
   const t = useT(SpacesWebMessages)
@@ -42,7 +42,7 @@ export const ModeSwitch = () => {
   const label = t("mode.switch", { mode: t(`mode.${mode}`), other: t(`mode.${other}`) })
   return (
     <Tooltip
-      side="left"
+      side="bottom"
       align="end"
       shortcut="g f"
       content={
@@ -56,7 +56,7 @@ export const ModeSwitch = () => {
         type="button"
         aria-label={label}
         onClick={go}
-        className="fixed right-0.5 bottom-0.5 z-30 size-9 rounded-full shadow-md ring-2 ring-canvas transition-transform duration-base ease-out hover:scale-110 focus-visible:outline-2 focus-visible:outline-focus active:scale-90"
+        className="absolute top-(--corner-top) right-3.5 z-30 size-11 rounded-full shadow-lg ring-2 ring-canvas transition-transform duration-base ease-out hover:scale-110 focus-visible:outline-2 focus-visible:outline-focus active:scale-90"
       >
         <ModeMark mode={mode} moved={moved || mode !== first} />
       </button>

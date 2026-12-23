@@ -260,6 +260,11 @@ export const PageHeader = ({
           className={cx(
             "flex flex-col gap-3",
             width === "fill" ? "px-5 lg:px-6" : cx(PADDING_X, WIDTHS[width]),
+            // The room of what the app floats in that corner; from 1024 px, the header's own
+            // padding is enough until it sticks.
+            width === "fill"
+              ? "page-corner-5 lg:page-corner-6"
+              : cx("page-corner-5 sm:page-corner-8", quiet && "lg:page-corner-12"),
             quiet ? "pt-3" : width === "fill" ? "pt-5" : "pt-8 lg:pt-12",
             // Room under the last row, a toolbar of controls too (I-4); none under a tab strip,
             // whose line is the header's edge.
