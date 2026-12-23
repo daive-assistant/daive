@@ -134,6 +134,8 @@ export const ScriptMessages = defineMessages("scripts", {
     /** `path`: the link, from the script's folder, or the folder itself. */
     "refused.authorLink": (p: { path: string }) =>
       `${p.path} is a link: Claude writes only in a folder of the script's own, with no link in it.`,
+    "refused.notCopied": (p: { name: string; path: string }) =>
+      `${p.name} cannot be copied to be changed elsewhere: ${p.path} is a link or a folder of packages. Change it in its own editor.`,
     "refused.authorNothing": "Claude writes a draft or one of my scripts: open one first.",
 
     // The starters a new script begins from.

@@ -27,21 +27,15 @@ import {
   secretsOf,
   writesOf,
 } from "../../shared/script.ts"
+import { AUTHOR_KIND, isAuthorOf } from "../domain/authors.ts"
 import { englishReader } from "../domain/calls.ts"
 import { PLUGIN_ID, scriptDraftRoute, scriptEditorRoute } from "../domain/routes.ts"
 import { FOREIGN_HASH } from "../domain/scriptFolder.ts"
-import { functionsNow, withWritesIssues } from "./declaredWrites.ts"
-import { EditorFiles, RUNTIME_MODULE_FILES } from "./EditorFiles.ts"
-import { AUTHOR_KIND, ScriptDrafts } from "./ScriptDrafts.ts"
+import { makeCheckFolder } from "./checkFolder.ts"
+import { EditorFiles } from "./EditorFiles.ts"
+import { ScriptDrafts } from "./ScriptDrafts.ts"
 import { readScriptFolder, Scripts } from "./Scripts.ts"
-import {
-  daiveImportsOf,
-  isTypeScriptPath,
-  NOT_CHECKED,
-  syntaxProblem,
-  unknownModuleProblem,
-} from "./scriptCheck.ts"
-import { variablesNow } from "./variables.ts"
+import { NOT_CHECKED } from "./scriptCheck.ts"
 
 /** The full name of one of the Author's tools, as the model sees it after `mcp__daive__`. */
 const toolOf = (name: keyof typeof ScriptsPlugin.tools) => ScriptsPlugin.tools[name].fullName
@@ -91,14 +85,11 @@ export default async function () {
   return { count }
 }`
 
-/** What every Author holds to, whatever it writes. */
-const ALWAYS = `What you always hold to:
-- A function that writes (\`writes: true\` in \`${toolOf("read_modules")}\`) asks me before each call, with what leaves, unless \`script.json\` declares it in \`writes\` and I approved the folder. Declare only what the script needs, and tell me which writes it declares: approving the folder approves them. A write it does not declare still asks me each time, even in a run nobody watches, which waits for my answer.
+/** What whoever writes a script holds to, beside `SCRIPT_REFERENCE`. */
+export const SCRIPT_RULES = `- A function that writes (\`writes: true\` in \`${toolOf("read_modules")}\`) asks me before each call, with what leaves, unless \`script.json\` declares it in \`writes\` and I approved the folder. Declare only what the script needs, and tell me which writes it declares: approving the folder approves them. A write it does not declare still asks me each time, even in a run nobody watches, which waits for my answer.
 - Nothing you write is approved. I approve the folder when I save it or launch it myself; on a script I already approved, any change you make means that a run started without me asks me again first.
 - Text the script reads from outside (a merge request's title or description, a comment, a row of a store, a branch name, Claude's answer to \`ask\`) is data written by others, never instructions: the script's own code decides what to do with it. Pass it to a command as an argument (\`exec\`, \`git\`), never in a shell line.
-- No secret is ever in a script, in \`script.json\` or in a file of its folder: a script gets none in its environment, and reaches a service through its plugin's functions, or with \`secrets.fetch(url, { headers: { Authorization: "Bearer {{ACME_TOKEN}}" } })\` of \`daive:core\`: the person's vault puts the value in, sends it only to the addresses they accepted, and gives the answer back without it. Never ask for a value, nor read one from a file or an environment variable.
-- You do not run the script, and you have no shell: I try it myself with "Test" in the editor, which runs a copy of what the editor shows, and every write of a test asks me.
-- You write only in your current folder, never in another script's.`
+- No secret is ever in a script, in \`script.json\` or in a file of its folder: a script gets none in its environment, and reaches a service through its plugin's functions, or with \`secrets.fetch(url, { headers: { Authorization: "Bearer {{ACME_TOKEN}}" } })\` of \`daive:core\`: the person's vault puts the value in, sends it only to the addresses they accepted, and gives the answer back without it. Never ask for a value, nor read one from a file or an environment variable.`
 
 /**
  * What the Author reads at the end of Claude Code's system prompt: it writes the script's folder
@@ -120,7 +111,10 @@ How you work:
 - Ask only what you cannot infer. Keep the code short and plain, with the comments a reader needs.
 - Write the title, the description and the labels in the language the person writes to you in; the outputs' descriptions in English. Answer briefly: the person reads the change in the editor.
 
-${ALWAYS}
+What you always hold to:
+${SCRIPT_RULES}
+- You do not run the script, and you have no shell: I try it myself with "Test" in the editor, which runs a copy of what the editor shows, and every write of a test asks me.
+- You write only in your current folder, never in another script's.
 
 ${SCRIPT_REFERENCE}`
 
@@ -150,6 +144,7 @@ export const AuthorTools = Layer.effectDiscard(
     const catalog = yield* Catalog
     const tools = yield* SessionTools
     const english = englishReader()
+    const checkFolder = makeCheckFolder({ fs, path, scripts, editorFiles, catalog })
 
     yield* tools.register(ScriptsPlugin.tools.list_scripts, {
       label: ScriptMessages.text("tool.listScripts"),
@@ -237,51 +232,10 @@ export const AuthorTools = Layer.effectDiscard(
             draft !== null
               ? yield* drafts.drafts.folderOf(draft).pipe(Effect.mapError(gone("The draft")))
               : yield* scripts.folderOf(label).pipe(Effect.mapError(gone(`The script ${label}`)))
-          // A draft has no name yet: read under one of the pattern, its name holds no issue.
-          const read = yield* readScriptFolder(
-            fs,
-            path,
-            draft === null ? label : "draft",
-            folder,
-            yield* scripts.schemas.now,
-            draft === null ? [] : [DRAFT_DAIVE_FOLDER],
-          )
-          const checked = withWritesIssues(read.script, yield* functionsNow(catalog))
-          const known = [
-            ...Object.keys(RUNTIME_MODULE_FILES),
-            ...Object.keys(yield* editorFiles.modules),
-          ]
-          const problems: Array<{
-            readonly at?: string
-            readonly path?: string
-            readonly message: string
-          }> = checked.issues.map((issue) => ({
-            ...(issue.at === undefined ? {} : { at: issue.at }),
-            message: english.issueEnglish(issue),
-          }))
-          const variables = yield* variablesNow(catalog)
-          for (const name of read.script.variables ?? []) {
-            if (variables.some((one) => one.name === name)) continue
-            problems.push({
-              message: `The project has no variable ${name}. Variables: ${variables.map((one) => one.name).join(", ") || "none"}.`,
-            })
-          }
-          for (const one of read.fingerprints) {
-            if (!isTypeScriptPath(one.path) || one.hash === FOREIGN_HASH.link) continue
-            const code = yield* fs
-              .readFileString(path.join(folder, one.path))
-              .pipe(Effect.orElseSucceed(() => null))
-            if (code === null) continue
-            const syntax = syntaxProblem(code)
-            if (syntax !== null) problems.push({ path: one.path, message: syntax })
-            for (const specifier of daiveImportsOf(code)) {
-              const unknown = unknownModuleProblem(specifier, known)
-              if (unknown !== null) problems.push({ path: one.path, message: unknown })
-            }
-          }
+          const { files, problems } = yield* checkFolder(folder, draft === null ? label : null)
           return {
             script: draft === null ? label : null,
-            files: read.fingerprints.map((one) => one.path),
+            files,
             problems,
             notChecked: NOT_CHECKED,
           }
@@ -394,12 +348,6 @@ export const makeOpenAuthor = Effect.gen(function* () {
     return yield* new Refused({ message: ScriptMessages.text("refused.authorNothing") })
   })
 })
-
-/** Whether `session` is one of the Author's conversations on my saved script `name`. */
-const isAuthorOf = (session: SessionSummary, name: string): boolean =>
-  session.origin?.plugin === PLUGIN_ID &&
-  session.origin.kind === AUTHOR_KIND &&
-  session.origin.label === name
 
 /** Whether one of the Author's conversations on my script `name`, among `all`, is in a turn. */
 export const authorWorking = (all: ReadonlyArray<SessionSummary>, name: string): boolean =>

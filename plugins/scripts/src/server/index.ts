@@ -14,6 +14,7 @@ import { EditorFiles } from "./application/EditorFiles.ts"
 import { MyScripts } from "./application/MyScripts.ts"
 import { ScriptCalls } from "./application/ScriptCalls.ts"
 import { ScriptDrafts } from "./application/ScriptDrafts.ts"
+import { ScriptFolders } from "./application/ScriptFolders.ts"
 import { ScriptRunner } from "./application/ScriptRunner.ts"
 import { Scripts } from "./application/Scripts.ts"
 import { ScriptTests } from "./application/ScriptTests.ts"
@@ -90,14 +91,17 @@ const Handlers = ScriptRpcs.toLayer(
 /** The `script` kind of action, for as long as the plugin is loaded. */
 const Kind = Layer.effectDiscard(registerScriptKind)
 
+export { SCRIPT_REFERENCE, SCRIPT_RULES } from "./application/Author.ts"
 export { MyScripts } from "./application/MyScripts.ts"
+export { type ScriptElsewhere, ScriptFolders } from "./application/ScriptFolders.ts"
 export { StepCode, type StepCodeRun } from "./application/StepCode.ts"
 
 /**
  * The plugin's own services, shared by its handlers and its kind. Provided to them, never given
  * out: a plugin that depends on Scripts, or uses it, gets none of them (an approval, a process
- * started past the guard), only `MyScripts`, which reads, and `StepCode`, which runs the code of a
- * step behind the scripts' own guard.
+ * started past the guard), only `MyScripts`, which reads, `ScriptFolders`, which saves a script
+ * written beside something else and approves nothing, and `StepCode`, which runs the code of a step
+ * behind the scripts' own guard.
  */
 const Internal = Layer.mergeAll(ScriptCalls.layer, ScriptTests.layer).pipe(
   Layer.provideMerge(Layer.mergeAll(Asks.layer, Approvals.layer, ScriptRunner.layer)),
@@ -111,10 +115,16 @@ const Internal = Layer.mergeAll(ScriptCalls.layer, ScriptTests.layer).pipe(
  * complete a script with, the `script` kind of action, whose runs execute a script's program in a
  * process of its own, the answers to what that program asks Daive, and the approvals that decide
  * which script starts with nobody watching, and which of its writes leave without asking me. The
- * plugins that depend on it read my scripts (`MyScripts`) and run the code of a step (`StepCode`).
+ * plugins that depend on it read my scripts (`MyScripts`), save one written with a thing of theirs
+ * (`ScriptFolders`) and run the code of a step (`StepCode`).
  */
 export default defineServerPlugin(ScriptsPlugin, {
-  layer: Layer.mergeAll(Handlers, Kind, AuthorTools, MyScripts.layer, StepCode.layer).pipe(
-    Layer.provide(Internal),
-  ),
+  layer: Layer.mergeAll(
+    Handlers,
+    Kind,
+    AuthorTools,
+    MyScripts.layer,
+    ScriptFolders.layer,
+    StepCode.layer,
+  ).pipe(Layer.provide(Internal)),
 })

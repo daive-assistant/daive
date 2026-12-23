@@ -57,11 +57,17 @@ export interface SaveScriptInput {
   readonly base: string | null
   readonly force: boolean
   /**
-   * For a new script, a folder as it stands elsewhere (a draft's): moved whole to be the script's, its
-   * `script.json` and `script.ts` then written from `file` and `code`. `aside`: the names of its
-   * root that are not the script's, which go.
+   * A folder as it stands elsewhere (a draft's), whose `script.json` and `script.ts` are then
+   * written from `file` and `code`. For a new script, it is moved whole to be the script's (copied
+   * with `keep`, which leaves it there). For one there already, a copy to put back: the script's
+   * folder then holds its files, and no other but its `tsconfig.json`; it stays where it is.
+   * `aside`: the names of its root that are not the script's, which go.
    */
-  readonly from?: { readonly folder: string; readonly aside: ReadonlyArray<string> }
+  readonly from?: {
+    readonly folder: string
+    readonly aside: ReadonlyArray<string>
+    readonly keep?: true
+  }
 }
 
 /**
@@ -316,18 +322,53 @@ export class Scripts extends Context.Service<
           const read = text === null ? null : readScriptJson(text)
           const dir = dirOf(name)
           yield* fs.makeDirectory(root, { recursive: true })
-          yield* fs.rename(from.folder, dir).pipe(
-            // Another disk (a home elsewhere): copied, then it goes.
-            Effect.catch(() =>
-              Effect.andThen(
-                fs.copy(from.folder, dir),
-                fs.remove(from.folder, { recursive: true }),
-              ),
-            ),
-          )
+          const copied = fs.copy(from.folder, dir)
+          yield* from.keep === true
+            ? copied
+            : fs.rename(from.folder, dir).pipe(
+                // Another disk (a home elsewhere): copied, then it goes.
+                Effect.catch(() =>
+                  Effect.andThen(copied, fs.remove(from.folder, { recursive: true })),
+                ),
+              )
           for (const entry of from.aside) {
             yield* fs.remove(path.join(dir, entry), { recursive: true, force: true })
           }
+          return read?._tag === "Read" ? read.raw : {}
+        }).pipe(Effect.mapError(writeFailed))
+
+      /**
+       * Makes the folder of the script `name`, read as `before`, hold the files of `from`: what its
+       * `script.json` holds that Daive does not know, which a save keeps.
+       */
+      const putBack = (
+        name: string,
+        from: NonNullable<SaveScriptInput["from"]>,
+        before: ReadonlyArray<FileFingerprint>,
+      ) =>
+        Effect.gen(function* () {
+          const dir = dirOf(name)
+          const { fingerprints } = yield* folderReadingOf(
+            fs,
+            path,
+            from.folder,
+            () => false,
+            from.aside,
+          )
+          const held = new Map(before.map((one) => [one.path, one.hash]))
+          const kept = new Set(fingerprints.map((one) => one.path))
+          for (const one of fingerprints) {
+            if (held.get(one.path) === one.hash) continue
+            const to = path.join(dir, one.path)
+            yield* fs.makeDirectory(path.dirname(to), { recursive: true })
+            yield* fs.copyFile(path.join(from.folder, one.path), to)
+          }
+          for (const one of before) {
+            if (kept.has(one.path) || one.path === TSCONFIG_FILE) continue
+            yield* fs.remove(path.join(dir, one.path), { force: true })
+          }
+          const text = yield* readText(path.join(from.folder, SCRIPT_FILE))
+          const read = text === null ? null : readScriptJson(text)
           return read?._tag === "Read" ? read.raw : {}
         }).pipe(Effect.mapError(writeFailed))
 
@@ -362,7 +403,11 @@ export class Scripts extends Context.Service<
               yield* fs.rename(dirOf(previous), dirOf(name)).pipe(Effect.mapError(writeFailed))
             }
             const raw =
-              input.from === undefined ? (existing?.raw ?? {}) : yield* adopt(name, input.from)
+              input.from === undefined
+                ? (existing?.raw ?? {})
+                : existing === null
+                  ? yield* adopt(name, input.from)
+                  : yield* putBack(name, input.from, existing.fingerprints)
             yield* writeScript(name, file, code, raw)
             yield* reread
             return (yield* loadedOrUnknown(name)).script
