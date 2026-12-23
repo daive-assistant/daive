@@ -20,6 +20,25 @@ export interface ProjectPackages {
 }
 
 /**
+ * The folder the package `name` is installed in, links followed, as Node finds it from the folder
+ * `from`: in its `node_modules`, or in that of a folder above. `null`: it is not installed.
+ */
+export const installedAt = (
+  name: string,
+  from: string,
+): Effect.Effect<string | null, never, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    for (let folder = from; ; folder = path.dirname(folder)) {
+      const place = yield* fs
+        .realPath(path.join(folder, "node_modules", name))
+        .pipe(Effect.orElseSucceed(() => null))
+      if (place !== null || path.dirname(folder) === folder) return place
+    }
+  })
+
+/**
  * The packages the project in `folder` lists, read again each time: I install one while Daive
  * runs. Daive's own are left out: a template has `@daive/templates`. None without a `package.json`
  * that reads.
@@ -36,17 +55,9 @@ export const projectPackages = Effect.fnUntraced(function* (folder: string) {
     .toSorted()
   const none: ProjectPackages = { project, names, digest: "" }
   if (names.length === 0) return none
-  /** The folder `name` is installed in, links followed: of the project, or of one above it. */
-  const placeOf = (name: string, from: string): Effect.Effect<string | null> =>
-    fs.realPath(path.join(from, "node_modules", name)).pipe(
-      Effect.catch(() => {
-        const above = path.dirname(from)
-        return above === from ? Effect.succeed(null) : placeOf(name, above)
-      }),
-    )
   const installed = yield* Effect.forEach(names, (name) =>
     Effect.gen(function* () {
-      const place = yield* placeOf(name, folder)
+      const place = yield* installedAt(name, folder)
       return [name, place, place === null ? null : yield* textOf(path.join(place, "package.json"))]
     }),
   )

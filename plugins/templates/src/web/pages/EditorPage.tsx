@@ -15,6 +15,7 @@ import {
   SplitPane,
   TsEditor,
   type TsEditorCommand,
+  type TsFile,
   TwoStepButton,
   useDocumentTitle,
 } from "@daive/sdk/ui"
@@ -56,6 +57,7 @@ import { TemplatesMessages } from "../../messages.ts"
 import { documentOf, exportFileOf } from "../../shared/frame.ts"
 import { dataIssues, readTemplateFile } from "../../shared/issues.ts"
 import { JSX_TYPES, LIBRARY_MODULE, LIBRARY_TYPES, REACT_TYPES } from "../../shared/library.ts"
+import { importedPackages, type PackageTypes } from "../../shared/packages.ts"
 import type { Source, Subject } from "../../shared/rpcs.ts"
 import { MARKDOWN_FILE, TEMPLATE_FILE, VIEW_FILE } from "../../shared/template.ts"
 import { useAuthorDock, useAuthorWriting } from "../components/Author.tsx"
@@ -71,6 +73,7 @@ import {
   dataScriptsAtom,
   discardDraftAtom,
   PLUGIN_ID,
+  packageTypesAtom,
   saveDraftAtom,
   sourceAtom,
   subjectKey,
@@ -96,6 +99,37 @@ const LIBRARIES = [
   { specifier: "react", path: "/daive/library/react.d.ts", content: REACT_TYPES },
   { specifier: "react/jsx-runtime", path: "/daive/library/jsx-runtime.d.ts", content: JSX_TYPES },
 ]
+
+/** The code TypeScript reads and checks. */
+const isCode = (one: { readonly path: string }) => /\.tsx?$/.test(one.path)
+
+/**
+ * The declarations of the packages a view imports, as files TypeScript finds from any template: in
+ * a `node_modules` above them. One without declarations is there all the same, of any type.
+ */
+const filesOfPackages = (packages: ReadonlyArray<PackageTypes>): ReadonlyArray<TsFile> =>
+  packages.flatMap(({ name, files }) =>
+    files.length === 0
+      ? [
+          {
+            path: `/daive/untyped/${name}.d.ts`,
+            content: `declare module "${name}"\ndeclare module "${name}/*"\n`,
+          },
+        ]
+      : files.map((one) => ({ path: `/daive/node_modules/${one.path}`, content: one.content })),
+  )
+
+/** The declarations of the packages `texts` import: those of before while others are read. */
+const usePackageFiles = (
+  texts: ReadonlyArray<{ readonly path: string; readonly content: string }>,
+): ReadonlyArray<TsFile> => {
+  const names = importedPackages(texts.filter(isCode).map((one) => one.content)).join(" ")
+  const read = useAtomValue(packageTypesAtom(names))
+  const last = useRef<ReadonlyArray<PackageTypes>>([])
+  if (AsyncResult.isSuccess(read)) last.current = read.value
+  const packages = last.current
+  return useMemo(() => filesOfPackages(packages), [packages])
+}
 
 const FileTab = ({
   active,
@@ -198,6 +232,7 @@ const Editor = ({
     () => pathsOf(files).map((path) => ({ path, content: textOf(files, path) ?? "" })),
     [files],
   )
+  const packageFiles = usePackageFiles(texts)
   const preview = usePreview(key, source.digest, file, texts)
 
   const markdown = preview.text !== null
@@ -447,9 +482,12 @@ const Editor = ({
             onChange={(content) => type(path, content)}
             path={`${place}/${path}`}
             libraries={LIBRARIES}
-            files={texts
-              .filter((one) => /\.tsx?$/.test(one.path))
-              .map((one) => ({ path: `${place}/${one.path}`, content: one.content }))}
+            files={[
+              ...packageFiles,
+              ...texts
+                .filter(isCode)
+                .map((one) => ({ path: `${place}/${one.path}`, content: one.content })),
+            ]}
             commands={commands}
             aria-label={t("editor.codeOf", { path })}
           />

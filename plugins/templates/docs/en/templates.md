@@ -121,7 +121,7 @@ export default function Containers() {
 - It runs in the view's frame, under [the same limits](#limits). One that needs Node, the network, a worker, `eval` or WebAssembly does not work there. In its stylesheets, an `@import`, a picture or a font that is not a `data:` is left out.
 - `devDependencies`, Daive's own packages and a package that only another one needs cannot be imported.
 - Once I install a package or change its version, the view compiles anew the next time I open or compile it. What conversations show stays as it was until I compile.
-- The editor does not know the types of a package: it underlines its import, and the view compiles all the same.
+- The editor completes and checks with the types of the package (its own, or those of `@types/…`), read when I open the editor or add the import. One without types, or with more than 1,500 files or 4 MB of them, is of any type. An import the editor underlines is not installed, or not in the `dependencies`.
 - A sandbox (`daive sandbox`) keeps its templates in its own home, where the project's packages are not: a view that imports one does not compile there.
 
 ## The data {#data}

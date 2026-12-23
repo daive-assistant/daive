@@ -2,6 +2,7 @@ import { MyScript } from "@daive/plugin-scripts/shared"
 import { DraftFile, DraftSummary, Issue, OutputSpec, Refused } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
+import { PackageTypes } from "./packages.ts"
 import { FormAnswer, TemplateInfo, TemplateName, Values } from "./template.ts"
 
 /** What the editor shows: a draft, or a template of mine. */
@@ -126,6 +127,14 @@ export class TemplatesRpcs extends RpcGroup.make(
     payload: { subject: Subject, digest: Schema.String },
     success: Compilation,
     error: Refused,
+  }),
+  /**
+   * The declarations of those of `names` that a view may import and that are installed, for the
+   * editor to complete and check with; the others are left out.
+   */
+  Rpc.make("ListPackageTypes", {
+    payload: { names: Schema.Array(Schema.String) },
+    success: Schema.Array(PackageTypes),
   }),
   /** Compiles the template: from now on this is what is shown wherever it is. */
   Rpc.make("CompileTemplate", {

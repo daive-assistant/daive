@@ -185,6 +185,15 @@ export const applyDaiveTheme = () => {
 /** A file of the project as TypeScript names it: a `file://` URI of its absolute path. */
 export const uriOf = (path: string) => monaco.Uri.file(path)
 
+/**
+ * The name TypeScript gives a file it did not get a model for. Under a `node_modules` it makes that
+ * name itself from a specifier (`@scope/name`), where a URI would write `%40scope`.
+ */
+const nameOf = (path: string): string =>
+  uriOf(path)
+    .toString()
+    .replace(/\/node_modules\/.*$/, (inside) => inside.replaceAll("%40", "@"))
+
 /** TypeScript's `ModuleKind.Preserve`, `ModuleResolutionKind.Bundler`, `ModuleDetectionKind.Force`. */
 const PRESERVE = 200
 const BUNDLER = 100
@@ -193,7 +202,7 @@ const FORCE = 3
 const REACT_JSX = 4
 
 let compilerKey = ""
-let librariesKey = ""
+let given: ReadonlyArray<{ readonly content: string; readonly filePath: string }> | null = null
 
 /**
  * TypeScript as Node runs a script (as the `tsconfig.json` Daive writes in its folder: erasable
@@ -232,14 +241,22 @@ export const configureTypeScript = (
     defaults.setDiagnosticsOptions({ noSemanticValidation: false, noSyntaxValidation: false })
     defaults.setEagerModelSync(true)
   }
-  const ownUri = uriOf(own).toString()
+  const ownName = nameOf(own)
   const extra = [
-    ...libraries.map((one) => ({ content: one.content, filePath: uriOf(one.path).toString() })),
-    ...files.map((one) => ({ content: one.content, filePath: uriOf(one.path).toString() })),
-  ].filter((one) => one.filePath !== ownUri)
-  const nextLibraries = JSON.stringify(extra)
-  if (nextLibraries !== librariesKey) {
-    librariesKey = nextLibraries
+    ...libraries.map((one) => ({ content: one.content, filePath: nameOf(one.path) })),
+    ...files.map((one) => ({ content: one.content, filePath: nameOf(one.path) })),
+  ].filter((one) => one.filePath !== ownName)
+  // Compared one by one, at each keystroke: the declarations of a package can be megabytes long.
+  const before = given
+  const same =
+    before !== null &&
+    before.length === extra.length &&
+    extra.every(
+      (one, index) =>
+        one.filePath === before[index]?.filePath && one.content === before[index]?.content,
+    )
+  if (!same) {
+    given = extra
     defaults.setExtraLibs(extra)
   }
 }
