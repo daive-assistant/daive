@@ -176,6 +176,8 @@ export const SlackMessages = defineMessages("slack", {
     "reply.dismiss": "Dismiss",
     "reply.thread": "Open the thread",
     "reply.title": "Reply in the thread",
+    /** Who I answer and what they wrote, above the field, for a screen reader. */
+    "reply.about": "What I answer",
     "reply.action": "Reply",
     "reply.words": "Reply",
     "reply.app": "Slack shows the name of my app beside it.",

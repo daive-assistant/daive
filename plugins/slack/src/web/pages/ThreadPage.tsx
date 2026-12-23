@@ -41,7 +41,7 @@ import { type FeedLook, Files, useNameOf, When, Words } from "../components/Feed
 import { useReply } from "../components/useReply.tsx"
 import { useThreads } from "../components/useThreads.tsx"
 import { slackAtom, threadAtom } from "../data/slack.ts"
-import { slackUrlOf } from "../model/feed.ts"
+import { answeredIn, slackUrlOf } from "../model/feed.ts"
 
 const LIST_HREF = hrefOf(pluginRoute(SlackPlugin.id, "/"))
 
@@ -196,7 +196,12 @@ export const ThreadPage = ({ params }: PageProps): ReactNode => {
     },
     [url],
   )
-  const reply = () => replyTo(id, channel)
+  const reply = () => {
+    if (view === null || channel === undefined) return
+    const message = answeredIn(view)
+    const answered = message === null ? null : { from: message.from, ts: message.ts, message }
+    replyTo({ thread: id, where: channel, answered, look })
+  }
   useShortcut(
     {
       id: "slack.thread.reply",
@@ -206,7 +211,7 @@ export const ThreadPage = ({ params }: PageProps): ReactNode => {
       label: SlackMessages.text("shortcut.reply"),
       run: reply,
     },
-    [id, channel, replyTo],
+    [id, view, who, replyTo],
   )
   const workOnIt = url === null ? undefined : () => void work(url)
   useShortcut(

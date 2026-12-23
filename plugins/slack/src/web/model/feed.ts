@@ -6,6 +6,7 @@ import {
   MESSAGES_MAX,
   msOfTs,
   type Space,
+  type ThreadView,
 } from "../../shared/index.ts"
 
 /** What the page shows of what happens in Slack (pure). */
@@ -167,6 +168,19 @@ export const threadOf = (feed: Feed, message: FeedMessage): ReadonlyArray<FeedMe
   const all = feed.messages.filter((one) => one.thread === message.thread)
   return all.length < 2 ? [] : all.toReversed()
 }
+
+/**
+ * What my reply in a thread I look at answers: the last message that asks me something while it
+ * waits for me, else the last one someone else wrote, else the last one; `null` when none was read.
+ */
+export const answeredIn = ({
+  messages,
+  state,
+}: Pick<ThreadView, "messages" | "state">): FeedMessage | null =>
+  (state === "waiting" ? messages.findLast((one) => one.forMe !== null && !one.mine) : undefined) ??
+  messages.findLast((one) => !one.mine) ??
+  messages.at(-1) ??
+  null
 
 /** The address of a message in Slack; `null` when the workspace has none that opens. */
 export const slackUrlOf = (

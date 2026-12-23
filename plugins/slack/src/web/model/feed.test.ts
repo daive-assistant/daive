@@ -6,7 +6,7 @@ import {
   msOfTs,
   threadIdOf,
 } from "../../shared/index.ts"
-import { badgeOf, linesOf, shownOf, slackUrlOf, stretchesOf, threadOf } from "./feed.ts"
+import { answeredIn, badgeOf, linesOf, shownOf, slackUrlOf, stretchesOf, threadOf } from "./feed.ts"
 
 const at = (n: number) => `${1_766_484_000 + n}.000100`
 const wrote = (n: number, more: Partial<FeedMessage> = {}): FeedMessage => ({
@@ -157,6 +157,18 @@ describe("what the page shows", () => {
     const feed = feedOf([wrote(1), reply, wrote(3)])
     expect(ids(threadOf(feed, reply))).toEqual([idOf(1), idOf(2)])
     expect(threadOf(feed, wrote(3))).toEqual([])
+  })
+
+  it("answers what asks me something, else what someone else wrote last", () => {
+    const messages = [
+      wrote(1, { forMe: "mentioned" }),
+      wrote(2),
+      wrote(3, { mine: true, from: "U0ADA" }),
+    ]
+    expect(answeredIn({ messages, state: "waiting" })?.id).toBe(idOf(1))
+    expect(answeredIn({ messages, state: "answered" })?.id).toBe(idOf(2))
+    expect(answeredIn({ messages: messages.slice(2), state: "quiet" })?.id).toBe(idOf(3))
+    expect(answeredIn({ messages: [], state: "waiting" })).toBeNull()
   })
 
   it("opens a message in Slack, in its thread, and nothing that is no address", () => {

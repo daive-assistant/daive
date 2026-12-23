@@ -293,6 +293,39 @@ describe("my reply, from what happens in Slack", () => {
     expect(document.activeElement).toBe(row)
   })
 
+  it("shows whom and what I answer, as it was when I opened it", async () => {
+    const quoted = () => document.querySelector<HTMLElement>("[data-answered]")
+    const bot = wrote(3, {
+      thread: idOf(1),
+      reply: true,
+      from: null,
+      as: "Léo Martin",
+      bot: true,
+      text: "Is *billing* down, <@U0ADA>?",
+    })
+    const page = await open({ feed: feedOf([wrote(1), wrote(2), bot]) })
+    await reply(page, idOf(3))
+    // The message I picked, not the first of its thread; an app never passes for a person.
+    expect(quoted()?.textContent).toMatch(/^Léo MartinApp.*Is billing down, @Ada Lovelace\?$/)
+    expect(quoted()?.querySelector("strong")?.textContent).toBe("billing")
+    expect(quoted()?.querySelector(".line-clamp-4")).not.toBeNull()
+    expect(field()?.compareDocumentPosition(quoted() as Node)).toBe(
+      Node.DOCUMENT_POSITION_PRECEDING,
+    )
+    // The feed goes on, and forgets both: what I answer stays.
+    await page.say(feedOf([wrote(9)], { people: {} }))
+    expect(quoted()?.textContent).toContain("Is billing down, @Ada Lovelace?")
+  })
+
+  it("says who waits when the words are not here", async () => {
+    const page = await open({ feed: feedOf([], { waiting: WAITING }) })
+    await press(named("For me"))
+    await reply(page, `asked:${idOf(2)}`)
+    const quoted = document.querySelector("[data-answered]")?.textContent
+    expect(quoted).toContain("Ana Diaz")
+    expect(quoted).toContain("its words are not here")
+  })
+
   it("stays open while it leaves: closing would stop nothing, nor say how it ended", async () => {
     const answer = Deferred.makeUnsafe<void, Refused>()
     const page = await open({ feed: feedOf([wrote(1)]), sending: Deferred.await(answer) })

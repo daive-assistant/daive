@@ -78,7 +78,7 @@ const VIEW: ThreadView = {
   open: true,
   state: "waiting",
   from: "U0ANA",
-  messages: [wrote(1), wrote(2, { from: "U0LEO" })],
+  messages: [wrote(1, { forMe: "mentioned" }), wrote(2, { from: "U0LEO" })],
   leftOut: 0,
   readAt: NOW,
   problem: null,
@@ -225,6 +225,8 @@ describe("the page of a thread", () => {
     expect(document.querySelector("[role=dialog]")?.textContent).toContain(
       "Seen by everyone in #backend",
     )
+    // It waits for me: what I answer is what asks me something.
+    expect(document.querySelector("[data-answered]")?.textContent).toMatch(/Ana Diaz.*message 1/)
   })
 
   it("offers no reply in a channel I left", async () => {
