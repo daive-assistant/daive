@@ -20,6 +20,7 @@
     "sandbox:remote": "pnpm --filter ./examples/remote exec daive sandbox --seed ready",
     "sandbox:vscode": "pnpm --filter ./examples/vscode exec daive sandbox --seed ready",
     "sandbox:linear": "pnpm --filter ./examples/linear exec daive sandbox --seed ready",
+    "sandbox:vault": "pnpm --filter ./examples/vault exec daive sandbox --seed ready",
     "sandbox:built": "pnpm --filter ./examples/hello exec daive sandbox --built --seed heavy",
     "bench": "node packages/sandbox/src/bench/main.ts --project examples/hello",
     "pack-check": "node scripts/pack-check.mjs",

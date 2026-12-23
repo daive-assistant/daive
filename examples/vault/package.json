@@ -1,0 +1,17 @@
+{
+  "name": "@daive/example-vault",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@daive/core": "workspace:*",
+    "@daive/plugin-vault": "workspace:*"
+  },
+  "devDependencies": {
+    "@daive/sandbox": "workspace:*",
+    "@types/node": "catalog:"
+  }
+}
