@@ -85,6 +85,21 @@ export interface Follows {
   readonly setAccount: (account: string) => Effect.Effect<void>
 }
 
+/**
+ * The properties a page is read by: those of what it is shown by, else those of the first followed
+ * thing on its source; `undefined` when none is. One answer for whoever reads its status.
+ */
+export const useOfPage = (
+  items: ReadonlyArray<Follow>,
+  source: string | null,
+  shownBy: Follow | null,
+): FollowedDatabase["use"] | undefined =>
+  shownBy !== null && isDatabase(shownBy)
+    ? shownBy.what.use
+    : source === null
+      ? undefined
+      : items.filter(isDatabase).find(({ what }) => what.source === source)?.what.use
+
 /** The database `what` names, read the same way, or the page. */
 const sameTarget = (a: Follow["what"], b: Follow["what"]): boolean =>
   a._tag === "Page"
