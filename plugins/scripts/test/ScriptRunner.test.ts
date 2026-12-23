@@ -566,7 +566,8 @@ describe("ScriptRunner", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const { exit, cwd } = yield* run(folder, HANG, { timeout: 1.5, outputs: [] })
+        // Long enough for a slow machine to start the script, which writes its child's pid first.
+        const { exit, cwd } = yield* run(folder, HANG, { timeout: 6, outputs: [] })
         const failed = failureOf(exit)
         assert.strictEqual(keyOf(failed.message), "scripts.end.timedOut")
         const pid = Number(yield* fs.readFileString(path.join(cwd, "pid")))
