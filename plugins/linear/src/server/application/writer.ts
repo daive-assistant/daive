@@ -1,10 +1,16 @@
 import { randomUUID } from "node:crypto"
 import type { Text } from "@daive/sdk/contracts"
-import { type Connection, PluginSettings, type RemoteError, Store } from "@daive/sdk/server"
+import {
+  type Connection,
+  type GraphQLClient,
+  PluginSettings,
+  type RemoteError,
+  Store,
+} from "@daive/sdk/server"
 import { Data, Effect, Schema, type Scope, Semaphore, Stream, SubscriptionRef } from "effect"
 import { LinearMessages as M } from "../../messages.ts"
 import { type ChangeResult, type NewIssue, parseKey } from "../../shared/index.ts"
-import type { GraphQLClient, LinearConnection } from "../adapters/graphql.ts"
+import type { LinearConnection } from "../adapters/graphql.ts"
 import {
   appliedOf,
   type LinearWrite,

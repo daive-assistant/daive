@@ -1,7 +1,7 @@
-import type { ConnectionProbe, PluginSettings, RemoteError } from "@daive/sdk/server"
+import type { ConnectionProbe, GraphQLClient, PluginSettings, RemoteError } from "@daive/sdk/server"
 import { Effect } from "effect"
 import { LinearMessages as M } from "../../messages.ts"
-import type { GraphQLClient, LinearConnection } from "../adapters/graphql.ts"
+import type { LinearConnection } from "../adapters/graphql.ts"
 import { ViewerAnswer, viewerQuery } from "../domain/queries.ts"
 import { readSettings } from "./settings.ts"
 

@@ -3,40 +3,20 @@ import {
   type TargetGroup,
   type Workspace,
   type WorkspaceChoice,
+  workspacesOfRemote,
 } from "@daive/sdk/contracts"
 import { GitLabMessages } from "../../messages.ts"
-import { sameProject } from "../../shared/reference.ts"
+import type { MergeRequest } from "../../shared/model.ts"
 
 /**
- * The project path a remote points at: `group/project` of `git@host:group/project.git` or of
- * `https://host/group/project`; for a remote on disk (`/srv/git/team/api.git`, `file://…`, as the
- * sandbox's), its last segments, matched from the end against the project.
- */
-const remoteMatches = (remote: string, project: string): boolean => {
-  const path = remotePathOf(remote)?.path
-  if (path !== undefined) return sameProject(path, project)
-  const local = remote
-    .trim()
-    .replace(/^file:\/\//, "")
-    .replace(/\/+$/, "")
-    .replace(/\.git$/, "")
-  if (!local.startsWith("/")) return false
-  const segments = local.split("/")
-  const wanted = project.split("/")
-  return sameProject(segments.slice(-wanted.length).join("/"), project)
-}
-
-/**
- * Where to work on a merge request of `project`: the one available workspace whose remote is that
- * project; a choice when there are several; nowhere, with the reason, when none is.
+ * Where to work on a merge request of `project`, whose page is at `url`: the one available workspace
+ * whose remote is that project on that instance (the same path on another forge is not it); a choice when there are several; nowhere, with the reason, when none is.
  */
 export const workspaceFor = (
-  project: string,
+  { project, url }: Pick<MergeRequest, "project" | "url">,
   workspaces: ReadonlyArray<Workspace>,
 ): WorkspaceChoice => {
-  const matching = workspaces.filter(
-    (workspace) => workspace.remote !== null && remoteMatches(workspace.remote, project),
-  )
+  const matching = workspacesOfRemote(workspaces, { host: new URL(url).hostname, path: project })
   if (matching.length === 0) {
     return { _tag: "Nowhere", reason: GitLabMessages.text("workspace.none", { project }) }
   }

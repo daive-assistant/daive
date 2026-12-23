@@ -210,6 +210,29 @@ describe("placing a session (Workspaces.place)", () => {
     ),
   )
 
+  it.live("on a ref that is no branch of the remote: read, followed by no branch", () =>
+    withWorkspaces((root) =>
+      Effect.gen(function* () {
+        const { repo, origin } = yield* apiWorkspace(root)
+        const colleague = yield* cloneOf(root, origin, "colleague")
+        yield* git(colleague, ["switch", "--quiet", "--create", "theirs"])
+        yield* commit(colleague, { "fork.ts": "1\n" })
+        yield* git(colleague, ["push", "--quiet", "origin", "theirs:refs/pull/7/head"])
+        const head = (yield* git(colleague, ["rev-parse", "HEAD"])).trim()
+
+        const checkout = { _tag: "Branch", branch: "pull-7", ref: "refs/pull/7/head" } as const
+        const placed = yield* (yield* Workspaces).place("api", checkout, BY_ME)
+        assert.strictEqual((yield* git(placed.path, ["rev-parse", "HEAD"])).trim(), head)
+        const upstream = ["for-each-ref", "--format=%(upstream)", "refs/heads/pull-7"]
+        assert.strictEqual((yield* git(repo, upstream)).trim(), "")
+
+        const flag = { ...checkout, ref: "--upload-pack=x" }
+        const wrong = yield* Effect.flip((yield* Workspaces).place("api", flag, BY_ME))
+        assert.strictEqual(keyOf(wrong), "core.workspaces.branchInvalid")
+      }),
+    ),
+  )
+
   it.live(
     "on five remote branches of one repository at once, as sessions opened together place them",
     () =>

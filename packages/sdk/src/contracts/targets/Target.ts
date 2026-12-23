@@ -276,6 +276,8 @@ export const TargetSnapshot = Schema.Struct({
   ...TargetSummary.fields,
   name: Schema.String,
   branch: Schema.NullOr(Schema.String),
+  /** The ref of the remote `branch` is fetched from, when it is no branch there. */
+  branchRef: Schema.optionalKey(Schema.String),
   /** The cheap fields of the kind, by name. Lazy fields are absent. */
   values: Schema.Record(Schema.String, Value),
   /**

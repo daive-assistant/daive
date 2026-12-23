@@ -685,7 +685,8 @@ const placementOf = (
         })
         return null
       }
-      return place({ _tag: "Branch", branch })
+      const ref = target?.branchRef
+      return place({ _tag: "Branch", branch, ...(ref === undefined ? {} : { ref }) })
     }
     // Planned before any workspace: never here.
     case "NoWorkspace":

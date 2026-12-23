@@ -629,6 +629,7 @@ export class Catalog extends Context.Service<
         Effect.gen(function* () {
           const { kind } = registered
           const identity = kind.identify(entity)
+          const branchRef = kind.branchRefOf?.(entity) ?? null
           return {
             ref: { kind: registered.whole, id: identity.id },
             label: identity.label,
@@ -642,6 +643,7 @@ export class Catalog extends Context.Service<
             ...whoIn(kind.whoOf?.(entity)),
             name: identity.name,
             branch: kind.branchOf?.(entity) ?? null,
+            ...(branchRef === null ? {} : { branchRef }),
             values: kind.values(entity),
             ...(kind.hints === undefined ? {} : { hints: kind.hints(entity) }),
             ...(kind.outside?.(entity) === true ? { outside: true } : {}),

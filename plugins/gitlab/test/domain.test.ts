@@ -617,30 +617,46 @@ describe("workspaceFor", () => {
     addedAt: 0,
   })
 
+  const of = (project: string) => ({
+    project,
+    url: `https://gitlab.example.com/${project}/-/merge_requests/42`,
+  })
+
   it("finds the workspace whose remote is the project, a local remote included", () => {
     expect(
-      workspaceFor("team/api", [workspace("api", "git@gitlab.example.com:Team/API.git")]),
+      workspaceFor(of("team/api"), [workspace("api", "git@gitlab.example.com:Team/API.git")]),
     ).toEqual({
       _tag: "Found",
       workspace: "api",
     })
-    expect(workspaceFor("team/api", [workspace("api", "/tmp/home/remotes/team/api.git")])).toEqual({
+    expect(
+      workspaceFor(of("team/api"), [workspace("api", "/tmp/home/remotes/team/api.git")]),
+    ).toEqual({
       _tag: "Found",
       workspace: "api",
     })
-    expect(workspaceFor("team/api", [workspace("x", "/tmp/remotes/other/api.git")])._tag).toBe(
+    expect(workspaceFor(of("team/api"), [workspace("x", "/tmp/remotes/other/api.git")])._tag).toBe(
       "Nowhere",
     )
     expect(
-      workspaceFor("team/api", [
+      workspaceFor(of("team/api"), [
         workspace("a", "https://gitlab.example.com/team/api"),
         workspace("b", "git@gitlab.example.com:team/api.git"),
       ]),
     ).toEqual({ _tag: "Pick", options: ["a", "b"], linked: [] })
-    expect(workspaceFor("team/web", [workspace("api", "git@h:team/api.git")])).toEqual({
+    expect(workspaceFor(of("team/web"), [workspace("api", "git@h:team/api.git")])).toEqual({
       _tag: "Nowhere",
       reason: { key: "gitlab.workspace.none", params: { project: "team/web" } },
     })
+  })
+
+  it("does not take the same path on another forge", () => {
+    expect(
+      workspaceFor(of("team/api"), [
+        workspace("hub", "git@github.com:team/api.git"),
+        workspace("lab", "git@gitlab.example.com:team/api.git"),
+      ]),
+    ).toEqual({ _tag: "Found", workspace: "lab" })
   })
 })
 

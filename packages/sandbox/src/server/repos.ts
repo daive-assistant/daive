@@ -63,7 +63,7 @@ export const createRepo = (home: string, spec: RepoSpec) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const fs = yield* FileSystem.FileSystem
-    const folder = path.join(home, "repos", spec.name)
+    const folder = path.join(home, "repos", spec.folder ?? spec.name)
     const remote = path.join(home, "remotes", spec.group ?? SEED_GROUP, `${spec.name}.git`)
     yield* fs
       .makeDirectory(path.dirname(remote), { recursive: true })
@@ -89,9 +89,17 @@ export const createRepo = (home: string, spec: RepoSpec) =>
         branch.message ?? `Work on ${branch.name}`,
       ])
       if (branch.pushed) {
-        yield* gitIn(folder, ["push", "--quiet", "--set-upstream", "origin", branch.name])
+        yield* gitIn(
+          folder,
+          branch.ref === undefined
+            ? ["push", "--quiet", "--set-upstream", "origin", branch.name]
+            : ["push", "--quiet", "origin", `${branch.name}:${branch.ref}`],
+        )
       }
       yield* gitIn(folder, ["switch", "--quiet", "main"])
+      if (branch.ref !== undefined) {
+        yield* gitIn(folder, ["branch", "--quiet", "--delete", "--force", branch.name])
+      }
     }
     // Main moves on once its branches are cut: a branch may then conflict with it for real.
     for (const commit of spec.later ?? []) {

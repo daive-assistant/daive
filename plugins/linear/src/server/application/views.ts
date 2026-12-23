@@ -2,6 +2,7 @@ import { literal, type ViewInfo } from "@daive/sdk/contracts"
 import {
   type AuthoredFilesEnv,
   type Connection,
+  type GraphQLClient,
   makeNamedFilters,
   type NamedFilters,
   PluginSettings,
@@ -22,7 +23,7 @@ import {
   type ViewParams,
   type ViewRow,
 } from "../../shared/index.ts"
-import type { GraphQLClient, LinearConnection } from "../adapters/graphql.ts"
+import type { LinearConnection } from "../adapters/graphql.ts"
 import {
   type LinearRequest,
   ROWS_PAGE,

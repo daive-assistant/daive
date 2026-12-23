@@ -2,7 +2,13 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
 import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/http"
 import type { SecretHandle } from "./PluginSettings.ts"
-import { makeRemoteClient, type RemoteClient, type RemoteClientSpec } from "./RemoteClient.ts"
+import {
+  type GraphQLClientSpec,
+  makeGraphQLClient,
+  makeRemoteClient,
+  type RemoteClient,
+  type RemoteClientSpec,
+} from "./RemoteClient.ts"
 
 /** What a request carries in place of the secret, which this side never has. */
 const TOKEN: SecretHandle = { _tag: "SecretHandle", name: "token", placeholder: "{{token}}" }
@@ -185,6 +191,23 @@ describe("makeRemoteClient", () => {
     }),
   )
 
+  it.effect("follows a Link header: a full page with no next one is the last", () =>
+    Effect.gen(function* () {
+      const linked = service((request) => {
+        const page = Number(request.urlParams.params.find(([name]) => name === "page")?.[1])
+        const link = `<https://forge.example.com/api/items?page=1>; rel="first"${
+          page < 2 ? ', <https://forge.example.com/api/items?page=2>; rel="next"' : ""
+        }`
+        return json(pageOf(page, 100), { headers: { link } })
+      })
+      const found = yield* clientOf(BEARER, linked.client).pipe(
+        Effect.flatMap((one) => one.pages(CONN, "/items", Items)),
+      )
+      assert.strictEqual(linked.sent.length, 2)
+      assert.deepStrictEqual([found.items.length, found.truncated], [200, false])
+    }),
+  )
+
   it.effect("sends a write once, its body as JSON, never again after a failure", () =>
     Effect.gen(function* () {
       const taking = service(() => json({ id: 9 }, { status: 201 }))
@@ -213,6 +236,92 @@ describe("makeRemoteClient", () => {
       assert.strictEqual(held.reason, "limited")
       assert.strictEqual(held.retryAfterMs, 120_000)
       assert.strictEqual(limited.sent.length, 1)
+    }),
+  )
+})
+
+describe("makeGraphQLClient", () => {
+  const SPEC: GraphQLClientSpec<Conn> = {
+    url: () => "https://forge.example.com/graphql",
+    auth: { bearer: (c) => c.token },
+    errorOf: (errors) => ({
+      reason: errors.some((one) => one.type === "RATE_LIMITED") ? "limited" : "failed",
+      code: errors[0]?.type ?? null,
+    }),
+    span: "forge.GraphQL.run",
+  }
+  const graphqlOf = (client: HttpClient.HttpClient, spec = SPEC) =>
+    makeGraphQLClient(spec).pipe(Effect.provideService(HttpClient.HttpClient, client))
+  const request = { operation: "One", query: "query One($id: ID!) { … }", variables: { id: "7" } }
+
+  it.effect("posts the operation, its secret in the header alone, and reads its data", () =>
+    Effect.gen(function* () {
+      const { sent, client } = service(() =>
+        json({ data: { id: 7 } }, { headers: { "x-ratelimit-remaining": "42" } }),
+      )
+      const heard: Array<string | undefined> = []
+      const graphql = yield* graphqlOf(client, {
+        ...SPEC,
+        heard: (headers) => Effect.sync(() => void heard.push(headers["x-ratelimit-remaining"])),
+      })
+      assert.deepStrictEqual(yield* graphql.query(CONN, request, Item), { id: 7 })
+      assert.strictEqual(sent[0]?.url, "https://forge.example.com/graphql")
+      assert.strictEqual(sent[0]?.headers.authorization, `Bearer ${SECRET}`)
+      assert.deepStrictEqual(sent[0]?.body, {
+        query: request.query,
+        variables: { id: "7" },
+        operationName: "One",
+      })
+      assert.deepStrictEqual(heard, ["42"])
+    }),
+  )
+
+  it.effect("reads what a 200 refuses, and never quotes it", () =>
+    Effect.gen(function* () {
+      const { client } = service(() =>
+        json({ errors: [{ type: "RATE_LIMITED", message: `limit of ${SECRET}` }] }),
+      )
+      const error = yield* graphqlOf(client).pipe(
+        Effect.flatMap((one) => one.query(CONN, request, Item)),
+        Effect.flip,
+      )
+      assert.deepStrictEqual([error.reason, error.code], ["limited", "RATE_LIMITED"])
+      assert.isFalse(JSON.stringify(error).includes(SECRET))
+    }),
+  )
+
+  it.effect("gives data and errors together to who asks for a part, and fails who does not", () =>
+    Effect.gen(function* () {
+      const { client } = service(() => json({ data: { id: 7 }, errors: [{ type: "FORBIDDEN" }] }))
+      const graphql = yield* graphqlOf(client)
+      assert.deepStrictEqual(yield* graphql.partial(CONN, request, Item), {
+        data: { id: 7 },
+        errors: [{ type: "FORBIDDEN" }],
+      })
+      const refused = yield* Effect.flip(graphql.query(CONN, request, Item))
+      assert.strictEqual(refused.code, "FORBIDDEN")
+      // No data at all: there is no part to give.
+      const nothing = service(() => json({ data: null, errors: [{ type: "FORBIDDEN" }] }))
+      const none = yield* graphqlOf(nothing.client).pipe(
+        Effect.flatMap((one) => one.partial(CONN, request, Item)),
+        Effect.flip,
+      )
+      assert.strictEqual(none.code, "FORBIDDEN")
+    }),
+  )
+
+  it.live("tries a read again after a transient failure, never a mutation", () =>
+    Effect.gen(function* () {
+      const flaky = service((_, index) =>
+        index === 0 ? new Response("", { status: 502 }) : json({ data: { id: 2 } }),
+      )
+      const read = yield* graphqlOf(flaky.client)
+      assert.deepStrictEqual(yield* read.query(CONN, request, Item), { id: 2 })
+      const down = service(() => new Response("", { status: 502 }))
+      const write = yield* graphqlOf(down.client)
+      const failed = yield* Effect.flip(write.mutate(CONN, request, Item))
+      assert.strictEqual(failed.reason, "unreachable")
+      assert.strictEqual(down.sent.length, 1)
     }),
   )
 })

@@ -1061,8 +1061,9 @@ const joined = (line: ReactNode | ReadonlyArray<ReactNode>): ReactNode =>
           <>
             {index > 0 ? <Dot /> : null}
             {/* A part marked `data-keep` (a reference, a size) never shrinks, one marked
-                `data-hold` (what comes next) shrinks last: the others give way first. */}
-            <span className="min-w-0 truncate has-[>[data-hold]]:shrink-[0.1] has-[>[data-keep]]:shrink-0">
+                `data-hold` (what comes next) shrinks last: the others give way first. Never a
+                factor under 1: alone, it would give only that part of what is missing. */}
+            <span className="min-w-0 shrink-[10] truncate has-[>[data-hold]]:shrink has-[>[data-keep]]:shrink-0">
               {part}
             </span>
           </>

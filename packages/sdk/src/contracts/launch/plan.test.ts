@@ -110,6 +110,18 @@ describe("plan", () => {
     assert.strictEqual(planned.request?.seen, planned.seen)
   })
 
+  it("fetches the branch of a target from the ref it names", () => {
+    const fork = { ...mr42, branch: "pull-42", branchRef: "refs/pull/42/head" }
+    assert.deepStrictEqual(
+      plan(planInput(fixCi, [fork], { reads: jobsDone })).placement?.checkout,
+      {
+        _tag: "Branch",
+        branch: "pull-42",
+        ref: "refs/pull/42/head",
+      },
+    )
+  })
+
   it("leaves a required input whose read failed to type, with why", () => {
     const planned = plan(planInput(fixCi, [mr42], { reads: jobsFailed }))
     const jobs = inputOf(planned, "failed_jobs")

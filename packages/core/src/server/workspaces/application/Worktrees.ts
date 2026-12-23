@@ -77,12 +77,13 @@ export class Worktrees extends Context.Service<
     /** A new worktree on `branch`, or the one that has it already. */
     readonly create: (workspace: string, input: IsolatedInput) => Effect.Effect<Worktree, Refused>
     /**
-     * Fetch, refuse a diverged branch, reuse a worktree that has it. `run` is the run it is placed
+     * Fetch, refuse a diverged branch, reuse a worktree that has it. With `ref`, that ref of the
+     * remote is what is fetched, and the local branch follows none of its branches. `run` is the run it is placed
      * for, which does not keep its own worktree from being brought up to date.
      */
     readonly checkoutBranch: (
       workspace: string,
-      branch: string,
+      from: { readonly branch: string; readonly ref?: string },
       run: string | null,
     ) => Effect.Effect<Worktree, Refused>
     readonly remove: (
@@ -385,11 +386,17 @@ export class Worktrees extends Context.Service<
       )
 
       const checkoutBranch = Effect.fn("workspaces.Worktrees.checkoutBranch")(
-        (id: string, branch: string, run: string | null) =>
+        (
+          id: string,
+          { branch, ref }: { readonly branch: string; readonly ref?: string },
+          run: string | null,
+        ) =>
           Effect.gen(function* () {
             const { record, defaultBranch } = yield* repository(id)
-            if (!isBranchName(branch)) {
-              return yield* refused(WorkspacesMessages.text("branchInvalid", { branch }))
+            const source = ref ?? `refs/heads/${branch}`
+            const wrong = [branch, source].find((name) => !isBranchName(name))
+            if (wrong !== undefined) {
+              return yield* refused(WorkspacesMessages.text("branchInvalid", { branch: wrong }))
             }
             const facts = yield* reads.facts(record.path)
             if (facts.remote === null) return yield* refused(WorkspacesMessages.text("noRemote"))
@@ -397,7 +404,7 @@ export class Worktrees extends Context.Service<
             yield* git
               .run(
                 record.path,
-                ["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${branch}:${remoteRef}`],
+                ["fetch", "--quiet", "--no-tags", "origin", `+${source}:${remoteRef}`],
                 { timeout: LONG },
               )
               .pipe(
@@ -461,7 +468,8 @@ export class Worktrees extends Context.Service<
               keepsLocal
                 ? ["--end-of-options", folder, branch]
                 : [
-                    "--track",
+                    // A ref that is no branch there is only read: nothing to push to.
+                    ref === undefined ? "--track" : "--no-track",
                     hasLocal ? "-B" : "-b",
                     branch,
                     "--end-of-options",

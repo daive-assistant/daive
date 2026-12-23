@@ -9,13 +9,15 @@ import { WorkspaceId } from "./Workspace.ts"
  * - `Isolated`: a new worktree named `name` on `branch`, from `base` (`null`: the default branch).
  *   Reused when a worktree of that branch exists.
  * - `Branch`: the remote branch `branch` checked out in a worktree: fetched, refused when it
- *   diverged, reusing a worktree that has it, keeping unpushed local commits.
+ *   diverged, reusing a worktree that has it, keeping unpushed local commits. With `ref`, it is
+ *   that ref of the remote (`refs/pull/7/head`: its own branch is in another repository), kept in
+ *   the local branch `branch`, which follows no remote branch.
  */
 export const Checkout = Schema.TaggedUnion({
   Main: {},
   Existing: { branch: Schema.String, path: Schema.String },
   Isolated: { name: Schema.String, branch: Schema.String, base: Schema.NullOr(Schema.String) },
-  Branch: { branch: Schema.String },
+  Branch: { branch: Schema.String, ref: Schema.optionalKey(Schema.String) },
 })
 export type Checkout = typeof Checkout.Type
 

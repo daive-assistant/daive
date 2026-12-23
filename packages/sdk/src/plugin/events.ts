@@ -79,6 +79,12 @@ export interface NoticeOptions {
   readonly defaultOn?: boolean
 }
 
+/** The notice of an event. */
+export interface EventNoticeOptions extends NoticeOptions {
+  /** Its name, when another event of the plugin has the same one (`closed`, of two groups). */
+  readonly kind?: string
+}
+
 /** An event as a plugin declares it (`event({ … })`), with the type of its data (`D`). */
 export interface EventDecl<D> {
   readonly _tag: "Event"
@@ -87,8 +93,8 @@ export interface EventDecl<D> {
   readonly fields: Readonly<Record<string, RecordFieldType>>
   readonly required: ReadonlyArray<string>
   readonly version?: number
-  /** Its notice, when it tells the person: named as the event is, in its group. */
-  readonly notice?: NoticeOptions
+  /** Its notice, when it tells the person: named as the event is, in its group, or as it says. */
+  readonly notice?: EventNoticeOptions
   /** The type of its data, never there at run time. */
   readonly "~data"?: D
 }
@@ -109,7 +115,7 @@ export const event = <const F extends EventFields = {}>(declaration: {
   readonly fields?: F
   /** 1 without it; one more each time an optional field is added. */
   readonly version?: number
-  readonly notice?: NoticeOptions
+  readonly notice?: EventNoticeOptions
 }): EventDecl<DataOf<F>> => {
   const fields: ReadonlyArray<[string, FieldDecl<unknown>]> = Object.entries(
     declaration.fields ?? {},
@@ -240,7 +246,7 @@ export const eventRefsOf = <E extends EventsDeclaration>(
       plugin,
       name: `${plugin}.${local}`,
       entity: group,
-      notice: decl.notice === undefined ? undefined : name,
+      notice: decl.notice === undefined ? undefined : (decl.notice.kind ?? name),
     }) satisfies EventRef<unknown>
   return Object.fromEntries(
     Object.entries(declaration).map(([key, entry]) => {
@@ -298,14 +304,14 @@ const noticeKindOf = (kind: string, options: NoticeOptions): NoticeKind => ({
 
 /**
  * The kinds of notice of a plugin, as the core reads them: those of its events, each named as its
- * event is in its group (`pipelineFailed`), then those told apart, by their keys.
+ * event is in its group (`pipelineFailed`) or as it says, then those told apart, by their keys.
  */
 export const noticeKindsOf = (
   events: EventsDeclaration,
   notices: NoticesDeclaration,
 ): ReadonlyArray<NoticeKind> => [
   ...flatOf(events).flatMap(({ name, decl }) =>
-    decl.notice === undefined ? [] : [noticeKindOf(name, decl.notice)],
+    decl.notice === undefined ? [] : [noticeKindOf(decl.notice.kind ?? name, decl.notice)],
   ),
   ...Object.entries(notices).map(([kind, options]) => noticeKindOf(kind, options)),
 ]

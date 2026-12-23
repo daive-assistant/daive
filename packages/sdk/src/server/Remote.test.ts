@@ -121,6 +121,42 @@ describe("retryAfterOf", () => {
   )
 })
 
+describe("a limit", () => {
+  const NOW = Date.UTC(2026, 11, 18, 12, 0, 0)
+  const at = (seconds: number) => String(NOW / 1000 + seconds)
+  const failed = (status: number, headers: Record<string, string>) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW)
+      const service = HttpClient.make((asked) =>
+        Effect.succeed(HttpClientResponse.fromWeb(asked, new Response(null, { status, headers }))),
+      )
+      const error = yield* sendRemote(service, request).pipe(
+        Effect.flatMap(failOnStatus),
+        Effect.flip,
+      )
+      return [error.reason, error.status, error.retryAfterMs]
+    })
+
+  it.effect("is a 429, or a 403 that says it is one, with the wait it tells", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* failed(403, { "retry-after": "60" }), ["limited", 403, 60_000])
+      const spent = { "x-ratelimit-remaining": "0", "x-ratelimit-reset": at(90) }
+      assert.deepStrictEqual(yield* failed(403, spent), ["limited", 403, 90_000])
+      assert.deepStrictEqual(yield* failed(429, spent), ["limited", 429, 90_000])
+      const past = { "x-ratelimit-remaining": "0", "x-ratelimit-reset": at(-5) }
+      assert.deepStrictEqual(yield* failed(403, past), ["limited", 403, undefined])
+    }),
+  )
+
+  it.effect("is not a 403 with something left, nor one that says nothing", () =>
+    Effect.gen(function* () {
+      const left = { "x-ratelimit-remaining": "12", "x-ratelimit-reset": at(90) }
+      assert.deepStrictEqual(yield* failed(403, left), ["forbidden", 403, undefined])
+      assert.deepStrictEqual(yield* failed(403, {}), ["forbidden", 403, undefined])
+    }),
+  )
+})
+
 describe("sendRemote", () => {
   it.effect(
     "gives an answer back whatever its status, and failOnStatus fails on 400 and above",
