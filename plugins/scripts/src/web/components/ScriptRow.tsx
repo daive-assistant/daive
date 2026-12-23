@@ -1,4 +1,10 @@
-import { type FieldType, issueText, subjectKey, WORKSPACE_KIND } from "@daive/sdk/contracts"
+import {
+  type FieldType,
+  isOutsideWorkspaces,
+  issueText,
+  subjectKey,
+  WORKSPACE_KIND,
+} from "@daive/sdk/contracts"
 import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import {
   Button,
@@ -59,13 +65,16 @@ const Signature = ({ script }: { readonly script: ScriptInfo }) => {
   )
 }
 
-/** The kinds it launches from, each a chip with its icon; by hand, the workspace's. */
+/** The kinds it launches from, each a chip with its icon; by hand, the workspace's, or nothing. */
 const KindChips = ({ script }: { readonly script: ScriptInfo }) => {
   const t = useT(ScriptMessages)
   const kindLabel = useKindLabel()
   const iconOf = useKindIcon()
   const kinds = script.file.bindings.map((binding) => binding.kind)
   if (kinds.length === 0) {
+    if (isOutsideWorkspaces(script.file)) {
+      return <Chip title={t("list.byHandAnywhere")}>{t("list.noWorkspace")}</Chip>
+    }
     return (
       <Chip icon={iconOf(WORKSPACE_KIND)} title={t("list.byHand")}>
         {kindLabel(WORKSPACE_KIND)}

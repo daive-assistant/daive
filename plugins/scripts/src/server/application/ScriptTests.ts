@@ -1,4 +1,10 @@
-import { type ActionDef, newDraftId, Refused, type Subject } from "@daive/sdk/contracts"
+import {
+  type ActionDef,
+  type LabelledRef,
+  newDraftId,
+  Refused,
+  type Subject,
+} from "@daive/sdk/contracts"
 import { Catalog, DRAFT_DAIVE_FOLDER, PluginContext, Runs } from "@daive/sdk/server"
 import {
   Clock,
@@ -13,6 +19,7 @@ import {
   SubscriptionRef,
 } from "effect"
 import { ScriptMessages } from "../../messages.ts"
+import { exampleTargetOf } from "../../shared/example.ts"
 import type { FileFingerprint } from "../../shared/folderDigest.ts"
 import {
   actionDefOfScript,
@@ -44,6 +51,8 @@ export interface TestInput {
   readonly draft: string | null
   readonly file: ScriptFile
   readonly code: string
+  /** On a made-up target when it is launched on targets (`exampleTargetOf`). */
+  readonly example?: boolean
 }
 
 /** A test as it was made: its frozen copy, and what it was made from. */
@@ -57,6 +66,8 @@ export interface ScriptTest {
   /** The copy as it was written: the only files its process loads, with their content. */
   readonly fingerprints: ReadonlyArray<FileFingerprint>
   readonly file: ScriptFile
+  /** The made-up target it runs on, in no workspace; `null`: it is launched as the script is. */
+  readonly target: LabelledRef | null
   /** The variables of the project its files import, by name. */
   readonly variables: ReadonlyArray<string>
   /** When it was made, by this start of the server. */
@@ -227,6 +238,7 @@ export class ScriptTests extends Context.Service<
             folder,
             fingerprints: copy.fingerprints,
             file: input.file,
+            target: input.example === true ? exampleTargetOf(input.file) : null,
             variables: copy.script.variables ?? [],
             madeAt: yield* Clock.currentTimeMillis,
           }
@@ -264,7 +276,10 @@ export class ScriptTests extends Context.Service<
   )
 }
 
-/** The action of a test: the script's, under the test's name, its title saying it is a test. */
+/**
+ * The action of a test: the script's, under the test's name, its title saying it is a test. On a
+ * made-up target, it is launched on nothing and in no workspace, its inputs all given.
+ */
 export const testDefOf = (test: ScriptTest): ActionDef => {
   const info: ScriptInfo = {
     name: test.name,
@@ -274,12 +289,18 @@ export const testDefOf = (test: ScriptTest): ActionDef => {
     variables: test.variables,
   }
   const { button: _button, ...def } = actionDefOfScript(info)
-  const title = test.file.title?.trim() || test.script
+  const title = test.file.title?.trim() || (test.script ?? "")
+  const label =
+    title === ""
+      ? ScriptMessages.text("test.labelNew")
+      : ScriptMessages.text("test.label", { title })
+  if (test.target === null) return { ...def, label }
+  // Its target exists nowhere: no kind to pick one of, no field of it to read, no folder it is in.
+  const { workspaces: _workspaces, ...anywhere } = def
   return {
-    ...def,
-    label:
-      title === null || title === undefined || title === ""
-        ? ScriptMessages.text("test.labelNew")
-        : ScriptMessages.text("test.label", { title }),
+    ...anywhere,
+    label: ScriptMessages.text("test.onExample", { test: label }),
+    bindings: [],
+    placement: { _tag: "NoWorkspace" },
   }
 }

@@ -4,6 +4,7 @@ import {
   isRecordType,
   issueText,
   type SchemaUse,
+  sampleValueOf,
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { Button, JsonField, KindIcon, PreviewCard } from "@daive/sdk/ui"
@@ -11,7 +12,6 @@ import {
   hrefOf,
   LinkStateBadge,
   readValue,
-  sampleValueOf,
   schemaUsesAtom,
   TypeChanges,
   unfitUsesAtom,

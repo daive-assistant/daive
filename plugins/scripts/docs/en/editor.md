@@ -20,7 +20,7 @@ When the folder changed on disk since I last approved it (a `git pull`, another 
 
 While Claude is in a turn in the script, the bar says **Claude is writing** and **Save** is refused, with a banner that says why: it would approve what Claude writes at that moment. **Launch** waits for the turn to end too, for the same reason.
 
-**Test**, beside **Launch**, runs what the editor shows without saving it: a real run, where every write asks me, and that approves nothing (see [Try it before saving](test.md)). **Launch** needs a script saved without problems. If the folder changed on disk while I edit (by a colleague's `git pull`, by another editor), a banner says so: **Take the version on disk**, or **Keep mine** and save anyway. **Show the differences** compares them.
+**Test**, beside **Launch**, runs what the editor shows without saving it, on example data if I like: a real run, where every write asks me, and that approves nothing (see [Try it before saving](test.md)). **Launch** needs a script saved without problems. If the folder changed on disk while I edit (by a colleague's `git pull`, by another editor), a banner says so: **Take the version on disk**, or **Keep mine** and save anyway. **Show the differences** compares them.
 
 ## Code
 
@@ -35,8 +35,8 @@ Each kind of row a plugin keeps (`store.merge_request`) lists its fields with th
 | Tab | What it sets |
 |---|---|
 | Identity | The name (its folder's), the title, the description; under **Running**, its effects, its time limit, and **Run it apart** (`isolated`). |
-| Inputs and outputs | What the launch asks for and what the script gives back, each with a [type](scripts.md#types): field by field, or as a JSON Schema. |
-| Launch | The kinds of target it plugs onto, the value each target gives its inputs, whether its targets offer it, the workspaces it works in (all of them, or those I pick), the stages, views or filters at which its button is offered first, and where it runs. |
+| Inputs and outputs | What the launch asks for and what the script gives back, each with a [type](scripts.md#types): field by field, or as a JSON Schema. **Example data** holds the values **Test** starts with. |
+| Launch | The kinds of target it plugs onto, the value each target gives its inputs, whether its targets offer it, the stages, views or filters at which its button is offered first, whether it needs a workspace, and when it does, those it works in (all of them, or those I pick) and where it runs. |
 | Writes | The functions that write it may call without asking me, once I approved it (`writes` of `script.json`), and the requests with a secret. |
 | Secrets | What it may use of my vault, by name, and whether the vault approved it. See [Using a secret](secrets.md). |
 

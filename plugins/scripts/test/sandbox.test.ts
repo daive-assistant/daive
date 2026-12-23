@@ -523,7 +523,7 @@ describe("the scripts plugin in the sandbox", () => {
           )
           assert.deepStrictEqual(drafted._tag === "Draft" ? drafted.issues : null, [])
 
-          // I test it as the editor shows it: a run of its own, on a workspace.
+          // I test it as the editor shows it: a run of its own, on nothing.
           const { subject } = yield* scripts.TestScript({
             script: null,
             draft: id,
@@ -539,9 +539,7 @@ describe("the scripts plugin in the sandbox", () => {
           if (launchable === undefined) return yield* Effect.die("no test")
           const planned = plan({
             launchable,
-            targets: (yield* workspaceRead).flatMap((one) =>
-              one._tag === "Found" ? [one.snapshot] : [],
-            ),
+            targets: [],
             kinds: snapshot.targetKinds,
             workspaces: yield* until(core.WatchWorkspaces(), (all) => all.length > 0),
             reads: {},

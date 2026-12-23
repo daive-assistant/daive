@@ -563,6 +563,7 @@ describe("a test of what the editor shows", () => {
     folder: "/data/scripts/tests/abc123",
     fingerprints: PULLED,
     file: { ...FILE, title: "Ready", writes: ["probe.post_note"] },
+    target: null,
     variables: [],
     madeAt: 0,
   }

@@ -1,6 +1,7 @@
 import {
   DraftMessages,
   type Issue,
+  isOutsideWorkspaces,
   isTextKey,
   looksLikeSecretWrite,
   pageField,
@@ -54,6 +55,7 @@ import {
   ChevronDown,
   CodeXml,
   Copy,
+  Crosshair,
   Ellipsis,
   FileQuestion,
   FlaskConical,
@@ -80,6 +82,7 @@ import {
   useState,
 } from "react"
 import { ScriptMessages } from "../../messages.ts"
+import { exampleTargetOf } from "../../shared/example.ts"
 import { writesIssues } from "../../shared/issues.ts"
 import {
   declaredWritesOf,
@@ -158,6 +161,7 @@ import {
   type Section,
   withNaming,
 } from "../model/editor.ts"
+import { testInputsOf } from "../model/example.ts"
 import { draftRoute, editorRoute, listRoute, newRoute } from "../routes.ts"
 
 const CHANGED_ON_DISK = `${ScriptMessages.namespace}.refused.changedOnDisk`
@@ -883,11 +887,12 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
   const saveRef = useRef(submit)
   saveRef.current = submit
 
-  // "Test": what the editor shows, saved or not, copied and offered to the launch dialog. Its
+  // "Test": what the editor shows, saved or not, copied and offered to the launch dialog, filled
+  // with example data (`example`), or as the script's launch would be, on a target I pick. Its
   // problems are shown as a save's.
   const makeTest = useAtomSet(testScriptAtom, { mode: "promiseExit" })
   const [testing, setTesting] = useState(false)
-  const test = async () => {
+  const test = async (example: boolean) => {
     const current = stateRef.current.buffer
     setAttempted(true)
     if (hasShapeIssues(current) || localIssues.length > 0) {
@@ -903,11 +908,21 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
       return
     }
     const exit = await makeTest({
-      payload: { script: savedName, draft: draftId, file: current.file, code: current.code },
+      payload: {
+        script: savedName,
+        draft: draftId,
+        file: current.file,
+        code: current.code,
+        example,
+      },
     })
     setTesting(false)
     if (Exit.isSuccess(exit)) {
-      launch({ targets: [], subject: exit.value.subject })
+      launch({
+        targets: [],
+        subject: exit.value.subject,
+        ...(example ? { prefill: { inputs: testInputsOf(current.file) } } : {}),
+      })
       return
     }
     const issues = refusedIssues(exit)
@@ -1101,17 +1116,52 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
 
   const actions = (
     <>
-      <Tooltip content={t("editor.testHelp")}>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={FlaskConical}
-          pending={testing}
-          onClick={() => void test()}
-        >
-          {t("editor.test")}
-        </Button>
-      </Tooltip>
+      {exampleTargetOf(buffer.file) === null ? (
+        <Tooltip content={t("editor.testHelp")}>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={FlaskConical}
+            pending={testing}
+            onClick={() => void test(true)}
+          >
+            {t("editor.test")}
+          </Button>
+        </Tooltip>
+      ) : (
+        <Menu
+          aria-label={t("editor.test")}
+          align="end"
+          width="actions"
+          items={[
+            {
+              key: "example",
+              icon: FlaskConical,
+              label: t("editor.testExample"),
+              description: t("editor.testExampleHelp"),
+              onSelect: () => void test(true),
+            },
+            {
+              key: "target",
+              icon: Crosshair,
+              label: t("editor.testTarget"),
+              description: t("editor.testTargetHelp"),
+              onSelect: () => void test(false),
+            },
+          ]}
+          trigger={
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={FlaskConical}
+              iconEnd={ChevronDown}
+              pending={testing}
+            >
+              {t("editor.test")}
+            </Button>
+          }
+        />
+      )}
       {isNew ? null : (
         <Button
           variant="secondary"
@@ -1356,7 +1406,7 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
                   icon={Settings2}
                 />
                 <RunPane {...panes} />
-                <HowItRuns />
+                <HowItRuns anywhere={isOutsideWorkspaces(buffer.file)} />
               </div>
             </>
           ) : one === "io" ? (
@@ -1545,7 +1595,7 @@ const EditorBar = ({
 )
 
 /** "How it runs": how Daive runs it, what it receives and returns, what it may reach. */
-const HowItRuns = () => {
+const HowItRuns = ({ anywhere }: { readonly anywhere: boolean }) => {
   const t = useT(ScriptMessages)
   return (
     <section className="flex flex-col gap-2 border-t border-subtle pt-5">
@@ -1553,7 +1603,7 @@ const HowItRuns = () => {
       <ul className="flex list-disc flex-col gap-1 pl-4 text-small text-secondary marker:text-disabled">
         {[
           t("editor.howRuntime"),
-          t("editor.howCwd"),
+          t(anywhere ? "editor.howCwdAnywhere" : "editor.howCwd"),
           t("editor.howInputs"),
           t("editor.howOutputs"),
           t("editor.howEnv"),

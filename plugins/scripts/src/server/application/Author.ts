@@ -54,17 +54,18 @@ export const AUTHOR_TOOLS = ["list_scripts", "read_script", "read_modules", "che
  * field by field, and how its program reaches Daive. An author gets no tool of the core: what it
  * needs of Daive is here and in its tools.
  */
-export const SCRIPT_REFERENCE = `A script is a folder: \`script.json\` says what it is, \`script.ts\` is its program, and it may hold other files its program imports (helpers in TypeScript, data). Daive launches it as a run: by hand from a menu, on a target or a workspace, or from an automation I made.
+export const SCRIPT_REFERENCE = `A script is a folder: \`script.json\` says what it is, \`script.ts\` is its program, and it may hold other files its program imports (helpers in TypeScript, data). Daive launches it as a run: by hand from a menu, on a target, on a workspace or on nothing, or from an automation I made.
 
 \`script.json\` (version 1):
 - version: 1.
 - title: optional, what menus show (the folder's name without it). description: one sentence of what it does, required.
 - inputs: [{ name, type, label: { literal }, required? }]. name: lower case, digits and _. type: see Types. Each reaches the program by name in its first argument.
 - outputs: [{ name, type, label: { literal }, description, required? }]: read from what the program returns, by name. description is in English. type: see Types; what the program returns is checked against it, at any depth.
-- bindings: [{ kind, inputs? }]: the kinds of target it launches from (e.g. "gitlab.merge_request"); inputs maps an input to { from: "target" } (the target itself) or { from: "target", field: "<field>" }. None: it launches on a workspace.
+- bindings: [{ kind, inputs? }]: the kinds of target it launches from (e.g. "gitlab.merge_request"); inputs maps an input to { from: "target" } (the target itself) or { from: "target", field: "<field>" }. None: it launches on a workspace, or on nothing when it needs none (placement).
+- example: a value for each input, by name, as \`{ "since": "7 days" }\`: what "Test" starts with. Give realistic ones; an input left out gets one made up from its type. Nothing else reads it, so never a secret nor anything private: it goes in git.
 - workspaces: [{ "repo": "<host/path>" or null, "name": "<name>" }]: the only workspaces it is offered and launched in; only when the person asks for it. Leave it out for all of them.
 - inMenus: false keeps it out of the actions its targets offer, for a script only other actions or sessions launch; only when the person asks for it. Leave it out otherwise.
-- placement: { _tag: "Here" } (the workspace's folder, the default), { _tag: "Isolated", name?: "<input>" } (a worktree of its own) or { _tag: "TargetBranch" } (a worktree on the target's branch).
+- placement: { _tag: "Here" } (the workspace's folder, the default), { _tag: "Isolated", name?: "<input>" } (a worktree of its own) { _tag: "TargetBranch" } (a worktree on the target's branch), or { _tag: "NoWorkspace" } (it needs no workspace: nobody is asked for one, and it runs in an empty folder of its own that goes with the run). Prefer NoWorkspace for a script that touches no file of a repository and runs no git: it only calls plugins' functions, reads stores, asks Claude or computes. With it, leave out workspaces, a binding of kind "workspace" and any input filled from the workspace.
 - effects: "read" (it changes nothing), "local" (it changes files here) or "external" (it reaches other services).
 - writes: ["<plugin>.<function>"]: the functions that write it calls without asking me each time, once I approved its folder. Only functions that write, as \`${toolOf("read_modules")}\` names them (\`function\`). Leave it out when it writes nothing. A request made with a secret is named by its method and address: "POST https://api.acme.com/deploys" (no query; one part of the path may be *).
 - secrets: ["ACME_TOKEN"]: the names of the person's secrets its requests use (\`secrets.fetch\`). Never a value. Leave it out when it uses none.

@@ -4,11 +4,28 @@
 
 ## What it runs
 
-**Test** freezes a copy of the script: `script.json` and `script.ts` as the editor shows them, and the other files of its folder (a helper, a data file) as they are on disk at that moment. Then the launch dialog opens on that copy, as it would on the script: I give its inputs, pick its target or its workspace, and launch.
+**Test** freezes a copy of the script: `script.json` and `script.ts` as the editor shows them, and the other files of its folder (a helper, a data file) as they are on disk at that moment. Then the launch dialog opens on that copy, as it would on the script: I check its inputs, already filled in with [example data](#example-data), pick its workspace when it needs one, and launch.
 
 The copy runs as the script would: the same process, the same limits and time limit, the same run page and log. Its packages are found as from the script's place in the project, `scripts/<name>/`. Its title says it is a test, “Test of Count my open merge requests”, so its run never passes for the script's. On its run page, **Edit the action** (in **⋯**) leads back to the script's editor, where what I did not save is still there.
 
 What I change in the editor afterwards does not touch a test already made: **Test** again makes a new copy. Two tests run side by side without mixing.
+
+## Example data
+
+I type nothing to try a script: its inputs start with an example.
+
+- Each value is made up from the input's type: a line of text, a number, a date, the first choice, an object with its fields. An input that has a default keeps it. A file has no example: I pick one.
+- **Example data**, under the inputs in the **Inputs and outputs** tab, shows them and lets me write my own. Mine are kept in `script.json` (`example`), in git with the script: no secret in them. **Make them up again** drops them. One that no longer fits its input is ignored.
+- I can change any of them in the launch dialog, for that test alone.
+
+A script launched on a target, a merge request say, gives me the choice:
+
+| Choice | What it runs on |
+|---|---|
+| **Test with example data** | A made-up target, named `example`, in no workspace. The inputs the target fills get their example. |
+| **Test on a real target** | A target I pick, where the script would run. The target fills its inputs. |
+
+The made-up target exists nowhere, and no plugin is asked about it. A function that reads it (`getMergeRequest(target)`) gives values made up from its outputs' types, and the run's log says so. A function that writes on it is refused, since there is nothing to write to. A store keeps no row of it, `targets.get` finds nothing, and an action launched on it is refused. What the script does elsewhere is real: a write on a real target asks me, and a command runs. To see a write's card or the script's effect on a branch, test it on a real target.
 
 ## What it may do
 

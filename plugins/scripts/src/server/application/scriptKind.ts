@@ -1,4 +1,4 @@
-import type { ProjectVariable, Text } from "@daive/sdk/contracts"
+import type { LabelledRef, ProjectVariable, Text } from "@daive/sdk/contracts"
 import { type ActionKind, Catalog, RunFailed, type RunScope, Runs } from "@daive/sdk/server"
 import { Effect, Path, Stream } from "effect"
 import { ScriptMessages } from "../../messages.ts"
@@ -167,13 +167,17 @@ export const makeScriptKind = Effect.gen(function* () {
   /** One execution of a script's folder, as judged, and the outputs its run then gives. */
   const execute = (
     scope: RunScope,
-    judged: Omit<Judged, "inputs" | "target" | "timeout"> & { readonly file: ScriptFile },
+    judged: Omit<Judged, "inputs" | "target" | "timeout"> & {
+      readonly file: ScriptFile
+      /** The made-up target of a test. */
+      readonly target?: LabelledRef | null
+    },
   ) =>
     Effect.gen(function* () {
       const outputs = yield* executed(scope, {
         ...judged,
         inputs: Object.fromEntries(scope.inputs.map((input) => [input.name, input.value])),
-        target: Object.values(scope.run.targets).flat()[0] ?? null,
+        target: Object.values(scope.run.targets).flat()[0] ?? judged.target ?? null,
         timeout: timeoutOf(judged.file),
       })
       for (const [name, value] of Object.entries(outputs)) yield* scope.output(name, value)
@@ -220,6 +224,7 @@ export const makeScriptKind = Effect.gen(function* () {
       yield* execute(scope, {
         name: test.name,
         file: test.file,
+        target: test.target,
         folder: test.folder,
         fingerprints: test.fingerprints,
         variables: yield* variablesFor(catalog, test.variables),
@@ -229,6 +234,7 @@ export const makeScriptKind = Effect.gen(function* () {
           writes: [],
           secrets: secretUseOf(owner, test.file, digestOfFingerprints(test.fingerprints)),
           trial: true,
+          example: test.target,
           state: "copy",
         }),
       })
@@ -257,6 +263,7 @@ export const makeScriptKind = Effect.gen(function* () {
     unlisted: tests.unlisted,
     // Its writes through Daive go by the core's doors, which hold them; its own code is not held.
     dryRuns: true,
+    withoutWorkspace: true,
     dryRunNotice: {
       before: ScriptMessages.text("dryRun.before"),
       after: ScriptMessages.text("dryRun.after"),

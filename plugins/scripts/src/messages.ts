@@ -147,7 +147,7 @@ export const ScriptMessages = defineMessages("scripts", {
     nav: "Scripts",
     "page.title": "Scripts",
     "page.description":
-      "Small programs that tie things together: I launch them by hand, on a target or on a workspace.",
+      "Small programs that tie things together: I launch them by hand, on a target, on a workspace or on their own.",
     "page.new": "New script",
     "page.editor": "Script editor",
 
@@ -160,6 +160,8 @@ export const ScriptMessages = defineMessages("scripts", {
     "list.problems": "Problems",
     "list.byHand": "By hand, on a workspace",
     "list.workspace": "Workspace",
+    "list.byHandAnywhere": "By hand, in no workspace",
+    "list.noWorkspace": "No workspace",
     "list.issues": (p: { count: number }, f: Formatters) =>
       f.plural(p.count, { one: `${p.count} problem`, other: `${p.count} problems` }),
     "list.fixFirst": "Its problems are to fix before it is launched.",
@@ -211,7 +213,12 @@ export const ScriptMessages = defineMessages("scripts", {
       "Claude is still writing in this script: launch it once its turn ends, or stop it.",
     "editor.test": "Test",
     "editor.testHelp":
-      "Test runs what the editor shows without saving it: a real run, where every write asks me, and that approves nothing.",
+      "Test runs what the editor shows without saving it, on example data: a real run, where every write asks me, and that approves nothing.",
+    "editor.testExample": "Test with example data",
+    "editor.testExampleHelp":
+      "On a made-up target: what it reads of it is made up too. Every write asks me.",
+    "editor.testTarget": "Test on a real target",
+    "editor.testTargetHelp": "I pick one, as at a launch. Every write asks me.",
     "editor.reload": "Reload",
     "editor.saveAnyway": "Save anyway",
     "editor.stateSaved": "Saved",
@@ -321,6 +328,12 @@ export const ScriptMessages = defineMessages("scripts", {
 
     // Inputs and outputs.
     "editor.inputs": "Inputs",
+    "editor.example": "Example data",
+    "editor.exampleMadeUp": "made up from the types",
+    "editor.exampleKept": "mine",
+    "editor.exampleHelp":
+      "What Test starts with, so that I type nothing. What I write here is kept in script.json, in git: no secret.",
+    "editor.exampleReset": "Make them up again",
     "editor.outputs": "Outputs",
     "editor.nameOfInputInvalid":
       "A name takes lower case letters, digits and _, and starts with a letter.",
@@ -338,6 +351,11 @@ export const ScriptMessages = defineMessages("scripts", {
     "editor.recommendHeading": "Recommendation",
     "editor.recommendHint":
       "On the row of a target at one of these stages, in one of these views or passing one of these filters, a button offers it before the menu. It opens the same launch: nothing starts without me.",
+    "editor.noTargetsAnywhere": "No target: it launches by hand, and asks for none.",
+    "editor.workspaceHeading": "Workspace",
+    "editor.needsNoWorkspace": "It needs no workspace",
+    "editor.needsNoWorkspaceHelp":
+      "Nothing asks me for one when it starts. It runs in an empty folder of its own, which goes with its run.",
     "editor.placementHeading": "Location",
     "editor.placeHere": "Main folder",
     "editor.placeHereHelp": "The workspace's folder, as it is.",
@@ -353,6 +371,7 @@ export const ScriptMessages = defineMessages("scripts", {
     // How a script runs, told beside the editor.
     "editor.howItRuns": "How it runs",
     "editor.howCwd": "It runs in the folder of the workspace, or of its worktree when it has one.",
+    "editor.howCwdAnywhere": "It runs in an empty folder of its own, in no workspace.",
     "editor.howInputs":
       "Its default export receives its inputs (input) and daive, the functions of daive:core.",
     "editor.howOutputs":
@@ -519,6 +538,7 @@ export const ScriptMessages = defineMessages("scripts", {
     "guard.testByMe": "Only I launch a test of a script, by hand.",
     "test.label": (p: { title: string }) => `Test of ${p.title}`,
     "test.labelNew": "Test of a new script",
+    "test.onExample": (p: { test: string }) => `${p.test}, on a made-up target`,
     "test.gone": "This test’s copy was cleared: test the script again from its editor.",
 
     // Settings › Plugins › Scripts: how the sessions that write a script with me open.

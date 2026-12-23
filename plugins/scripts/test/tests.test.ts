@@ -14,6 +14,7 @@ import {
   type Subject,
   subjectKey,
   type TargetLookup,
+  type TargetRef,
   type Value,
   WORKSPACE_KIND,
   type Workspace,
@@ -32,6 +33,7 @@ import {
 } from "../src/server/domain/tests.ts"
 import { ScriptsPlugin } from "../src/shared/plugin.ts"
 import type { ScriptFile } from "../src/shared/script.ts"
+import { testInputsOf } from "../src/web/model/example.ts"
 import { Probe } from "./fixtures/probe/src/shared/plugin.ts"
 
 // The real app, real processes of Node: slower than the default under load.
@@ -147,7 +149,12 @@ const withApp = <A, E, R>(test: (ctx: Ctx) => Effect.Effect<A, E, R>) =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 /** Launches `subject` on the workspace as the launch dialog would, listed or not. */
-const launch = (ctx: Ctx, subject: Subject, inputs: Readonly<Record<string, Value>> = {}) =>
+const launch = (
+  ctx: Ctx,
+  subject: Subject,
+  inputs: Readonly<Record<string, Value>> = {},
+  on: ReadonlyArray<TargetRef> = [{ kind: WORKSPACE_KIND, id: ctx.workspace }],
+) =>
   Effect.gen(function* () {
     const key = subjectKey(subject)
     const snapshot = yield* first(ctx.client.WatchCatalog(), (it: CatalogSnapshot) =>
@@ -157,9 +164,7 @@ const launch = (ctx: Ctx, subject: Subject, inputs: Readonly<Record<string, Valu
       (one) => subjectKey(one.subject) === key,
     )
     if (launchable === undefined) return yield* Effect.die("unknown subject")
-    const found = yield* ctx.client.ListTargets({
-      refs: [{ kind: WORKSPACE_KIND, id: ctx.workspace }],
-    })
+    const found = yield* ctx.client.ListTargets({ refs: on })
     const planned = plan({
       launchable,
       targets: found.flatMap((it: TargetLookup) => (it._tag === "Found" ? [it.snapshot] : [])),
@@ -371,6 +376,108 @@ describe("Test, in the editor", () => {
           )
           const said = (nothing as Refused).message
           assert.strictEqual(isTextKey(said) ? said.key : null, "scripts.refused.testNothing")
+        }),
+      ),
+  )
+
+  it.live("runs on example data: a made-up target, no workspace, and every write still asks", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        // Launched on a note, whose body fills an input, on its branch.
+        const file: ScriptFile = {
+          ...FILE,
+          bindings: [{ kind: "probe.note", inputs: { word: { from: "target", field: "body" } } }],
+          placement: { _tag: "TargetBranch" },
+          example: { word: "hey" },
+        }
+        const code = [
+          'import { postNote, readNote } from "daive:probe"',
+          'import { target } from "daive:core"',
+          "export default async function (input) {",
+          "  const { body } = await readNote(target)",
+          '  await postNote("note#1", { body: input.word })',
+          "  const failed = await postNote(target, { body: input.word }).catch((e) => e.message)",
+          "  return { said: JSON.stringify([target, process.env.DAIVE_WORKSPACE_DIR ?? null, failed, body]) }",
+          "}",
+        ].join("\n")
+        const { id } = yield* ctx.scripts.CreateScriptDraft({
+          id: newDraftId(Date.now(), Math.random()),
+          file,
+          code,
+          from: null,
+          origin: null,
+        })
+        const source = { script: null, draft: id, file, code }
+        const { subject } = yield* ctx.scripts.TestScript({ ...source, example: true })
+        const run = yield* launch(ctx, subject, testInputsOf(file), [])
+        const ended = yield* allowingAll(ctx, run)
+        const [target, workspaceDir, failed, body] = JSON.parse(saidOf(ended.run))
+        assert.deepStrictEqual(target, { kind: "probe.note", id: "example", label: "example" })
+        assert.isNull(workspaceDir)
+        // A read of the made-up note is made up from its type: the plugin is never asked.
+        assert.strictEqual(body, "A few lines of text.")
+        assert.isFalse(ended.run.readOutside)
+        // The write on a real note asked, though the script declares it; the made-up one goes nowhere.
+        assert.strictEqual(ended.cards, 1)
+        assert.match(failed, /probe\.post_note.*made-up target.*nothing was written/)
+        assert.deepStrictEqual(yield* ctx.probe.Posted(), [{ note: "1", body: "hey" }])
+        assert.deepStrictEqual(ended.run.targets, {})
+        assert.isNull(ended.run.placement.workspace)
+        assert.deepStrictEqual(approvals(ctx), {})
+
+        // Without it, the test is launched as the script is: on a note I pick.
+        const real = yield* ctx.scripts.TestScript(source)
+        const snapshot = yield* first(ctx.client.WatchCatalog(), (it: CatalogSnapshot) =>
+          it.unlisted.some((one) => one.subject.name === real.subject.name),
+        )
+        const offered = snapshot.unlisted.find((one) => one.subject.name === real.subject.name)
+        assert.deepStrictEqual(offered?.bindings, file.bindings)
+      }),
+    ),
+  )
+})
+
+describe("a script that needs no workspace", () => {
+  it.live(
+    "is launched on nothing, asks Claude nothing about where, and runs in its own folder",
+    () =>
+      withApp((ctx) =>
+        Effect.gen(function* () {
+          const file: ScriptFile = {
+            ...FILE,
+            title: "Nowhere",
+            inputs: [],
+            writes: [],
+            placement: { _tag: "NoWorkspace" },
+          }
+          const code = [
+            'import { readdirSync } from "node:fs"',
+            'import { cwd } from "daive:core"',
+            "export default async () => ({",
+            "  said: JSON.stringify({",
+            "    same: process.cwd() === cwd && process.env.DAIVE_CHECKOUT_DIR === cwd,",
+            "    cwd,",
+            "    files: readdirSync(cwd),",
+            "    workspace: process.env.DAIVE_WORKSPACE_DIR ?? null,",
+            "  }),",
+            "})",
+          ].join("\n")
+          yield* ctx.scripts.SaveScript({
+            previous: null,
+            name: "nowhere",
+            file,
+            code,
+            base: null,
+            force: false,
+          })
+          const run = yield* launch(ctx, { kind: "script", name: "nowhere" }, {}, [])
+          const { run: ended } = yield* allowingAll(ctx, run)
+          assert.deepStrictEqual(JSON.parse(saidOf(ended)), {
+            same: true,
+            cwd: join(ctx.home, "runs", run),
+            files: [],
+            workspace: null,
+          })
         }),
       ),
   )

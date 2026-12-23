@@ -1,4 +1,4 @@
-import { isLiteral, isTextKey, type Text } from "@daive/sdk/contracts"
+import { isLiteral, isTextKey, needsNoTarget, type Text } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, FileSystem, Path } from "effect"
@@ -40,6 +40,22 @@ describe("script.json", () => {
     if (read._tag !== "Read") return
     expect(read.file).toEqual(file)
     expect(read.raw.mine).toEqual({ a: 1 })
+  })
+
+  it("reads a file of before as it was, and one that needs no workspace, with its example", () => {
+    // Without a placement: here, in a workspace asked for at launch, as it always was.
+    const before = readScriptJson(JSON.stringify(file))
+    expect(before._tag === "Read" && before.file.placement).toBeUndefined()
+    expect(before._tag === "Read" && before.file.example).toBeUndefined()
+    expect(before._tag === "Read" && needsNoTarget(before.file)).toBe(false)
+    const anywhere: ScriptFile = {
+      ...file,
+      placement: { _tag: "NoWorkspace" },
+      example: { since: "7 days", deep: { list: [1, null] } },
+    }
+    const read = readScriptJson(scriptJsonOf(anywhere))
+    expect(read._tag === "Read" && read.file).toEqual(anywhere)
+    expect(read._tag === "Read" && needsNoTarget(read.file)).toBe(true)
   })
 
   it("says why a text is not a script: the parser's words, not an object, not a script", () => {

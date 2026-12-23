@@ -52,10 +52,11 @@ This one labels a merge request for review and says in a comment which others of
 | `button` | Optional: a shorter label, an icon and a color for its next-step button. The icon and the color are also the script's own in the list, the menus and its runs. |
 | `inputs` | What a launch asks for: each a `name`, a [`type`](#types), a `label` (`{ "literal": "…" }`), and optionally `help`, `required` (`true` without it) and `default`. Each reaches the script by name, in the first argument of its default export. |
 | `outputs` | What the script returns, read as these: each a `name`, a [`type`](#types), a `label` and a `description`, required unless `"required": false`. They become the run's outputs. |
-| `bindings` | The kinds of target it plugs onto, with the value each target gives its inputs. None: it launches on a workspace. |
+| `bindings` | The kinds of target it plugs onto, with the value each target gives its inputs. None: it launches on a workspace, or on nothing when it needs none (`placement`). |
 | `workspaces` | Optional: the only workspaces it is offered and launched in, each by its repository or its name: `[{ "repo": "gitlab.example.com/team/api", "name": "api" }]`. All of them without it. |
 | `inMenus` | Optional: `false` keeps it out of the **Actions** menu and the button of its targets, for a script that only other actions use. Sessions, scripts, workflows, automations and its own page still launch it. `true` without it. |
-| `placement` | Where it runs: the main folder (the default), an isolated copy, or the target's branch. |
+| `placement` | Where it runs: the main folder (the default), an isolated copy, the target's branch, or `{ "_tag": "NoWorkspace" }` for a script that needs no workspace. See [Where it runs](#where-it-runs). |
+| `example` | Optional: a value for each input, by name (`{ "since": "7 days" }`), what **Test** starts with. Nothing else reads it. It goes in git: no secret in it. See [Try it before saving](test.md). |
 | `writes` | Optional: the functions that write it may call without asking me, once I approved its folder (`["gitlab.add_labels"]`). Every other write asks. See below. |
 | `secrets` | Optional: the names of the secrets of my vault its requests use (`["ACME_TOKEN"]`), never a value. See [Using a secret](secrets.md). |
 | `effects` | `read` (it changes nothing), `local` (it changes files here) or `external` (it reaches other services). Told to me before a launch. |
@@ -176,6 +177,14 @@ It runs in Daive's own Node, on the file where it is: TypeScript without a build
 ## Where it runs
 
 In the run's checkout: the workspace's folder, or the worktree its placement asks for. Commands run there. The script's own files are beside its module (`import.meta.dirname`).
+
+A script that only calls functions, reads stores, asks Claude or computes needs no repository. **It needs no workspace**, in the **Launch** tab of its editor, says so (`"placement": { "_tag": "NoWorkspace" }`):
+
+- nothing asks for a workspace when it starts: not the launch dialog, a schedule, an automation, a workflow, a tool of Claude nor another script. One that launches from a kind of target still asks for that target, and works on it without its folder;
+- it runs in an empty folder of its own, which goes with its run. `cwd` and `DAIVE_CHECKOUT_DIR` are that folder, and `DAIVE_WORKSPACE_DIR` is absent. The sessions it opens with `ask` are there too;
+- a run it launches gets no workspace from it. One that needs a workspace is refused, and the call says why.
+
+A script cannot need no workspace and use one: with `workspaces`, a binding of kind `workspace`, a binding on the target's branch, or an input filled from the workspace, it has a problem, shown where it is, and does not launch.
 
 ## How a run ends
 
