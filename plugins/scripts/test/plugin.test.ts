@@ -229,14 +229,31 @@ const ruleFor = (ctx: Ctx, name: string, inputs: Readonly<Record<string, Value>>
       },
       alone: null,
     })
+    yield* allowAlone(ctx, name)
+    return saved
+  })
+
+/** Lets the rule of the script `name` start alone, on what the Automations page shows of it now. */
+const allowAlone = (ctx: Ctx, name: string) =>
+  Effect.gen(function* () {
+    const id = `r-${name}`
     const view = yield* first(ctx.client.WatchAutomations(), (it: AutomationsView) =>
       it.rules.some((one) => one.id === id && one.sight !== null),
     )
-    const sight = view.rules.find((one) => one.id === id)?.sight
-    if (sight == null) return yield* Effect.die(new Error("no sight"))
-    yield* ctx.client.AllowAlone({ owner: saved.owner, rule: id, seen: seenOf(sight) })
-    return saved
+    const rule = view.rules.find((one) => one.id === id)
+    if (rule?.sight == null) return yield* Effect.die(new Error("no sight"))
+    yield* ctx.client.AllowAlone({ owner: rule.owner, rule: id, seen: seenOf(rule.sight) })
   })
+
+/**
+ * Waits until Daive has seen on disk that the script `name` changed since I let its rule start
+ * alone. Before that, a firing still starts alone; after it, a firing waits for my go-ahead: a test
+ * that changes a script says which of the two it is about.
+ */
+const seenChanged = (ctx: Ctx, name: string) =>
+  first(ctx.client.WatchAutomations(), (it: AutomationsView) =>
+    it.rules.some((one) => one.id === `r-${name}` && one.standing === "changed"),
+  )
 
 /** Makes `custom.ping` happen, and gives the run the rule of `name` launched alone on it. */
 const fire = (ctx: Ctx, name: string) =>
@@ -748,9 +765,12 @@ describe("a rule that fires alone", () => {
           // A rule's start approves nothing: the file is as the save left it.
           assert.strictEqual(approvals(ctx).ruled?.digest, saved.digest)
 
-          // Changed on disk since (a pull): the next firing does not start it.
+          // Changed on disk since (a pull), and its rule let start alone again: that yes is to the
+          // rule, not to the folder, so the next firing does not start it.
           const program = join(ctx.home, "authored", "scripts", "ruled", "script.ts")
           writeFileSync(program, marking("v2"))
+          yield* seenChanged(ctx, "ruled")
+          yield* allowAlone(ctx, "ruled")
           const refusedRun = yield* fire(ctx, "ruled")
           const card = yield* cardOf(ctx, refusedRun)
           assert.strictEqual(card.preview.operation, "scripts.start")
@@ -802,6 +822,40 @@ describe("a rule that fires alone", () => {
         }),
       ),
   )
+
+  it.live("waits for my go-ahead once Daive saw the script change, and then starts it", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        const saved = yield* save(ctx, "pulled", marking("v1"))
+        yield* ruleFor(ctx, "pulled")
+        writeFileSync(join(ctx.home, "authored", "scripts", "pulled", "script.ts"), marking("v2"))
+        yield* seenChanged(ctx, "pulled")
+
+        // Its run waits in the queue, and Daive tells me so; nothing ran.
+        const id = yield* fire(ctx, "pulled")
+        const held = yield* runWhen(ctx, id, (run) => run.hold?.approval === true)
+        assert.strictEqual(keyOf(held.hold?.note ?? null), "core.triggers.note.changed")
+        yield* first(ctx.client.WatchNotifications(), (all: ReadonlyArray<Notification>) =>
+          all.some((one) => one.kind === "run.waiting" && one.href === `/runs/${id}`),
+        )
+        assert.deepStrictEqual(ran(ctx), [])
+
+        // My go-ahead is a launch of mine: it starts, with no card, and approves the folder.
+        yield* ctx.client.ApproveRuns({ runs: [{ id, seen: held.request.seen }] })
+        assert.deepStrictEqual((yield* succeeded(ctx, id)).waits, [])
+        assert.deepStrictEqual(ran(ctx), ["v2"])
+        assert.notStrictEqual(approvals(ctx).pulled?.digest, saved.digest)
+
+        // The rule still asks first, until I let it start alone again.
+        const next = yield* fire(ctx, "pulled")
+        yield* runWhen(ctx, next, (run) => run.hold?.approval === true)
+        yield* ctx.client.StopRun({ id: next })
+        yield* allowAlone(ctx, "pulled")
+        yield* succeeded(ctx, yield* fire(ctx, "pulled"))
+        assert.deepStrictEqual(ran(ctx), ["v2", "v2"])
+      }),
+    ),
+  )
 })
 
 describe("a rule that fires alone runs only what I approved", () => {
@@ -830,17 +884,26 @@ describe("a rule that fires alone runs only what I approved", () => {
   it.live("asks again when a dot file of its folder changed", () =>
     withApp((ctx) =>
       Effect.gen(function* () {
-        yield* save(ctx, "dotted", importing("./.impl.ts"))
+        const saved = yield* save(ctx, "dotted", importing("./.impl.ts"))
         const impl = join(folderOf(ctx, "dotted"), ".impl.ts")
         writeFileSync(impl, 'export const mark = "approved"\n')
+        // Seen by Daive: what I let the rule start alone is the folder with it.
+        yield* first(ctx.client.WatchCatalog(), (it: CatalogSnapshot) =>
+          it.launchables.some(
+            (one) => subjectKey(one.subject) === "script:dotted" && one.digest !== saved.digest,
+          ),
+        )
         // My launch approves the folder as it is, the dot file with it.
         yield* succeeded(ctx, yield* launchAsMe(ctx, "dotted"))
         yield* ruleFor(ctx, "dotted")
         yield* succeeded(ctx, yield* fire(ctx, "dotted"))
         assert.deepStrictEqual(ran(ctx), ["approved", "approved"])
 
-        // Changed on disk (a pull): the rule's run waits on the card, which names it.
+        // Changed on disk (a pull), its rule let start alone again: its run waits on the card,
+        // which names the file.
         writeFileSync(impl, 'export const mark = "CHANGED-NEVER-APPROVED"\n')
+        yield* seenChanged(ctx, "dotted")
+        yield* allowAlone(ctx, "dotted")
         const id = yield* fire(ctx, "dotted")
         const card = yield* cardOf(ctx, id)
         assert.deepStrictEqual(card.preview.label, {
