@@ -1,6 +1,7 @@
 import { type DataSourceStatus, limitedTextOf } from "@daive/sdk/contracts"
-import { TextView, useFormatters, useT, useText } from "@daive/sdk/i18n/react"
+import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
 import { Banner, Button, ErrorState, SyncStatus, useNow } from "@daive/sdk/ui"
+import { syncLineOf } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { WifiOff } from "lucide-react"
 import { GitLabMessages } from "../../messages.ts"
@@ -32,46 +33,17 @@ export const SyncHeader = ({
   /** Its own refresh icon; `false` when a "Refresh" button stands beside it. */
   readonly withRefresh?: boolean
 }) => {
-  const t = useT(GitLabMessages)
-  const formatters = useFormatters()
-  const text = useText()
   const now = useNow()
   const refresh = useRefresh()
   if (status === null) return null
-  if (status.state === "reading") {
-    return <SyncStatus tone="working" label={t("sync.reading")} />
-  }
-  if (status.state === "failing") {
-    // The banner below says why and since when: the header only says that it fails.
-    return (
-      <SyncStatus
-        tone="waiting"
-        label={t("sync.failingShort")}
-        onRefresh={withRefresh ? refresh : undefined}
-        detail={status.message === null ? undefined : <TextView text={status.message} />}
-      />
-    )
-  }
-  if (status.state === "limited") {
-    // GitLab goes well and gave an hour: said in words, calm, and "Refresh" still answers.
-    return (
-      <SyncStatus
-        tone="waiting"
-        label={text(limitedTextOf(status.nextAt, now, formatters))}
-        onRefresh={withRefresh ? refresh : undefined}
-        detail={status.message === null ? undefined : <TextView text={status.message} />}
-      />
-    )
-  }
+  // GitLab opens no channel: what it says is asked for. Failing or limited, the banner below says more.
+  const line = syncLineOf({ ...status, live: false }, null, now)
   return (
     <SyncStatus
-      tone={status.readAt === null ? "neutral" : "success"}
-      label={
-        status.readAt === null
-          ? t("sync.never")
-          : t("sync.ok", { when: formatters.relativeTime(status.readAt, now) })
-      }
+      tone={line.tone}
+      label={<TextView text={line.text} />}
       onRefresh={withRefresh ? refresh : undefined}
+      detail={status.message === null ? undefined : <TextView text={status.message} />}
     />
   )
 }

@@ -409,12 +409,6 @@ export const GitLabMessages = defineMessages("gitlab", {
     "list.diffStats": (p: { additions: number; deletions: number }) =>
       `${p.additions} lines added, ${p.deletions} deleted`,
 
-    "sync.ok": (p: { when: string }) => `Synced ${p.when}`,
-    "sync.reading": "Reading GitLab",
-    "sync.failing": (p: { since: string }) => `Unreachable since ${p.since}`,
-    "sync.failingShort": "Unreachable",
-    "sync.never": "Not synced yet",
-
     "pipeline.running": "Pipeline running",
     "pipeline.pending": "Pipeline pending",
     "pipeline.success": "Pipeline passed",
