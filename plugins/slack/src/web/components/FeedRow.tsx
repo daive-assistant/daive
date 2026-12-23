@@ -21,6 +21,7 @@ import {
 } from "../../shared/index.ts"
 import { type Line, slackUrlOf } from "../model/feed.ts"
 import { Mrkdwn, type Names } from "./Mrkdwn.tsx"
+import type { ReplyTo } from "./ReplyDialog.tsx"
 
 /** What every row of the feed is drawn with. */
 export interface FeedLook extends Names {
@@ -143,7 +144,7 @@ export interface FeedRowProps {
   /** Opens its thread, by its address in Slack. */
   readonly onOpenThread: (link: string) => void
   /** My reply in its thread. */
-  readonly onReply: (thread: string, where: FeedChannel | undefined) => void
+  readonly onReply: (to: ReplyTo) => void
 }
 
 /** A line of the feed: who, where and when, then the words, three lines of them until unfolded. */
@@ -157,14 +158,20 @@ export const FeedRow = memo(
         ? line.message
         : { channel: line.channel, ts: line.ts, thread: line.thread }
     const url = slackUrlOf(look.space, at)
-    const name = nameOf(
-      line._tag === "Message" ? line.message.from : line.from,
-      message ?? undefined,
-    )
+    const from = line._tag === "Message" ? line.message.from : line.from
+    const name = nameOf(from, message ?? undefined)
     const channel = look.channels[at.channel]
     // Not in a direct message, nor in a channel I left.
     const reply =
-      channel === undefined || message?.direct === true ? null : () => onReply(at.thread, channel)
+      channel === undefined || message?.direct === true
+        ? null
+        : () =>
+            onReply({
+              thread: at.thread,
+              where: channel,
+              answered: { from, ts: at.ts, message },
+              look,
+            })
     return (
       <div
         data-line={line.id}

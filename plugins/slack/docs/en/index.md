@@ -60,7 +60,7 @@ In a space of the Focus mode, I follow a whole channel (one I follow here), or a
 
 ## Replying
 
-With the setting `allowWrites` on, and the box **Post replies as me** ticked when I made the app, I reply from the feed, from a channel's page and from a thread's (`r`). The field shows the exact text that leaves, and who will see it. **Send as me** (`Mod+Enter`) sends it.
+With the setting `allowWrites` on, and the box **Post replies as me** ticked when I made the app, I reply from the feed, from a channel's page and from a thread's (`r`). Above the field are the message I answer and who wrote it. The field shows the exact text that leaves, and who will see it. **Send as me** (`Mod+Enter`) sends it.
 
 - It leaves as my own message, in a thread. Slack shows the name of my app beside it.
 - It leaves as it reads: `@someone`, `<!here>` or a hidden link are only text, and notify nobody. 4,000 characters at most.
