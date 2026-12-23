@@ -14,6 +14,7 @@
     "@daive/plugin-loops": "workspace:*",
     "@daive/plugin-mcp-tools": "workspace:*",
     "@daive/plugin-multiplex": "workspace:*",
+    "@daive/plugin-notion": "workspace:*",
     "@daive/plugin-pages": "workspace:*",
     "@daive/plugin-schedules": "workspace:*",
     "@daive/plugin-scripts": "workspace:*",
