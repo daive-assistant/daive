@@ -996,7 +996,8 @@ export class Catalog extends Context.Service<
               targetKinds: withoutEntry(current.targetKinds, whole),
             }),
           )
-          // What the person made on the kind, as its plugin streams it.
+          // What the person made on the kind, as its plugin streams it. Which targets are in it is
+          // read again each time: a view that changed holds others, though no target moved.
           const follow = <A>(
             stream: Stream.Stream<A> | undefined,
             set: (registered: RegisteredTarget, made: A) => RegisteredTarget,
@@ -1006,19 +1007,22 @@ export class Catalog extends Context.Service<
               : // Interrupted before the kind is removed: the scope's finalizers run in reverse.
                 Effect.forkScoped(
                   Stream.runForEach(stream, (made) =>
-                    SubscriptionRef.update(registry, (current) => {
-                      const registered = current.targetKinds.get(whole)
-                      return registered === undefined
-                        ? current
-                        : {
-                            ...current,
-                            targetKinds: withEntry(
-                              current.targetKinds,
-                              whole,
-                              set(registered, made),
-                            ),
-                          }
-                    }),
+                    Effect.andThen(
+                      SubscriptionRef.update(registry, (current) => {
+                        const registered = current.targetKinds.get(whole)
+                        return registered === undefined
+                          ? current
+                          : {
+                              ...current,
+                              targetKinds: withEntry(
+                                current.targetKinds,
+                                whole,
+                                set(registered, made),
+                              ),
+                            }
+                      }),
+                      index(whole),
+                    ),
                   ),
                 )
           if (kind.mentions !== undefined) {

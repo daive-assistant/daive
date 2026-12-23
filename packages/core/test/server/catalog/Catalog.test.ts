@@ -443,6 +443,67 @@ describe("Catalog", () => {
     ),
   )
 
+  it.live("reads the views, filters and groups of what is published again when they change", () =>
+    withCatalog(() =>
+      Effect.gen(function* () {
+        const catalog = yield* Catalog
+        // What the person's view, filter and group hold: the targets themselves never change.
+        const views = yield* SubscriptionRef.make<ReadonlyArray<string>>(["7"])
+        const filters = yield* SubscriptionRef.make<ReadonlyArray<string>>([])
+        const groups = yield* SubscriptionRef.make<ReadonlyArray<string>>([])
+        const now = { views: ["7"], filters: [] as Array<string>, groups: [] as Array<string> }
+        const given = <A>(
+          held: SubscriptionRef.SubscriptionRef<ReadonlyArray<string>>,
+          what: keyof typeof now,
+          made: A,
+        ) =>
+          SubscriptionRef.changes(held).pipe(
+            Stream.map((ids) => {
+              now[what] = [...ids]
+              return [made]
+            }),
+          )
+        yield* catalog.registerTargetKind(
+          "hello",
+          thingKind("thing", {
+            addedViews: given(views, "views", {
+              id: "backend",
+              label: literal("Backend"),
+              stages: ["open"],
+            }),
+            viewsOf: ({ id }) => (now.views.includes(id) ? ["backend"] : []),
+            addedFilters: given(filters, "filters", { id: "late", label: literal("Late") }),
+            filtersOf: ({ id }) => (now.filters.includes(id) ? ["late"] : []),
+            groups: {
+              label: literal("Box"),
+              plural: literal("Boxes"),
+              offered: given(groups, "groups", { id: "box", label: "Box" }),
+              of: ({ id }) => (now.groups.includes(id) ? ["box"] : []),
+            },
+          }),
+        )
+        yield* catalog.publish("hello", "thing", Stream.make([{ id: "7" }, { id: "8" }]))
+        const held = (what: "views" | "filters" | "groups") =>
+          Effect.map(catalog.publishedOf(THING), (targets) =>
+            targets.flatMap((one) => ((one[what]?.length ?? 0) > 0 ? [one.ref.id] : [])),
+          )
+        const holds = (what: "views" | "filters" | "groups", ids: ReadonlyArray<string>) =>
+          Effect.map(
+            eventually(held(what), (now) => now.join() === ids.join()),
+            (now) => assert.deepStrictEqual(now, ids),
+          )
+        yield* holds("views", ["7"])
+
+        yield* SubscriptionRef.set(views, ["7", "8"])
+        yield* holds("views", ["7", "8"])
+        yield* SubscriptionRef.set(filters, ["8"])
+        yield* holds("filters", ["8"])
+        yield* SubscriptionRef.set(groups, ["7"])
+        yield* holds("groups", ["7"])
+      }).pipe(Effect.scoped),
+    ),
+  )
+
   it.live("lists as a kind's events the kinds of event declared about its entity", () =>
     withCatalog((sources) =>
       Effect.gen(function* () {
