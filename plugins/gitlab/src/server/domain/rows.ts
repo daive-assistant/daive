@@ -172,6 +172,20 @@ export const batchOf = (input: {
   }
 }
 
+/**
+ * A partial batch of a read of some merge requests: those read again, with their projects and
+ * authors as `batchOf` gives them, and those that left (`gone`, by id).
+ */
+export const rowsBatchOf = (input: {
+  readonly reads: ReadonlyArray<ReadEntry>
+  readonly gone: ReadonlyArray<string>
+  readonly me: string
+}): Batch => ({
+  full: false,
+  rows: batchOf({ reads: input.reads, kept: [], known: new Map(), me: input.me }).rows,
+  gone: { merge_request: input.gone },
+})
+
 /** A merge request as a list shows it, at the stage the settings of now give it. */
 export const itemOf = (
   row: MergeRequestRow,
