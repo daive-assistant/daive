@@ -18,6 +18,8 @@ import {
  * - `Step`: a step of a run (`scope.children`), whose grant is `parent`.
  * - `Claude`: Claude, from a session whose grant is `session` and whose mode is `mode`, after my
  *   card.
+ * - `ClaudeAlone`: the same with no card, as I let it (Buddy, in its space): something I set up
+ *   acts without my gesture, so `rule` answers for it.
  * - `PluginSession`: a session a plugin opens outside of any run.
  */
 export type LaunchOrigin =
@@ -25,6 +27,11 @@ export type LaunchOrigin =
   | { readonly _tag: "Alone"; readonly behind: "rule" | "nobody"; readonly mine: PermissionMode }
   | { readonly _tag: "Step"; readonly parent: Grant }
   | { readonly _tag: "Claude"; readonly session: Grant; readonly mode: PermissionMode }
+  | {
+      readonly _tag: "ClaudeAlone"
+      readonly session: Grant
+      readonly mode: PermissionMode
+    }
   | { readonly _tag: "PluginSession"; readonly mine: PermissionMode }
 
 const rankOf = (mode: PermissionMode) => MODE_ORDER.indexOf(mode)
@@ -44,6 +51,12 @@ export const grantOf = (origin: LaunchOrigin): Grant => {
       return narrow(origin.parent, { depth: origin.parent.depth - 1 })
     case "Claude":
       return narrow(origin.session, { maxMode: origin.mode, depth: origin.session.depth - 1 })
+    case "ClaudeAlone":
+      return narrow(origin.session, {
+        behind: "rule",
+        maxMode: origin.mode,
+        depth: origin.session.depth - 1,
+      })
     case "PluginSession":
       return {
         ...ROOT,

@@ -16,7 +16,7 @@ import {
 import { literal } from "@daive/sdk/i18n"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { Banner, Button, DaiveLoader, Dialog, SchemaFields, serverNow, toast } from "@daive/sdk/ui"
-import { failureTextOf } from "@daive/sdk/web"
+import { failureTextOf, type LaunchInput } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -148,6 +148,7 @@ export const LaunchTargets = ({
   context,
   choices,
   setChoices,
+  onLaunched,
 }: {
   readonly launchable: Launchable
   /** The targets checked, read again, in the order of the list. */
@@ -156,6 +157,8 @@ export const LaunchTargets = ({
   readonly context: MenuContext
   readonly choices: Choices
   readonly setChoices: Dispatch<SetStateAction<Choices>>
+  /** `LaunchInput.onLaunched`, once per run. */
+  readonly onLaunched: LaunchInput["onLaunched"]
 }) => {
   const t = useT(CatalogWebMessages)
   const show = useText()
@@ -340,6 +343,7 @@ export const LaunchTargets = ({
       return
     }
     const { launched, refused: no } = exit.value
+    for (const run of launched) onLaunched?.(run)
     closeLaunch()
     const back = no.flatMap((one) => {
       const ref = sent[one.index]?.ref

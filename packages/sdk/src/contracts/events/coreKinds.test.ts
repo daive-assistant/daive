@@ -29,9 +29,9 @@ describe("the core's kinds of events", () => {
     }
   })
 
-  it("are those of a run, of a session, of a workspace and of the clock, and nothing a script would record", () => {
+  it("are those of a run, of a session, of a workspace, of a space and of the clock, and nothing a script would record", () => {
     const groups = new Set(CORE_EVENT_KINDS.map((kind) => kind.name.split(".")[1]))
-    assert.deepStrictEqual([...groups].sort(), ["clock", "run", "session", "workspace"])
+    assert.deepStrictEqual([...groups].sort(), ["clock", "run", "session", "space", "workspace"])
     assert.deepStrictEqual(coreEventKindOf("core.clock.slept")?.data, {
       record: { from: "number", to: "number" },
       required: ["from", "to"],

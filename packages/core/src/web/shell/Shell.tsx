@@ -1,9 +1,11 @@
 import { useT } from "@daive/sdk/i18n/react"
-import { Toaster } from "@daive/sdk/ui"
+import { Toaster, useMediaQuery } from "@daive/sdk/ui"
+import { usePath } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { DeskOverlay, DeskSignals } from "../features/desk/index.ts"
 import { NoticeEffects } from "../features/notifications/index.ts"
 import { VaultBand } from "../features/secrets/index.ts"
+import { modeOf, SpaceFormHost, SpacePeek } from "../features/spaces/index.ts"
 import { PresenceReporter } from "../features/sync/index.ts"
 import { ShellMessages } from "../messages.ts"
 import { Palette } from "../palette/Palette.tsx"
@@ -14,6 +16,7 @@ import { RestartDialog } from "../plugins/RestartDialog.tsx"
 import { Router } from "../router/Router.tsx"
 import { CoreShortcuts } from "../shortcuts/CoreShortcuts.tsx"
 import { BackToDesk } from "./BackToDesk.tsx"
+import { FocusBar } from "./FocusBar.tsx"
 import { Footer } from "./Footer.tsx"
 import { Header } from "./Header.tsx"
 import { PluginOverlays } from "./PluginOverlays.tsx"
@@ -21,7 +24,7 @@ import { ReconnectBanner } from "./ReconnectBanner.tsx"
 import { SandboxBanner } from "./SandboxBanner.tsx"
 import { Sidebar } from "./Sidebar.tsx"
 import { sidebarCollapsedAtom } from "./state.ts"
-import { useMediaQuery, WIDE } from "./useWide.ts"
+import { WIDE } from "./useWide.ts"
 
 /**
  * The frame of the app: the sandbox line on top, the sidebar on the canvas, the header above the
@@ -31,13 +34,17 @@ import { useMediaQuery, WIDE } from "./useWide.ts"
  * the palette, the core's shortcuts and their sheet, the plugins' overlays, what the plugins keep
  * up in the background, the toasts of the plugins reloaded and "Restart Daive?", the desk's hourglass in the tab's icon and the desk over the page, and in
  * the sandbox its Devtools (outside `<main>`).
+ *
+ * In the Focus mode (`modeOf`) one bar takes the place of the sidebar and the header, over the
+ * whole width: the spaces, and what concerns them all. The rest stays, the page included.
  */
 export const Shell = () => {
   const t = useT(ShellMessages)
   const wide = useMediaQuery(WIDE)
   const collapsed = useAtomValue(sidebarCollapsedAtom)
   // With the rail, the panel is wide: the pages that stop at a width center in it (`Page`).
-  const rail = wide && collapsed
+  const focus = modeOf(usePath()) === "focus"
+  const rail = focus || (wide && collapsed)
   return (
     <div className="flex h-full flex-col bg-canvas" data-nav={rail ? "rail" : "full"}>
       {/* A button, not a link: the hash belongs to the router. */}
@@ -50,9 +57,9 @@ export const Shell = () => {
       </button>
       <SandboxBanner />
       <div className="flex min-h-0 flex-1">
-        <Sidebar />
-        <div className="flex min-w-0 flex-1 flex-col pr-2 pb-2">
-          <Header />
+        {focus ? null : <Sidebar />}
+        <div className={`flex min-w-0 flex-1 flex-col pr-2 pb-2 ${focus ? "pl-2" : ""}`}>
+          {focus ? <FocusBar /> : <Header />}
           <div className="relative flex min-h-0 flex-1 flex-col">
             <div className="flex min-h-0 flex-1 flex-col overflow-clip rounded-2xl bg-surface shadow-sm ring-1 ring-default">
               <ReconnectBanner />
@@ -76,6 +83,8 @@ export const Shell = () => {
       <RestartDialog />
       <DeskSignals />
       <DeskOverlay />
+      <SpaceFormHost />
+      {focus ? <SpacePeek /> : null}
       <PresenceReporter />
       <DevtoolsMount />
     </div>

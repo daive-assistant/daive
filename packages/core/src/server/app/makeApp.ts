@@ -75,6 +75,7 @@ import {
   SettingsLive,
 } from "../settings/index.ts"
 import { WouldDos } from "../shadow/index.ts"
+import { SpaceStore, type Spaces, SpacesLive } from "../spaces/index.ts"
 import { type DataSources, StoreLive, type StoreReads, type Stores } from "../store/index.ts"
 import { type Rules, type TriggerEngine, TriggersLive } from "../triggers/index.ts"
 import { VariableStore } from "../variables/index.ts"
@@ -106,6 +107,7 @@ import { CoreEventKinds } from "./CoreEventKinds.ts"
 import { CoreRpcServer } from "./CoreRpcServer.ts"
 import { DevReloads } from "./DevReloads.ts"
 import { FirstTurnLive } from "./FirstTurnLive.ts"
+import { LaunchAloneLive } from "./LaunchAloneLive.ts"
 import { LinkedSessionsLive } from "./LinkedSessionsLive.ts"
 import { PluginEnvLive } from "./PluginEnvLive.ts"
 import { PluginRpcRoute } from "./PluginRpcRoute.ts"
@@ -130,6 +132,7 @@ import {
   SessionSubagentsLive,
 } from "./SessionSubagentsLive.ts"
 import { JournalCursorLive, SessionWakesLive } from "./SessionWakesLive.ts"
+import { SpaceLettersLive } from "./SpaceLettersLive.ts"
 import { FillWriteNotes, WriteNotesHolder, WriteNotesLive } from "./WriteNotes.ts"
 
 /**
@@ -205,6 +208,8 @@ export type CoreServices =
   | VariableStore
   | SchemaDrafts
   | SchemaAuthor
+  | SpaceStore
+  | Spaces
 
 export interface MakeAppOptions<E1, E2> {
   readonly home: Layer.Layer<Home, E1, PlatformServices>
@@ -297,7 +302,13 @@ export const makeApp = <E1, E2>(
         SchemaEditingLive.pipe(Layer.provide(SchemaSessionsLive)),
       ),
     ),
-    Layer.provideMerge(AttentionLive.pipe(Layer.provide(AttentionInputsLive))),
+    // What each space of mine holds, and its Buddy: from the catalog, the runs and the sessions.
+    Layer.provideMerge(
+      Layer.merge(
+        AttentionLive.pipe(Layer.provide(AttentionInputsLive)),
+        SpaceLettersLive.pipe(Layer.provideMerge(SpacesLive)),
+      ),
+    ),
     // The tree of the work reads the sessions and the runs; the subagents of a session, the
     // catalog, the planner, the runs and the workspaces.
     Layer.provideMerge(Layer.merge(WorkLive, SessionSubagentsLive(subagents))),
@@ -318,6 +329,7 @@ export const makeApp = <E1, E2>(
             LinkedSessionsLive,
             ClaudeLimitLive,
             RunClockLive,
+            LaunchAloneLive,
             AloneStillLive(alone),
           ),
         ),
@@ -335,8 +347,9 @@ export const makeApp = <E1, E2>(
         ),
       ),
     ),
-    // My reviews of the sessions read them whole, and git; so does the radar of collisions.
-    Layer.provideMerge(Layer.merge(ReviewsLive, RadarLive)),
+    // My reviews of the sessions read them whole, and git; so does the radar of collisions. My
+    // spaces are below the runs: Buddy launches alone what they say (`LaunchAloneLive`).
+    Layer.provideMerge(Layer.mergeAll(ReviewsLive, RadarLive, SpaceStore.layer)),
     Layer.provideMerge(
       FillBusyCheckouts(busy).pipe(
         Layer.provideMerge(SessionsLive),

@@ -52,6 +52,7 @@ import {
 import {
   AloneStill,
   Gate,
+  LaunchAlone,
   QueueHandlers,
   RUNS_FOLDER,
   RunClock,
@@ -277,6 +278,9 @@ const CoreEventKinds = Layer.effectDiscard(
 /** No rule's yes changes in the runs' own tests: what a rule launched alone still leaves alone. */
 const AloneHolds = Layer.succeed(AloneStill, AloneStill.of({ whyNot: () => Effect.succeed(null) }))
 
+/** No space here: every launch Claude asks for waits on its card. */
+const NoneAlone = Layer.succeed(LaunchAlone, LaunchAlone.of({ take: () => Effect.succeed(false) }))
+
 /**
  * The runs context wired by hand, as the app will wire it, with its handlers and the catalog's,
  * on `home`: the real catalog (with the core `workspace` kind), the real sessions over the
@@ -298,6 +302,7 @@ export const runsApp = (
         LinkedSessionsLive,
         ClaudeLimitLive,
         PlainRunClock,
+        NoneAlone,
         alone === null ? AloneHolds : AloneStillLive(alone),
       ),
     ),

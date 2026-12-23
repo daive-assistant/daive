@@ -46,6 +46,7 @@ export const CONTEXTS: Readonly<Record<string, ReadonlyArray<string>>> = {
   reviews: ["platform", "workspaces", "sessions"],
   schemas: ["platform", "sessions", "catalog"],
   variables: ["platform"],
+  spaces: ["platform", "workspaces", "sessions", "events", "catalog", "runs"],
   radar: ["platform", "workspaces", "sessions", "events"],
 }
 

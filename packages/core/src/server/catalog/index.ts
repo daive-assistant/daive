@@ -12,7 +12,13 @@ import { Links } from "./application/Links.ts"
 import { Operations } from "./application/Operations.ts"
 import { Planner } from "./application/Planner.ts"
 
-export { Catalog, type PublishedKind, READ_TIMEOUT, sessionToolsOf } from "./application/Catalog.ts"
+export {
+  Catalog,
+  type Followed,
+  type PublishedKind,
+  READ_TIMEOUT,
+  sessionToolsOf,
+} from "./application/Catalog.ts"
 export {
   CoreTargetKinds,
   WORKTREES_POLL,

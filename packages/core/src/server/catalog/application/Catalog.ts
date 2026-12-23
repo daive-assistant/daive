@@ -36,6 +36,7 @@ import {
   type StageTrait,
   type Subject,
   summaryOf,
+  type TargetGroup,
   type TargetKindInfo,
   type TargetLookup,
   TargetMissing,
@@ -110,7 +111,20 @@ interface RegisteredTarget {
   readonly added: ReadonlyArray<ViewInfo>
   /** The filters the person made (`TargetKind.addedFilters`), as last given. */
   readonly filters: ReadonlyArray<FilterInfo>
+  /** The groups its plugin offers (`TargetKind.groups`), as last given. */
+  readonly groups: ReadonlyArray<TargetGroup>
 }
+
+/** What the spaces follow of one kind (`TargetKind.follow`). */
+export interface Followed {
+  readonly groups: ReadonlyArray<string>
+  readonly targets: ReadonlyArray<{ readonly id: string; readonly label: string | null }>
+}
+
+/** How many references of links are parsed at once. */
+const PARSED_AT_ONCE = 6
+
+const FOLLOWS_NOTHING: Followed = { groups: [], targets: [] }
 
 interface RegisteredAction {
   readonly owner: string
@@ -180,6 +194,10 @@ const viewsOfKind = (registered: RegisteredTarget): ReadonlyArray<ViewInfo> => {
   return [...fixed, ...added.map((view) => ({ ...view, custom: true }))]
 }
 
+/** Who has a target, when its kind says someone has. */
+const whoIn = (who: string | null | undefined) =>
+  who === undefined || who === null || who === "" ? {} : { who }
+
 /** The filters a kind gives, the first of each id kept. */
 const uniqueFilters = (filters: ReadonlyArray<FilterInfo>): ReadonlyArray<FilterInfo> =>
   filters.filter((one, index) => filters.findIndex((other) => other.id === one.id) === index)
@@ -220,6 +238,15 @@ const kindInfoOf = (
     views: viewsOfKind(registered),
     // Absent when the kind offers none: the editors then say nothing of filters.
     ...(kind.addedFilters === undefined ? {} : { filters: registered.filters }),
+    ...(kind.groups === undefined
+      ? {}
+      : {
+          groups: {
+            label: kind.groups.label,
+            plural: kind.groups.plural,
+            items: registered.groups,
+          },
+        }),
     ...(kind.session === undefined ? {} : { session: kind.session }),
   }
 }
@@ -458,6 +485,11 @@ const entitiesOfRows = (
 export class Catalog extends Context.Service<
   Catalog,
   {
+    /**
+     * What the spaces follow now, by the whole name of a kind: each kind is told what it must keep
+     * reading (`TargetKind.follow`), at once and when it registers later.
+     */
+    readonly follow: (asked: ReadonlyMap<string, Followed>) => Effect.Effect<void>
     readonly registerTargetKind: (
       owner: string,
       kind: AnyTargetKind,
@@ -559,6 +591,9 @@ export class Catalog extends Context.Service<
         Stream.runForEach(sources.stores, (stores) => SubscriptionRef.set(declaredStores, stores)),
       )
 
+      /** What the spaces follow, by kind (`follow`). */
+      const followed = yield* SubscriptionRef.make<ReadonlyMap<string, Followed>>(new Map())
+
       /**
        * Adds what `add` gives when `check` finds no problem, and takes it away when the scope
        * closes. A problem is a defect of the registering plugin: its load fails with the reason.
@@ -599,6 +634,8 @@ export class Catalog extends Context.Service<
             stages: kind.stagesOf?.(entity) ?? [],
             ...(kind.viewsOf === undefined ? {} : { views: kind.viewsOf(entity) }),
             ...(kind.filtersOf === undefined ? {} : { filters: kind.filtersOf(entity) }),
+            ...(kind.groups === undefined ? {} : { groups: kind.groups.of(entity) }),
+            ...whoIn(kind.whoOf?.(entity)),
             name: identity.name,
             branch: kind.branchOf?.(entity) ?? null,
             values: kind.values(entity),
@@ -738,6 +775,17 @@ export class Catalog extends Context.Service<
       const publishedTargetsOf = (registered: RegisteredTarget, held: ReadonlyArray<unknown>) =>
         Effect.gen(function* () {
           let unparsed = false
+          // The references nobody parsed yet, several at once: each may be one read of a source.
+          const references = new Set(
+            held.flatMap((entity) =>
+              (registered.kind.links?.(entity) ?? []).flatMap((link) =>
+                "reference" in link.to && !parsedEnds.has(link.to.reference)
+                  ? [link.to.reference]
+                  : [],
+              ),
+            ),
+          )
+          yield* Effect.forEach(references, endOf, { concurrency: PARSED_AT_ONCE, discard: true })
           const published = yield* Effect.forEach(held, (entity) =>
             Effect.gen(function* () {
               const snapshot = yield* snapshotWith(registered, entity)
@@ -792,6 +840,10 @@ export class Catalog extends Context.Service<
             }),
           )
         })
+
+      /** Tells a kind what the spaces follow of it; its targets may link more after it. */
+      const followIn = ({ kind, whole }: RegisteredTarget, asked: Followed) =>
+        kind.follow === undefined ? Effect.void : Effect.andThen(kind.follow(asked), index(whole))
 
       const lookup = Effect.fn("catalog.Catalog.lookup")((refs: ReadonlyArray<TargetRef>) =>
         Effect.forEach(refs, lookupOne, { concurrency: "unbounded" }),
@@ -928,6 +980,7 @@ export class Catalog extends Context.Service<
                 kind,
                 added: [],
                 filters: [],
+                groups: [],
               }),
             }),
             (current) => ({
@@ -976,6 +1029,13 @@ export class Catalog extends Context.Service<
             ...registered,
             filters: uniqueFilters(filters),
           }))
+          yield* follow(kind.groups?.offered, (registered, groups) => ({ ...registered, groups }))
+          // What the spaces follow of it already, then each time they change (`follow`).
+          const asked = (yield* SubscriptionRef.get(followed)).get(whole)
+          const registered = yield* targetKindOf(whole)
+          if (asked !== undefined && registered !== undefined) {
+            yield* Effect.forkScoped(followIn(registered, asked))
+          }
           // A kind of the store: its targets are the rows of its query, published by the core.
           const store = kind.store
           if (store !== undefined) {
@@ -1218,6 +1278,24 @@ export class Catalog extends Context.Service<
               : { kind: registered.kind, def }
           }),
         ),
+
+        follow: Effect.fn("catalog.Catalog.follow")(function* (
+          asked: ReadonlyMap<string, Followed>,
+        ) {
+          const before = yield* SubscriptionRef.getAndSet(followed, asked)
+          const { targetKinds } = yield* SubscriptionRef.get(registry)
+          yield* Effect.forEach(
+            [...targetKinds],
+            ([kind, registered]) => {
+              const now = asked.get(kind) ?? FOLLOWS_NOTHING
+              const was = before.get(kind) ?? FOLLOWS_NOTHING
+              return JSON.stringify(now) === JSON.stringify(was)
+                ? Effect.void
+                : followIn(registered, now)
+            },
+            { concurrency: "unbounded", discard: true },
+          )
+        }),
 
         refresh: Effect.fn("catalog.Catalog.refresh")((refs: ReadonlyArray<TargetRef>) =>
           Effect.gen(function* () {

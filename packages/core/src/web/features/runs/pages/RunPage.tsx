@@ -3,28 +3,23 @@ import {
   isDaivePage,
   isRunUnderWay,
   launchableIn,
-  liveTasksOf,
   outputFormKey,
   pageField,
   type Run,
   RunMessages,
   subjectKey,
   type Text,
-  WorkMessages,
 } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import {
   Banner,
   Button,
-  ConfirmDialog,
   CopyButton,
   Dot,
   Duration,
   ErrorState,
-  IconButton,
   KeyValueGrid,
   LogView,
-  Menu,
   Page,
   PageHeader,
   PageNotFound,
@@ -33,78 +28,50 @@ import {
   SkeletonHeader,
   SkeletonText,
   Tabs,
-  toast,
 } from "@daive/sdk/ui"
 import { Markdown } from "@daive/sdk/ui/content"
 import {
   catalogValueAtom,
   causeTextOf,
-  failureTextOf,
   hrefOf,
-  navigate,
   type PageProps,
   PluginBoundary,
   RunStatusBadge,
   routeOf,
   runAtom,
   useActionLooks,
-  useLaunch,
   usePageContext,
   usePath,
   VerdictBadge,
-  workAtom,
 } from "@daive/sdk/web"
-import { useAtomSet, useAtomValue } from "@effect/atom-react"
-import { Cause, type Exit, Option } from "effect"
+import { useAtomValue } from "@effect/atom-react"
+import { Cause, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
   ArrowUpRight,
   CircleAlert,
-  CirclePause,
   CircleSlash,
-  Copy,
-  Ellipsis,
   FileDiff,
-  History,
-  Hourglass,
   ListChecks,
   ListTree,
-  OctagonX,
-  Pause,
-  Pencil,
-  Play,
   Quote,
-  RotateCcw,
-  ShieldCheck,
-  ShieldQuestionMark,
-  Square,
   SquareArrowOutUpRight,
-  X,
 } from "lucide-react"
-import { Fragment, type ReactNode, useState } from "react"
+import { Fragment, type ReactNode } from "react"
 import { checkoutText, SubjectTile, TargetChip } from "../../catalog/index.ts"
 import { RunReview } from "../../reviews/index.ts"
 import { SessionConversation, SessionStatus, sessionsAtom } from "../../sessions/index.ts"
 import { AnswersLine } from "../components/AnswersLine.tsx"
 import { CheckCard } from "../components/CheckCard.tsx"
 import { DryRunBanner, WouldDoList } from "../components/DryRun.tsx"
-import { HoldBanner } from "../components/HoldBanner.tsx"
 import { OutputCard } from "../components/OutputCard.tsx"
 import { DryRunBadge, LimitBadge, ReadOutsideBadge } from "../components/RunBadges.tsx"
+import { RunMoves, RunStateBanner } from "../components/RunMoves.tsx"
 import { PluginRunActions, RunWorkTree } from "../components/RunTile.tsx"
 import { SeenCard } from "../components/SeenCard.tsx"
 import { useKindWord } from "../components/useKindWord.ts"
 import { useNow } from "../components/useNow.ts"
-import { WaitList } from "../components/WaitView.tsx"
-import {
-  abandonRunAtom,
-  dismissRunAtom,
-  pauseRunAtom,
-  resumeRunAtom,
-  runLogAtom,
-  runProgressAtom,
-  stopRunAtom,
-} from "../data/runs.ts"
+import { runLogAtom, runProgressAtom } from "../data/runs.ts"
 import { RunsWebMessages } from "../messages.ts"
 import { isDryRun } from "../model/answers.ts"
 import {
@@ -114,14 +81,10 @@ import {
   shownSessionsOf,
 } from "../model/runPageModel.ts"
 import {
-  againOf,
-  asksMe,
   declaredInputOf,
   durationOf,
   isUnknownRun,
-  movesOf,
   printedOf,
-  queryOf,
   valueText,
 } from "../model/runsModel.ts"
 
@@ -133,19 +96,6 @@ const SOURCE_KEYS = {
   default: "source.default",
   none: "source.none",
 } as const
-
-/** Says what happened, or why it did not, in a toast. */
-const tell = (exit: Exit.Exit<unknown, unknown>, done: string) => {
-  const failed = failureTextOf(exit)
-  toast(
-    failed === null
-      ? { tone: "success", title: done }
-      : { tone: "danger", title: <TextView text={failed} /> },
-  )
-}
-
-/** A refusal of a confirmed move, as the dialog shows it. */
-const describeRefusal = (cause: unknown) => <TextView text={causeTextOf(Cause.fail(cause))} />
 
 /**
  * What it prints, a terminal following its end. A line that names one of the run's sessions is
@@ -199,207 +149,6 @@ const RunLog = ({ run }: { readonly run: Run }) => {
       />
     </Section>
   )
-}
-
-/** What I can do on the run, in its header: pause, stop, abandon, run again, resume, and more. */
-const Moves = ({ run }: { readonly run: Run }) => {
-  const t = useT(RunsWebMessages)
-  const catalog = useAtomValue(catalogValueAtom)
-  const kind = catalog?.actionKinds.find((one) => one.kind === run.subject.kind)
-  const editor = catalog === null ? undefined : launchableIn(catalog, run.subject)?.editor
-  const moves = movesOf(run, kind ?? {})
-  const launch = useLaunch()
-  const [confirmStop, setConfirmStop] = useState(false)
-  const [confirmAbandon, setConfirmAbandon] = useState(false)
-  const stop = useAtomSet(stopRunAtom, { mode: "promiseExit" })
-  const pause = useAtomSet(pauseRunAtom, { mode: "promiseExit" })
-  const abandon = useAtomSet(abandonRunAtom, { mode: "promiseExit" })
-  const resume = useAtomSet(resumeRunAtom, { mode: "promiseExit" })
-  const dismiss = useAtomSet(dismissRunAtom, { mode: "promiseExit" })
-  const payload = { payload: { id: run.id } }
-  // What closes with the processes of its sessions, said on the button: no surprise.
-  const tree = useAtomValue(workAtom({ _tag: "Run", id: run.id }))
-  const background = AsyncResult.isSuccess(tree) ? liveTasksOf(tree.value.values()) : 0
-  const tw = useT(WorkMessages)
-  return (
-    <>
-      {moves.dismiss ? (
-        <Button
-          variant="ghost"
-          icon={X}
-          onClick={async () => tell(await dismiss(payload), t("dismissed"))}
-        >
-          {t("dismiss")}
-        </Button>
-      ) : null}
-      {moves.pause ? (
-        <Button
-          variant="secondary"
-          icon={Pause}
-          onClick={async () => tell(await pause(payload), t("pausedToast"))}
-        >
-          {background > 0 ? tw("pauseWith", { count: background }) : t("pause")}
-        </Button>
-      ) : null}
-      {moves.stop ? (
-        <Button variant="secondary" icon={Square} onClick={() => setConfirmStop(true)}>
-          {background > 0 ? tw("stopWith", { count: background }) : t("stop")}
-        </Button>
-      ) : null}
-      {moves.abandon ? (
-        <Button variant="secondary" icon={CircleSlash} onClick={() => setConfirmAbandon(true)}>
-          {t("abandon")}
-        </Button>
-      ) : null}
-      {moves.again ? (
-        // A dry run's: the launch dialog, prefilled, launches it for real once its plan is made again.
-        <Button variant="secondary" icon={RotateCcw} onClick={() => launch(againOf(run))}>
-          {isDryRun(run.grant) ? t("runForReal") : t("again")}
-        </Button>
-      ) : null}
-      {moves.resume ? (
-        <Button
-          variant="primary"
-          icon={Play}
-          onClick={async () => tell(await resume(payload), t("resumed"))}
-        >
-          {t("resume")}
-        </Button>
-      ) : null}
-      <Menu
-        align="end"
-        aria-label={t("more")}
-        trigger={<IconButton icon={Ellipsis} label={t("more")} variant="secondary" />}
-        items={[
-          {
-            key: "copy",
-            icon: Copy,
-            label: t("copyId"),
-            onSelect: () => void navigator.clipboard?.writeText(run.id),
-          },
-          {
-            key: "runs",
-            icon: History,
-            label: t("seeActionRuns"),
-            onSelect: () =>
-              navigate(`/runs${queryOf({ tab: "all", kind: null, action: run.subject })}`),
-          },
-          ...(editor === undefined
-            ? []
-            : [
-                {
-                  key: "edit",
-                  icon: Pencil,
-                  label: t("editAction"),
-                  onSelect: () => navigate(editor),
-                },
-              ]),
-        ]}
-      />
-      <ConfirmDialog
-        open={confirmStop}
-        onOpenChange={setConfirmStop}
-        title={t("stopTitle")}
-        body={run.abandoning ? t("stopAbandonBody") : t("stopBody")}
-        confirmLabel={t("stop")}
-        tone="danger"
-        onConfirm={async () => {
-          const exit = await stop(payload)
-          if (exit._tag === "Failure") throw Cause.squash(exit.cause)
-          toast({ tone: "neutral", title: t("stopped") })
-        }}
-        describeError={describeRefusal}
-      />
-      <ConfirmDialog
-        open={confirmAbandon}
-        onOpenChange={setConfirmAbandon}
-        title={t("abandonTitle")}
-        body={kind?.cancels === true ? t("abandonBody") : t("abandonBodyPlain")}
-        confirmLabel={t("abandon")}
-        tone="danger"
-        onConfirm={async () => {
-          const exit = await abandon(payload)
-          if (exit._tag === "Failure") throw Cause.squash(exit.cause)
-          toast({ tone: "neutral", title: t("abandonAsked") })
-        }}
-        describeError={describeRefusal}
-      />
-    </>
-  )
-}
-
-/**
- * "Check again": the checks of a run they failed run again on its folder as it is now, its body
- * never (`ResumeRun`).
- */
-const CheckAgain = ({ run }: { readonly run: Run }) => {
-  const t = useT(ChecksMessages)
-  const resume = useAtomSet(resumeRunAtom, { mode: "promiseExit" })
-  return (
-    <Button
-      variant="secondary"
-      size="sm"
-      icon={ShieldCheck}
-      title={t("checkAgainHint")}
-      onClick={async () => tell(await resume({ payload: { id: run.id } }), t("checkingAgain"))}
-    >
-      {t("checkAgain")}
-    </Button>
-  )
-}
-
-/** What stops it or what it waits for, each wait answered in place: interrupted, failed, waiting, queued. */
-const StateBanner = ({ run }: { readonly run: Run }) => {
-  const t = useT(RunsWebMessages)
-  switch (run.status) {
-    case "interrupted":
-      // My own pause: said plainly, not in the waiting tone.
-      if (run.paused) {
-        return (
-          <Banner tone="neutral" icon={CirclePause}>
-            <span className="font-medium">
-              <TextView text={run.error ?? RunMessages.text("paused")} />
-            </span>{" "}
-            {t("pausedBody")}
-          </Banner>
-        )
-      }
-      return (
-        <Banner tone="waiting" icon={CirclePause}>
-          <span className="font-medium">
-            {run.error === null ? t("interruptedTitle") : <TextView text={run.error} />}
-          </span>{" "}
-          {t("interruptedBody")}
-        </Banner>
-      )
-    case "failed":
-      return (
-        <Banner
-          tone="danger"
-          icon={OctagonX}
-          actions={movesOf(run).checkAgain ? <CheckAgain run={run} /> : undefined}
-        >
-          <span className="font-medium">{t("failedTitle")}</span>{" "}
-          {run.error === null ? null : <TextView text={run.error} />}
-        </Banner>
-      )
-    case "waiting": {
-      // Waiting on nothing of mine (a kind's wait `forMe: false`): said in words, neutral.
-      const forMe = asksMe(run)
-      return (
-        <Banner tone={forMe ? "waiting" : "neutral"} icon={forMe ? ShieldQuestionMark : Hourglass}>
-          <span className="font-medium">{t(forMe ? "waitingTitle" : "waitingNotForMeTitle")}</span>
-          <div className="mt-2">
-            <WaitList run={run} />
-          </div>
-        </Banner>
-      )
-    }
-    case "queued":
-      return <HoldBanner run={run} />
-    default:
-      return null
-  }
 }
 
 /** A heading of the aside, in small caps. */
@@ -781,7 +530,7 @@ const RunBody = ({ run }: { readonly run: Run }) => {
     <div className="flex flex-col gap-6">
       <AnswersLine run={run} />
       {run.abandoning ? <AbandoningBanner /> : null}
-      <StateBanner run={run} />
+      <RunStateBanner run={run} />
       {isDryRun(run.grant) ? (
         <>
           <DryRunBanner run={run} />
@@ -942,7 +691,7 @@ const RunView = ({
           actions={
             <>
               <PluginRunActions run={run} />
-              <Moves run={run} />
+              <RunMoves run={run} />
             </>
           }
         />

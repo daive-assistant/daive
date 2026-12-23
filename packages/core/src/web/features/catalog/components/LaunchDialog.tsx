@@ -937,6 +937,7 @@ const LaunchDialog = ({ input }: { readonly input: LaunchInput }) => {
         context={catalog.context}
         choices={choices}
         setChoices={setChoices}
+        onLaunched={input.onLaunched}
       />
     )
   }

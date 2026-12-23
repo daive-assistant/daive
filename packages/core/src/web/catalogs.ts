@@ -15,6 +15,7 @@ import { SecretsWebMessages } from "./features/secrets/index.ts"
 import { SessionsWebMessages } from "./features/sessions/index.ts"
 import { ClaudeWebMessages } from "./features/settings/index.ts"
 import { SettingsWebMessages } from "./features/settings/messages.ts"
+import { SpacesWebMessages } from "./features/spaces/index.ts"
 import { SyncWebMessages } from "./features/sync/index.ts"
 import { VariablesWebMessages } from "./features/variables/index.ts"
 import { WorkspacesWebMessages } from "./features/workspaces/index.ts"
@@ -42,6 +43,7 @@ export const shellCatalogs: ReadonlyArray<AnyCatalog> = [
   DeskWebMessages,
   ReviewsWebMessages,
   RadarWebMessages,
+  SpacesWebMessages,
 ]
 
 /**

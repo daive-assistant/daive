@@ -1,0 +1,16 @@
+/**
+ * The spaces context: the subjects I work on in the Focus mode. My spaces (`SpaceStore`), what
+ * each holds now (`Spaces`: its targets, its runs, what happened) and its Buddy, the session that
+ * runs it. Nothing in it knows a plugin: a kind of target says what its targets are gathered by
+ * (`TargetKind.groups`) and keeps reading what the spaces follow (`TargetKind.follow`).
+ */
+import { Spaces } from "./application/Spaces.ts"
+
+export { readMembers } from "./application/readMembers.ts"
+export { SpaceStore } from "./application/SpaceStore.ts"
+export { Spaces } from "./application/Spaces.ts"
+export { SPACES_FILE_NAME, startedSince } from "./domain/spacesFile.ts"
+export { SpaceHandlers } from "./rpc/handlers.ts"
+
+/** What each space holds now, and its Buddy. Needs `SpaceStore`, the catalog, the runs and the sessions. */
+export const SpacesLive = Spaces.layer

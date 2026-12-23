@@ -14,6 +14,14 @@ export interface CoreTool<P extends Schema.Struct.Fields> extends SessionTool<P>
     args: Schema.Struct.Type<P>,
     call: SessionCall,
   ) => Effect.Effect<LaunchDraft, { readonly message: string }>
+  /**
+   * Launches what `draft` asks without the card, when the person let this session do so; `false`:
+   * they are asked. The handler runs next, as after their yes.
+   */
+  readonly alone?: (
+    draft: LaunchDraft,
+    call: SessionCall & { readonly toolUse: string },
+  ) => Effect.Effect<boolean>
   /** What Claude reads when the card goes without a launch: put aside, or declined with why. */
   readonly unlaunched?: {
     readonly parked: string

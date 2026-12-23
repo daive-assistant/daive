@@ -9,6 +9,7 @@ import { routes as schemasRoutes } from "../features/schemas/routes.ts"
 import { routes as secretsRoutes } from "../features/secrets/routes.ts"
 import { routes as sessionsRoutes } from "../features/sessions/routes.ts"
 import { routes as settingsRoutes } from "../features/settings/routes.ts"
+import { routes as spacesRoutes } from "../features/spaces/routes.ts"
 import { routes as syncRoutes } from "../features/sync/routes.ts"
 import { routes as variablesRoutes } from "../features/variables/routes.ts"
 import { routes as workspacesRoutes } from "../features/workspaces/routes.ts"
@@ -40,4 +41,5 @@ export const coreRoutes: ReadonlyArray<CoreRoute> = [
   ...functionsRoutes,
   ...runsRoutes,
   ...automationsRoutes,
+  ...spacesRoutes,
 ]

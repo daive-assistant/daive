@@ -47,7 +47,7 @@ export interface LaunchInput {
   /**
    * Told the id of the run once launched, from the dialog or at once (`Host.LaunchButton`). With
    * `after: "stay"`, a page tries an action in place: it keeps the id, follows the run (`runAtom`:
-   * its status, `outputs`, `error`) and shows what it asks (`Host.RunWaits`). Not for a `batch`.
+   * its status, `outputs`, `error`) and shows what it asks (`Host.RunWaits`). Once per run of a `batch`.
    */
   readonly onLaunched?: (run: string) => void
   /**
