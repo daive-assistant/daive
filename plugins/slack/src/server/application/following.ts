@@ -1,8 +1,9 @@
 import { Refused } from "@daive/sdk/contracts"
 import { Catalog, Workspaces } from "@daive/sdk/server"
-import { Effect, Stream } from "effect"
+import { Clock, Effect, Stream } from "effect"
 import { SlackMessages as M } from "../../messages.ts"
 import { canFollow, isRhythm, type WatchSettings } from "../../shared/index.ts"
+import { withDismissed } from "../domain/briefs.ts"
 import type { SlackFeed } from "./feed.ts"
 import type { Watches } from "./Watches.ts"
 import type { WatchRules } from "./WatchRules.ts"
@@ -66,11 +67,8 @@ export const makeFollowing = (parts: {
         ),
       remove: (channel) => Effect.andThen(watches.remove(channel), watchRules.sync),
       dismiss: (channel, reply) =>
-        change(channel, (watch) => ({
-          ...watch,
-          replies: watch.replies.map((one) =>
-            one.id === reply && one.state === "proposed" ? { ...one, state: "dismissed" } : one,
-          ),
-        })),
+        Effect.flatMap(Clock.currentTimeMillis, (now) =>
+          change(channel, (watch) => withDismissed(watch, reply, now)),
+        ),
     }
   })

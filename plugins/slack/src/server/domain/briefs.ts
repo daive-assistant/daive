@@ -19,7 +19,7 @@ const decodeProposed = Schema.decodeUnknownOption(Proposed)
 
 const THREAD_ID = /^([A-Z0-9]+):\d+\.\d+$/
 
-/** Whether something was written in the thread of `reply` since it was proposed, by me or not. */
+/** Whether something was written in the thread of `reply` since its `at`, by me or not. */
 const wroteSince = (
   reply: Pick<WatchReply, "thread" | "at">,
   heard: ReadonlyArray<Reference>,
@@ -27,7 +27,7 @@ const wroteSince = (
 ): boolean =>
   heard.some((one) => one.mine === mine && one.thread === reply.thread && msOfTs(one.ts) > reply.at)
 
-/** Someone wrote in its thread since the run that proposed `reply` started. */
+/** Someone wrote in its thread since the run that proposed `reply` started, or since I dismissed it. */
 export const hasMoved = (reply: WatchReply, heard: ReadonlyArray<Reference>): boolean =>
   wroteSince(reply, heard, false)
 
@@ -38,6 +38,14 @@ export const withoutAnswered = (watch: Watch, heard: ReadonlyArray<Reference>): 
   )
   return replies.length === watch.replies.length ? watch : { ...watch, replies }
 }
+
+/** The watch once I dismissed its reply `id`, at `now`: what was written before does not bring it back. */
+export const withDismissed = (watch: Watch, id: string, now: number): Watch => ({
+  ...watch,
+  replies: watch.replies.map((one) =>
+    one.id === id && one.state === "proposed" ? { ...one, at: now, state: "dismissed" } : one,
+  ),
+})
 
 /** The replies the run proposes to threads of the channel, one per thread. */
 const proposedBy = (channel: string, run: EndedRun): ReadonlyArray<WatchReply> => {
