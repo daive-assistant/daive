@@ -1,0 +1,61 @@
+{
+  "name": "@daive/plugin-github",
+  "version": "0.1.2",
+  "description": "My open pull requests, those I review and my issues, read from GitHub, in Daive, with notifications and writes that ask first.",
+  "license": "MIT",
+  "homepage": "https://daive-assistant.github.io/daive/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/daive-assistant/daive.git",
+    "directory": "plugins/github"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    "./shared": "./src/shared/index.ts",
+    "./server": "./src/server/index.ts",
+    "./web": "./src/web/index.tsx",
+    "./messages": "./src/messages.ts",
+    "./sandbox": "./src/sandbox/index.ts"
+  },
+  "files": [
+    "dist",
+    "daive-plugin.json",
+    "docs"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "prepack": "node ../../scripts/build-packages.mjs ."
+  },
+  "peerDependencies": {
+    "@daive/sdk": "workspace:*",
+    "@effect/atom-react": "catalog:",
+    "effect": "catalog:",
+    "lucide-react": "catalog:",
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "@daive/sandbox": "workspace:*",
+    "@daive/sdk": "workspace:*",
+    "@effect/atom-react": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "effect": "catalog:",
+    "lucide-react": "catalog:",
+    "react": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      "./shared": "./dist/shared/index.js",
+      "./server": "./dist/server/index.js",
+      "./web": "./dist/web/index.js",
+      "./messages": "./dist/messages.js",
+      "./sandbox": "./dist/sandbox/index.js"
+    }
+  }
+}

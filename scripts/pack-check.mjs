@@ -125,6 +125,7 @@ const REQUIRED_FILES = {
  * must name them.
  */
 const TARGET_KINDS = {
+  "@daive/plugin-github": ["github.pull_request", "github.issue"],
   "@daive/plugin-gitlab": ["gitlab.merge_request"],
   "@daive/plugin-linear": ["linear.issue"],
 }

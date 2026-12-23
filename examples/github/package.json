@@ -1,0 +1,17 @@
+{
+  "name": "@daive/example-github",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@daive/core": "workspace:*",
+    "@daive/plugin-github": "workspace:*"
+  },
+  "devDependencies": {
+    "@daive/sandbox": "workspace:*",
+    "@types/node": "catalog:"
+  }
+}
