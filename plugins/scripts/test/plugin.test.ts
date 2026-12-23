@@ -1,7 +1,16 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { coreClient, HeldSessions, pluginClient, TestApp } from "@daive/sandbox/testing"
+import {
+  approveSecretUse,
+  coreClient,
+  HeldSessions,
+  pluginClient,
+  saveSecret,
+  TestApp,
+} from "@daive/sandbox/testing"
 import {
   type AutomationsView,
   type CatalogSnapshot,
@@ -30,7 +39,7 @@ import { digestOfFingerprints } from "../src/server/application/folderFiles.ts"
 import type { ApprovalsFile } from "../src/server/domain/approvals.ts"
 import type { MyScript } from "../src/shared/myScript.ts"
 import { ScriptsPlugin } from "../src/shared/plugin.ts"
-import type { ScriptFile, ScriptInfo } from "../src/shared/script.ts"
+import { type ScriptFile, type ScriptInfo, secretUseOf } from "../src/shared/script.ts"
 import { Probe } from "./fixtures/probe/src/shared/plugin.ts"
 import { User } from "./fixtures/user/src/shared/plugin.ts"
 
@@ -42,8 +51,8 @@ const PROBE = fileURLToPath(new URL("./fixtures/probe", import.meta.url))
 /** A plugin that uses Scripts. */
 const USER = fileURLToPath(new URL("./fixtures/user", import.meta.url))
 
-/** A value of the vault in these tests: long enough for the redactor to know it. */
-const SECRET = "vault-value-4f9a2c71d0b3"
+/** A value Daive hides in these tests: long enough for the redactor to know it. */
+const SECRET = "hidden-value-4f9a2c71d0b3"
 
 /** What scripted Claude answers the sessions of the scripts that ask it. */
 const CONVERSATIONS = [
@@ -1378,16 +1387,15 @@ describe("the store of a plugin", () => {
   )
 })
 
-describe("a value of the vault", () => {
+describe("a value Daive hides", () => {
   it.live("is scrubbed from a script's log, outputs, notice and state", () =>
     withApp((ctx) =>
       Effect.gen(function* () {
-        const status = yield* ctx.client.SetPluginSecret({
-          plugin: "probe",
-          name: "token",
-          value: Redacted.make(SECRET),
+        yield* ctx.client.SetClaudeSettings({
+          revision: null,
+          change: { patch: {} },
+          secrets: { PROBE_TOKEN: Redacted.make(SECRET) },
         })
-        assert.isTrue(status.set)
         yield* save(
           ctx,
           "leaky",
@@ -1466,60 +1474,66 @@ describe("a script's time", () => {
 })
 
 describe("what a script passes on", () => {
-  /** The files of Daive's home that hold `text`, but the scripts' own folders and the vault. */
+  /** The files of Daive's home that hold `text`, but the scripts' own folders and the settings of Claude. */
   const keptWith = (home: string, text: string): ReadonlyArray<string> =>
     readdirSync(home, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile() && !entry.name.startsWith("secrets"))
       .map((entry) => join(entry.parentPath, entry.name))
-      .filter((file) => !file.startsWith(join(home, "authored")))
+      .filter(
+        (file) =>
+          !file.startsWith(join(home, "authored")) &&
+          !file.startsWith(join(home, "user-home", ".claude")),
+      )
       .filter((file) => readFileSync(file, "utf8").includes(text))
 
-  it.live("is scrubbed of the vault's values: a child's inputs, a write's card, a question", () =>
-    withApp((ctx) =>
-      Effect.gen(function* () {
-        yield* ctx.client.SetPluginSecret({
-          plugin: "probe",
-          name: "token",
-          value: Redacted.make(SECRET),
-        })
-        yield* save(ctx, "echo", scriptOf('    return { said: "echo " + input.word }'))
-        yield* save(
-          ctx,
-          "passer",
-          scriptOf(
-            [
-              `    const secret = ${JSON.stringify(SECRET)}`,
-              '    const launched = await daive.actions.launch({ kind: "script", name: "echo", inputs: { word: "child " + secret } })',
-              "    const child = await daive.runs.wait(launched.id)",
-              '    const posted = await postNote("note#1", { body: "post " + secret }).catch((error) => error.message)',
-              '    const answer = await daive.ask("ask " + secret, { timeout: 60 })',
-              "    return { said: JSON.stringify({ id: child.id, child: child.outputs.said, posted, answer }) }",
-            ].join("\n"),
-          ),
-        )
-        const id = yield* launchAsMe(ctx, "passer")
-        // The write's card shows what would leave: the value is not in it.
-        const card = yield* cardOf(ctx, id)
-        assert.strictEqual(card.preview.text, "post •••")
-        yield* answer(ctx, id, card, false)
-        const run = yield* succeeded(ctx, id)
-        const said = JSON.parse(saidOf(run)) as Record<string, string>
-        assert.deepStrictEqual(said, {
-          id: String(said.id),
-          child: "echo child •••",
-          posted: "I said no to probe.post_note: nothing was written.",
-          answer: "An answer.",
-        })
-        // The child's run keeps its inputs scrubbed, and the question's session its prompt.
-        const child = yield* succeeded(ctx, said.id ?? "")
-        assert.strictEqual(child.parent, id)
-        assert.deepStrictEqual(
-          child.inputs.map((input) => [input.name, input.value]),
-          [["word", "child •••"]],
-        )
-        assert.deepStrictEqual(keptWith(ctx.home, SECRET), [])
-      }),
-    ),
+  it.live(
+    "is scrubbed of the values Daive hides: a child's inputs, a write's card, a question",
+    () =>
+      withApp((ctx) =>
+        Effect.gen(function* () {
+          yield* ctx.client.SetClaudeSettings({
+            revision: null,
+            change: { patch: {} },
+            secrets: { PROBE_TOKEN: Redacted.make(SECRET) },
+          })
+          yield* save(ctx, "echo", scriptOf('    return { said: "echo " + input.word }'))
+          yield* save(
+            ctx,
+            "passer",
+            scriptOf(
+              [
+                `    const secret = ${JSON.stringify(SECRET)}`,
+                '    const launched = await daive.actions.launch({ kind: "script", name: "echo", inputs: { word: "child " + secret } })',
+                "    const child = await daive.runs.wait(launched.id)",
+                '    const posted = await postNote("note#1", { body: "post " + secret }).catch((error) => error.message)',
+                '    const answer = await daive.ask("ask " + secret, { timeout: 60 })',
+                "    return { said: JSON.stringify({ id: child.id, child: child.outputs.said, posted, answer }) }",
+              ].join("\n"),
+            ),
+          )
+          const id = yield* launchAsMe(ctx, "passer")
+          // The write's card shows what would leave: the value is not in it.
+          const card = yield* cardOf(ctx, id)
+          assert.strictEqual(card.preview.text, "post •••")
+          yield* answer(ctx, id, card, false)
+          const run = yield* succeeded(ctx, id)
+          const said = JSON.parse(saidOf(run)) as Record<string, string>
+          assert.deepStrictEqual(said, {
+            id: String(said.id),
+            child: "echo child •••",
+            posted: "I said no to probe.post_note: nothing was written.",
+            answer: "An answer.",
+          })
+          // The child's run keeps its inputs scrubbed, and the question's session its prompt.
+          const child = yield* succeeded(ctx, said.id ?? "")
+          assert.strictEqual(child.parent, id)
+          assert.deepStrictEqual(
+            child.inputs.map((input) => [input.name, input.value]),
+            [["word", "child •••"]],
+          )
+          assert.deepStrictEqual(keptWith(ctx.home, SECRET), [])
+        }),
+      ),
   )
 })
 
@@ -1762,6 +1776,87 @@ describe("a question to Claude", () => {
         assert.strictEqual(kept.permissionMode, "default")
         assert.strictEqual(kept.title, "stubborn · ask")
       }),
+    ),
+  )
+})
+
+/** A service that wants the token of my vault, and says back what it was sent. */
+const service = Effect.gen(function* () {
+  const received: Array<string> = []
+  const server = createServer((request, response) => {
+    const chunks: Array<Buffer> = []
+    request.on("data", (chunk: Buffer) => chunks.push(chunk))
+    request.on("end", () => {
+      const body = Buffer.concat(chunks).toString("utf8")
+      received.push(`${request.method} ${request.url} ${request.headers.authorization} ${body}`)
+      response.writeHead(201, { "content-type": "application/json" })
+      response.end(JSON.stringify({ heard: request.headers.authorization }))
+    })
+  })
+  yield* Effect.acquireRelease(
+    Effect.promise(() => new Promise<void>((done) => server.listen(0, "127.0.0.1", done))),
+    () => Effect.promise(() => new Promise((done) => server.close(done))),
+  )
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, received }
+})
+
+describe("a secret of my vault", () => {
+  it.live("is used by a script that never reads it, without a card once I approved it", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        const { url, received } = yield* service
+        const value = "acme-9d1f7c3b5a"
+        yield* saveSecret({ owner: "mine", name: "ACME_TOKEN", value })
+        const file = { secrets: ["ACME_TOKEN"], writes: [`POST ${url}/deploys`] }
+        const saved = yield* save(
+          ctx,
+          "deploy",
+          [
+            'import { secrets } from "daive:core"',
+            "export default async function () {",
+            '  const headers = { Authorization: "Bearer {{ACME_TOKEN}}" }',
+            `  const read = await secrets.fetch("${url}/deploys", { headers })`,
+            `  const sent = await secrets.fetch("${url}/deploys", {`,
+            '    method: "POST", headers, body: JSON.stringify({ ref: "main" }),',
+            "  })",
+            "  const env = JSON.stringify(process.env)",
+            '  return { said: [read.status, (await sent.json()).heard, env].join(" ") }',
+            "}",
+            "",
+          ].join("\n"),
+          file,
+        )
+        assert.deepStrictEqual(saved.issues, [])
+
+        // My save approved its folder, not its secrets: the read asks, then the write.
+        const first = yield* launchAsMe(ctx, "deploy")
+        const reading = yield* cardOf(ctx, first)
+        assert.include(JSON.stringify(reading.preview), "{{ACME_TOKEN}}")
+        yield* answer(ctx, first, reading, true)
+        yield* runWhen(ctx, first, (run) => confirmOf(run)?.id !== reading.id)
+        const writing = yield* cardOf(ctx, first)
+        assert.strictEqual(writing.preview.text, '{"ref":"main"}')
+        yield* answer(ctx, first, writing, false)
+        const refused = yield* ended(ctx, first)
+        assert.strictEqual(refused.status, "failed")
+        assert.include(JSON.stringify(refused.error), "nothing was sent")
+        assert.strictEqual(received.length, 1)
+
+        const use = secretUseOf("deploy", saved.file, saved.digest)
+        if (use === null) return assert.fail("no use")
+        yield* approveSecretUse(use)
+        const run = yield* succeeded(ctx, yield* launchAsMe(ctx, "deploy"))
+        assert.deepStrictEqual(received.slice(1), [
+          `GET /deploys Bearer ${value} `,
+          `POST /deploys Bearer ${value} {"ref":"main"}`,
+        ])
+        assert.include(saidOf(run), "201 Bearer")
+        assert.notInclude(JSON.stringify(run), value)
+        assert.include(
+          yield* logOf(ctx, run.id),
+          `[daive] write POST ${url}/deploys: approved beforehand`,
+        )
+      }).pipe(Effect.scoped),
     ),
   )
 })

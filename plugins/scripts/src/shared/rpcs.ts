@@ -7,10 +7,12 @@ import {
   type OperationInfo,
   Refused,
   Subject,
+  secretWriteOf,
   Text,
 } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
+import { ScriptMessages } from "../messages.ts"
 import { ScriptFile, ScriptInfo, ScriptName, scriptModuleOf, writesOf } from "./script.ts"
 
 /** A script as its editor reads it: its file, its program's code and the folder's digest. */
@@ -25,7 +27,7 @@ export type ScriptSource = typeof ScriptSource.Type
 
 /** A write a script declares (`ScriptFile.writes`), as a card or the editor names it. */
 export const DeclaredWrite = Schema.Struct({
-  /** The function: `gitlab.add_labels`. */
+  /** The function: `gitlab.add_labels`; or a request with a secret: `POST https://…`. */
   function: Schema.String,
   /** What it does, as its plugin says it; the function's id when no plugin offers it. */
   label: Text,
@@ -39,7 +41,9 @@ export const declaredWritesOf = (
 ): ReadonlyArray<DeclaredWrite> =>
   writesOf(file).map((id) => ({
     function: id,
-    label: functions.find((one) => one.id === id)?.label ?? literal(id),
+    label:
+      functions.find((one) => one.id === id)?.label ??
+      (secretWriteOf(id) === null ? literal(id) : ScriptMessages.text("writes.request")),
   }))
 
 /**

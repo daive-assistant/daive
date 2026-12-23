@@ -1,14 +1,25 @@
+import { looksLikeSecretWrite } from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
-import { Banner, Button, Checkbox, EmptyState, ErrorState, SkeletonText } from "@daive/sdk/ui"
+import {
+  Banner,
+  Button,
+  Checkbox,
+  EmptyState,
+  ErrorState,
+  Field,
+  Input,
+  SkeletonText,
+} from "@daive/sdk/ui"
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { Info, ShieldAlert, TriangleAlert, X } from "lucide-react"
-import { useMemo } from "react"
+import { Info, Plus, ShieldAlert, TriangleAlert, X } from "lucide-react"
+import { useMemo, useState } from "react"
 import { ScriptMessages } from "../../../messages.ts"
 import { writesIssues } from "../../../shared/issues.ts"
-import { writesOf } from "../../../shared/script.ts"
+import { secretsOf, writesOf } from "../../../shared/script.ts"
 import { functionsAtom, scriptModulesAtom } from "../../data/scripts.ts"
 import { summaryOf } from "../../model/library.ts"
+import { withRequest } from "../../model/secrets.ts"
 import { undeclaredWritesOf, withWrite, writeGroupsOf } from "../../model/writes.ts"
 import { IssueLines, type PaneProps } from "./shared.tsx"
 
@@ -18,7 +29,8 @@ import { IssueLines, type PaneProps } from "./shared.tsx"
  * them means; a name it declares that this Daive does not offer as a write, with its issue and a
  * way to take it out; and the writes its code imports without declaring them, which will ask.
  */
-export const WritesPane = ({ draft, change }: PaneProps) => {
+export const WritesPane = (panes: PaneProps) => {
+  const { draft, change } = panes
   const t = useT(ScriptMessages)
   const text = useText()
   const modules = useAtomValue(scriptModulesAtom)
@@ -31,7 +43,8 @@ export const WritesPane = ({ draft, change }: PaneProps) => {
   )
   const offered = new Set(groups.flatMap((group) => group.writes.map((one) => one.function)))
   const issues = AsyncResult.isSuccess(functions) ? writesIssues(draft.file, functions.value) : []
-  const strays = declared.filter((id) => !offered.has(id))
+  // A request with a secret is not a plugin's: `SecretsPane` shows it.
+  const strays = declared.filter((id) => !offered.has(id) && !looksLikeSecretWrite(id))
   const undeclared = useMemo(
     () =>
       AsyncResult.isSuccess(modules)
@@ -137,6 +150,93 @@ export const WritesPane = ({ draft, change }: PaneProps) => {
           </section>
         ))
       )}
+      {secretsOf(draft.file).length === 0 && !declared.some(looksLikeSecretWrite) ? null : (
+        <SecretRequests {...panes} />
+      )}
     </div>
+  )
+}
+
+/** The requests with a secret it may make without asking me, each a method and an address. */
+const SecretRequests = ({ draft, change, errorAt }: PaneProps) => {
+  const t = useT(ScriptMessages)
+  const [text, setText] = useState("")
+  const [wrong, setWrong] = useState(false)
+  const requests = writesOf(draft.file).filter(looksLikeSecretWrite)
+  return (
+    <section className="flex flex-col gap-2.5">
+      <h3 className="font-medium text-primary text-small">{t("secrets.requests")}</h3>
+      {requests.length === 0 ? (
+        <p className="text-small text-secondary">{t("secrets.requestsNone")}</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {requests.map((write) => {
+            const error = errorAt(`writes.${(draft.file.writes ?? []).indexOf(write)}`)
+            return (
+              <li key={write} className="flex items-start gap-2.5">
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-small">
+                  <code className="font-mono text-mono-sm break-all text-primary">{write}</code>
+                  {error === undefined ? null : <span className="text-danger">{error}</span>}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={X}
+                  aria-label={t("secrets.takeOut", { name: write })}
+                  onClick={() =>
+                    change((current) => ({
+                      ...current,
+                      file: withWrite(current.file, write, false),
+                    }))
+                  }
+                >
+                  {t("writes.takeOut")}
+                </Button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (withRequest(draft.file, text) === null) return setWrong(true)
+          change((current) => ({
+            ...current,
+            file: withRequest(current.file, text) ?? current.file,
+          }))
+          setText("")
+        }}
+      >
+        <Field
+          label={t("secrets.requestAdd")}
+          help={t("secrets.requestsHelp")}
+          error={wrong ? t("issue.writeCall", { write: text }) : undefined}
+        >
+          {(ids) => (
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <Input
+                  id={ids.id}
+                  aria-describedby={ids.describedBy}
+                  invalid={ids.invalid}
+                  value={text}
+                  onChange={(event) => {
+                    setText(event.target.value)
+                    setWrong(false)
+                  }}
+                  placeholder="POST https://api.acme.com/deploys"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </div>
+              <Button type="submit" icon={Plus}>
+                {t("secrets.declareButton")}
+              </Button>
+            </div>
+          )}
+        </Field>
+      </form>
+    </section>
   )
 }

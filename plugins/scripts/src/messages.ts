@@ -20,6 +20,12 @@ export const ScriptMessages = defineMessages("scripts", {
       `It declares the write ${p.id}, which no plugin of this project offers.`,
     "issue.writeReads": (p: { id: string }) =>
       `${p.id} does not write: only a function that writes is declared here.`,
+    "issue.writeCall": (p: { write: string }) =>
+      `${p.write} is not a request it may declare: write a method and a whole address without a query, as in POST https://api.acme.com/deploys.`,
+    "issue.writeNoSecret": (p: { write: string }) =>
+      `It declares the request ${p.write}, but no secret: Daive only holds the requests that use one.`,
+    "issue.secretName": (p: { name: string }) =>
+      `${p.name} cannot be a secret's name: capital letters, digits and _, starting with a letter.`,
     "issue.noProgram": (p: { file: string }) => `The file ${p.file} is missing.`,
     "issue.link": (p: { path: string }) =>
       `${p.path} is a link: the folder holds its own files, so that what runs is what I approved.`,
@@ -87,6 +93,7 @@ export const ScriptMessages = defineMessages("scripts", {
     "guard.files": "Files",
     /** `label`: what the function does, as its plugin says it (a nested Text). */
     "guard.write": (p: { label: string }) => `Writes without asking me: ${p.label}`,
+    "guard.secrets": "Asks for the secrets",
     "guard.byAutomation": "Started by my automation",
     "guard.byPlugin": "Started by a plugin",
     "dryRun.before": "Only writes through Daive are held. The script's own commands run for real.",
@@ -276,6 +283,41 @@ export const ScriptMessages = defineMessages("scripts", {
     "writes.none": "No function that writes",
     "writes.noneDescription":
       "No plugin of this project offers a function that writes: every call of this script only reads.",
+
+    "writes.request": "Send this request with a secret",
+
+    // The secrets of mine its requests name.
+    "editor.secrets": "Secrets",
+    "editor.secretsDescription": "What it may use of my vault, without ever reading a value.",
+    "secrets.how":
+      "The code names a secret in a header of secrets.fetch, and my vault makes the request: the script never has the value. Its reads leave alone once I approve it on the vault's page; so do the requests declared below. The rest asks me.",
+    "secrets.mine": "Secrets of my vault",
+    "secrets.goesTo": (p: { places: string }) => `Goes to ${p.places}`,
+    "secrets.goesNowhere": "Goes nowhere yet: I accept its addresses on the vault's page",
+    "secrets.asks": "Asks me each time",
+    "secrets.missing": "Not in my vault",
+    "secrets.unread": "The vault is not open: I cannot tell",
+    "secrets.add": "Add it to the vault",
+    "secrets.open": "Open the vault",
+    "secrets.closed": "My vault is not open, so its secrets do not show.",
+    "secrets.none": "My vault holds no secret of mine yet.",
+    "secrets.declare": "Declare another secret",
+    "secrets.declareHelp": "As the vault names it. A colleague's vault holds their own value.",
+    "secrets.declareButton": "Declare",
+    "secrets.takeOut": (p: { name: string }) => `Take out ${p.name}`,
+    "secrets.requests": "Requests that leave without a card",
+    "secrets.requestAdd": "Declare a request",
+    "secrets.requestsHelp":
+      "A method and an address, POST https://api.acme.com/deploys. One part of the path may be *.",
+    "secrets.requestsNone": "None: each request that changes something asks me.",
+    "secrets.approval": "Approval by the vault",
+    "secrets.approved": "My vault approved this script as it is saved.",
+    "secrets.asked": "It waits for my yes on the vault's page.",
+    "secrets.notApproved":
+      "My vault did not approve this script as it is saved: a run asks me once for what it reads, and before each write.",
+    "secrets.unsaved": "I save the script first: the vault approves it as it is saved.",
+    "secrets.ask": "Ask the vault to approve it",
+    "secrets.approve": "Approve it on the vault's page",
 
     // Inputs and outputs.
     "editor.inputs": "Inputs",

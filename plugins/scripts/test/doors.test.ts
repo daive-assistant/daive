@@ -102,7 +102,7 @@ describe("the doors of the scripts plugin", () => {
     assert.strictEqual(
       count(
         "server/application/scriptKind.ts",
-        /calls\.open\(scope, \{\s*script: script\.name,\s*writes,\s*state: dry \? "copy" : "own",\s*\}\)/g,
+        /calls\.open\(scope, \{\s*script: script\.name,\s*writes,\s*secrets: secretUseOf\(script\.name, script\.file, digestOfFingerprints\(fingerprints\)\),\s*state: dry \? "copy" : "own",\s*\}\)/g,
       ),
       1,
     )
@@ -111,11 +111,14 @@ describe("the doors of the scripts plugin", () => {
     assert.strictEqual(
       count(
         "server/application/scriptKind.ts",
-        /calls\.open\(scope, \{ script: owner, writes: \[\], state: "copy" \}\)/g,
+        /calls\.open\(scope, \{\s*script: owner,\s*writes: \[\],\s*secrets: secretUseOf\([^;]*?\),\s*trial: true,\s*state: "copy",\s*\}\)/g,
       ),
       1,
     )
     assert.strictEqual(count("server/application/scriptKind.ts", /calls\.open\(/g), 2)
+    // A request with a secret leaves by the run's scope too, for what the folder judged declares.
+    assert.deepStrictEqual(using(/\bscope\s*\.fetch\(/), ["server/application/ScriptCalls.ts"])
+    assert.strictEqual(count("server/application/StepCode.ts", /secrets: null,/g), 1)
     // It offers none itself, and shows no preview of its own for one.
     assert.deepStrictEqual(using(/registerOperation|registerFunction|\.confirm\(/), [
       "server/application/StepCode.ts",

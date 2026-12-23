@@ -281,6 +281,7 @@ describe("daive:core", () => {
         "notify",
         "runs",
         "scripts",
+        "secrets",
         "state",
         "stores",
         "target",
@@ -288,6 +289,35 @@ describe("daive:core", () => {
       ].sort(),
     )
     expect(core.default).toBe(core.daive)
+  })
+
+  it("hands over a request that names a secret as it is, and gives a Response back", async () => {
+    answering({
+      status: 201,
+      headers: { "content-type": "application/json" },
+      body: Buffer.from('{"id":7}').toString("base64"),
+    })
+    const said = await core.secrets.fetch("https://api.acme.com/deploys", {
+      method: "POST",
+      headers: { Authorization: "Bearer {{ACME_TOKEN}}" },
+      body: new URLSearchParams({ ref: "main" }),
+    })
+    expect(said.status).toBe(201)
+    expect(await said.json()).toEqual({ id: 7 })
+    expect(calls()).toEqual([
+      {
+        tool: "core.secret_fetch",
+        args: {
+          method: "POST",
+          url: "https://api.acme.com/deploys",
+          headers: {
+            authorization: "Bearer {{ACME_TOKEN}}",
+            "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+          },
+          body: Buffer.from("ref=main").toString("base64"),
+        },
+      },
+    ])
   })
 
   it("sends a notice as it is written", async () => {

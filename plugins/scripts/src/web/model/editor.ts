@@ -14,14 +14,21 @@ export const modeOf = (stored: string | null): EditorMode =>
   stored === "advanced" ? "advanced" : "assisted"
 
 /** The editor's tabs. */
-export type Section = "code" | "identity" | "io" | "launch" | "writes"
+export type Section = "code" | "identity" | "io" | "launch" | "writes" | "secrets"
 
-export const SECTIONS: ReadonlyArray<Section> = ["code", "identity", "io", "launch", "writes"]
+export const SECTIONS: ReadonlyArray<Section> = [
+  "code",
+  "identity",
+  "io",
+  "launch",
+  "writes",
+  "secrets",
+]
 
 /**
  * The fields each section shows an issue on. Identity holds the name, the description, the title,
  * the next-step button, the effects and the timeout; launch the bindings, the workspaces and the placement; writes
- * the functions it may call without asking me.
+ * the functions it may call without asking me; secrets what it may use of my vault.
  */
 export const SECTION_FIELDS: Readonly<Record<Section, ReadonlyArray<string>>> = {
   code: ["code"],
@@ -29,6 +36,7 @@ export const SECTION_FIELDS: Readonly<Record<Section, ReadonlyArray<string>>> = 
   io: ["inputs", "outputs"],
   launch: ["bindings", "workspaces", "placement"],
   writes: ["writes"],
+  secrets: ["secrets"],
 }
 
 /** Every field a section shows: an issue on any other goes above the tabs. */

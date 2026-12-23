@@ -159,6 +159,7 @@ export class StepCode extends Context.Service<
               title: code.title,
               step: code.step,
               writes: [],
+              secrets: null,
               state: "empty",
             }),
           })

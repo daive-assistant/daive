@@ -2,6 +2,7 @@ import {
   isEnded,
   literal,
   type Run,
+  type SecretUse,
   type Subject,
   type TargetRef,
   type Trust,
@@ -41,6 +42,7 @@ import {
   refOfKey,
   rowsFit,
   runInfoOf,
+  SecretFetchArgs,
   STATE_FULL,
   STATE_SPEC,
   type StateFile,
@@ -81,6 +83,10 @@ export interface CallsOf {
   /** The functions whose write leaves without asking me, as the run was admitted. */
   readonly writes: ReadonlyArray<string>
   readonly state: StateKept
+  /** What its folder, as judged, asks of my vault; `null`: it declares no secret. */
+  readonly secrets: SecretUse | null
+  /** It is a trial (a test): each of its writes with a secret asks me, whatever I approved. */
+  readonly trial?: boolean
   /** What its notices and its questions to Claude call it; `script` without one. */
   readonly title?: string
   /** What the runs it launches are steps of, `<step>#<n>`: `script` without one. */
@@ -104,6 +110,8 @@ interface Calling {
   readonly script: string
   /** The functions whose write leaves without asking me: those its folder declared when admitted. */
   readonly writes: ReadonlySet<string>
+  readonly secrets: SecretUse | null
+  readonly trial: boolean
   /** What its notices and its questions to Claude call it. */
   readonly title: string
   /** What the runs it launches are steps of: `<step>#<n>`. */
@@ -124,6 +132,9 @@ interface Held {
 
 const fail = (message: string) => Effect.fail(message)
 
+const NO_SECRETS =
+  'Only a script that declares secrets makes such a request: "secrets": ["ACME_TOKEN"] in script.json. The code of a workflow\'s step cannot: call a script.'
+
 /** What a call past the most a script holds at once is answered. */
 const CALLS_AT_ONCE = `A script makes ${SCRIPT_LIMITS.callsAtOnce} calls to Daive at once at most: await one before making another.`
 const ASKS_AT_ONCE = `A script asks Claude ${SCRIPT_LIMITS.asksAtOnce} questions at once at most: await one before asking another.`
@@ -137,6 +148,8 @@ const ASKS_AT_ONCE = `A script asks Claude ${SCRIPT_LIMITS.asksAtOnce} questions
  *   core asks me before every write, on the function's own preview, whoever is behind the run, but
  *   for the writes the kind hands over with the run (`writes`): those the folder declared when I
  *   approved it. Nothing the script says, nor its `script.json` since, adds one;
+ * - a request that names a secret goes to `RunScope.fetch`, as what the folder judged at the start
+ *   declares: the vault has the values and says what leaves by itself, the core asks me the rest;
  * - a launch goes to `RunScope.children.launch`: a step of this run, its grant narrowed, marked as it is;
  * - a question to Claude goes to `Asks`, which opens its session through `RunScope.openSession`;
  * - the plugins' stores are read through `RunScope.stores`, which marks the run itself;
@@ -421,6 +434,35 @@ export class ScriptCalls extends Context.Service<
           )
         })
 
+      // --- requests with a secret ---------------------------------------------------------------
+
+      /** `secrets.fetch`: the vault makes it, the core judges it; the script never has a value. */
+      const secretFetch = (calling: Calling, args: SecretFetchArgs) =>
+        Effect.gen(function* () {
+          if (calling.secrets === null) return yield* fail(NO_SECRETS)
+          const answer = yield* calling.scope
+            .fetch({
+              use: calling.secrets,
+              ...(calling.trial ? { everyWriteAsks: true } : {}),
+              method: args.method,
+              url: args.url,
+              headers: args.headers,
+              body: args.body === null ? null : Buffer.from(args.body, "base64"),
+            })
+            .pipe(
+              Effect.mapError((failure) =>
+                failure._tag === "OperationCancelled"
+                  ? `I said no to ${args.method} ${args.url}: nothing was sent.`
+                  : failure.reason,
+              ),
+            )
+          return {
+            status: answer.status,
+            headers: answer.headers,
+            body: Buffer.from(answer.body).toString("base64"),
+          }
+        })
+
       // --- the plugins' stores ------------------------------------------------------------------
 
       const stores = Effect.map(snapshotNow, (snapshot) =>
@@ -561,6 +603,8 @@ export class ScriptCalls extends Context.Service<
             return reading(StoreRefreshArgs, ask, ({ source }) =>
               storeRead(Effect.as(calling.scope.stores.refresh(source), null)),
             )
+          case CALLS.secretFetch:
+            return reading(SecretFetchArgs, ask, (args) => secretFetch(calling, args))
           case CALLS.function:
             return reading(FunctionArgs, ask, (args) => callFunction(calling, args))
           default:
@@ -575,6 +619,8 @@ export class ScriptCalls extends Context.Service<
           title: of.title ?? of.script,
           step: of.step ?? "script",
           writes: new Set(of.writes),
+          secrets: of.secrets,
+          trial: of.trial === true,
           steps: yield* Ref.make(0),
           held: yield* Ref.make<Held>({ calls: 0, asks: 0 }),
           // A copy is read once, at its first use, as the script's state is then.
