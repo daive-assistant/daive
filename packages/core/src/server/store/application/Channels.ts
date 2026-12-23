@@ -214,7 +214,8 @@ export class Channels extends Context.Service<
           })
           if (Exit.isSuccess(exit)) return ended({ _tag: "Ended" }, null)
           const { cause } = exit
-          if (Cause.hasInterruptsOnly(cause)) return yield* Effect.interrupt
+          // An interruption seen here is the plugin's own (a queue shut down with its socket): one of
+          // the channel stops this fiber before it gets here. Its connection is lost, as by a bug.
           const failed = Option.getOrUndefined(Cause.findErrorOption(cause))
           if (failed === undefined) {
             yield* Effect.logError("A channel died: a bug of its plugin").pipe(

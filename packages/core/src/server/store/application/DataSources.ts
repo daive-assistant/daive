@@ -227,10 +227,10 @@ export class DataSources extends Context.Service<
      * whole.
      *
      * Answered at once: the signals of a burst are gathered into one read, spaced out from the
-     * last one (`domain/ring.ts`). A read under way is followed by one more, never two; while the
-     * service asks to wait, they wait for the same hour; an instance that was never read or that
-     * fails reads in its own time, and what it was told is left. A source that has no reader now,
-     * or an instance that is not open, is told nothing.
+     * last one (`domain/ring.ts`). A read under way is followed by one more, never two; a read of
+     * rows that fails, by a whole one; while the service asks to wait, they wait for the same hour;
+     * an instance that was never read or that fails reads in its own time, and what it was told is
+     * left. A source that has no reader now, or an instance that is not open, is told nothing.
      */
     readonly ring: (
       owner: string,
@@ -640,14 +640,15 @@ export class DataSources extends Context.Service<
         /**
          * Reads the rows `rows` of `instance` again, and only them: its cadence, when it was last
          * read and its failures stay as they were. `whole` when that takes a whole read instead;
-         * `limited` when the service asked to wait. A row the instance no longer holds is left.
+         * `limited` when the service asked to wait; `failed` when it gave nothing. A row the instance
+         * no longer holds is left.
          */
         const readRowsOnce = (
           source: Registered,
           instance: Instance,
           rows: ReadonlyArray<RowRef>,
           asked: boolean,
-        ): Effect.Effect<"read" | "whole" | "limited"> =>
+        ): Effect.Effect<"read" | "whole" | "limited" | "failed"> =>
           Effect.gen(function* () {
             const { readRows } = source.reader
             if (readRows === undefined) return "whole" as const
@@ -670,7 +671,7 @@ export class DataSources extends Context.Service<
               yield* Effect.logError(
                 `${id} gave a full batch for a read of some rows: a bug of the plugin, not written`,
               )
-              return "read" as const
+              return "failed" as const
             }
             const written = yield* keep(source, instance, batch, {
               epoch,
@@ -697,7 +698,7 @@ export class DataSources extends Context.Service<
                   ? Effect.logDebug(told, pretty)
                   : Effect.logError(told, pretty)
                 const limit = limitOf(cause)
-                if (limit === null) return "read" as const
+                if (limit === null) return "failed" as const
                 instance.rowsLimitedUntil = (yield* Clock.currentTimeMillis) + limit
                 return "limited" as const
               }),
@@ -790,11 +791,12 @@ export class DataSources extends Context.Service<
                   instance.rung = null
                   const outcome = yield* readRowsOnce(source, instance, rung.rows, false)
                   // Still to be read: in whole, or once the service lets it. What rang meanwhile
-                  // is gathered with it.
+                  // is gathered with it. One that failed is read in whole too: the service does
+                  // not say it again, and that read says what goes wrong.
                   if (outcome !== "read") {
                     instance.rung = gathered(instance.rung, {
                       ...rung,
-                      whole: outcome === "whole",
+                      whole: outcome !== "limited",
                     })
                   }
                   continue
