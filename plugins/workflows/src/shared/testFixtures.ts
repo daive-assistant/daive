@@ -104,7 +104,11 @@ const fn = (id: string, more: Partial<OperationInfo>): OperationInfo => ({
 
 export const catalog: CatalogSnapshot = {
   targetKinds: [mergeRequests],
-  actionKinds: [],
+  // An agent's run opens a session a message can take up; a workflow's opens none.
+  actionKinds: [
+    { kind: "agent", plugin: "agents", label: literal("Agent"), continues: true },
+    { kind: "workflow", plugin: "workflows", label: literal("Workflow") },
+  ],
   operations: [],
   functions: [
     fn("gitlab.post_review", {

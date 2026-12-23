@@ -33,6 +33,7 @@ export const summaryOf = (run: Run): RunSummary => {
     outputs: _outputs,
     outputForm: _outputForm,
     fromParent: _fromParent,
+    continues: _continues,
     page: _page,
     grant,
     checks: _checks,

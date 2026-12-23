@@ -30,6 +30,10 @@ const post: Step = {
   inputs: { comments: "{{ review.findings }}" },
 }
 
+/** The advice about `document`: its step, and what it says. */
+const advice = (document: WorkflowDocument) =>
+  adviceOf(document, catalog).map((one) => [one.step, one.text])
+
 /** The codes of the issues of `document`, by place. */
 const issues = (document: WorkflowDocument, name = "test") =>
   issuesOf(name, document, catalog).map((one) => [one.code.replace("workflows.issue.", ""), one.at])
@@ -325,9 +329,6 @@ describe("issuesOf", () => {
 })
 
 describe("adviceOf", () => {
-  const advice = (document: WorkflowDocument) =>
-    adviceOf(document, catalog).map((one) => [one.step, one.text])
-
   it("says when several steps write in the same folder at once", () => {
     expect(
       advice(
@@ -400,5 +401,137 @@ describe("adviceOf", () => {
         ]),
       ),
     ).toEqual([["three", WorkflowsMessages.text("advice.exclusive")]])
+  })
+})
+
+describe("a step that goes on in a session", () => {
+  const again = (more: Record<string, unknown> = {}): Step =>
+    ({
+      id: "again",
+      kind: "action",
+      action: "agent:review",
+      session: "review",
+      message: "Look again: {{ review.report }}",
+      ...more,
+    }) as Step
+
+  it("takes the session of an earlier step of the same agent, from a repeat too", () => {
+    expect(issues(doc([review, again()]))).toEqual([])
+    expect(
+      issues(
+        doc([
+          review,
+          {
+            id: "turns",
+            kind: "repeat",
+            until: "review.findings.count<1",
+            upTo: 3,
+            steps: [again({ message: "Turn {{ turn }}: {{ review.report }}" })],
+          },
+        ]),
+      ),
+    ).toEqual([])
+  })
+
+  it("refuses a session it cannot take, each time saying why", () => {
+    const each: Step = {
+      id: "each",
+      kind: "each",
+      of: "{{ review.findings }}",
+      steps: [{ id: "inner", kind: "action", action: "agent:review" }],
+    }
+    const post: Step = { id: "sure", kind: "ask", question: "Sure?" }
+    const three: Step = { id: "three", kind: "action", action: "workflow:three-reviewers" }
+    const at = "steps.1.session"
+    expect(issues(doc([review, again({ session: "nothing" })]))).toEqual([["sessionGone", at]])
+    expect(issues(doc([review, post, again({ session: "sure" })]))).toEqual([
+      ["sessionNotAgent", "steps.2.session"],
+    ])
+    expect(issues(doc([review, three, again({ session: "three" })]))).toEqual([
+      ["sessionNotAgent", "steps.2.session"],
+    ])
+    expect(issues(doc([again({ message: "Look again" }), review]))).toEqual([
+      ["sessionLater", "steps.0.session"],
+    ])
+    expect(issues(doc([review, again({ session: "again" })]))).toEqual([["sessionLater", at]])
+    // Beside it, a step of the same turn or item takes it; from outside, there is one per item.
+    expect(issues(doc([review, each, again({ session: "inner" })]))).toEqual([
+      ["sessionInEach", "steps.2.session"],
+    ])
+    expect(
+      issues(doc([review, { ...each, steps: [...each.steps, again({ session: "inner" })] }])),
+    ).toEqual([])
+    expect(issues(doc([review, again(), again({ id: "third", session: "again" })]))).toEqual([
+      ["sessionOfAnother", "steps.2.session"],
+    ])
+  })
+
+  it("does not take the session of a branch at work beside it", () => {
+    const beside: Step = {
+      id: "both",
+      kind: "parallel",
+      branches: [
+        { label: "A", steps: [review] },
+        { label: "B", steps: [again({ message: "Look again" })] },
+      ],
+    }
+    expect(issues(doc([beside]))).toEqual([["sessionLater", "steps.0.branches.1.steps.0.session"]])
+    expect(issues(doc([beside, again({ id: "after" })])).map(([code]) => code)).toEqual([
+      "sessionLater",
+    ])
+  })
+
+  it("needs a message, the same agent, and neither target nor inputs of its own", () => {
+    expect(issues(doc([review, again({ message: undefined })]))).toEqual([
+      ["messageMissing", "steps.1.message"],
+    ])
+    expect(issues(doc([review, again({ message: "  " })]))).toEqual([
+      ["messageMissing", "steps.1.message"],
+    ])
+    expect(issues(doc([review, again({ session: undefined })]))).toEqual([
+      ["messageAlone", "steps.1.message"],
+    ])
+    expect(issues(doc([review, again({ action: "agent:triage" })]))).toEqual([
+      ["sessionAction", "steps.1.action"],
+    ])
+    expect(
+      issues(doc([review, again({ target: "{{ target }}", inputs: { focus: "x" } })])),
+    ).toEqual([
+      ["sessionGiven", "steps.1.target"],
+      ["sessionGiven", "steps.1.inputs"],
+    ])
+    expect(issues(doc([review, again({ message: "{{ nope.x }}" })]))).toEqual([
+      ["refUnknown", "steps.1.message"],
+    ])
+  })
+
+  it("says that a session takes one message at a time", () => {
+    const at = (atOnce: number) =>
+      advice(
+        doc([
+          review,
+          { id: "each", kind: "each", of: "{{ review.findings }}", atOnce, steps: [again()] },
+        ]),
+      )
+    const said = WorkflowsMessages.text("advice.sessionAtOnce", { step: "review" })
+    expect(at(2)).toContainEqual(["again", said])
+    expect(at(1)).not.toContainEqual(["again", said])
+  })
+})
+
+describe("a key no step has", () => {
+  it("is a problem at its place, inside blocks too", () => {
+    const bogus = { id: "a", kind: "ask", question: "?", zzbogus: 1 } as unknown as Step
+    expect(
+      issues(doc([bogus, { id: "r", kind: "repeat", until: "a.ok", upTo: 1, steps: [review] }])),
+    ).toEqual([["unknownKey", "steps.0.zzbogus"]])
+    expect(
+      codes(
+        doc([
+          review,
+          { id: "r", kind: "repeat", until: "review.ok", upTo: 1, steps: [bogus], max: 3 } as Step,
+        ]),
+      ),
+    ).toEqual(["unknownKey", "unknownKey"])
   })
 })

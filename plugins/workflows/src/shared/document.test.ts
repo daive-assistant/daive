@@ -1,14 +1,24 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Schema } from "effect"
 import {
+  ActionStep,
+  AskStep,
+  CodeStep,
+  EachStep,
+  FunctionStep,
+  IfStep,
   LIMITS,
+  ParallelStep,
   parseDocument,
   printDocument,
   RESERVED_IDS,
+  RepeatStep,
   Span,
   type Step,
   StepId,
   spanMs,
+  unknownKeysOf,
+  WaitStep,
   type WorkflowDocument,
 } from "./document.ts"
 
@@ -198,12 +208,13 @@ describe("printDocument", () => {
     expect(printDocument(reversed(document) as WorkflowDocument)).toBe(FIX_UNTIL_GREEN)
   })
 
-  it("leaves out what is absent, and what the schema does not know", () => {
+  it("leaves out what is absent, and what the schema does not know but in a step", () => {
     const printed = printDocument({
       version: 1,
       label: "Short",
-      steps: [{ id: "only", kind: "ask", question: "Go?", extra: 1 } as Step],
-    })
+      extra: 1,
+      steps: [{ id: "only", kind: "ask", question: "Go?" }],
+    } as WorkflowDocument)
     expect(printed).toBe(
       '{\n  "version": 1,\n  "label": "Short",\n  "steps": [\n    { "id": "only", "kind": "ask", "question": "Go?" }\n  ]\n}\n',
     )
@@ -233,5 +244,36 @@ describe("the document", () => {
     expect(spanMs("2 hours")).toBe(7_200_000)
     expect(spanMs("soon")).toBeNull()
     expect(LIMITS).toEqual({ steps: 100, nesting: 4, items: 200, turns: 5 })
+  })
+})
+
+describe("the keys of a step", () => {
+  it("are the ones its schema has", () => {
+    for (const [kind, schema] of Object.entries({
+      action: ActionStep,
+      function: FunctionStep,
+      code: CodeStep,
+      ask: AskStep,
+      wait: WaitStep,
+      if: IfStep,
+      parallel: ParallelStep,
+      each: EachStep,
+      repeat: RepeatStep,
+    })) {
+      const { fields } = (schema as unknown as { schema: { fields: Record<string, unknown> } })
+        .schema
+      const step = { ...fields, kind, more: 1 } as unknown as Step
+      expect(unknownKeysOf(step)).toEqual(["more"])
+      expect(Object.keys(fields).length).toBeGreaterThan(3)
+    }
+  })
+
+  it("keep the ones no step has, read and printed after the others", () => {
+    const text = `{"version":1,"label":"L","steps":[{"zz":1,"id":"a","kind":"ask","question":"?"}]}`
+    const document = parseDocument(text) as WorkflowDocument
+    expect(unknownKeysOf(document.steps[0] as Step)).toEqual(["zz"])
+    expect(printDocument(document)).toContain(
+      '{ "id": "a", "kind": "ask", "question": "?", "zz": 1 }',
+    )
   })
 })

@@ -23,6 +23,7 @@ export const LinkedSessionsLive = Layer.effect(
       changes: held.changes,
       get: held.get,
       create: held.create,
+      take: held.take,
       events: held.events,
       interrupt: held.interrupt,
       halt: held.halt,

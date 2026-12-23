@@ -11,10 +11,12 @@ import {
   knownRef,
   lastTurn,
   type Ref,
+  readersOf,
   refOf,
   refsIn,
   renameStep,
   resolve,
+  sessionsBefore,
   type Trusted,
   valueAt,
   variablesUsed,
@@ -486,5 +488,39 @@ describe("renameStep", () => {
       fresh: { field: "pipeline_sha", since: "first-look" },
     })
     expect(renameStep(document, "nothing", "else")).toEqual(document)
+  })
+})
+
+describe("a step that goes on in a session", () => {
+  const document = doc([
+    { id: "grill", kind: "action", action: "agent:review" },
+    {
+      id: "each",
+      kind: "each",
+      of: "{{ grill.findings }}",
+      steps: [{ id: "inner", kind: "action", action: "agent:review" }],
+    },
+    {
+      id: "revise",
+      kind: "action",
+      action: "agent:review",
+      session: "grill",
+      message: "Again: {{ grill.report }}, {{ vars.tone }}",
+    },
+    { id: "last", kind: "ask", question: "?" },
+  ])
+
+  it("follows its step and what its message reads when they are renamed", () => {
+    expect(renameStep(document, "grill", "first").steps[2]).toMatchObject({
+      session: "first",
+      message: "Again: {{ first.report }}, {{ vars.tone }}",
+    })
+    expect(variablesUsed(document, ["tone"])).toEqual(["tone"])
+    expect(readersOf(document, "grill").steps.map((one) => one.id)).toEqual(["each", "revise"])
+  })
+
+  it("may take the sessions opened before, not those of an each that is over", () => {
+    expect(sessionsBefore(document, "last", catalog).map((one) => one.id)).toEqual(["grill"])
+    expect(sessionsBefore(document, "grill", catalog)).toEqual([])
   })
 })

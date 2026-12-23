@@ -250,6 +250,18 @@ export const FIX_FINDINGS = conversation("fix-findings", {
   ],
 })
 
+/** The agent whose session a workflow goes on in: I write it, no seed has it. */
+export const GRILL_ACTION = "agent:grill-specification"
+
+/** A specification written, then revised in the same session: a version per message. */
+export const GRILL_SPECIFICATION = conversation("grill-specification", {
+  plays: { action: GRILL_ACTION },
+  turns: ["First version", "Second version", "Third version"].map((specification) => [
+    step.say(`${specification} of the specification.`),
+    verdict("ok", `${specification}.`, { specification }),
+  ]),
+})
+
 /** The cue that lets the reviews `workflow-cut` left working end. */
 const REVIEWS_FINISH = defineCue({
   name: "reviews-finish",
@@ -398,5 +410,11 @@ export default defineSandboxPlugin(WorkflowsPlugin, {
       }
     }),
   cues: CUES,
-  conversations: [AUTHOR_CONVERSATION, REVIEW_FINDINGS, FIX_FINDINGS, REVIEW_HELD],
+  conversations: [
+    AUTHOR_CONVERSATION,
+    REVIEW_FINDINGS,
+    FIX_FINDINGS,
+    GRILL_SPECIFICATION,
+    REVIEW_HELD,
+  ],
 })

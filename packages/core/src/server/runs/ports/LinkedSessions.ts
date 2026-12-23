@@ -42,6 +42,15 @@ export class LinkedSessions extends Context.Service<
     readonly get: (id: string) => Effect.Effect<Session, Refused>
     /** Holds a new session for a run, as the launcher describes it whole. */
     readonly create: (spec: SessionSpec) => Effect.Effect<Session, Refused>
+    /**
+     * Hands the session `id` over to another run, as the launcher describes it whole: the same
+     * conversation, which had cost `costUsd`. Refused while it works, and when it is gone.
+     */
+    readonly take: (
+      id: string,
+      spec: SessionSpec,
+      costUsd: number,
+    ) => Effect.Effect<Session, Refused>
     /** Every event of every session, from now on. */
     readonly events: Stream.Stream<{ readonly sessionId: string; readonly entry: SessionEntry }>
     /** Ends the turn under way of the session `id`; the session stays. */

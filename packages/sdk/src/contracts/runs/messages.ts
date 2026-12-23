@@ -28,6 +28,7 @@ export const RunMessages = defineMessages("core.run", {
     unknown: (p: { id: string }) => `Run ${p.id} not found.`,
     ended: "This run has already ended.",
     notResumable: "This run cannot resume: run it again instead.",
+    sessionWentOn: "The session of this run went on in a later run: resume that one instead.",
     notDismissable: "Only a failed or interrupted run leaves Waiting for me.",
     kindGone: "The plugin of this action is no longer in this project.",
     stopped: "Stopped as I asked.",

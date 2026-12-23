@@ -22,6 +22,10 @@ There are no expressions, no merge, no shared memory: a reference passes a value
 
 A write asks me, unless I [allowed it](runs.md#writes), and is never tried again: a comment posted twice cannot be taken back. A write cut by a restart asks whether it was sent.
 
+## One session, one message at a time
+
+A step [goes on in the session](sessions.md) of an agent that is done. It cannot speak to one still at work, to one another run opened, nor to one of the items of a **For each** seen from outside.
+
 ## One item while I try
 
 In a try, **For each** runs one item; a run of the saved workflow runs them all, 200 at most, and a few at once.

@@ -361,6 +361,16 @@ export interface ActionKind {
     scope: RunScope,
   ) => Effect.Effect<void, RunFailed | RunInterrupted, Scope.Scope>
   /**
+   * The body, in place of `start`, of a run that takes up the session of an ended run of the same
+   * action (`ChildLaunch.continues`): `RunScope.openSession` gives that very session instead of a
+   * new one (same id, conversation, folder, model and effort); the kind sends it `message` and
+   * follows its answer to the same outputs, declared again. Without it, such a launch is refused.
+   */
+  readonly continue?: (
+    scope: RunScope,
+    message: string,
+  ) => Effect.Effect<void, RunFailed | RunInterrupted, Scope.Scope>
+  /**
    * Gives the work back once, when the run's checks failed (`ActionDef.checks`): sends `message`
    * (written by the core, what the failed commands printed fenced in it) to the run's session and
    * follows its answer, as `resume` does. The checks run again whatever it gives: `RunFailed` is

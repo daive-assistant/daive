@@ -61,6 +61,14 @@ export interface ActionStep extends Common {
   /** One reference to a target; without it, the workflow's target when the action takes its kind. */
   readonly target?: string
   readonly inputs?: { readonly [name: string]: Given }
+  /**
+   * Instead of launching, takes up the session an earlier step of the same action opened (its id):
+   * Claude reads `message` with all it knows already, and gives the action's outputs again. It
+   * keeps the target and the inputs of that step: `target` and `inputs` are an issue here.
+   */
+  readonly session?: string
+  /** What it is told, with `session`: text, its references written in. */
+  readonly message?: string
 }
 
 /** Calls a plugin's function: a read, or a write, which asks me unless the workflow allows it. */
@@ -205,15 +213,25 @@ const common = {
 
 const Inputs = Schema.Record(Schema.String, Given)
 
-export const ActionStep: Schema.Codec<ActionStep> = Schema.Struct({
+/**
+ * An object of `fields` that keeps the keys it does not know, after its own: read as they are,
+ * written back, and told as problems (`unknownKeysOf`). Dropped in silence, a misspelled key would
+ * change what a step does with nothing to say it.
+ */
+const open = <F extends Schema.Struct.Fields>(fields: F) =>
+  Schema.StructWithRest(Schema.Struct(fields), [Schema.Record(Schema.String, Schema.Unknown)])
+
+export const ActionStep: Schema.Codec<ActionStep> = open({
   ...common,
   kind: Schema.Literal("action"),
   action: Schema.String,
+  session: Schema.optionalKey(StepId),
+  message: Schema.optionalKey(Schema.String),
   target: Schema.optionalKey(Schema.String),
   inputs: Schema.optionalKey(Inputs),
 })
 
-export const FunctionStep: Schema.Codec<FunctionStep> = Schema.Struct({
+export const FunctionStep: Schema.Codec<FunctionStep> = open({
   ...common,
   kind: Schema.Literal("function"),
   function: Schema.String,
@@ -225,7 +243,7 @@ export const FunctionStep: Schema.Codec<FunctionStep> = Schema.Struct({
 /** The longest a step's code may run, in seconds. */
 export const CODE_SECONDS = 3_600
 
-export const CodeStep: Schema.Codec<CodeStep, unknown> = Schema.Struct({
+export const CodeStep: Schema.Codec<CodeStep, unknown> = open({
   ...common,
   kind: Schema.Literal("code"),
   code: Schema.Array(Schema.String),
@@ -236,7 +254,7 @@ export const CodeStep: Schema.Codec<CodeStep, unknown> = Schema.Struct({
   ),
 })
 
-export const AskStep: Schema.Codec<AskStep, unknown> = Schema.Struct({
+export const AskStep: Schema.Codec<AskStep, unknown> = open({
   ...common,
   kind: Schema.Literal("ask"),
   question: Schema.String,
@@ -247,7 +265,7 @@ export const AskStep: Schema.Codec<AskStep, unknown> = Schema.Struct({
   ),
 })
 
-export const WaitStep: Schema.Codec<WaitStep> = Schema.Struct({
+export const WaitStep: Schema.Codec<WaitStep> = open({
   ...common,
   kind: Schema.Literal("wait"),
   for: Schema.optionalKey(Span),
@@ -261,7 +279,7 @@ const Steps: Schema.Codec<ReadonlyArray<Step>, unknown> = Schema.Array(
   Schema.suspend((): Schema.Codec<Step, unknown> => Step),
 )
 
-export const IfStep: Schema.Codec<IfStep, unknown> = Schema.Struct({
+export const IfStep: Schema.Codec<IfStep, unknown> = open({
   ...common,
   kind: Schema.Literal("if"),
   cases: Schema.Array(
@@ -270,13 +288,13 @@ export const IfStep: Schema.Codec<IfStep, unknown> = Schema.Struct({
   otherwise: Schema.optionalKey(Steps),
 })
 
-export const ParallelStep: Schema.Codec<ParallelStep, unknown> = Schema.Struct({
+export const ParallelStep: Schema.Codec<ParallelStep, unknown> = open({
   ...common,
   kind: Schema.Literal("parallel"),
   branches: Schema.Array(Schema.Struct({ label: Schema.String, steps: Steps })),
 })
 
-export const EachStep: Schema.Codec<EachStep, unknown> = Schema.Struct({
+export const EachStep: Schema.Codec<EachStep, unknown> = open({
   ...common,
   kind: Schema.Literal("each"),
   of: Schema.String,
@@ -284,7 +302,7 @@ export const EachStep: Schema.Codec<EachStep, unknown> = Schema.Struct({
   steps: Steps,
 })
 
-export const RepeatStep: Schema.Codec<RepeatStep, unknown> = Schema.Struct({
+export const RepeatStep: Schema.Codec<RepeatStep, unknown> = open({
   ...common,
   kind: Schema.Literal("repeat"),
   until: Schema.String,
@@ -303,6 +321,25 @@ export const Step: Schema.Codec<Step, unknown> = Schema.Union([
   EachStep,
   RepeatStep,
 ])
+
+/** The keys each kind of step has, beside those every step has. */
+const KEYS: Readonly<Record<StepKind, ReadonlyArray<string>>> = {
+  action: ["action", "session", "message", "target", "inputs"],
+  function: ["function", "target", "inputs", "retries"],
+  code: ["code", "inputs", "outputs", "timeout"],
+  ask: ["question", "show", "fields", "choices"],
+  wait: ["for", "until", "fresh", "upTo"],
+  if: ["cases", "otherwise"],
+  parallel: ["branches"],
+  each: ["of", "atOnce", "steps"],
+  repeat: ["until", "upTo", "steps"],
+}
+
+/** The keys of `step` that no step of its kind has, in the order they are written. */
+export const unknownKeysOf = (step: Step): ReadonlyArray<string> => {
+  const known = new Set(["id", "kind", ...Object.keys(common), ...KEYS[step.kind]])
+  return Object.keys(step).filter((key) => !known.has(key))
+}
 
 /** The version of the workflow files this plugin reads and writes. */
 export const DOCUMENT_VERSION = 1

@@ -26,7 +26,14 @@ import {
   variableTrust,
 } from "@daive/sdk/contracts"
 
-import { allSteps, childrenOf, type Given, type Step, type WorkflowDocument } from "./document.ts"
+import {
+  type ActionStep,
+  allSteps,
+  childrenOf,
+  type Given,
+  type Step,
+  type WorkflowDocument,
+} from "./document.ts"
 
 /** What a path reads under a value: the SDK's, the same as in a Markdown template. */
 export { valueAt } from "@daive/sdk/contracts"
@@ -48,7 +55,13 @@ export { valueAt } from "@daive/sdk/contracts"
  *    has `met` (its condition, or `false` at `upTo`) and the fields of the target read at its end.
  * 6. The trust of a value is the lowest of what it mixes (`lowestTrust`); what a child marked
  *    `readOutside` gives is `outside`.
- * 7. A step in an `if`, or that may fail with `continue`, is maybe empty: giving it to a required
+ * 7. A step that takes up the session of an earlier one (`session`) gives that one's outputs again:
+ *    from then on, `{{ grill.specification }}` is what the last such step that ended well gave, so
+ *    that the next turn of a `repeat` reads it without a reference of its own. A session has one
+ *    name, its first step's, and one present state. `grill.ok` and `grill.error` stay grill's own,
+ *    and `{{ revise.specification }}` is what that step alone gave. Only a workflow with a
+ *    `session` reads anything new.
+ * 8. A step in an `if`, or that may fail with `continue`, is maybe empty: giving it to a required
  *    input is a problem.
  */
 
@@ -178,7 +191,7 @@ export interface Known {
   readonly ref: string
   readonly label: string
   readonly type: FieldType
-  /** It always holds a value when the step begins (rule 7). */
+  /** It always holds a value when the step begins (rule 8). */
   readonly sure: boolean
   /**
    * It is not sure only because it is, or is in, a field its object may leave out: the object
@@ -232,7 +245,7 @@ export const targetKindOf = (document: WorkflowDocument): string | null => {
   return kinds.length === 0 ? null : kinds.length === 1 ? (kinds[0] ?? null) : "*"
 }
 
-/** What a step gives once done, as its own reader sees it (no rule 4 nor 7 yet). */
+/** What a step gives once done, as its own reader sees it (no rule 4 nor 8 yet). */
 const ownValues = (
   step: Step,
   document: WorkflowDocument,
@@ -347,7 +360,7 @@ const withFields = (known: Known): ReadonlyArray<Known> => {
   ]
 }
 
-/** What `step`, done before, lets a later step read, with the steps inside it (rules 4, 5, 7). */
+/** What `step`, done before, lets a later step read, with the steps inside it (rules 4, 5, 8). */
 const exposed = (
   step: Step,
   reading: Reading,
@@ -402,6 +415,48 @@ export const levelsOf = (
   }
   return null
 }
+
+/** A step done before another, and whether an `each` that is over holds it (one per item). */
+export interface Before {
+  readonly step: Step
+  readonly inEach: boolean
+}
+
+/**
+ * The steps done before the step `id` begins, those inside the blocks before it included: what a
+ * `session` may name, but one an `each` that is over holds, which is one session per item.
+ */
+export const stepsBefore = (document: WorkflowDocument, id: string): ReadonlyArray<Before> => {
+  const inside = (steps: ReadonlyArray<Step>, inEach: boolean): ReadonlyArray<Before> =>
+    steps.flatMap((step) => [
+      { step, inEach },
+      ...childrenOf(step).flatMap((child) => inside(child.steps, inEach || step.kind === "each")),
+    ])
+  return (levelsOf(document.steps, id) ?? []).flatMap((level) =>
+    inside(level.steps.slice(0, level.index), false),
+  )
+}
+
+/** Whether a message can take up the session a run of `action` opens (`ActionKind.continue`). */
+export const canContinue = (catalog: CatalogSnapshot, action: string): boolean => {
+  const subject = parseSubjectKey(action)
+  return catalog.actionKinds.some((one) => one.kind === subject?.kind && one.continues === true)
+}
+
+/** The steps whose session the step `id` may take up, each the one that opened it. */
+export const sessionsBefore = (
+  document: WorkflowDocument,
+  id: string,
+  catalog: CatalogSnapshot,
+): ReadonlyArray<ActionStep> =>
+  stepsBefore(document, id).flatMap(({ step, inEach }) =>
+    !inEach &&
+    step.kind === "action" &&
+    step.session === undefined &&
+    canContinue(catalog, step.action)
+      ? [step]
+      : [],
+  )
 
 /** What `ref` reads among `known`: the longest known prefix, then the path under it. */
 export const knownRef = (known: ReadonlyArray<Known>, ref: Ref): Known | null => {
@@ -663,6 +718,14 @@ const rewriteStep = (step: Step, by: Rewrite): Step => {
   const id = by.id(step.id)
   switch (step.kind) {
     case "action":
+      return {
+        ...step,
+        id,
+        ...(step.session === undefined ? {} : { session: by.id(step.session) }),
+        ...(step.message === undefined ? {} : { message: by.text(step.message) }),
+        ...(step.target === undefined ? {} : { target: by.text(step.target) }),
+        ...(step.inputs === undefined ? {} : { inputs: rewriteRecord(step.inputs, by) }),
+      }
     case "function":
       return {
         ...step,
@@ -761,7 +824,7 @@ export const renameReads = (
 
 /**
  * The document with the step `from` called `to`, and every thread to it following
- * (`renameReads`), `fresh.since` included.
+ * (`renameReads`), `fresh.since` and `session` included.
  */
 export const renameStep = (
   document: WorkflowDocument,
@@ -845,6 +908,10 @@ const readsOf = (
 ): { readonly given: ReadonlyArray<Given>; readonly conditions: ReadonlyArray<string> } => {
   switch (step.kind) {
     case "action":
+      return {
+        given: [step.target ?? "", step.message ?? "", ...Object.values(step.inputs ?? {})],
+        conditions: [],
+      }
     case "function":
       return { given: [step.target ?? "", ...Object.values(step.inputs ?? {})], conditions: [] }
     case "code":
@@ -880,6 +947,7 @@ export const readersOf = (document: WorkflowDocument, path: string): Readers => 
     steps: allSteps(document.steps).flatMap(({ step }) => {
       const { given, conditions } = readsOf(step)
       return given.some(reads) ||
+        (step.kind === "action" && step.session === path) ||
         conditions.some((text) =>
           readsIn(text, (name) => under(name.toLowerCase(), conditionName(path)) !== null),
         )

@@ -357,6 +357,14 @@ export const Run = Schema.Struct({
     Schema.Struct({ tools: Schema.Array(Schema.String), instructions: Schema.String }),
   ),
   /**
+   * It takes up the session of the ended run `run` (`ChildLaunch.continues`) instead of opening
+   * one: `session`, sent `message` in place of its action's own prompt. Written by the core alone,
+   * never from a launch request. Absent for every other run. Not in lists.
+   */
+  continues: Schema.optionalKey(
+    Schema.Struct({ run: Schema.String, session: Schema.String, message: Schema.String }),
+  ),
+  /**
    * The page of Daive it leads to (`RunScope.page`, `isDaivePage`): the launch dialog goes there, and
    * the run's page links to it. `null` for none.
    */

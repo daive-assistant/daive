@@ -47,6 +47,8 @@ export const askablesOf = (
   const found: Array<Askable> = []
   for (const { step } of allSteps(document.steps)) {
     if (step.kind !== "action" && step.kind !== "function") continue
+    // It has the inputs of the step whose session it takes up.
+    if (step.kind === "action" && step.session !== undefined) continue
     const specs = inputSpecsOf(step, catalog) ?? []
     for (const input of specs) {
       const given = step.inputs?.[input.name]

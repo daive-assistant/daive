@@ -19,8 +19,10 @@ import {
   lowestTrust,
   parseFilter,
   parseSubjectKey,
+  type ResolvedInput,
   type Run,
   type RunStepHead,
+  renderTemplate,
   type TargetRef,
   type Text,
   type Trust,
@@ -63,8 +65,11 @@ import {
   grammarOf,
   knownAt,
   knownInside,
+  REF,
   type Ref,
   readsVariables,
+  refOf,
+  refText,
   resolve,
   type Trusted,
   valueAt,
@@ -129,7 +134,11 @@ class BudgetStop extends Data.TaggedError("BudgetStop")<Record<never, never>> {}
 class EndHere extends Data.TaggedError("EndHere")<Record<never, never>> {}
 
 /** What a step reads of another: one of its outputs, `ok` or `error`; `null`: nothing. */
-type Reader = (output: string) => Trusted | null
+interface Reader {
+  (output: string): Trusted | null
+  /** The one step it reads; `null` when it gathers those of an `each`. */
+  readonly key: string | null
+}
 
 /** Where steps run: their keys' prefix, their block, the item and the turn they see. */
 interface Frame {
@@ -150,6 +159,13 @@ interface Frame {
 export interface WorkflowTarget {
   readonly ref: LabelledRef
   readonly fields: Readonly<Record<string, Trusted>>
+}
+
+/** Every reference of a message, in order, each replaced by a name of its own. */
+const placeholdersOf = (message: string) => {
+  const refs: Array<Ref> = []
+  const template = message.replace(REF, (_, name: string) => `{{ r${refs.push(refOf(name)) - 1} }}`)
+  return { template, refs }
 }
 
 export interface EngineInput {
@@ -343,10 +359,21 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         outputs.set(key, read.outputs ?? {})
       })
 
+    /**
+     * The last step that ended well in the session the step of a key opened: the outputs of the
+     * first are its own from then on (rule 7 of `refs.ts`), whatever frame reads them.
+     */
+    const wentOn = new Map<string, string>()
+
+    /** `key`, done, went on in the session `opener` opened; the last to end wins, replayed too. */
+    const goneOn = (opener: string, key: string) => {
+      const before = heads.get(wentOn.get(opener) ?? "")?.endedAt ?? 0
+      if ((heads.get(key)?.endedAt ?? 0) >= before) wentOn.set(opener, key)
+    }
+
     /** What the step `key` gives a reader: `ok`, `error`, or one of its outputs. */
-    const readerOf =
-      (key: string, touched: Set<string>): Reader =>
-      (output) => {
+    const readerOf = (key: string, touched: Set<string>): Reader => {
+      const read = (output: string): Trusted | null => {
         const head = heads.get(key)
         if (head === undefined) return null
         if (output === "ok") return { value: head.state === "done", trust: "own" }
@@ -357,8 +384,10 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
           touched.add(key)
           return null
         }
-        return outputs.get(key)?.[output] ?? null
+        return outputs.get(wentOn.get(key) ?? key)?.[output] ?? null
       }
+      return Object.assign(read, { key })
+    }
 
     const variablesReadable = readsVariables(document)
 
@@ -430,6 +459,40 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
           if (found.value !== null) given[name] = found
         }
         return given
+      })
+
+    /**
+     * The message of a step that goes on in a session, as Claude reads it: its references written
+     * in, what others wrote fenced as in a prompt (`renderTemplate`).
+     */
+    const messageOf = (frame: Frame, step: ActionStep) =>
+      Effect.gen(function* () {
+        const { template, refs } = placeholdersOf(step.message ?? "")
+        const given: Array<ResolvedInput> = []
+        for (const [index, ref] of refs.entries()) {
+          const found = yield* resolveGiven(frame, refText(ref.text), step)
+          const value = textOf(found.value)
+          given.push({ name: `r${index}`, value, source: "typed", trust: found.trust })
+        }
+        const message = renderTemplate(template, given).text
+        if (message.trim() === "") {
+          return yield* new StepFailure({ message: text("step.messageEmpty"), state: "failed" })
+        }
+        return { value: message, trust: lowestTrust(given.map((one) => one.trust)) }
+      })
+
+    /** The key of the step that opened the session `step` goes on in, and the run that holds it. */
+    const openedBy = (frame: Frame, session: string) =>
+      Effect.gen(function* () {
+        const key = frame.readers.get(session)?.key ?? null
+        const head = key === null ? undefined : heads.get(key)
+        if (key === null || head?.state !== "done" || head.run === null) {
+          return yield* new StepFailure({
+            message: text("step.sessionNotOpen", { step: session }),
+            state: "failed",
+          })
+        }
+        return { key, run: head.run }
       })
 
     // ——— Heads ———
@@ -792,9 +855,15 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
             state: "failed",
           })
         }
-        const inputs = yield* inputsOf(frame, step)
+        const opened = step.session === undefined ? null : yield* openedBy(frame, step.session)
+        // What its head and its last try show it was given: the message, as it was sent.
+        const inputs =
+          opened === null
+            ? yield* inputsOf(frame, step)
+            : { message: yield* messageOf(frame, step) }
         const named = yield* targetOf(frame, step)
         const takesTarget =
+          opened === null &&
           target !== null &&
           effectiveBindings(action.bindings).some(
             (binding) =>
@@ -814,11 +883,24 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         }
         const head = yield* begin(key, step, frame, mine, inputs, print)
         if (!(yield* actsOn(key, named))) return { _tag: "skipped" }
+        const { message } = inputs
+        const asked =
+          opened === null || message === undefined
+            ? { targets, inputs }
+            : {
+                targets: [],
+                inputs: {},
+                continues: {
+                  run: opened.run,
+                  message: textOf(message.value),
+                  outside: message.trust === "outside",
+                },
+              }
         const launch = (name: string) =>
           Effect.gen(function* () {
             yield* checkBudget
             const child = yield* scope.children
-              .launch({ subject, targets, inputs, place: "parent", step: name, once: true })
+              .launch({ subject, ...asked, place: "parent", step: name, once: true })
               .pipe(
                 Effect.mapError(
                   (refused) => new StepFailure({ message: refused.message, state: "failed" }),
@@ -1207,7 +1289,17 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
       }
     }
 
+    /** A leaf, then, once it went on in a session and ended well, its outputs told as the last. */
     const performLeaf = (step: Step, frame: Frame, key: string) =>
+      Effect.tap(performedLeaf(step, frame, key), () =>
+        Effect.sync(() => {
+          if (step.kind !== "action" || step.session === undefined) return
+          const opener = frame.readers.get(step.session)?.key ?? null
+          if (opener !== null && heads.get(key)?.state === "done") goneOn(opener, key)
+        }),
+      )
+
+    const performedLeaf = (step: Step, frame: Frame, key: string) =>
       Effect.gen(function* () {
         const mine = heads.get(key)
         frame.readers.set(step.id, readerOf(key, touched))
@@ -1385,9 +1477,9 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         frame.keeping = items.length === all.length && frames.every((one) => one.keeping)
         // Read from outside, a step of the `each` is the list of its results.
         for (const { step: inner } of allSteps(step.steps)) {
-          frame.readers.set(inner.id, (output) =>
-            gathered(frames.map((one) => one.readers.get(inner.id)?.(output) ?? null)),
-          )
+          const all = (output: string) =>
+            gathered(frames.map((one) => one.readers.get(inner.id)?.(output) ?? null))
+          frame.readers.set(inner.id, Object.assign(all, { key: null }))
         }
         for (const one of ended) if (Result.isFailure(one)) return yield* Effect.fail(one.failure)
       })

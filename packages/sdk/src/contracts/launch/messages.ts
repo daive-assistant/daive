@@ -27,6 +27,13 @@ export const LaunchMessages = defineMessages("core.launch", {
     dryRunRefused: "This action cannot be tried as a dry run: its kind does not say it can.",
     dryRunStepRefused: (p: { action: string }) =>
       `This dry run cannot launch ${p.action}: its kind does not say it can run as a dry run.`,
+    continueGone: "The session to take up is gone: the run that opened it is not here any more.",
+    continueNotMine: "Only a session of the same run, or of a run I launched, can be taken up.",
+    continueNotOver: (p: { action: string }) =>
+      `${p.action} did not end well: its session cannot be taken up.`,
+    continueNoSession: (p: { action: string }) =>
+      `${p.action} opened no session that a message can take up.`,
+    continueBusy: "Another run is at work in this session: a message waits for its end.",
     reuseGone:
       "A run to start again from is gone: it no longer exists, has not ended, is of another workspace or its folder was removed.",
     reuseNotMine:
