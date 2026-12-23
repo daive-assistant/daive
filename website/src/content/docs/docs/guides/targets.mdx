@@ -24,7 +24,9 @@ target name one thing. The rest says how the kind looks and behaves:
 - `stages` say where a target stands, most urgent first (`stagesOf`); `views` are named lists of
   the kind and the stages each shows (`viewsOf`). An action can be recommended at a stage or in a
   view.
-- `identify` names it, `resolve` reads it again by id, `parse` reads `#12` as one.
+- `identify` names it, `resolve` reads it again by id, `parse` reads `#12` as one. For the end of
+  a guessed link (`from.guessed`), which anybody may have written, it answers from what the plugin
+  holds and reads nothing.
 - `workspaceFor` says where a session on it runs: an issue is in no folder, so the launch dialog
   asks which workspace (`Pick`).
 - `session.daiveTools` are the only tools of Daive a session opened on it gets.

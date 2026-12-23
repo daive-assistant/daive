@@ -126,8 +126,15 @@ export interface TargetKind<E> {
    * reference (`entityRefOf(plugin, kind, id)`).
    */
   readonly resolve: (id: string) => Effect.Effect<E, TargetMissing | TargetUnreachable>
-  /** A reference or a URL as a target, or `null` when it is not one of its own. May read its source. */
-  readonly parse?: (text: string) => Effect.Effect<TargetRef | null, TargetUnreachable>
+  /**
+   * A reference or a URL as a target, or `null` when it is not one of its own. May read its source,
+   * unless it is `guessed`: the end of a guessed link, which anybody may have written. Nothing is
+   * read nor followed for one: only what the plugin holds already answers.
+   */
+  readonly parse?: (
+    text: string,
+    from?: { readonly guessed: boolean },
+  ) => Effect.Effect<TargetRef | null, TargetUnreachable>
   /**
    * Where it runs. Pure. A `Found` answer is also a certain link `in` that workspace, indexed by
    * the core: the kind states its workspace rule once.

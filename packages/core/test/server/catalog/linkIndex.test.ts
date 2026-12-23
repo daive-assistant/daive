@@ -406,6 +406,63 @@ describe("the Links service, fed by the catalog", () => {
     ),
   )
 
+  it.live("reads nothing for a guess, and links it once what it names is held", () =>
+    withCatalog(() =>
+      Effect.gen(function* () {
+        const catalog = yield* Catalog
+        const links = yield* Links
+        const asked: Array<boolean | undefined> = []
+        const held = yield* SubscriptionRef.make<ReadonlyArray<Item>>([{ id: "41" }])
+        const forge = itemKind("forge", "merge_request")
+        yield* catalog.registerTargetKind("forge", {
+          ...forge,
+          // As one that holds some of its targets, and would read the others.
+          parse: (text, from) =>
+            Effect.gen(function* () {
+              if (!text.startsWith(MR)) return null
+              asked.push(from?.guessed)
+              const found = (yield* SubscriptionRef.get(held)).some(
+                ({ id }) => text === `${MR}:${id}`,
+              )
+              return found || from?.guessed !== true ? ref(MR, text.slice(MR.length + 1)) : null
+            }),
+        })
+        yield* catalog.registerTargetKind("tracker", itemKind("tracker", "issue"))
+        const attached = { relation: "tracker.attached", to: { reference: `${MR}:42` } } as const
+        const guess: Item = { id: "T-1", links: [{ ...attached, certainty: "guessed" }] }
+        yield* catalog.publish("tracker", "issue", Stream.make([guess]))
+        yield* catalog.publish("forge", "merge_request", SubscriptionRef.changes(held))
+        yield* eventually(catalog.publishedOf(MR), (all) => all.length === 1)
+        yield* Effect.sleep("50 millis")
+        assert.deepStrictEqual(yield* links.of(ref(ISSUE, "T-1")), [])
+        assert.isAbove(asked.length, 0)
+        assert.isTrue(asked.every((guessed) => guessed === true))
+
+        // The plugin holds it since, for a reason of its own.
+        yield* SubscriptionRef.set(held, [{ id: "41" }, { id: "42" }])
+        const found = yield* eventually(links.of(ref(ISSUE, "T-1")), (all) => all.length > 0)
+        assert.deepStrictEqual(
+          found.map((link) => [show(link), link.certainty]),
+          [[`${ISSUE}:T-1 tracker.attached ${MR}:42 [tracker]`, "guessed"]],
+        )
+
+        // A certain one is asked for as ever, whatever was guessed of it.
+        const sure = { ...attached, to: { reference: `${MR}:77` } }
+        yield* catalog.registerTargetKind("notes", itemKind("notes", "note"))
+        yield* catalog.publish(
+          "notes",
+          "note",
+          Stream.make([
+            { id: "n1", links: [{ ...sure, relation: "notes.about", certainty: "guessed" }] },
+            { id: "n2", links: [{ ...sure, relation: "notes.about", certainty: "certain" }] },
+          ] satisfies ReadonlyArray<Item>),
+        )
+        yield* eventually(links.of(ref("notes.note", "n2")), (all) => all.length > 0)
+        assert.include(asked, false)
+      }).pipe(Effect.scoped),
+    ),
+  )
+
   it.effect(
     "gives the ends of a kind's links with their traits, again once the index is quiet",
     () =>
