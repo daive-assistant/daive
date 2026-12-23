@@ -282,6 +282,32 @@ describe("what I follow", () => {
     }),
   )
 
+  it.effect("says that a part only of its view's filter is carried, as I was told, no more", () =>
+    Effect.gen(function* () {
+      const and = [{ property: "prio", select: { is_empty: true } }]
+      const deep = { or: [{ or: [{ and }] }, ...and] }
+      const views = { filter: null as unknown }
+      const { follows } = yield* world({
+        view: () => Effect.sync(() => ({ ...viewOf(SPRINT, DATABASE, TASKS), ...views })),
+      })
+      const partly = ({ what }: Follow) => what._tag === "Database" && what.partly === true
+      const input = database()
+      // The web may not say it for me.
+      const forged = { ...input, what: { ...input.what, partly: true } as Follow["what"] }
+      const board = yield* follows.save(forged)
+      assert.isFalse(partly(board))
+
+      views.filter = deep
+      assert.isFalse(partly(yield* follows.save({ ...board, name: "Board" })))
+      yield* follows.look({ address: VIEW_ADDRESS })
+      const told = yield* follows.save(board)
+      assert.isTrue(partly(told))
+      assert.isTrue(partly(yield* follows.save({ ...told, name: "Board" })))
+      yield* follows.remove(told.id)
+      assert.isTrue(partly(yield* follows.save(input)))
+    }),
+  )
+
   it.effect("is only what Notion has: its properties, its view, its page", () =>
     Effect.gen(function* () {
       const { follows, files } = yield* world()

@@ -23,7 +23,7 @@ import { Journal, Notifications, PluginContext, PluginFiles, Store } from "@daiv
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem, Layer, Option, Path, Stream, SubscriptionRef } from "effect"
 import { TestClock } from "effect/testing"
-import { pageEdited } from "../src/sandbox/cues.ts"
+import { pageEdited, statusMoved } from "../src/sandbox/cues.ts"
 import { seededFollows, taskId, VISIBLE_COLUMNS } from "../src/sandbox/world.ts"
 import { makeDrifts, readsFile } from "../src/server/application/drift.ts"
 import type { Follows } from "../src/server/application/follows.ts"
@@ -168,6 +168,28 @@ describe("what changed since a session read a page", () => {
       yield* it.sessions("s1")
       yield* drifts.given({ page: PAGE, snapshot: EDITED, session: "s1" })
       assert.isNull(drifts.of(PAGE))
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect("is not a status read from another property, once what I follow says so", () =>
+    Effect.gen(function* () {
+      const it = yield* world
+      yield* it.sessions("s1")
+      const drifts = yield* it.start
+      const start = { ...START, statusOf: "status" }
+      yield* drifts.given({ page: PAGE, snapshot: start, session: "s1" })
+      const unfollowed = { ...START, status: null, statusOf: null }
+      yield* drifts.seen(PAGE, unfollowed)
+      assert.isNull(drifts.of(PAGE))
+      yield* drifts.seen(PAGE, { ...unfollowed, text: EDITED.text })
+      assert.deepStrictEqual(drifts.of(PAGE)?.fields, ["text"])
+      // Followed again by another property, with a change not dismissed yet.
+      const other = { ...EDITED, status: "High", statusOf: "priority" }
+      yield* drifts.seen(PAGE, other)
+      assert.deepStrictEqual(drifts.of(PAGE)?.fields, ["text"])
+      yield* drifts.seen(PAGE, { ...other, status: "Low" })
+      assert.deepStrictEqual(drifts.of(PAGE)?.fields, ["text", "status"])
+      assert.lengthOf(it.events, 1)
     }).pipe(Effect.scoped),
   )
 
@@ -439,6 +461,26 @@ describe("changed since Claude read it, in the app", () => {
       const detail = yield* until(notion.WatchPage({ id: ELSEWHERE }), ({ text }) => text !== null)
       assert.isNull(detail.page.status)
       assert.isNull(detail.drift)
+      assert.deepStrictEqual((yield* news).events, [])
+    }).pipe(Effect.provide(app), Effect.scoped),
+  )
+
+  it.live("a status moved before the first read of the page is what Claude is given", () =>
+    Effect.gen(function* () {
+      const { fake, core, notion } = yield* connected(false)
+      const { id } = yield* (yield* HeldSessions).create({
+        grant: ME_GRANT,
+        cwd: PLUGIN,
+        permissionMode: "auto",
+      })
+      // The list was read before: its row still has the status of then.
+      yield* fake.change((held, now) => statusMoved(held, now, { status: "In review" }))
+      yield* core.SendToSession({ id, text: `call notion_read_page {"page":"TASK-31"}` })
+      assert.include(yield* saidUpTo(id, "TurnFinished"), "In review")
+      yield* notion.OpenPage({ id: TASK })
+      const { page, drift } = yield* detailWhen(({ text }) => text !== null)
+      assert.strictEqual(page.status, "In review")
+      assert.isNull(drift)
       assert.deepStrictEqual((yield* news).events, [])
     }).pipe(Effect.provide(app), Effect.scoped),
   )

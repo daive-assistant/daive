@@ -72,11 +72,14 @@ export const isWholeDue = (input: {
   return age >= WHOLE_EVERY_MS && (otherAt === null || Math.abs(now - otherAt) >= spacing)
 }
 
-/** The pages to read one by one, those that matter most first: `OPENED_AT_MOST` at most. */
+/**
+ * The pages to read one by one, those that matter most first: `OPENED_AT_MOST` at most. One that
+ * work under way relies on goes before those I follow, which may fill the list alone.
+ */
 export const pagesToRead = (input: {
   readonly onScreen: Iterable<string>
-  readonly followed: Iterable<string>
   readonly watched: Iterable<string>
+  readonly followed: Iterable<string>
   /** Latest opening first. */
   readonly opened: Iterable<string>
   readonly kept: Iterable<string>
@@ -84,8 +87,8 @@ export const pagesToRead = (input: {
   [
     ...new Set([
       ...input.onScreen,
-      ...input.followed,
       ...input.watched,
+      ...input.followed,
       ...input.opened,
       ...input.kept,
     ]),

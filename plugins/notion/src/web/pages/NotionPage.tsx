@@ -41,6 +41,7 @@ import {
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from "react"
 import { NotionMessages } from "../../messages.ts"
 import {
+  addressOf,
   type Follow,
   type FollowState,
   filterOf,
@@ -56,10 +57,11 @@ import { FollowDialog } from "../components/FollowDialog.tsx"
 import { GROUP_LOOKS, useTitle } from "../components/looks.tsx"
 import { useNewNote } from "../components/NoteDialog.tsx"
 import { FailureNotice, FollowNotices, OpenSettings } from "../components/Notices.tsx"
-import { PagesBeside } from "../components/Opened.tsx"
+import { ChangedElsewhere, PagesBeside } from "../components/Opened.tsx"
 import { openOutside, PageAside } from "../components/PageAside.tsx"
 import { PageRow } from "../components/PageRow.tsx"
 import {
+  chosenAtom,
   followedSyncAtom,
   noPagesAtom,
   notionAtom,
@@ -79,7 +81,7 @@ import {
   shownOf,
   statusesOf,
 } from "../model/list.ts"
-import { notionHref } from "../model/page.ts"
+import { followsHere, notionHref } from "../model/page.ts"
 
 /** The list's own route in the app. */
 const LIST_ROUTE = `/p/${PLUGIN_ID}`
@@ -196,6 +198,7 @@ const Rows = ({
   const atom = pagesAtom(pagesKeyOf(state.follow.id, filter))
   const result = useAtomValue(atom)
   const again = useAtomRefresh(atom)
+  const choose = useAtomSet(chosenAtom)
   const byStatus = state.follow.what.use.status !== null
   const page = AsyncResult.isSuccess(result) ? result.value : null
   const shown = useMemo(
@@ -243,7 +246,17 @@ const Rows = ({
   }
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <div className={state.failure?.kind === "missing" ? "min-w-0 opacity-60" : "min-w-0"}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: it only tells the links inside followed. */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: Enter on a row is a click on its link. */}
+      <div
+        className={state.failure?.kind === "missing" ? "min-w-0 opacity-60" : "min-w-0"}
+        onClick={(event) => {
+          if (!followsHere(event) || !(event.target instanceof Element)) return
+          const href = event.target.closest("a")?.getAttribute("href")
+          const item = shown.rows.find((one) => hrefOfPage(one.page.id) === href)
+          if (item !== undefined) choose(item.page.id)
+        }}
+      >
         <List
           aria-label={state.follow.name}
           items={shown.rows}
@@ -294,16 +307,27 @@ const Rows = ({
   )
 }
 
-/** The targets of the checked rows, in the order of the list: those the filter hides left out. */
-const useChosen = (place: Place, filter: string, selected: ReadonlySet<string>) => {
+/**
+ * Of the rows of the list: the targets of the checked ones, in its order, those the filter hides
+ * left out; and the pages of `drifted` that are not among them, none before the list is read.
+ */
+const useListed = (
+  place: Place,
+  filter: string,
+  selected: ReadonlySet<string>,
+  drifted: ReadonlyArray<string>,
+) => {
   const result = useAtomValue(
     place._tag === "Database" ? pagesAtom(pagesKeyOf(place.state.follow.id, filter)) : noPagesAtom,
   )
-  return AsyncResult.isSuccess(result)
-    ? result.value.items.flatMap(({ page }) =>
-        selected.has(page.id) ? [{ kind: PAGE_KIND, id: page.id }] : [],
-      )
-    : []
+  const items = AsyncResult.isSuccess(result) ? result.value.items : []
+  const waits = place._tag === "Database" && AsyncResult.isInitial(result)
+  return {
+    chosen: items.flatMap(({ page }) =>
+      selected.has(page.id) ? [{ kind: PAGE_KIND, id: page.id }] : [],
+    ),
+    elsewhere: waits ? [] : drifted.filter((id) => !items.some(({ page }) => page.id === id)),
+  }
 }
 
 /** The page once Notion is set up: what I follow and opened, the rows, a page beside them. */
@@ -325,7 +349,7 @@ const Body = ({
   const place = placeOf(ready.followed, query.follow)
   const state = place._tag === "Database" ? place.state : null
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
-  const chosen = useChosen(place, applied, selected)
+  const { chosen, elsewhere } = useListed(place, applied, selected, ready.drifted)
   // The list's address, kept when a page opens beside it and when it closes.
   const search = CODEC.encode({ ...query, following: false, address: "" })
   const hrefOfPage = (id: string) => hrefOf(`${pageRoute(id)}${search}`)
@@ -378,6 +402,7 @@ const Body = ({
               <PagesBeside
                 followed={ready.followed.filter((one) => !isDatabase(one))}
                 opened={ready.opened}
+                drifted={ready.drifted}
                 openId={openId}
                 hrefOfPage={hrefOfPage}
                 onEdit={onEdit}
@@ -408,6 +433,7 @@ const Body = ({
               )
             }
           >
+            <ChangedElsewhere ids={elsewhere} openId={openId} hrefOfPage={hrefOfPage} />
             {state !== null ? (
               <Rows
                 key={state.follow.id}
@@ -436,8 +462,12 @@ const Body = ({
             ) : (
               <EmptyState
                 icon={Inbox}
-                title={t("list.none")}
-                description={t("list.none.description")}
+                title={t(ready.followed.length === 0 ? "list.none" : "list.noDatabase")}
+                description={t(
+                  ready.followed.length === 0
+                    ? "list.none.description"
+                    : "list.noDatabase.description",
+                )}
                 primary={follow}
               />
             )}
@@ -450,6 +480,9 @@ const Body = ({
               id={openId}
               ready={ready}
               closeHref={hrefOf(`${LIST_ROUTE}${search}`)}
+              followHref={hrefOf(
+                `${pageRoute(openId)}${CODEC.encode({ ...query, following: true, address: addressOf(openId) })}`,
+              )}
             />
           </div>
         )}
@@ -509,7 +542,10 @@ export const NotionPage = ({ params }: PageProps): ReactNode => {
   const followedSync = useAtomValue(followedSyncAtom)
   const openedSync = useAtomValue(openedSyncAtom)
   const newNote = useNewNote()
-  const [editing, setEditing] = useState<FollowState | null>(null)
+  const choose = useAtomSet(chosenAtom)
+  const [opened, setEditing] = useState<FollowState | null>(null)
+  // As it is now: its properties may be read while I change it.
+  const editing = ready?.followed.find((one) => one.follow.id === opened?.follow.id) ?? opened
   const onQuery = (change: Partial<PageQuery>, push = false) =>
     update((now) => ({ ...now, ...change }), { replace: !push })
   const closeFollow = () => onQuery({ following: false, address: "" })
@@ -594,6 +630,7 @@ export const NotionPage = ({ params }: PageProps): ReactNode => {
     if (follow.what._tag === "Database") {
       onQuery({ follow: follow.id, filter: "", following: false, address: "" })
     } else {
+      choose(follow.what.page)
       navigate(
         `${pageRoute(follow.what.page)}${CODEC.encode({ ...query, following: false, address: "" })}`,
       )

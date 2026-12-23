@@ -3,6 +3,7 @@ import {
   type DatabaseInfo,
   type FollowState,
   type NotionPage,
+  PLUGIN_ID,
   type PropertyInfo,
   type PropertyValue,
 } from "../../shared/index.ts"
@@ -12,6 +13,22 @@ import {
 /** The address of a page in Notion: the one Notion gave when it is one of the web, else its own. */
 export const notionHref = (page: Pick<NotionPage, "id" | "url">): string =>
   /^https:\/\//i.test(page.url) ? page.url : addressOf(page.id)
+
+/** `Follow`, open on an address or empty, over the page `at`. */
+export const followRoute = (address: string, at = `/p/${PLUGIN_ID}`): string =>
+  `${at}?new=follow${address === "" ? "" : `&address=${encodeURIComponent(address)}`}`
+
+/** Whether a click follows its link here: not in another tab, nor taken by something else. */
+export const followsHere = (event: {
+  readonly button: number
+  readonly metaKey: boolean
+  readonly ctrlKey: boolean
+  readonly shiftKey: boolean
+  readonly altKey: boolean
+  readonly defaultPrevented: boolean
+}): boolean =>
+  event.button === 0 &&
+  !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.defaultPrevented)
 
 export interface NamedValue {
   readonly property: PropertyInfo

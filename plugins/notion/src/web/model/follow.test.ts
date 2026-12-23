@@ -6,6 +6,8 @@ import {
   extrasOf,
   groupCountsOf,
   nameOf,
+  namesSame,
+  propertiesOf,
   withLooked,
   withUse,
 } from "./follow.ts"
@@ -100,5 +102,20 @@ describe("the form of what I follow", () => {
     assert.isTrue(address?.endsWith(`?v=${VIEW.replaceAll("-", "")}`))
     assert.isTrue(address?.includes(DATABASE.replaceAll("-", "")))
     assert.strictEqual(addressOfFollow({ ...state, database: null }), null)
+  })
+
+  it("knows no property of a database never read, nor by another one", () => {
+    const what = databaseOf(withLooked(looked, null, false))
+    assert.isNull(propertiesOf(what, null, null))
+    assert.isNull(propertiesOf(what, null, { ...looked.source, id: "other" }))
+    assert.strictEqual(propertiesOf(what, null, looked.source), PROPERTIES)
+    assert.strictEqual(propertiesOf(what, looked, null), PROPERTIES)
+  })
+
+  it("names the same thing through another view, never another source", () => {
+    const what = databaseOf(withLooked(looked, null, false))
+    assert.isTrue(namesSame(what, { ...what, view: null }))
+    assert.isFalse(namesSame(what, { ...what, source: "other" }))
+    assert.isFalse(namesSame(what, { _tag: "Page", page: SOURCE }))
   })
 })

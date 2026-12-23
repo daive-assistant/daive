@@ -157,6 +157,51 @@ describe("a page I open", () => {
     }).pipe(Effect.provide(app)),
   )
 
+  it.live("is listed as opened only while nothing I follow shows it", () =>
+    Effect.gen(function* () {
+      const { notion, follow } = yield* onBoard
+      const ids = ({ opened }: NotionReady) => opened.map(({ id }) => id)
+      for (const id of [TASK, QUEUE]) yield* notion.OpenPage({ id })
+      assert.deepStrictEqual(ids(yield* readyWhen(({ opened }) => opened.length > 0)), [QUEUE])
+      yield* notion.RemoveFollow({ id: follow })
+      const after = yield* readyWhen(({ opened }) => opened.length === 2)
+      assert.deepStrictEqual(ids(after).toSorted(), [TASK, QUEUE].toSorted())
+    }).pipe(Effect.provide(app)),
+  )
+
+  it.live("is read no more for a space once it is shown no more", () =>
+    Effect.gen(function* () {
+      const { fake, core, notion } = yield* onBoard
+      const [board] = seededFollows(null)
+      if (board?.what._tag !== "Database") return yield* Effect.die("no board")
+      const all = yield* notion.SaveFollow({
+        ...board,
+        id: null,
+        name: "All tasks",
+        what: { ...board.what, view: null },
+      })
+      yield* isPublished(QUEUE, true)
+      yield* core.SaveSpace({
+        id: null,
+        draft: {
+          name: "Queue",
+          note: "",
+          follows: [{ _tag: "Target", ref: { kind: PAGE_KIND, id: QUEUE }, label: "TASK-37" }],
+          workspace: null,
+        },
+      })
+      yield* notion.RemoveFollow({ id: all.id })
+      yield* isPublished(QUEUE, false)
+      yield* Effect.sleep("300 millis")
+      const read = yield* until(core.WatchDataSources(), (sources) => sources.length > 0)
+      assert.notInclude(
+        read.map(({ id }) => id),
+        dataSourceId("notion", "opened", QUEUE),
+      )
+      assert.strictEqual(yield* fake.askedOf(TEXT), 0)
+    }).pipe(Effect.provide(app)),
+  )
+
   it.live("shows its status and its properties as what I follow of its database", () =>
     Effect.gen(function* () {
       const { notion } = yield* onBoard
@@ -196,11 +241,8 @@ describe("a page I open", () => {
       )
       const refused = yield* Effect.flip(notion.OpenPage({ id: LOGIN_NEED.id }))
       assert.strictEqual(textKeyOf(refused), "notion.state.offlineNever")
-      const { opened } = yield* readyWhen(({ opened }) => opened.length > 0)
-      assert.deepStrictEqual(
-        opened.map(({ id }) => id),
-        [TASK],
-      )
+      const { opened } = yield* readyWhen(() => true)
+      assert.deepStrictEqual(opened, [], "the first is shown by the board, the second not at all")
     }).pipe(Effect.provide(app)),
   )
 

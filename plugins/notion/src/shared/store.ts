@@ -58,6 +58,8 @@ export interface FollowedParams {
   readonly source: string
   /** The view whose filter it keeps, read again with the whole list. */
   readonly view: string | null
+  /** Whether I took a part only of that filter (`FollowedDatabase.partly`). */
+  readonly partly: boolean
   /** The ids of the properties to read, sorted (`propertiesOf`). */
   readonly properties: ReadonlyArray<string>
 }

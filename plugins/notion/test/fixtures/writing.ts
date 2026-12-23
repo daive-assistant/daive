@@ -1,4 +1,4 @@
-import type { Text, Value } from "@daive/sdk/contracts"
+import { SecretRefused, type Text, type Value } from "@daive/sdk/contracts"
 import {
   Catalog,
   type Connection,
@@ -28,7 +28,7 @@ import type { HeldPage, Sources } from "../../src/server/application/sources.ts"
 import { makeWriter } from "../../src/server/application/writer.ts"
 import type { OwnWrite } from "../../src/server/domain/drift.ts"
 import { pageOf } from "../../src/server/domain/rows.ts"
-import { type Follow, parsePage } from "../../src/shared/index.ts"
+import { type Follow, type Person, parsePage } from "../../src/shared/index.ts"
 import { fakeNotion } from "../fakeNotion.ts"
 
 /**
@@ -50,6 +50,7 @@ export const writing = Effect.gen(function* () {
     connected: true,
     shown: new Set([TASK, taskId(33), taskId(34), taskId(36)]),
     follows: seededFollows(null) as ReadonlyArray<Follow>,
+    people: [ME, ANA, BOB] as ReadonlyArray<Person>,
     /** The pages only opened: rows of a followed database that its view leaves out. */
     outOfView: new Set<string>(),
     /** What happens while the text of a page is read. */
@@ -109,7 +110,7 @@ export const writing = Effect.gen(function* () {
     account: () => ({ user: ME, workspace: { id: "w", name: "Acme" } }),
     held,
     database: () => Effect.succeed(null),
-    people: Effect.succeed([ME, ANA, BOB]),
+    people: Effect.sync(() => state.people),
     read: () => Effect.void,
     changed: () => Effect.void,
     writing: <A, E, R>(_id: string, write: Effect.Effect<A, E, R>) =>
@@ -188,6 +189,15 @@ export const writing = Effect.gen(function* () {
 
 export const refusedAs = (reason: RemoteError["reason"], status: number | null = null) =>
   new RemoteError({ reason, status, code: null })
+
+/** The vault's no to a request; `left`: it was cut once the request was on its way. */
+export const refusedByVault = (left: boolean) =>
+  new RemoteError({
+    reason: "secret",
+    status: null,
+    code: null,
+    refusal: new SecretRefused(left ? { code: "network", left } : { code: "locked" }),
+  })
 
 /** The key of a message, without the plugin's name. */
 export const keyOf = (text: Text): string =>

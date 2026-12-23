@@ -100,6 +100,10 @@ export const useOfPage = (
       ? undefined
       : items.filter(isDatabase).find(({ what }) => what.source === source)?.what.use
 
+/** The id of the property `useOfPage` reads the status of a page from; `null`: none. */
+export const statusOf = (...asked: Parameters<typeof useOfPage>): string | null =>
+  useOfPage(...asked)?.status ?? null
+
 /** The database `what` names, read the same way, or the page. */
 const sameTarget = (a: Follow["what"], b: Follow["what"]): boolean =>
   a._tag === "Page"
@@ -224,6 +228,9 @@ export const makeFollows = ({
         .page(notion, id)
         .pipe(Effect.mapError((error) => (isAnotherSort(error) ? notFound : said(error))))
 
+    /** The views I was told, since Daive started, that a part only of their filter is carried. */
+    const saidPart = new Set<string>()
+
     const lookAtDatabase = Effect.fnUntraced(function* (
       notion: NotionConnection,
       database: DatabaseSummary,
@@ -246,6 +253,10 @@ export const makeFollows = ({
       if (view === null && !database.sources.some((one) => one.id === id)) return yield* notFound
       const { filter, carried } =
         view === null ? ({ filter: null, carried: "none" } as const) : filterOfView(view)
+      if (view !== null) {
+        if (carried === "part") saidPart.add(view.id)
+        else saidPart.delete(view.id)
+      }
       const [source, views] = yield* Effect.all(
         [api.source(notion, id), api.views(notion, database.id)],
         { concurrency: "unbounded" },
@@ -310,19 +321,33 @@ export const makeFollows = ({
       before: Follow["what"] | null,
     ) {
       const same = before !== null && sameTarget(before, what)
+      /** `what` as it is kept: whether I took a part only of the filter is Daive's to say. */
+      const kept = (database: FollowedDatabase, partly: boolean): FollowedDatabase => {
+        const { partly: _said, ...rest } = database
+        return partly ? { ...rest, partly } : rest
+      }
       if (what._tag === "Page") {
         if (same) return what
         const page = yield* pageNamed(yield* connected, yield* idFrom(what.page))
         return { ...what, page: page.id }
       }
-      if (same && before._tag === "Database" && sameProperties(before, what)) return what
+      // One I change was looked at again: I save it knowing what I was told of its view.
+      const tookPart =
+        same &&
+        before._tag === "Database" &&
+        (before.partly === true || (what.view !== null && saidPart.has(what.view)))
+      if (same && before._tag === "Database" && sameProperties(before, what)) {
+        return kept(what, tookPart)
+      }
       const sourceId = yield* idFrom(what.source)
       const viewId = what.view === null ? null : yield* idFrom(what.view)
       const notion = yield* connected
       const source = yield* api.source(notion, sourceId).pipe(Effect.mapError(said))
+      let partly = tookPart
       if (!same && viewId !== null) {
         const view = yield* api.view(notion, viewId).pipe(Effect.mapError(said))
         if (view.source !== source.id) return yield* notFound
+        partly = filterOfView(view).carried === "part"
       }
       const properties = new Set(source.properties.map((one) => one.id))
       if (
@@ -331,7 +356,10 @@ export const makeFollows = ({
       ) {
         return yield* refuse(M.text("follow.refused.property"))
       }
-      return { ...what, source: source.id, view: viewId, show: [...new Set(what.show)] }
+      return kept(
+        { ...what, source: source.id, view: viewId, show: [...new Set(what.show)] },
+        partly,
+      )
     })
 
     const save = Effect.fn("notion.Follows.save")(function* (input: FollowInput) {

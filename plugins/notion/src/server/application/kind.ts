@@ -23,7 +23,7 @@ import {
 } from "../../shared/index.ts"
 import { commentsTextOf } from "../domain/reading.ts"
 import type { Drifts } from "./drift.ts"
-import { type Follows, isDatabase } from "./follows.ts"
+import { type Follows, isDatabase, statusOf } from "./follows.ts"
 import type { Pages } from "./pages.ts"
 import type { Shown } from "./shown.ts"
 import type { HeldPage, Sources } from "./sources.ts"
@@ -65,18 +65,22 @@ const STAGES: Readonly<Record<Group, StageInfo>> = {
 
 /**
  * Whether people outside my company write where `held` comes from: the thing it is followed by, or
- * any I follow on its database, since a page out of a view's filter has the same authors.
+ * any I follow on its database, since a page out of a view's filter has the same authors. Of a page
+ * nothing I follow holds, Daive does not know where it comes from (it may be under one they write
+ * in): it is theirs as soon as they write in anything I follow.
  */
 export const isOutside = (
   { page, follow }: Pick<HeldPage, "page" | "follow">,
   follows: ReadonlyArray<Follow>,
-): boolean =>
-  follow?.outside === true ||
-  follows.some(
-    (one) =>
-      one.outside &&
-      (one.what._tag === "Page" ? one.what.page === page.id : one.what.source === page.source),
-  )
+): boolean => {
+  const from = [
+    ...(follow === null ? [] : [follow]),
+    ...follows.filter(({ what }) =>
+      what._tag === "Page" ? what.page === page.id : what.source === page.source,
+    ),
+  ]
+  return (from.length === 0 ? follows : from).some((one) => one.outside)
+}
 
 /** What a branch may name of a page: `TASK-31`, a word of it, whatever its case. */
 const keysIn = (branch: string): ReadonlyArray<string> => [
@@ -169,7 +173,12 @@ export const pageKind = (input: {
             const { markdown } = yield* textOf(held)
             yield* drifts.given({
               page: held.page.id,
-              snapshot: { title: held.page.title, status: held.page.status, text: markdown },
+              snapshot: {
+                title: held.page.title,
+                status: held.page.status,
+                statusOf: statusOf(follows.all(), held.page.source, held.follow),
+                text: markdown,
+              },
               session: null,
             })
             return markdown

@@ -12,19 +12,20 @@ import { Effect, type Scope } from "effect"
 import { NotionMessages as M } from "../../messages.ts"
 import {
   type Follow,
+  idOf,
   PAGE_KIND,
-  type PageText,
   type Person,
   type PropertyInfo,
+  type PropertyValue,
   pageLabelOf,
   parsePage,
 } from "../../shared/index.ts"
-import { type InertText, inertOf } from "../domain/inert.ts"
+import { type InertText, inertOf, sameName, tellApart } from "../domain/inert.ts"
 import { aboutLine, isSameValue } from "../domain/places.ts"
-import { textOfValue, writableOf } from "../domain/properties.ts"
+import { namesForModel, textOfValue, writableOf } from "../domain/properties.ts"
 import type { Parent } from "../domain/writes.ts"
 import { type Follows, isDatabase } from "./follows.ts"
-import type { Pages } from "./pages.ts"
+import type { PageRead, Pages } from "./pages.ts"
 import type { Shown } from "./shown.ts"
 import type { HeldPage, Sources } from "./sources.ts"
 import {
@@ -44,8 +45,8 @@ import { operationFailedOf, writeFunction } from "./writes.ts"
  * `properties`, `text`, `about`; no target; without `in`, a note in my notes database),
  * `set_properties` (`properties`, by name) and `comment_page` (`body`, `discussion`).
  *
- * Each takes `notify`: the names of the people I asked to notify, and only those; its description
- * tells Claude to leave it empty unless I asked. Claude's text goes through `inertOf` once, for the
+ * Each takes `notify`: the people I asked to notify, and only those, by their name, or by their id
+ * when several have it; its description tells Claude to leave it empty unless I asked. Claude's text goes through `inertOf` once, for the
  * card, and what leaves is what the card showed (`carded`). The card says who is notified, who was
  * made plain text, that followers and automations may still be told, and that a page is locked.
  *
@@ -126,7 +127,7 @@ const NOTIFY = {
 
 /** What Claude reads of `notify` and of its text, in every description. */
 const INERT =
-  "Nobody is notified unless the person asked you to: then give their names in `notify`, and mention them. Any other mention becomes plain text, an image becomes a link, and a tag Notion reads as a block (a page, a database, a synced block) is escaped."
+  "Nobody is notified unless the person asked you to: then give their names in `notify` (the id of one whose name several have), and mention them. Any other mention becomes plain text, an image becomes a link, and a tag Notion reads as a block (a page, a database, a synced block) is escaped."
 
 const ALWAYS =
   "The person confirms it at every call. Refused while they have not allowed writing to Notion, and on a page they have not shown, which names no target here: ask them to open it in Daive. Never retried: when Notion does not answer, read the page before calling again."
@@ -213,18 +214,37 @@ const named = <A extends { readonly name: string }>(all: ReadonlyArray<A>, name:
 /** A sentence alone: a fact without a value. */
 const says = (label: Text): Facts[number] => ({ label, value: "" })
 
-const factsOfInert = (inert: InertText): Facts => {
-  const { notifies, plain, escaped, images } = inert
+/** Everyone Notion knows here, and those I asked to notify. */
+interface Who {
+  readonly notify: ReadonlyArray<Person>
+  readonly people: ReadonlyArray<Person>
+}
+
+/** `Notifies Ana, Bob`: those of one name told apart. */
+const notifies = (told: ReadonlyArray<Person>, { people }: Who): Facts[number] =>
+  says(M.text("write.notifies", { names: told.map((one) => tellApart(one, people)).join(", ") }))
+
+/** A value of a property for a card, the people of one name told apart; `Empty` for none. */
+const valueShown = (value: PropertyValue | null, { people }: Who): string => {
+  if (value === null) return "Empty"
+  const told =
+    value._tag === "People"
+      ? { ...value, people: value.people.map((one) => ({ ...one, name: tellApart(one, people) })) }
+      : value
+  return textOfValue(told) || "Empty"
+}
+
+const factsOfInert = (inert: InertText, who: Who): Facts => {
+  const { plain, escaped, images } = inert
+  const told = inert.notifies
   const names = plain.join(", ")
   return [
-    ...(notifies.length === 0
-      ? []
-      : [says(M.text("write.notifies", { names: notifies.join(", ") }))]),
+    ...(told.length === 0 ? [] : [notifies(told, who)]),
     ...(plain.length === 0
       ? []
       : [
           says(
-            M.text(notifies.length === 0 ? "write.madePlain" : "write.othersPlain", {
+            M.text(told.length === 0 ? "write.madePlain" : "write.othersPlain", {
               names,
               count: plain.length,
             }),
@@ -235,9 +255,18 @@ const factsOfInert = (inert: InertText): Facts => {
   ]
 }
 
-const locked = (page: HeldPage): Facts => (page.locked ? [says(M.text("write.locked"))] : [])
+/** `page`: as Notion has it now, never as the copy had it. */
+const locked = (page: { readonly locked: boolean }): Facts =>
+  page.locked ? [says(M.text("write.locked"))] : []
 const FOLLOWERS = says(M.text("write.followers"))
 const AUTOMATIONS = says(M.text("write.automations"))
+
+/** Claude's `text` as it leaves, the mentions of those I asked to notify alone kept. */
+const inertFor = (
+  { notify, people }: Who,
+  text: string,
+  more: { readonly old?: string; readonly comment?: boolean } = {},
+): InertText => inertOf({ text, notify: notify.map((one) => one.id), people, ...more })
 
 export const registerOperations = (parts: {
   readonly follows: Follows
@@ -250,34 +279,41 @@ export const registerOperations = (parts: {
     const { follows, shown, sources, pages, writer } = parts
     const catalog = yield* Catalog
 
-    /** The names in `notify`, each of someone Notion knows here, and everyone it knows. */
-    const notifyOf = (input: Input) =>
+    /** Those `notify` names, each one person Notion knows here, and everyone it knows. */
+    const notifyOf = (input: Input): Effect.Effect<Who, OperationFailed> =>
       Effect.gen(function* () {
         const people = yield* sources.people
-        const notify = listOf(input.notify).map((name) => name.trim().replace(/^@/, ""))
-        for (const name of notify) {
-          if (!people.some((one) => isNamed(one, name))) {
+        const notify = new Map<string, Person>()
+        for (const given of listOf(input.notify)) {
+          const name = given.trim().replace(/^@/, "")
+          const byId = people.filter((one) => one.id === idOf(name))
+          const found = byId.length > 0 ? byId : people.filter((one) => sameName(one.name, name))
+          const [person, other] = found
+          if (person === undefined) {
             return yield* refused(
               M.text("write.unknownPerson", { name }),
               `Daive knows nobody named "${name}" in Notion.`,
             )
           }
+          if (other !== undefined) {
+            return yield* refused(
+              M.text("write.namesakes", { name }),
+              `Several people are named "${name}" in Notion: ask the person which one, then give their id in \`notify\` (${found.map((one) => one.id).join(", ")}).`,
+            )
+          }
+          notify.set(person.id, person)
         }
-        return { notify, people }
+        return { notify: [...notify.values()], people }
       })
 
     /** Refuses a write that would notify nobody of `notify`: a card never promises what is not. */
-    const allTold = (
-      who: { readonly notify: ReadonlyArray<string>; readonly people: ReadonlyArray<Person> },
-      told: ReadonlyArray<string>,
-    ) =>
+    const allTold = (who: Who, told: ReadonlyArray<Person>) =>
       Effect.gen(function* () {
-        const name = who.notify.find((one) => !told.some((is) => sameName(is, one)))
-        if (name === undefined) return
-        const ids = who.people.filter((one) => isNamed(one, name)).map((one) => one.id)
+        const missing = who.notify.find((one) => !told.some((is) => is.id === one.id))
+        if (missing === undefined) return
         return yield* refused(
-          M.text("write.notMentioned", { name }),
-          `${name} is in \`notify\` but not newly mentioned, so nobody would be notified. Mention them where the text names them: ${ids.map((id) => `<mention url="user://${id}">${name}</mention>`).join(" or ")}.`,
+          M.text("write.notMentioned", { name: tellApart(missing, who.people) }),
+          `${missing.id} is in \`notify\` but not newly mentioned, so they would not be notified. Mention them where the text names them: <mention url="user://${missing.id}" />.`,
         )
       })
 
@@ -285,18 +321,15 @@ export const registerOperations = (parts: {
      * Whether a write that names `added` in a property leaves silently: Notion tells all of them or
      * none, so that one I did not ask for refuses the write.
      */
-    const isQuiet = (
-      who: { readonly notify: ReadonlyArray<string> },
-      added: ReadonlyArray<string>,
-    ) =>
+    const isQuiet = (who: Who, added: ReadonlyArray<Person>) =>
       Effect.gen(function* () {
         if (who.notify.length === 0) return true
-        const others = added.filter((is) => !who.notify.some((one) => sameName(is, one)))
+        const others = added.filter((is) => !who.notify.some((one) => is.id === one.id))
         if (others.length === 0) return false
-        const names = others.join(", ")
+        const names = others.map((one) => tellApart(one, who.people))
         return yield* refused(
-          M.text("write.tellsOthers", { names }),
-          `Notion would notify ${names} too, whom the person did not ask to notify. Add them in another call, without \`notify\`.`,
+          M.text("write.tellsOthers", { names: names.join(", ") }),
+          `Notion would notify others too, whom the person did not ask to notify. Add them in another call, without \`notify\`:${namesForModel(names)}`,
         )
       })
 
@@ -308,19 +341,16 @@ export const registerOperations = (parts: {
     ) =>
       Effect.gen(function* () {
         const who = yield* notifyOf(input)
-        const inert = inertOf({ text, ...who, ...more })
+        const inert = inertFor(who, text, more)
         yield* allTold(who, inert.notifies)
-        return inert
+        return { ...inert, facts: factsOfInert(inert, who) }
       })
 
     const nothing = refused(M.text("write.nothing"), "There is nothing to write.")
 
-    /** The text of a page as Notion has it now, and its comments. */
-    const textNow = (page: HeldPage): Effect.Effect<PageText, OperationFailed> =>
-      pages.read(page.page.id).pipe(
-        Effect.map(({ text }) => text),
-        Effect.mapError(unread),
-      )
+    /** The page as Notion has it now, with its text and its comments. */
+    const pageNow = (page: HeldPage): Effect.Effect<PageRead, OperationFailed> =>
+      Effect.mapError(pages.read(page.page.id), unread)
 
     // ——— edit_page ———
 
@@ -351,8 +381,8 @@ export const registerOperations = (parts: {
               const old = textOf(input.old)
               const inert = yield* inertText(input, textOf(input.new), { old })
               if (inert.text === old) return yield* nothing
-              const { markdown } = yield* textNow(page)
-              const problem = replacementProblem(markdown, old, inert.text)
+              const now = yield* pageNow(page)
+              const problem = replacementProblem(now.text.markdown, old, inert.text)
               if (problem !== null) return yield* operationFailedOf(problem)
               return {
                 leaves: { old, new: inert.text },
@@ -360,8 +390,8 @@ export const registerOperations = (parts: {
                 facts: [
                   { label: M.text("operation.edit.old"), value: old },
                   ...(inert.text === "" ? [says(M.text("write.removes"))] : []),
-                  ...factsOfInert(inert),
-                  ...locked(page),
+                  ...inert.facts,
+                  ...locked(now.held),
                   FOLLOWERS,
                 ],
               }
@@ -403,9 +433,8 @@ export const registerOperations = (parts: {
               const after = textOf(input.after).trim() || null
               const inert = yield* inertText(input, textOf(input.text))
               if (inert.text.trim() === "") return yield* nothing
-              if (after !== null) {
-                yield* orRefused(placeAfter((yield* textNow(page)).markdown, after))
-              }
+              const now = yield* pageNow(page)
+              yield* orRefused(placeAfter(now.text.markdown, after))
               return {
                 leaves: { text: inert.text, after },
                 text: inert.text,
@@ -415,8 +444,8 @@ export const registerOperations = (parts: {
                       ? M.text("write.where.end")
                       : M.text("write.where.after", { heading: after }),
                   ),
-                  ...factsOfInert(inert),
-                  ...locked(page),
+                  ...inert.facts,
+                  ...locked(now.held),
                   FOLLOWERS,
                 ],
               }
@@ -458,17 +487,15 @@ export const registerOperations = (parts: {
               const wanted = textOf(input.discussion).trim() || null
               const inert = yield* inertText(input, textOf(input.body), { comment: true })
               if (inert.text.trim() === "") return yield* nothing
-              const discussion =
-                wanted === null
-                  ? null
-                  : yield* orRefused(threadOf((yield* textNow(page)).comments, wanted))
+              const now = yield* pageNow(page)
+              const discussion = yield* orRefused(threadOf(now.text.comments, wanted))
               return {
                 leaves: { text: inert.text, discussion },
                 text: inert.text,
                 facts: [
                   says(M.text(discussion === null ? "write.where.page" : "write.where.thread")),
-                  ...factsOfInert(inert),
-                  ...locked(page),
+                  ...inert.facts,
+                  ...locked(now.held),
                   FOLLOWERS,
                 ],
               }
@@ -498,7 +525,7 @@ export const registerOperations = (parts: {
           if (property === null) {
             return yield* refused(
               M.text("write.unknownProperty", { property: given.name }),
-              `The database has no one property "${given.name}". It has: ${known.properties.map(({ name }) => name).join(", ")}.`,
+              `The database has no one property "${given.name}". It has:${namesForModel(known.properties.map(({ name }) => name))}`,
             )
           }
           const before = known.now(property)
@@ -523,11 +550,11 @@ export const registerOperations = (parts: {
       })
 
     /** The people the changes add to a property: who Notion tells, unless it is silent. */
-    const addedBy = (changes: ReadonlyArray<PropertyChange>): ReadonlyArray<string> =>
+    const addedBy = (changes: ReadonlyArray<PropertyChange>): ReadonlyArray<Person> =>
       changes.flatMap(({ before, after }) => {
         if (after._tag !== "People") return []
         const were = before?._tag === "People" ? before.people.map((one) => one.id) : []
-        return after.people.filter((one) => !were.includes(one.id)).map((one) => one.name)
+        return after.people.filter((one) => !were.includes(one.id))
       })
 
     const setProperties = writeFunction<HeldPage>(
@@ -547,7 +574,8 @@ export const registerOperations = (parts: {
           (page, input) =>
             Effect.gen(function* () {
               const who = yield* notifyOf(input)
-              const { database, properties } = yield* orRefused(writer.valuesOf(page.page.id))
+              const now = yield* orRefused(writer.valuesOf(page.page.id))
+              const { database, properties } = now
               const all = yield* changesOf(input, {
                 // A page alone has a title, and nothing else.
                 properties: database?.properties ?? [
@@ -567,13 +595,11 @@ export const registerOperations = (parts: {
                 facts: [
                   ...changes.map(({ property, before, after }) => ({
                     label: literal(property.name),
-                    value: `${(before === null ? "" : textOfValue(before)) || "Empty"} → ${textOfValue(after) || "Empty"}`,
+                    value: `${valueShown(before, who)} → ${valueShown(after, who)}`,
                   })),
-                  ...(quiet
-                    ? []
-                    : [says(M.text("write.notifies", { names: added.join(", ") })), FOLLOWERS]),
+                  ...(quiet ? [] : [notifies(added, who), FOLLOWERS]),
                   ...(database === null ? [] : [AUTOMATIONS]),
-                  ...locked(page),
+                  ...locked(now),
                 ],
               }
             }),
@@ -712,9 +738,12 @@ export const registerOperations = (parts: {
                 now: () => null,
                 people: who.people,
               })).filter(({ after }) => !isSameValue(null, after))
-              const inert = inertOf({ text: textOf(input.text).trim(), ...who })
+              const inert = inertFor(who, textOf(input.text).trim())
               const added = addedBy(changes)
-              yield* allTold(who, [...inert.notifies, ...added])
+              const told = [
+                ...new Map([...inert.notifies, ...added].map((one) => [one.id, one])).values(),
+              ]
+              yield* allTold(who, told)
               const quiet = yield* isQuiet(who, added)
               const about = input.about ?? null
               const line = about !== null && isLabelledRef(about) ? yield* aboutOf(about) : ""
@@ -737,12 +766,9 @@ export const registerOperations = (parts: {
                   { label: M.text("operation.create.title"), value: title },
                   ...changes.map(({ property, after }) => ({
                     label: literal(property.name),
-                    value: textOfValue(after),
+                    value: valueShown(after, who),
                   })),
-                  ...factsOfInert({
-                    ...inert,
-                    notifies: quiet ? [] : [...new Set([...inert.notifies, ...added])],
-                  }),
+                  ...factsOfInert({ ...inert, notifies: quiet ? [] : told }, who),
                   ...(parent._tag === "Source" ? [AUTOMATIONS] : [FOLLOWERS]),
                 ],
               }
@@ -762,8 +788,3 @@ export const registerOperations = (parts: {
     }
     yield* catalog.registerOperation(createPage)
   })
-
-const sameName = (one: string, other: string): boolean =>
-  one.normalize("NFC").trim().toLowerCase() === other.normalize("NFC").trim().toLowerCase()
-
-const isNamed = (person: Person, name: string): boolean => sameName(person.name, name)

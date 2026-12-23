@@ -7,6 +7,7 @@ import {
 import {
   addressOf,
   compactId,
+  type DatabaseInfo,
   type Follow,
   type FollowInput,
   type FollowState,
@@ -37,6 +38,28 @@ export const extrasOf = (
   used: ReadonlyArray<string | null>,
 ): ReadonlyArray<PropertyInfo> =>
   properties.filter((one) => one.type !== "title" && !used.includes(one.id))
+
+/**
+ * The properties of the database `what` names, from what was just looked at, else from what Daive
+ * holds; `null` while none was read: then nothing of it is gone.
+ */
+export const propertiesOf = (
+  what: Follow["what"],
+  looked: Looked | null,
+  held: DatabaseInfo | null,
+): ReadonlyArray<PropertyInfo> | null => {
+  if (what._tag === "Page") return []
+  if (looked?._tag === "Database" && looked.source.id === what.source) {
+    return looked.source.properties
+  }
+  return held?.id === what.source ? held.properties : null
+}
+
+/** Whether both name the same page, or the same source of a database. */
+export const namesSame = (a: Follow["what"], b: Follow["what"]): boolean =>
+  a._tag === "Page"
+    ? b._tag === "Page" && a.page === b.page
+    : b._tag === "Database" && a.source === b.source
 
 /** How many options of a status are in each group; `null` when it says no group. */
 export const groupCountsOf = (

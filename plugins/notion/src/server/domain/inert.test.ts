@@ -34,21 +34,31 @@ describe("the people a text mentions", () => {
   })
 
   it("keep their mention when I named them, and only them", () => {
-    const sent = inert(`${mention} <mention url="user://${BOB}" />`, { notify: ["ana "] })
+    const sent = inert(`${mention} <mention url="user://${BOB}" />`, { notify: [ANA] })
     assert.strictEqual(sent.text, `${mention} Bob`)
-    assert.deepStrictEqual([sent.notifies, sent.plain], [["Ana"], ["Bob"]])
+    assert.deepStrictEqual([sent.notifies, sent.plain], [[{ id: ANA, name: "Ana" }], ["Bob"]])
   })
 
   it("are who the id says, whatever name is beside it", () => {
-    const lying = inert(`<mention url="user://${BOB}">Ana</mention>`, { notify: ["Ana"] })
+    const lying = inert(`<mention url="user://${BOB}">Ana</mention>`, { notify: [ANA] })
     assert.deepStrictEqual([lying.text, lying.notifies, lying.plain], ["Bob", [], ["Bob"]])
-    const unknown = inert('<mention url="user://zz">Ana</mention>', { notify: ["Ana"] })
+    const unknown = inert('<mention url="user://zz">Ana</mention>', { notify: [ANA] })
     assert.deepStrictEqual([unknown.text, unknown.notifies], ["Ana", []])
+  })
+
+  it("are the one I chose among several of that name, told apart", () => {
+    const other = { id: "00000000-0000-4000-8000-0000000000a3", name: "ana" }
+    const text = `${mention} <mention url="user://${other.id}" />`
+    const people = [...PEOPLE, other]
+    const sent = inert(text, { notify: [other.id], people })
+    assert.strictEqual(sent.text, `Ana <mention url="user://${other.id}" />`)
+    assert.deepStrictEqual([sent.notifies, sent.plain], [[other], [`Ana (${ANA})`]])
+    assert.strictEqual(inert(text, { people }).plain.length, 2)
   })
 
   it("are found by an id without its dashes too", () => {
     const text = `<mention url="user://${ANA.replaceAll("-", "")}" />`
-    assert.deepStrictEqual(inert(text, { notify: ["Ana"] }).notifies, ["Ana"])
+    assert.deepStrictEqual(inert(text, { notify: [ANA] }).notifies, [{ id: ANA, name: "Ana" }])
   })
 
   it("never stay in a form Notion does not write", () => {
@@ -59,7 +69,7 @@ describe("the people a text mentions", () => {
       `[Ana](user://${ANA})`,
       `[Ana](<user://${ANA}> "Ana")`,
     ]) {
-      const sent = inert(text, { notify: ["Ana"] })
+      const sent = inert(text, { notify: [ANA] })
       assert.deepStrictEqual(
         [sent.text.trim(), sent.notifies, sent.plain],
         ["Ana", [], ["Ana"]],
@@ -72,7 +82,7 @@ describe("the people a text mentions", () => {
       `<mention url="user://${ANA}"`,
       `<user://${ANA}>`,
     ]) {
-      const sent = inert(text, { notify: ["Ana"] })
+      const sent = inert(text, { notify: [ANA] })
       assert.deepStrictEqual([sent.text, sent.notifies, sent.escaped], [`\\${text}`, [], 1], text)
     }
   })
@@ -80,7 +90,7 @@ describe("the people a text mentions", () => {
   it("are never a group nor an agent, even one named as I asked", () => {
     for (const kind of ["group", "agent"]) {
       const text = `<mention url="${kind}://${ANA}">Ana</mention>`
-      const sent = inert(text, { notify: ["Ana"] })
+      const sent = inert(text, { notify: [ANA] })
       assert.deepStrictEqual([sent.text, sent.notifies, sent.plain], ["Ana", [], ["Ana"]])
     }
   })
@@ -396,14 +406,18 @@ describe("whatever the pieces of a text", () => {
 
   it("only whom I named is mentioned, and the card says so", () => {
     for (const text of texts(PIECES, 13)) {
-      const sent = inert(text, { notify: ["Ana"] })
+      const sent = inert(text, { notify: [ANA] })
       const live = sent.text.replace(/\\[^\n]/g, "·")
       const named = [...live.matchAll(/<mention[^>]*>/g)].map(([tag]) => tag)
       assert.isTrue(
         named.every((tag) => tag === PIECES[0]),
         text,
       )
-      assert.deepStrictEqual(sent.notifies, named.length > 0 ? ["Ana"] : [], text)
+      assert.deepStrictEqual(
+        sent.notifies,
+        named.length > 0 ? [{ id: ANA, name: "Ana" }] : [],
+        text,
+      )
     }
   })
 })

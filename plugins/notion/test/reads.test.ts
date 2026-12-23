@@ -278,6 +278,7 @@ describe("read_page", () => {
         snapshot: {
           title: "Export as CSV",
           status: "In progress",
+          statusOf: null,
           text: "Users export every column.",
         },
         session: "s1",
@@ -377,6 +378,12 @@ describe("read_page", () => {
       assert.strictEqual(all.state.marked, 1)
       yield* call("read_page", { page: TASK })
       assert.strictEqual(all.state.marked, 1)
+      // Under which page this one is, nobody says: it may be one they write in.
+      yield* call("read_page", { page: RULES })
+      assert.strictEqual(all.state.marked, 2)
+      yield* SubscriptionRef.set(all.followNow, [board])
+      yield* call("read_page", { page: RULES })
+      assert.strictEqual(all.state.marked, 2)
     }),
   )
 })

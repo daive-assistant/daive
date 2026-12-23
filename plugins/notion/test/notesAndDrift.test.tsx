@@ -12,9 +12,10 @@ import {
   pluginScopeOf,
   sdkWebCatalogs,
 } from "@daive/sdk/web"
-import { RegistryProvider } from "@effect/atom-react"
+import { RegistryProvider, useAtomValue } from "@effect/atom-react"
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest"
 import { Effect, Layer, Stream } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { NotionMessages } from "../src/messages.ts"
@@ -30,6 +31,7 @@ import type {
 import { DriftNote, useTellSession } from "../src/web/components/DriftNote.tsx"
 import { NoteOverlay, useNewNote } from "../src/web/components/NoteDialog.tsx"
 import { NotionClient } from "../src/web/data/notion.ts"
+import plugin from "../src/web/index.tsx"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined
@@ -302,6 +304,43 @@ describe("a new note", () => {
     assert.strictEqual(window.location.hash, `#/p/notion/page/${PAGE}`)
   })
 
+  it("is opened from the palette, on any page, and sent once by the keys alone", async () => {
+    window.location.hash = "#/p/gitlab/mr/team/api!42"
+    const Palette = () => {
+      const found = useAtomValue(
+        plugin.palette?.[0]?.search("new note") as never,
+      ) as AsyncResult.AsyncResult<
+        ReadonlyArray<{ readonly key: string; readonly run?: () => void }>
+      >
+      const items = AsyncResult.isSuccess(found) ? found.value : []
+      return (
+        <button type="button" onClick={() => items.find((one) => one.key === "new-note")?.run?.()}>
+          Pick
+        </button>
+      )
+    }
+    const notion = await mount(
+      <>
+        <Palette />
+        <NoteOverlay />
+      </>,
+    )
+    await press("Pick")
+    assert.include(said(), "Link team/api!42, which I am looking at")
+    await type("An idea")
+    await act(async () => {
+      for (const mod of [{ metaKey: true }, { ctrlKey: true }]) {
+        field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, ...mod }))
+      }
+    })
+    await settle()
+    const last = notion.of("SaveNoteDraft").at(-1) as NoteInput
+    assert.strictEqual(last.text, "An idea")
+    assert.strictEqual(last.about?.id, "42")
+    assert.deepStrictEqual(notion.of("SendNote"), [{ id: last.id }])
+    assert.isNull(dialog())
+  })
+
   it("has no box where I look at nothing, and is not sent empty", async () => {
     const notion = await mount(<Opener />)
     await press("Open it")
@@ -325,6 +364,47 @@ describe("a new note", () => {
     assert.isNull(dialog())
     assert.strictEqual((notion.of("SaveNoteDraft").at(-1) as NoteInput).text, "abc")
     assert.lengthOf(notion.of("DropNote"), 0)
+  })
+
+  it("says that my last words were not kept once closed, and gives them back", async () => {
+    let down = true
+    const notion = await mount(<Opener />, {
+      save: (input) =>
+        Effect.delay(
+          Effect.suspend(() =>
+            down
+              ? Effect.fail(new Refused({ message: { literal: "The connection was lost." } }))
+              : Effect.succeed({ ...input, state: "kept" as const, savedAt: 1 }),
+          ),
+          "40 millis",
+        ),
+    })
+    await press("Open it")
+    await type("Three lines")
+    await act(async () => button("Close").click())
+    assert.isNull(dialog())
+    await settle(100)
+    assert.strictEqual(keyOf(toasts[0]?.title), "notion.note.notKept")
+    // Reachable without the toast too, from the next note.
+    await press("Open it")
+    assert.include(said(), "Three lines")
+    await press("Close")
+    down = false
+    await act(async () => toasts[0]?.action?.onClick())
+    await settle(100)
+    assert.strictEqual(field().value, "Three lines")
+    assert.include(said(), "Draft kept")
+    assert.strictEqual((notion.of("SaveNoteDraft").at(-1) as NoteInput).text, "Three lines")
+    assert.lengthOf(toasts, 1)
+  })
+
+  it("does not say of a draft that I am looking at what it links", async () => {
+    const about = { kind: "gitlab.merge_request", id: "42", label: "team/api!42", url: null }
+    await mount(<Opener />, { state: ready([draftOf("one", { about })]) })
+    await press("Open it")
+    await press("An older idea")
+    assert.include(said(), "Link team/api!42")
+    assert.notInclude(said(), "which I am looking at")
   })
 
   it("says that it could not be kept, and asks before it is lost", async () => {

@@ -48,6 +48,13 @@ export const noPagesAtom = Atom.make(AsyncResult.initial<PagesPage>())
 /** A page as Daive holds it, kept current while shown. Shows nothing to Claude by itself. */
 export const pageAtom = Atom.family((id: string) => watchAtom(NotionClient, "WatchPage", { id }))
 
+/**
+ * The page I just chose to open: a click on its row, a line of the palette. Its page takes it once
+ * and opens it. An address alone sets nothing: a link written in a text, by Claude or by someone
+ * else, leads to a page without showing it to Claude.
+ */
+export const chosenAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive)
+
 /** I open a page: Claude may read it from now, for a day. My gesture alone calls it. */
 export const openPageAtom = NotionClient.mutation("OpenPage")
 

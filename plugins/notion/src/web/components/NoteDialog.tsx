@@ -42,13 +42,14 @@ import {
   pageRoute,
 } from "../../shared/index.ts"
 import {
+  chosenAtom,
   dropNoteAtom,
   lookedAtAtom,
   notionAtom,
   saveNoteAtom,
   sendNoteAtom,
 } from "../data/notion.ts"
-import { draftTitleOf } from "../model/note.ts"
+import { draftTitleOf, withUnkept } from "../model/note.ts"
 
 /**
  * A note to my notes database, written from any page. What opens it (the header of the list, the
@@ -84,6 +85,8 @@ interface NoteCalls {
   readonly drop: (id: string) => Promise<Text | null>
   /** Leaves what could not be kept of `id`. */
   readonly forget: (id: string) => void
+  /** What I typed that is only here, as drafts. */
+  readonly unkept: () => ReadonlyArray<NoteDraft>
 }
 
 /** The calls of my notes, one at a time each: a second one would cut the first. */
@@ -131,6 +134,8 @@ const useNoteCalls = (): NoteCalls => {
         return saving(async () => failureTextOf(await drop({ payload: { id } })))
       },
       forget: (id) => void typed.delete(id),
+      unkept: () =>
+        [...typed.values()].map((input) => ({ ...input, state: "kept", savedAt: Date.now() })),
     }
   }, [save, send, drop])
 }
@@ -193,6 +198,7 @@ type Kept = null | "keeping" | "kept" | { readonly why: Text }
 const Editor = ({
   id,
   draft,
+  unkept,
   route,
   ready,
   calls,
@@ -203,6 +209,8 @@ const Editor = ({
   readonly id: string
   /** The draft as it was when it opened; `null` for a new note. */
   readonly draft: NoteDraft | null
+  /** Its last words are only here: keeping them failed, once the dialog was closed. */
+  readonly unkept: boolean
   /** The page I was on when it opened. */
   readonly route: string
   readonly ready: NotionReady
@@ -213,6 +221,7 @@ const Editor = ({
 }) => {
   const t = useT(NotionMessages)
   const host = useHost()
+  const choose = useAtomSet(chosenAtom)
   const field = useRef<HTMLTextAreaElement>(null)
   const looked = useAtomValue(lookedAtAtom(draft === null ? route : ""))
   const about = draft === null ? (AsyncResult.isSuccess(looked) ? looked.value : null) : draft.about
@@ -241,9 +250,23 @@ const Editor = ({
     const mine = ++turn.current
     setKept("keeping")
     void calls.keep({ id, about, ...input }).then((why) => {
-      if (mine === turn.current) setKept(why === null ? "kept" : { why })
+      if (mine !== turn.current) return
+      if (shown.current) setKept(why === null ? "kept" : { why })
+      // Closed meanwhile: said where I am now, what I typed is one click away.
+      else if (why !== null) {
+        host.toast({
+          title: NotionMessages.text("note.notKept"),
+          body: why,
+          tone: "danger",
+          action: { label: NotionMessages.text("note.saved.open"), onClick: () => onOpen(id) },
+        })
+      }
     })
   }
+  // Opened again: tried again.
+  useEffect(() => {
+    if (unkept) keep({ text, link })
+  }, [])
   // What I am looking at is found after the first letters: the draft says it too.
   const found = about === null ? null : `${about.kind}:${about.id}`
   useEffect(() => {
@@ -270,7 +293,10 @@ const Editor = ({
           tone: "success",
           action: {
             label: NotionMessages.text("note.saved.open"),
-            onClick: () => navigate(pageRoute(sent.page)),
+            onClick: () => {
+              choose(sent.page)
+              navigate(pageRoute(sent.page))
+            },
           },
         })
         if (shown.current) onClose()
@@ -300,7 +326,10 @@ const Editor = ({
   const leave = () => {
     if (notKept !== null) calls.forget(id)
     // Nothing is left of it: no empty draft stays behind.
-    else if (kept !== null && text.trim() === "" && !leaving) void calls.drop(id)
+    else if (kept !== null && text.trim() === "" && !leaving) {
+      turn.current++
+      void calls.drop(id)
+    }
   }
   const why = refused ?? notKept
 
@@ -406,7 +435,8 @@ const Editor = ({
           <Checkbox
             checked={link}
             disabled={leaving}
-            label={t("note.link", { label: about.label })}
+            // Kept with the draft: where I am now is something else.
+            label={t(draft === null ? "note.link" : "note.link.draft", { label: about.label })}
             onChange={(next) => {
               setLink(next)
               if (text !== "") keep({ text, link: next })
@@ -416,7 +446,7 @@ const Editor = ({
         {/* Not while what I typed is only here: going to another would lose it. */}
         {notKept !== null ? null : (
           <Drafts
-            drafts={ready.notes.drafts.filter((one) => one.id !== id)}
+            drafts={withUnkept(ready.notes.drafts, calls.unkept()).filter((one) => one.id !== id)}
             onOpen={(other) => {
               leave()
               onOpen(other)
@@ -449,7 +479,8 @@ const NoteDialog = ({
   const again = useAtomRefresh(notionAtom)
   const ready = AsyncResult.isSuccess(notion) && notion.value._tag === "Ready" ? notion.value : null
   // As it was when it opened: what I type since is mine, not what the server says of it.
-  const opened = useRef<NoteDraft | null>(null)
+  const [left] = useState(() => calls.unkept().find((one) => one.id === opening) ?? null)
+  const opened = useRef<NoteDraft | null>(left)
   if (opened.current === null && opening !== null) {
     opened.current = ready?.notes.drafts.find((one) => one.id === opening) ?? null
   }
@@ -459,6 +490,7 @@ const NoteDialog = ({
         <Editor
           id={opening ?? fresh}
           draft={opened.current}
+          unkept={left !== null}
           route={route}
           ready={ready}
           calls={calls}

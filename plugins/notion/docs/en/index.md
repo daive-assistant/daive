@@ -14,13 +14,13 @@ In the plugin's settings, I paste a **personal token**, made in Notion's develop
 
 On `Notion`, `Follow`, I paste the address of a database, of one of its views, or of a page. Daive looks at it and guesses the choices, which I can change:
 
-- the source, when a database has several; the view, whose own filter is kept. Daive carries two levels of conditions: a view that needs more follows more rows than it shows, and says so before I follow it;
+- the source, when a database has several; the view, whose own filter is kept. Daive carries two levels of conditions: a view that needs more follows more rows than it shows, and says so before I follow it. When its filter grows past that later, Daive stops reading it and keeps the rows it had, until I save it again knowing so;
 - which properties are the **status**, the **person**, the **due date** and the **key** (`TASK-31`), and what else to show;
 - **Goes to**, the folder its work runs in (or I pick it at each start);
 - **My notes go here**, on one database at most;
-- **People outside my company write here**: what it holds is then marked as text from outside.
+- **People outside my company write here**: what it holds is then marked as text from outside. So is a page nothing I follow holds, since it may stand under one they write in.
 
-What I follow is kept on this machine, never in git. Daive copies the rows of a followed database (2,000 at most, those edited last; the list says so past that), then reads what changed every `pollEverySeconds` (60 by default), and reads the whole list, the view and the shape of the database again about once an hour, to drop what went. A page followed alone, or opened, is read every minute while it is on screen or watched, and once an hour otherwise; 50 such pages at most. A page or a database I can no longer see is said so, and what was read stays, greyed.
+What I follow is kept on this machine, never in git. Daive copies the rows of a followed database (2,000 at most, those edited last; the list says so past that), then reads what changed every `pollEverySeconds` (60 by default), and reads the whole list, the view and the shape of the database again about once an hour, to drop what went. A page followed alone, or opened, is read every minute while it is on screen or watched, and once an hour otherwise; 50 such pages at most, those on screen or that a session works on first. A page or a database I can no longer see is said so, and what was read stays, greyed.
 
 The list is grouped by status (In progress, To-do, then Complete, folded), or by latest edit without a status. It takes a filter (`/`): words of a title or a key, or conditions on `status`, `person` (a name, or `me`), `property`, `title` and `key`, joined by `AND`, `OR`, `NOT` and parentheses, for example `status:doing AND person:me`. A page opens beside the list, read-only, with its properties and its open comments; what Markdown cannot say says `Not shown here, open in Notion`, and an image is a link, since its address expires. `o` opens it in Notion, `t` tells the session what changed under it. Pasting an address of Notion in the command palette opens its page.
 
@@ -38,7 +38,7 @@ This is the plugin's central rule: my token also opens my private pages, so Clau
 | A sub-page, a page another one names, a row the view leaves out | no |
 | A page Claude read with my card | no: the card is for that one read, and lets it write nothing |
 
-Only my own gesture shows a page: `Follow`, opening it, starting something on it. No tool, script or link found in a text does. `Opened today` lists what is shown because I opened it, with `✕` to take it back at once. A space shows nothing more.
+Only my own gesture shows a page: `Follow`, opening it, starting something on it. No tool, script or link found in a text does. Opening a page is clicking its line, or picking or pasting it in the palette: reached by a link, it shows nothing to Claude until I press `Show it to Claude`. `Opened today` lists what is shown only because I opened it, with `✕` to take it back at once; `Follow it`, on the page, keeps it shown. A space shows nothing more, and a page no longer shown is no longer read for it.
 
 Claude has three tools:
 
@@ -72,15 +72,15 @@ With `allowWrites` on (off by default), Claude may **propose** a change to a sho
 
 Claude's notes are writes too: they need `allowWrites` like the others. It is told to write one only when I ask.
 
-Nobody is mentioned unless I ask Claude to notify someone: the card then says `Notifies Ana`. Any other mention leaves as plain text, a tag Notion reads as a block is escaped, and an image becomes a link; the card says so. Created pages and property changes leave silently; for text and comments Notion has no silent mode, so the card says people who follow the page may be notified. The automations of a database still run. A page locked in Notion can still be written by the API: the card says it is locked.
+Nobody is mentioned unless I ask Claude to notify someone: the card then says `Notifies Ana`. When several people have that name, Claude has to say which one, and the card tells them apart by their id. Any other mention leaves as plain text, a tag Notion reads as a block is escaped, and an image becomes a link; the card says so. Created pages and property changes leave silently; for text and comments Notion has no silent mode, so the card says people who follow the page may be notified. The automations of a database still run. A page locked in Notion can still be written by the API: the card says it is locked.
 
-Nothing deletes, moves, shares or locks a page, replaces a whole text, or changes the shape of a database. A write is sent once: when Notion does not answer, Daive reads the page again and says it is unknown if it cannot find the change.
+Nothing deletes, moves, shares or locks a page, replaces a whole text, or changes the shape of a database. A write that has not left yet does not leave once the session is stopped. A write is sent once: when Notion does not answer, Daive reads the page again and says it is unknown if it cannot find the change.
 
 The plugin gives my scripts no function.
 
 ## Changed since Claude read it
 
-When a session is given the text of a shown page, Daive keeps what it was given and watches the page while the session is under way (working, waiting, asleep or between two turns; neither failed nor interrupted), every minute, 20 pages at most (beyond, the page says so). If its text, title or status then changes, and it is not Daive's own write, the page moves to the top of the list, the menu counts it and I get one notification until I react.
+When a session is given the text of a shown page, Daive keeps what it was given and watches the page while the session is under way (working, waiting, asleep or between two turns; neither failed nor interrupted), every minute, 20 pages at most (beyond, the page says so). If its text, title or status then changes, and it is not Daive's own write, the page moves to the top of the list, the menu counts it and I get one notification until I react. Changed pages the list does not hold (another database's, or left out by my filter) are grouped above it.
 
 Its page shows the changed lines. `Tell the session` (`t`) puts a sentence in the session's composer, without sending it, such as `TASK-31 changed in Notion at 14:02: text, status. Read the page again before going on.`: it names the page by its key, never by its title or text, which others write. `Tell the session` and `Dismiss` take the page as it is now as the new start. A page read with a card is not watched, nor what Claude reads through another connector. The event `notion.page.changedUnderWork` can drive an automation.
 

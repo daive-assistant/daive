@@ -41,7 +41,7 @@ describe("the pages read one by one", () => {
         opened: ["b", "d"],
         kept: ["e"],
       }),
-      ["a", "b", "c", "d", "e"],
+      ["a", "c", "b", "d", "e"],
     )
   })
 
@@ -50,6 +50,13 @@ describe("the pages read one by one", () => {
     const read = pagesToRead({ onScreen: ["x"], followed: [], watched: [], opened, kept: ["y"] })
     assert.strictEqual(read.length, OPENED_AT_MOST)
     assert.deepStrictEqual([read[0], read.at(-1)], ["x", `page ${OPENED_AT_MOST - 2}`])
+  })
+
+  it("keep what a session works on, however many I follow", () => {
+    const followed = Array.from({ length: OPENED_AT_MOST }, (_, n) => `page ${n}`)
+    const read = pagesToRead({ onScreen: [], followed, watched: ["w"], opened: [], kept: [] })
+    assert.strictEqual(read[0], "w")
+    assert.strictEqual(read.length, OPENED_AT_MOST)
   })
 })
 

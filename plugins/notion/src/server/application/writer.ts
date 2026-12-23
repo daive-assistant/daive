@@ -50,8 +50,9 @@ import type { Sources } from "./sources.ts"
  * found in the page read again: Notion takes its whole line (`## Decisions`). A title set is told
  * to `drifts.wrote` too.
  *
- * A write under way ends as it must even when whoever asked for it is gone: it runs in the scope of
- * the plugin.
+ * A write that is leaving ends as it must even when whoever asked for it is gone: it runs in the
+ * scope of the plugin. One that is not leaving yet (it waits for its turn, or reads where it goes)
+ * is given up with them.
  *
  * Whose text leaves is not its concern: Claude's is made inert before it gets here (`inertOf`),
  * mine leaves as I wrote it.
@@ -106,6 +107,7 @@ export interface Writer {
       readonly database: DatabaseInfo | null
       /** By property id. */
       readonly properties: Readonly<Record<string, PropertyValue>>
+      readonly locked: boolean
     },
     WriteFailed
   >
@@ -148,9 +150,13 @@ const refused = (message: Text, reason: string): WriteFailed =>
     outcome: "refused",
   })
 
-/** Whether Notion may have taken a write it did not answer: nothing, or a failure on its side. */
+/**
+ * Whether Notion may have taken a write it did not answer: nothing, a failure on its side, or the
+ * vault, which sends it, saying that it left before it was cut.
+ */
 const isUnanswered = (error: RemoteError): boolean =>
   error.reason === "unreachable" ||
+  (error.reason === "secret" && error.refusal?.left === true) ||
   error.reason === "unexpected" ||
   (error.reason === "failed" && (error.status === null || error.status >= 500))
 
@@ -252,15 +258,30 @@ export const makeWriter = (input: {
     )
 
     /**
-     * One write at a time on `id`. It ends whoever waits for it: a page closed or a time limit
-     * never leaves a write half known.
+     * One write at a time on `id`. From `leaves` on, which `write` runs last before it sends, it
+     * ends whoever waits for it: a session stopped or a time limit never leaves a write half known.
+     * Before, it goes with them: nothing leaves that nobody waits for any more.
      */
-    const inTurn = <A>(id: string, write: Effect.Effect<A, WriteFailed>) =>
-      Effect.gen(function* () {
-        const lock = locks.get(id) ?? Semaphore.makeUnsafe(1)
-        locks.set(id, lock)
-        return yield* Fiber.join(yield* Effect.forkIn(lock.withPermit(write), scope))
-      })
+    const inTurn = <A>(
+      id: string,
+      write: (leaves: Effect.Effect<void>) => Effect.Effect<A, WriteFailed>,
+    ) =>
+      Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          const lock = locks.get(id) ?? Semaphore.makeUnsafe(1)
+          locks.set(id, lock)
+          let leaving = false
+          const leaves = Effect.sync(() => {
+            leaving = true
+          })
+          const fiber = yield* Effect.forkIn(lock.withPermit(write(leaves)), scope)
+          return yield* restore(Fiber.join(fiber)).pipe(
+            Effect.onInterrupt(() =>
+              Effect.suspend(() => (leaving ? Effect.void : Fiber.interrupt(fiber))),
+            ),
+          )
+        }),
+      )
 
     // ——— What must hold ———
 
@@ -413,8 +434,7 @@ export const makeWriter = (input: {
         WriteFailed
       >,
     ) =>
-      inTurn(
-        page,
+      inTurn(page, (leaves) =>
         Effect.gen(function* () {
           const { write, isThere, makes } = yield* prepare(yield* gate(page))
           // Read again as it leaves: writing may be off by now, or the page taken back.
@@ -427,6 +447,7 @@ export const makeWriter = (input: {
             }
             for (const one of makes) yield* drifts.wrote(page, one)
           })
+          yield* leaves
           yield* sources.writing(page, change).pipe(Effect.ensuring(readAgain(page)))
         }),
       )
@@ -568,8 +589,7 @@ export const makeWriter = (input: {
     const create = Effect.fn("notion.Writer.create")(function* (page: NewPage) {
       const { parent, title, properties, text, quiet } = page
       const place = parent._tag === "Source" ? parent.source : parent.page
-      return yield* inTurn(
-        place,
+      return yield* inTurn(place, (leaves) =>
         Effect.gen(function* () {
           const reader = yield* gateOfNew(page)
           // Asked first: a Notion that cannot be reached then leaves no page in doubt.
@@ -577,6 +597,7 @@ export const makeWriter = (input: {
             ? reading(api.source(reader, place))
             : reading(api.page(reader, place))
           const c = yield* gateOfNew(page)
+          yield* leaves
           const answer = yield* sources.writing(
             place,
             Effect.gen(function* () {
@@ -610,11 +631,9 @@ export const makeWriter = (input: {
     const valuesOf = Effect.fn("notion.Writer.valuesOf")(function* (page: string) {
       const c = yield* gate(page)
       const row = yield* reading(api.page(c, page))
-      if (row.source === null) return { database: null, properties: row.properties }
-      return {
-        database: yield* reading(api.source(c, row.source)),
-        properties: row.properties,
-      }
+      const { source, properties, locked } = row
+      const database = source === null ? null : yield* reading(api.source(c, source))
+      return { database, properties, locked }
     })
 
     const databaseOf = Effect.fn("notion.Writer.databaseOf")(function* (source: string) {

@@ -14,7 +14,7 @@ import {
 import type { NotionApi, NotionConnection } from "../adapters/rest.ts"
 import { aboutOf, fencedOf, holdsWords, pieceOf, readingText } from "../domain/reading.ts"
 import type { Drifts } from "./drift.ts"
-import { type Follows, isDatabase } from "./follows.ts"
+import { type Follows, isDatabase, statusOf } from "./follows.ts"
 import { isOutside } from "./kind.ts"
 import type { Pages } from "./pages.ts"
 import type { Shown } from "./shown.ts"
@@ -197,6 +197,7 @@ export const registerTools = (input: {
                 snapshot: {
                   title: held.page.title,
                   status: held.page.status,
+                  statusOf: statusOf(follows.all(), held.page.source, held.follow),
                   text: watched.markdown,
                 },
                 session: call.session.id,

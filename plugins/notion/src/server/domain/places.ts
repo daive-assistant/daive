@@ -66,7 +66,9 @@ const reads = (before: string, now: string): boolean =>
 
 /**
  * Whether a change of a text Notion did not answer for is in it, read again (`now`): the text is
- * what the change makes of `before` (`expected`), or what it adds is there once more.
+ * what the change makes of `before` (`expected`), or what it adds is there once more. A change the
+ * comparison does not see (a bullet moved in, another language of code) is there only by the
+ * second: `now` may differ from `before` by the address of an image alone, signed anew.
  */
 export const isTextThere = (input: {
   readonly before: string
@@ -75,7 +77,9 @@ export const isTextThere = (input: {
   readonly now: string
 }): boolean => {
   const { before, expected, added, now } = input
-  return now !== before && (reads(expected, now) || timesIn(now, added) > timesIn(before, added))
+  if (now === before) return false
+  if (timesIn(now, added) > timesIn(before, added)) return true
+  return !reads(before, expected) && reads(expected, now)
 }
 
 /** Whether a comment Notion did not answer for is among `now`: one of mine that was not there. */
