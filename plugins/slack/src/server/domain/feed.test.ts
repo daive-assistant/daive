@@ -1,9 +1,11 @@
 import { describe, expect, it } from "@effect/vitest"
 import { isWaiting, MESSAGES_MAX } from "../../shared/index.ts"
 import {
+  bounded,
   type FeedState,
   feedOf,
   heard,
+  INTENTS_MAX,
   movedThreadsOf,
   NOTHING,
   opened,
@@ -46,6 +48,7 @@ const wrote = (n: number, more: Partial<Written> = {}): Written => ({
   ...more,
 })
 const NAMED = "<@U0ADA> right?"
+const FOLLOWED = new Set(["C0BACKEND"])
 
 const after = (state: FeedState, ...said: ReadonlyArray<Said>) =>
   said.reduce((held, one) => heard(held, one).state, state)
@@ -131,7 +134,6 @@ describe("the feed", () => {
 })
 
 describe("the channels I follow", () => {
-  const FOLLOWED = new Set(["C0BACKEND"])
   const told = (...said: ReadonlyArray<Said>) =>
     said
       .reduce((held, one) => heard(held, one, FOLLOWED).state, START)
@@ -183,10 +185,21 @@ describe("the channels I follow", () => {
       wrote(5),
       wrote(6, { channel: "G0OPS", thread: at(-800) }),
     )
-    expect(movedThreadsOf(state, "C0BACKEND")).toEqual([
+    expect(movedThreadsOf(state, "C0BACKEND", [])).toEqual([
       { ts: at(-900), lastTs: at(4) },
       { ts: at(1), lastTs: at(1) },
     ])
+  })
+
+  it("say so of what the events alone still know, once Daive started again", () => {
+    const thread = `C0BACKEND:${at(-900)}`
+    const told = [
+      { thread, ts: at(1), mine: false },
+      { thread, ts: at(2), mine: true },
+      // It starts its own: the channel's history has it.
+      { thread: `C0BACKEND:${at(3)}`, ts: at(3), mine: false },
+    ]
+    expect(movedThreadsOf(START, "C0BACKEND", told)).toEqual([{ ts: at(-900), lastTs: at(2) }])
   })
 
   it("do not hold again a message deleted while it was read again, held by then or not", () => {
@@ -384,5 +397,27 @@ describe("a thread read whole", () => {
       state: START,
       messages: [],
     })
+  })
+})
+
+describe("what waits for the store while it is out of reach", () => {
+  const live = (state: FeedState, said: Said) => bounded(heard(state, said, FOLLOWED).state)
+  const FULL = Array.from({ length: INTENTS_MAX }, (_, n) => wrote(n + 10)).reduce(
+    live,
+    live(START, wrote(1, { channel: "G0OPS" })),
+  )
+
+  it("is bounded: what tells nothing goes first, and nothing is said of it", () => {
+    expect(FULL.intents).toHaveLength(INTENTS_MAX)
+    expect(FULL.intents.every((one) => one.message !== null)).toBe(true)
+    expect(FULL.gaps).toEqual([])
+  })
+
+  it("loses the oldest then, and says so as one gap that grows until all is written", () => {
+    const two = [wrote(9_000), wrote(9_001)].reduce(live, FULL)
+    expect(two.intents).toHaveLength(INTENTS_MAX)
+    expect(two.gaps).toEqual([{ from: NOW + 10_000, to: NOW + 11_000 }])
+    const written = withoutIntents(two, new Set(two.intents))
+    expect([written.intents, written.untold, written.gaps]).toEqual([[], null, two.gaps])
   })
 })

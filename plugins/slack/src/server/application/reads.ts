@@ -2,6 +2,7 @@ import type { OutputSpec, Text } from "@daive/sdk/contracts"
 import {
   Catalog,
   type Connection,
+  Journal,
   OperationFailed,
   type OperationSpec,
   operation,
@@ -19,6 +20,7 @@ import type { SlackFeed } from "./feed.ts"
 import { type Read, type SlackHistory, unreadTextOf } from "./history.ts"
 import type { FollowedChannel } from "./kind.ts"
 import type { Threads } from "./threads.ts"
+import { toldOf } from "./told.ts"
 
 /**
  * What Claude reads of Slack, in a session or by the code I write: a closed list. The channels I
@@ -80,11 +82,12 @@ export const makeReads = (parts: {
   readonly feed: SlackFeed
   readonly history: SlackHistory
   readonly threads: Pick<Threads, "isOpen">
+  readonly journal: Journal["Service"]
 }): {
   readonly readChannel: OperationSpec<FollowedChannel>
   readonly readThread: OperationSpec<null>
 } => {
-  const { connection, feed, history, threads } = parts
+  const { connection, feed, history, threads, journal } = parts
 
   /** What Slack did not give, in my words, and for the model. */
   const failedOf = (error: RemoteError, isPrivate: boolean) =>
@@ -165,7 +168,7 @@ export const makeReads = (parts: {
           .since(slack, {
             channel: id,
             since,
-            olderThreads: movedThreadsOf(state, id)
+            olderThreads: movedThreadsOf(state, id, yield* toldOf(journal, id))
               .filter(({ lastTs }) => msOfTs(lastTs) > since)
               .map(({ ts }) => ts),
             maxPages: PAGES_MAX,
@@ -222,11 +225,11 @@ export const makeReads = (parts: {
 
 /** Registers both reads for as long as the plugin is loaded: for Claude, and for the code I write. */
 export const registerReads = (
-  parts: Parameters<typeof makeReads>[0],
-): Effect.Effect<void, never, Catalog | Scope.Scope> =>
+  parts: Omit<Parameters<typeof makeReads>[0], "journal">,
+): Effect.Effect<void, never, Catalog | Journal | Scope.Scope> =>
   Effect.gen(function* () {
     const catalog = yield* Catalog
-    const { readChannel, readThread } = makeReads(parts)
+    const { readChannel, readThread } = makeReads({ ...parts, journal: yield* Journal })
     for (const one of [readChannel, readThread]) {
       yield* catalog.registerOperation(one)
       yield* catalog.registerFunction(one)

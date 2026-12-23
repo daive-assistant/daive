@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "channel": "C0INCIDENTS",
+  "agent": "follow-channel",
+  "workspace": "api",
+  "quietMs": 60000,
+  "atMostMs": 300000,
+  "perDay": 40,
+  "brief": null,
+  "replies": []
+}

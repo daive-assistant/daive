@@ -60,11 +60,17 @@ export type FakeSlack = typeof FakeSlack.Type
 export const Asked = Schema.Record(Schema.String, Schema.Number)
 export type Asked = typeof Asked.Type
 
-/** The `ts` of a message written at `at` (epoch ms), the `n`th of its second. */
+/** The `ts` of a message written at `at` (epoch ms), the `n`th of its millisecond. */
 export const tsOf = (at: number, n = 1): string =>
-  `${Math.floor(at / 1000)}.${String(n * 100).padStart(6, "0")}`
+  `${Math.floor(at / 1000)}.${String(Math.floor(at % 1000) * 1000 + n * 100).padStart(6, "0")}`
 
 const MINUTE = 60_000
+
+/**
+ * A thread of #incidents of long ago, the same in every world: what a scripted Claude proposes a
+ * reply to, since it knows no other by its id.
+ */
+export const EXPORT_THREAD = { channel: "C0INCIDENTS", ts: "1735034400.000100" }
 
 export const initialWorld = (now: number): FakeSlack => {
   const ago = (minutes: number) => tsOf(now - minutes * MINUTE)
@@ -100,6 +106,12 @@ export const initialWorld = (now: number): FakeSlack => {
       channel("C0RANDOM", "random", { member: false }),
     ],
     messages: [
+      wrote(
+        EXPORT_THREAD.channel,
+        EXPORT_THREAD.ts,
+        "U0ANA",
+        "Two exports ran at once last night, the totals were doubled.",
+      ),
       wrote("C0INCIDENTS", outage, "U0LEO", "Checkout errors since 13:40, I am looking."),
       wrote("C0INCIDENTS", ago(25), "U0ANA", "Is it the export job?", outage),
       wrote("C0INCIDENTS", ago(2), "U0LEO", "Rolled back, watching.", outage),
@@ -126,11 +138,11 @@ export const withWritten = (
       .map((one) => one.ts)
       .toSorted()
       .at(-1) ?? "0.000000"
-  const [seconds = "0", micros = "0"] = last.split(".")
   const ts = tsOf(now)
+  const after = Number(last.replace(".", "")) + 100
   const message = {
     ...wrote,
-    ts: ts > last ? ts : `${seconds}.${String(Number(micros) + 100).padStart(6, "0")}`,
+    ts: ts > last ? ts : `${Math.floor(after / 1e6)}.${String(after % 1e6).padStart(6, "0")}`,
   }
   return [message, { ...world, messages: [...world.messages, message] }]
 }

@@ -1,0 +1,5 @@
+# I follow #incidents, read by the agent « Follow a channel », made from its template: a burst there
+# (`daive happen slack/burst`) asks me before the agent reads it, until I let it start alone.
+# Tried with `daive sandbox --seed follow` in `examples/slack`.
+version: 1
+base: ready

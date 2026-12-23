@@ -23,6 +23,7 @@ import type { SlackConnection, SlackWeb } from "../adapters/web.ts"
 import { nameOf, UserAnswer } from "../domain/answers.ts"
 import {
   alive,
+  bounded,
   type FeedState,
   feedOf,
   heard,
@@ -187,10 +188,16 @@ export const makeFeed = (parts: {
         Effect.gen(function* () {
           const said = saidIn(event)
           if (said === null) return []
-          const intent = yield* SubscriptionRef.modify(state, (held) => {
+          const [intent, isLosing] = yield* SubscriptionRef.modify(state, (held) => {
             const after = heard(held, said, followed())
-            return [after.intent, after.state]
+            const next = bounded(after.state)
+            return [[after.intent, held.untold === null && next.untold !== null] as const, next]
           })
+          if (isLosing) {
+            yield* Effect.logWarning(
+              "Too much of Slack waits to be written: the oldest is left out",
+            )
+          }
           if (said._tag === "Written") yield* nameThoseOf([said])
           if (intent === null) return []
           return [
@@ -207,7 +214,7 @@ export const makeFeed = (parts: {
         Effect.flatMap(Clock.currentTimeMillis, (now) =>
           SubscriptionRef.modify(state, (held) => {
             const after = threadRead(held, id, said, now)
-            return [after.messages, after.state]
+            return [after.messages, bounded(after.state)]
           }),
         ).pipe(Effect.tap(nameIn)),
       named: (ids) =>

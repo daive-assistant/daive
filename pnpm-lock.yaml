@@ -293,6 +293,9 @@ importers:
       '@daive/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@daive/plugin-agents':
+        specifier: workspace:*
+        version: link:../../plugins/agents
       '@daive/plugin-slack':
         specifier: workspace:*
         version: link:../../plugins/slack

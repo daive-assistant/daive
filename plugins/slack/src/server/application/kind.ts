@@ -18,6 +18,7 @@ import {
   SlackPlugin,
   type Watch,
 } from "../../shared/index.ts"
+import { CLOCKS_MS } from "./history.ts"
 import type { Watches } from "./Watches.ts"
 
 /** A channel I follow: its row, my watch of it, and where Slack shows it. */
@@ -125,7 +126,7 @@ export const channelKind = (input: {
         type: "date",
         label: M.text("field.readTo"),
         description:
-          "Until when the channel was read for its brief: what was written since is new. Null before the first one.",
+          "Until when the channel was read for its brief, or a little before: what was written since may be new. Null before the first one.",
         trust: "own",
       },
     },
@@ -138,7 +139,8 @@ export const channelKind = (input: {
       name: row.name,
     }),
     values: ({ watch }) => ({
-      read_to: watch.brief === null ? null : new Date(watch.brief.readTo).toISOString(),
+      // From this machine's clock, given to Slack's: read twice, a message changes nothing.
+      read_to: watch.brief === null ? null : new Date(watch.brief.readTo - CLOCKS_MS).toISOString(),
     }),
     outside: ({ row }) => row.shared,
     resolve: (id) =>

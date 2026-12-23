@@ -16,6 +16,12 @@ import { saidIn, type Written } from "../domain/message.ts"
 
 const DAY_MS = 24 * 60 * 60_000
 
+/**
+ * What this machine's clock and Slack's may disagree by: a channel is read from as much before. What
+ * is read twice is told once, and changes nothing of a brief.
+ */
+export const CLOCKS_MS = 2 * 60_000
+
 /** How long before `since` a thread may have started for Slack to say, at once, that it moved. */
 export const THREADS_FROM_MS = DAY_MS
 
