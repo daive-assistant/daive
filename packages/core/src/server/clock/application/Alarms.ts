@@ -184,7 +184,8 @@ export class Alarms extends Context.Service<
           last = next
           yield* save
         }
-        for (const sleeper of sleepers) yield* Deferred.succeed(sleeper, undefined)
+        // Those of now: one that is not due sleeps again at once, for the next look to tell.
+        for (const sleeper of [...sleepers]) yield* Deferred.succeed(sleeper, undefined)
         return looked.nextLook
       })
 

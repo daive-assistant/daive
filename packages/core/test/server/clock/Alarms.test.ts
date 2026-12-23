@@ -328,6 +328,28 @@ describe("Alarms", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect("a look ends though what sleeps is not due, and sleeps on", () =>
+    Effect.gen(function* () {
+      const directory = yield* tempHome
+      const T = at("2026-06-10T08:00:00Z")
+      yield* TestClock.setTime(T)
+      yield* withAlarms(directory, { name: "UTC" }, () =>
+        Effect.gen(function* () {
+          const alarms = yield* Alarms
+          yield* alarms.start
+          const later = yield* Effect.forkChild(alarms.sleepUntil(T + 2 * MINUTE))
+          yield* Effect.yieldNow
+          yield* alarms.look
+          yield* TestClock.adjust("1 minute")
+          yield* alarms.look
+          assert.isUndefined(later.pollUnsafe())
+          yield* TestClock.adjust("1 minute")
+          assert.deepStrictEqual(yield* Fiber.join(later), { lateMs: 0 })
+        }),
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect("cancel forgets an alarm and its last", () =>
     Effect.gen(function* () {
       const directory = yield* tempHome
