@@ -72,6 +72,12 @@ in the queue; past its runs of the day, it waits for your go-ahead; too deep a c
 action already on the same target, or a plan that needs you (with **Open launch**) skips it, saying
 why. Deleting an automation removes from the queue the runs it left there.
 
+An automation may **start once for a burst of events** instead of at each one: per target, once
+nothing more happened for a while (a minute, say), or after the longest wait you set, and never
+while a run of its action is under way there. What happens meanwhile is held, across a restart too,
+and starts one run after it. An automation may also have its own number of starts a day, in place of
+the one of Settings › Automations.
+
 A plugin may save rules of its own (`Rules`), for what you set up in the plugin; one asks you first,
 or starts as a dry run when the plugin says so, and never starts alone unless you let it.
 

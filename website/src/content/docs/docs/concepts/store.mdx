@@ -66,6 +66,43 @@ shown, less often otherwise, later after a failure. The plugin reads with `Store
 Settings › Data sources, where a source can also be refreshed and the whole store rebuilt. The rows
 an instance holds are counted there by the first kind its source lists, what it is about.
 
+A reader may also give `readRows`, which reads some rows again alone, 10 at most, when one of them
+is asked for: a partial batch, or `null` when only a whole read can say. Without it, the whole
+instance is read. It does not count as a read of the instance: the next whole read comes when it
+was due.
+
+## When the service says what changed
+
+A service may tell at once what changed, on a connection the plugin keeps open. That is a
+**channel**: the store declares it, with the sources it speaks for.
+
+```ts
+channels: {
+  socket: { label: ForgeMessages.text("channel.socket"), sources: ["mine"] },
+},
+```
+
+The plugin's layer says how to connect, as a stream of signals, and the core does the rest: it opens
+the connection, opens it again when it falls, spaces the tries, and shows how it goes in
+Settings › Data sources.
+
+```ts
+yield* store.channel("socket", { connect: signalsOfTheService })
+```
+
+- `{ _tag: "Opened", alone }` comes first, within 30 seconds. Each time a channel opens, its sources
+  are read in whole, so that nothing said meanwhile is missed; they are then read every 10 minutes,
+  unless another connection takes some of the signals (`alone: false`).
+- `{ _tag: "Ring", source, key, rows }` says what to read again: those rows (by `readRows`), or the
+  whole instance without them. It carries no data: a row is still written by a read only, and a
+  change told once.
+- `{ _tag: "Alive" }` says that the connection still works.
+
+A connection that fails ends with `ChannelFailed` and its reason: `lost` and `limited` are tried
+again; `refused` and `notSetUp` wait for a setting or a secret of the plugin to change, or for
+**Reconnect**. The WebSocket is made with the `Socket.WebSocketConstructor` of the plugin's layer,
+which opens `wss:` addresses only.
+
 ## What a read tells
 
 `applied` receives what a read changed (rows added, changed, gone) for the instance that read it, once

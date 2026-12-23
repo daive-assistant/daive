@@ -29,6 +29,9 @@ its preview, unless it is one a script you approved names in its `writes`. A lau
 you (a workspace to pick, an input to fill) does not start: the Automations page says why, with
 **Open launch** to finish it yourself.
 
+When events come in bursts, **How often** starts it once for the burst instead of once per event, and
+gives it its own number of starts a day.
+
 ## Try it
 
 With the sandbox of the last page, and its script:
@@ -59,11 +62,16 @@ only for what the person set up in the plugin itself.
   runs. Only the person takes it live (Go live: asks first or **Alone**), never the plugin, through
   Daive (the `<AloneSwitch>`, `GoLiveDialog` and `DryRunsTab` of `@daive/sdk/web` in the plugin's
   page, or the Automations page). Only the person lets it start **Alone**, and that yes holds for
-  what they saw: the action and its inputs, the events, the conditions and the workspace. Save the rule again with one of them changed, or change the
-  action it launches, and it asks again by itself; save it as it was, and the yes stays. Save one
+  they saw: the action and its inputs, the events, the conditions, `gather`, `perDay` and the
+  workspace. Save the rule again with one of them changed, or change the action it launches, and it
+  asks again by itself; save it as it was, and the yes stays. Save one
   only for what the person saved in an editor of the plugin, never for what a model proposed.
   `Rules.withdraw` removes from the queue the runs its rules left there, before they start; deleting
   one of its rules, or replacing them without it, does that by itself.
+  When its events come in bursts, `gather: { quietMs, atMostMs }` (10 seconds to 1 hour each) starts
+  one run per target for a burst, once it is quiet or `atMostMs` after the first event at the
+  latest, and never while a run of the action is under way there; no event is lost to that run.
+  `perDay` (1 to 100) gives the rule its own cap of a day. Neither goes with a `schedule`.
 - `Triggers.launch` launches an action on targets, with no dialog and no go-ahead. Nobody is behind
   such a run: every write of its sessions toward the outside is refused, its sessions run in
   your default permission mode at most, and a write of its own body asks you, unless you approved it

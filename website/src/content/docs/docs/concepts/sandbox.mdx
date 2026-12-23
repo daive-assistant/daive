@@ -45,8 +45,10 @@ real HTTP server on `127.0.0.1` on a port of its own, which speaks the subset of
 uses. The seed `ready` points the plugin at it (`seed.remoteUrl`) with a made-up token; the world it
 answers from is kept by `FakeStore` in the sandbox's home, and a cue changes it, then asks the plugin
 to read again (`SandboxControl.refreshSources`). The Devtools can slow it down or make it fail.
-`pnpm sandbox:gitlab` and `pnpm sandbox:github`, in Daive's repository, run the GitLab and the GitHub
-plugins this way.
+A fake may also hold live connections (`FakePush`): a cue then says something on them instead of
+asking for a read, and `core/channel-drops` and `core/channel-refused` cut them, in any sandbox with
+a remote. `pnpm sandbox:gitlab` and `pnpm sandbox:github`, in Daive's repository, run the GitLab and
+the GitHub plugins this way.
 
 ## Seeds
 

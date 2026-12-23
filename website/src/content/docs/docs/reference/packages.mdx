@@ -24,8 +24,8 @@ daive publishes three packages, plus one package per plugin.
 | `@daive/sdk/ui` | Components and theme tokens. |
 | `@daive/sdk/ui/content` | Markdown and diffs. |
 | `@daive/sdk/server` | `defineServerPlugin(handle, …)`, the services a plugin receives, and the helpers for a remote service (`makeRemoteClient`, a REST client: reads tried again, pages, a write sent once). |
-| `@daive/sdk/web` | `defineWebPlugin(handle, …)`, `pluginClient(handle)`, `watchAtom`, `sourceStatusAtom(handle, source)` (how the reads of a data source go), the core's components such as `ActionsMenu`. |
-| `@daive/sdk/sandbox` | `defineSandboxPlugin(handle, …)`: a fake service, a seed, cues, scripted conversations. |
+| `@daive/sdk/web` | `defineWebPlugin(handle, …)`, `pluginClient(handle)`, `watchAtom`, `sourceStatusAtom(handle, source)` (how the reads of a data source go), `channelAtom(handle)` and `syncLineOf` (where its live connection stands, in a sentence), the core's components such as `ActionsMenu`. |
+| `@daive/sdk/sandbox` | `defineSandboxPlugin(handle, …)`: a fake service (`FakePush` for the live connections it holds), a seed, cues, scripted conversations. |
 | `@daive/sdk/theme.css` | The theme. |
 
 ## Other entry points
@@ -53,6 +53,7 @@ daive publishes three packages, plus one package per plugin.
 | `@daive/plugin-schedules` | Runs an agent, a script or a new session at a time, each schedule kept in git. |
 | `@daive/plugin-scripts` | Scripts as a kind of action. |
 | `@daive/plugin-skills` | Lists and writes my Claude Code skills, and makes one an agent. |
+| `@daive/plugin-slack` | Shows what happens in my Slack channels as it happens, and has an agent keep a brief of those I follow. Not published yet. |
 | `@daive/plugin-templates` | Views written in React, fed by my scripts, shown in a conversation or exported as HTML; texts in Markdown for a workflow or a script. |
 | `@daive/plugin-vault` | Bridges from the vault to where my secrets already are: Infisical. |
 | `@daive/plugin-vscode` | Opens the files Claude touches in my VS Code, in its own window or beside the conversation. |
