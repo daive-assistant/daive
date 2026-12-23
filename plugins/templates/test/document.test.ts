@@ -1,14 +1,6 @@
 import { createHash } from "node:crypto"
 import { assert, describe, it } from "@effect/vitest"
-import {
-  documentOf,
-  exportFileOf,
-  inlineCode,
-  inlineStyle,
-  OUTER_STYLE,
-  OUTER_STYLE_HASH,
-  policyOf,
-} from "../src/shared/frame.ts"
+import { documentOf, exportFileOf, inlineCode, inlineStyle, policyOf } from "../src/shared/frame.ts"
 
 const digest = (text: string) => `sha256-${createHash("sha256").update(text).digest("base64")}`
 const codeOf = (js: string, css = "") => {
@@ -48,12 +40,14 @@ describe("the policy", () => {
 
   it("runs the one script there is, by its digest, and no other", () => {
     assert.strictEqual(directives["script-src"], `'${code.jsHash}'`)
-    assert.strictEqual(directives["style-src"], `'${code.cssHash}' '${OUTER_STYLE_HASH}'`)
-    assert.notMatch(policy, /unsafe|\*|https?:|'self'/)
+    assert.notMatch(policy, /unsafe-eval|\*|https?:|'self'/)
   })
 
-  it("names the digest of the outer style as it is", () => {
-    assert.strictEqual(digest(OUTER_STYLE), OUTER_STYLE_HASH)
+  it("lets a library write its styles, which reach no address", () => {
+    assert.strictEqual(directives["style-src"], "'unsafe-inline'")
+    assert.strictEqual(policy.split("unsafe").length, 2)
+    assert.strictEqual(directives["img-src"], "data: blob:")
+    assert.strictEqual(directives["font-src"], "data:")
   })
 })
 

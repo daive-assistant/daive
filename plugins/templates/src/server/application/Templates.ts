@@ -109,7 +109,7 @@ export class Templates extends Context.Service<
           if (folder.issues.length > 0) return "problems" as const
           if (folder.text !== null) return "ready" as const
           if (pointer?.digest === folder.digest) return "compiled" as const
-          const tried = yield* compiler.kept(compiler.keyOf(folder.digest))
+          const tried = yield* compiler.kept(yield* compiler.keyOf(folder.digest))
           const state: TemplateState =
             tried?.compilation._tag === "Failed"
               ? "problems"

@@ -8,8 +8,11 @@ import type { Values } from "./template.ts"
  * Two frames, one in the other: the inner one runs the code; the outer one runs nothing and holds
  * the policy a frame cannot hold for itself, `frame-src 'none'`, which keeps the inner one from
  * going to an address (and taking what it shows with it). Both have the same policy: a `srcdoc`
- * takes that of the document it is in, so each allows the one script and the two styles there are,
- * by their digests, and nothing else.
+ * takes that of the document it is in, so each allows the one script there is, by its digest.
+ *
+ * Any style written in the document is let in: a library draws with the `<style>` elements and the
+ * `style` attributes it makes. It gives the code nothing it had not (a script already sets any
+ * style through the CSSOM), and a style reaches no address: neither a sheet, a picture nor a font.
  */
 
 /** A script or a style as an HTML page holds it: nothing in it ends its element. */
@@ -30,9 +33,6 @@ const attributeOf = (html: string): string =>
 export const OUTER_STYLE =
   "html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}"
 
-/** The digest of `OUTER_STYLE`, as a policy names it (`test/document.test.ts` checks it). */
-export const OUTER_STYLE_HASH = "sha256-zjEXsuwXzfzPWFeOyqxTaZi3Y2xBxhydglqIRfUejWM="
-
 /** A template compiled, as a page holds it: `inlineCode`'s and `inlineStyle`'s text, digested. */
 export interface CompiledCode {
   readonly js: string
@@ -43,11 +43,11 @@ export interface CompiledCode {
 }
 
 /** The policy of both documents. */
-export const policyOf = (code: Pick<CompiledCode, "jsHash" | "cssHash">): string =>
+export const policyOf = (code: Pick<CompiledCode, "jsHash">): string =>
   [
     "default-src 'none'",
     `script-src '${code.jsHash}'`,
-    `style-src '${code.cssHash}' '${OUTER_STYLE_HASH}'`,
+    "style-src 'unsafe-inline'",
     "img-src data: blob:",
     "font-src data:",
     "connect-src 'none'",

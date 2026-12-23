@@ -1,9 +1,9 @@
 /**
  * What a file of a template may import. A template's code is written as by someone else (a
  * `git pull`, Claude): what it names is looked for among the template's own files, given to the
- * bundler as texts, and in the closed list of modules it may use. Nothing is ever read on the disk
- * for it: a path that leaves the folder, an absolute one, `file:`, `data:`, `https:` or a package
- * has no file here, so it is refused with why. Pure.
+ * bundler as texts, in the closed list of modules it may use, and among the packages the project
+ * lists. A path that leaves the folder, an absolute one, `file:`, `data:`, `https:`, a module of
+ * Node or a package the project does not list is refused with why. Pure.
  */
 
 /** The library of ready components a template imports. */
@@ -24,6 +24,8 @@ const ENDINGS = ["", ".tsx", ".ts", ".css", ".json", "/index.tsx", "/index.ts"] 
 export type Resolved =
   | { readonly _tag: "Own"; readonly path: string }
   | { readonly _tag: "Module"; readonly specifier: string }
+  /** `specifier`, a module of the package `name`, for the bundler to find from the project. */
+  | { readonly _tag: "Package"; readonly name: string; readonly specifier: string }
   | { readonly _tag: "Refused"; readonly message: string }
 
 const refused = (message: string): Resolved => ({ _tag: "Refused", message })
@@ -39,9 +41,16 @@ const joined = (importer: string, specifier: string): string | null => {
   return parts.join("/")
 }
 
-/** What `specifier` means in the file `importer` of a template holding the files `paths`. */
+/** A package, then maybe a path in it: each part a plain name, so that none leaves its folder. */
+const PACKAGE = /^((?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*)(?:\/[\w@~+-][\w.@~+-]*)*$/
+
+/**
+ * What `specifier` means in the file `importer` of a template holding the files `paths`, in a
+ * project which lists `packages`.
+ */
 export const resolveImport = (
   paths: ReadonlySet<string>,
+  packages: ReadonlySet<string>,
   importer: string,
   specifier: string,
 ): Resolved => {
@@ -49,8 +58,10 @@ export const resolveImport = (
     return { _tag: "Module", specifier }
   }
   if (!/^\.\.?(?:\/|$)/.test(specifier)) {
+    const name = PACKAGE.exec(specifier)?.[1]
+    if (name !== undefined && packages.has(name)) return { _tag: "Package", name, specifier }
     return refused(
-      `"${specifier}" cannot be imported: a template imports its own files, ${ALLOWED.map((one) => `"${one}"`).join(" and ")}.`,
+      `"${specifier}" cannot be imported: a template imports its own files, ${ALLOWED.map((one) => `"${one}"`).join(", ")} and the packages in the "dependencies" of the project's package.json.`,
     )
   }
   const path = specifier.includes("\\") ? null : joined(importer, specifier)

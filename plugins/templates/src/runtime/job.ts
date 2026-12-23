@@ -4,6 +4,10 @@ export interface CompileJob {
   readonly files: Readonly<Record<string, string>>
   /** The file whose default export is the view. */
   readonly view: string
+  /** The project's packages a template may import, by name. */
+  readonly packages: ReadonlyArray<string>
+  /** The project's `package.json`: where they are found from. */
+  readonly project: string
   /** The modules it is built with, as the server resolved them. */
   readonly modules: {
     /** `file:` URLs, imported by the process. */
@@ -13,6 +17,7 @@ export interface CompileJob {
     readonly react: string
     readonly jsx: string
     readonly dom: string
+    readonly reactDom: string
     readonly library: string
     /** Stylesheets, read. */
     readonly theme: string

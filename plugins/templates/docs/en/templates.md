@@ -72,7 +72,7 @@ export default function OpenRequests({
 }
 ```
 
-A template imports its own files, `react` and `@daive/templates`, nothing else. `@daive/templates` holds ready parts that look like Daive, in light and in dark:
+A template imports its own files, `react`, `@daive/templates` and [the packages of my project](#packages), nothing else. `@daive/templates` holds ready parts that look like Daive, in light and in dark:
 
 | For | Parts |
 | --- | --- |
@@ -86,6 +86,43 @@ A template imports its own files, `react` and `@daive/templates`, nothing else. 
 They are Daive's own components, and a compiled view holds only the ones it uses. An icon goes by its name: `<Icon name="rocket" />`, or `icon={<Icon name="rocket" />}` on a `Button`, a `Badge` or an `Empty`. `CodeBlock` colors shell, TypeScript, Python and JSON; other languages show plain.
 
 Tailwind's classes work too, with Daive's colors by name: `text-secondary`, `bg-raised`, `border-default`. The editor completes all of these.
+
+### The packages of my project {#packages}
+
+A view may import a package I installed in the project, for what `@daive/templates` does not draw: a diagram, say. It must be in the `dependencies` of the project's `package.json`:
+
+```bash
+pnpm add @xyflow/react
+```
+
+```tsx
+import { ReactFlow } from "@xyflow/react"
+import "@xyflow/react/dist/style.css"
+import { Page } from "@daive/templates"
+
+const nodes = [
+  { id: "app", position: { x: 0, y: 0 }, data: { label: "Application" } },
+  { id: "db", position: { x: 0, y: 120 }, data: { label: "Database" } },
+]
+const edges = [{ id: "reads", source: "app", target: "db", label: "reads" }]
+
+export default function Containers() {
+  return (
+    <Page title="Containers">
+      <div style={{ height: 320 }}>
+        <ReactFlow nodes={nodes} edges={edges} fitView />
+      </div>
+    </Page>
+  )
+}
+```
+
+- The package goes in the compiled view, and in an exported file, which are larger for it. It uses the view's own React.
+- It runs in the view's frame, under [the same limits](#limits). One that needs Node, the network, a worker, `eval` or WebAssembly does not work there. In its stylesheets, an `@import`, a picture or a font that is not a `data:` is left out.
+- `devDependencies`, Daive's own packages and a package that only another one needs cannot be imported.
+- Once I install a package or change its version, the view compiles anew the next time I open or compile it. What conversations show stays as it was until I compile.
+- The editor does not know the types of a package: it underlines its import, and the view compiles all the same.
+- A sandbox (`daive sandbox`) keeps its templates in its own home, where the project's packages are not: a view that imports one does not compile there.
 
 ## The data {#data}
 
@@ -251,7 +288,7 @@ I ask in my own words ("show me the open merge requests of the payments team"), 
 
 A template's code may come from a colleague or from Claude. It never runs in Daive's page, nor on my machine outside of the browser:
 
-- compiling reads the code as text and never runs it. No configuration file of the folder is read;
+- compiling reads the code as text and never runs it, that of a package neither. No configuration file of the folder is read;
 - the view runs in a frame apart: it cannot read Daive's page nor act in it, load anything from the network, open a window or leave its frame. Links in a view do nothing. A picture or a font must be in the code, as `data:`;
 - the frame and the page exchange messages only: what to show one way, the height and the errors the other way;
 - a Markdown template has no code: Daive reads its few tags itself, and none of its text is ever run.
