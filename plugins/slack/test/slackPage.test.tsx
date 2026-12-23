@@ -16,6 +16,7 @@ import {
   type AppHost,
   DaiveClient,
   HostContext,
+  type LaunchInput,
   type ShortcutSpec,
   sdkWebCatalogs,
 } from "@daive/sdk/web"
@@ -150,13 +151,20 @@ const open = async (
     if (tag === "WatchChannels") return live([{ ...CHANNEL, ...given.channel }])
     return tag.startsWith("Watch") ? Stream.never : Effect.never
   }
-  const plugin = (tag: string) => {
+  const links: Array<string> = []
+  const launched: Array<LaunchInput> = []
+  const plugin = (tag: string, payload: { readonly link: string }) => {
     if (tag === "WatchSlack") return live({ ...READY, ...given.slack })
+    if (tag === "OpenThread") {
+      links.push(payload.link)
+      return Effect.succeed(idOf(1))
+    }
     return tag === "WatchFeed" ? Stream.fromQueue(feeds) : Effect.never
   }
   const shortcuts = new Map<string, ShortcutSpec>()
   const host = {
     composer: {},
+    launch: (input: LaunchInput) => launched.push(input),
     registerShortcut: (spec: ShortcutSpec) => {
       shortcuts.set(spec.id, spec)
       return () => undefined
@@ -189,6 +197,8 @@ const open = async (
       await settle()
     },
     shortcuts,
+    links,
+    launched,
   }
 }
 
@@ -438,6 +448,44 @@ describe("what happens in Slack, on its page", () => {
     expect(opened[0]).toContain(`thread_ts=${tsOf(1)}`)
     await key("k")
     expect(document.activeElement?.getAttribute("data-list-key")).toBe(idOf(3))
+  })
+
+  it("leads from a message to its thread, and works on it with a key", async () => {
+    const thread = idOf(1)
+    const page = await open({
+      feed: feedOf([
+        wrote(1, { channel: "D0ANA", thread: idOf(1, "D0ANA"), direct: true }),
+        wrote(2, { thread, reply: true }),
+      ]),
+    })
+    document.querySelector<HTMLElement>("[data-list-key]")?.focus()
+    await act(async () => page.shortcuts.get("slack.work")?.run())
+    await settle()
+    expect(page.links).toHaveLength(1)
+    expect(page.links[0]).toContain(`thread_ts=${tsOf(1)}`)
+    expect(page.launched).toEqual([
+      {
+        targets: [{ kind: "slack.thread", id: thread }],
+        subject: { kind: "session", name: "new" },
+      },
+    ])
+    await key("Enter")
+    await press(named("Open the thread"))
+    expect(window.location.hash).toBe(`#/p/slack/thread/${thread}`)
+    // A direct message has no page.
+    await key("Enter")
+    await press(lineOf(idOf(1, "D0ANA"))?.querySelector<HTMLElement>("[data-row-link]"))
+    expect(named("Open the thread")).toBeUndefined()
+  })
+
+  it("asks for a link with a key", async () => {
+    const page = await open({ feed: feedOf([wrote(1)]) })
+    await act(async () => page.shortcuts.get("slack.paste")?.run())
+    await settle()
+    expect(document.querySelector("[role=dialog] input")).not.toBeNull()
+    expect([...page.shortcuts.values()].flatMap((one) => one.keys)).toEqual(
+      expect.arrayContaining(["o", "p", "w"]),
+    )
   })
 
   it("leads me to connect Slack first", async () => {

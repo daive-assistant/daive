@@ -44,6 +44,24 @@ export const feedAtom = watchAtom(SlackClient, "WatchFeed", undefined, { keep: k
   Atom.keepAlive,
 )
 
+/** A thread, read again while its page shows. */
+export const threadAtom = Atom.family((id: string) =>
+  watchAtom(
+    SlackClient,
+    "WatchThread",
+    { id },
+    {
+      keep: (before, next) =>
+        before === null
+          ? next
+          : { ...next, messages: keepMessages(before.messages, next.messages) },
+    },
+  ),
+)
+
+/** Opens the thread of a link I pasted: its id. */
+export const openThreadAtom = SlackClient.mutation("OpenThread")
+
 /** How the reads of the source `live` go; none before the core said, or while no token is set. */
 export const syncAtom = sourceStatusAtom(SlackPlugin, "live")
 
