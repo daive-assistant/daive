@@ -47,6 +47,7 @@ export default async function (input: { branch: string }, daive) {
 | `targets.get(reference)` | The target a reference or a web address names (`team/api!42`), or `null`. |
 | `stores.list / get / rows / count / refresh` | What the plugins keep of their services, by whole names. See below. |
 | `state.get / set / delete / all` | A small store of the script's own, kept between its runs (64 KiB in all, each value JSON). |
+| `secrets.fetch(url, init?)` | `fetch`, for a request that names a secret of my vault in a header (`Bearer {{ACME_TOKEN}}`): see [Using a secret](secrets.md). |
 | `ask(prompt, { schema?, model?, effort?, timeout? })` | One question to Claude. See below. |
 
 ## Launching an action
@@ -141,4 +142,4 @@ const tags = await ask<Array<string>>(`Tag this: ${text}`, {
 
 ## What is not offered
 
-A script receives no secret and no plugin setting, in its environment or through a function: a token never leaves Daive. It reaches a service through the plugin's functions. Every answer it gets from Daive is cleaned of the values of the vault.
+A script receives no secret and no plugin setting, in its environment or through a function. It reaches a service through the plugin's functions, or names a secret of mine in `secrets.fetch`, which the vault sends in its place: see [Using a secret](secrets.md).

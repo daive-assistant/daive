@@ -45,17 +45,18 @@ import {
   PluginSettings,
   type RemoteError,
   retryRemote,
+  type SecretHandle,
   sendRemote,
 } from "@daive/sdk/server"
-import { Effect, type Redacted, Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { TrackerPlugin } from "../shared/plugin.ts"
 import { RemoteIssue } from "../shared/remote.ts"
 
-/** Where the tracker answers, and with what token. */
+/** Where the tracker answers, and the token it asks for: its name, the vault has the value. */
 export interface Endpoint {
   readonly url: string
-  readonly token: Redacted.Redacted<string>
+  readonly token: SecretHandle
 }
 
 const Me = Schema.Struct({ username: Schema.String })
@@ -88,7 +89,7 @@ export const makeTracker = Effect.gen(function* () {
       sendRemote(
         client,
         HttpClientRequest.get(`${endpoint.url}/api${path}`, { acceptJson: true }).pipe(
-          HttpClientRequest.bearerToken(endpoint.token),
+          HttpClientRequest.bearerToken(endpoint.token.placeholder),
         ),
       ).pipe(Effect.flatMap(failOnStatus), Effect.flatMap(decodeRemote(schema))),
     )

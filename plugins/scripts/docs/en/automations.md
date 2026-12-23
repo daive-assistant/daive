@@ -12,7 +12,7 @@ A script is launched by me, by an automation (a rule of the **Automations** page
 
 A script Claude launches never starts alone: a card in the conversation shows what will run, and I may correct it before I launch. Claude cannot launch a test of a script, an action kept out of the lists, or one of my agents (an agent works in the conversation, as a subagent). It can stop only the runs it launched, never one I launched myself.
 
-The writes are those `script.json` declares in `writes`. Every other write asks, whoever launched the run. A test (**Test** in the editor) starts as I launch it and approves nothing: every write of it asks, declared or not (see [Try it before saving](test.md)).
+The writes are those `script.json` declares in `writes`. Those made with a secret wait for the vault's approval too, which this table does not give: see [Using a secret](secrets.md). Every other write asks, whoever launched the run. A test (**Test** in the editor) starts as I launch it and approves nothing: every write of it asks, declared or not (see [Try it before saving](test.md)).
 
 ## What I approve
 

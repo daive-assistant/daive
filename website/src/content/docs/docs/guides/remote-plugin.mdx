@@ -69,7 +69,7 @@ export const Incidents = definePlugin("incidents", {
       required: true,
       placeholder: "https://status.example.com",
     }),
-    token: setting.secret({ label: M.text("settings.token"), required: true }),
+    token: setting.secret({ label: M.text("settings.token"), required: true, sentTo: "url" }),
     pollEverySeconds: setting.number({
       label: M.text("settings.poll"),
       default: 60,

@@ -64,7 +64,7 @@ shows the project on a made-up world, with a scripted Claude Code, and touches n
 pnpm exec daive start
 ```
 
-runs it for real, with the real Claude Code. It keeps this machine's state and secrets in `.daive/`, and what I write (`agents/`, `scripts/`) in the project, to commit. GitLab's address and token are set in **Settings › Plugins › GitLab**; writing on GitLab stays off until I allow it there.
+runs it for real, with the real Claude Code. It keeps this machine's state in `.daive/`, my secrets there too, encrypted with a passphrase I type once per start, and what I write (`agents/`, `scripts/`) in the project, to commit. GitLab's address and token are set in **Settings › Plugins › GitLab**; writing on GitLab stays off until I allow it there.
 
 A plugin of my own lives in such a project, under `plugins/`. The project then also lists what the plugin imports (`@daive/sdk`, `effect`, `react`), at the versions Daive has: it refuses a project with two copies of one. [Write a plugin](website/src/content/docs/docs/guides/start.mdx) builds one, with the whole `package.json`.
 
@@ -73,6 +73,10 @@ A plugin of my own lives in such a project, under `plugins/`. The project then a
 Daive runs on my machine and answers on `127.0.0.1` only, but a session is Claude Code: what it reads goes to Claude Code, and so to Anthropic. With the GitLab plugin, that is the content of the merge requests I launch something on, or that a session or a script's question reads: titles, descriptions, commit titles, discussions, names of people, failed jobs, and the code a session reads or changes. **It goes as it is: Daive hides nothing of it**, neither names nor secrets someone pasted there. See [the plugin's docs](plugins/gitlab/docs/en/index.md#what-leaves-my-machine).
 
 With the Linear plugin, the issues I launch something on, or that a session or a script's question reads, go the same way: key, title, description, state, labels, project and cycle, links, and the names of the assignee and of the people who commented, as they are. The issues it copies stay on this machine, and what I write leaves for Linear only. See [its docs](plugins/linear/docs/en/index.md#what-leaves-my-machine).
+
+## Secrets
+
+My tokens are in a vault, a process of its own that makes the requests that need them. No plugin, no script and not Claude read a value: they name a secret, and it leaves only for the addresses I accepted. See [Secrets](website/src/content/docs/docs/concepts/secrets.mdx), and what it does not cover.
 
 ## Packages
 
@@ -90,6 +94,7 @@ With the Linear plugin, the issues I launch something on, or that a session or a
 | `@daive/plugin-agents` | The agents I write, launched on a target by me or by an automation. See [its docs](plugins/agents/docs/en/index.md). |
 | `@daive/plugin-scripts` | The scripts I write, alone or with Claude: TypeScript programs that read targets and the plugins' stores, call the plugins' functions (a write asks, unless the script declares it and I approved it) and launch agents. See [its docs](plugins/scripts/docs/en/index.md). |
 | `@daive/plugin-linear` | The issues of my Linear teams, copied and kept current with a personal API key, sorted by what happens to them in Daive; my views, five operations for Claude and the functions my scripts call, each write off until I allow it and asking first. See [its docs](plugins/linear/docs/en/index.md). |
+| `@daive/plugin-vault` | Bridges from Daive's vault to where my secrets already are (Infisical): a value is read when a request needs it, and never written on this machine. See [its docs](plugins/vault/docs/en/index.md). |
 | `@daive/plugin-vscode` | Every file Claude touches opens in my VS Code at the line it wrote, in its own window or beside the conversation (with code-server, which I install), with an extension that says why each line is there. Nothing leaves the machine. See [its docs](plugins/vscode/docs/en/index.md). |
 | `@daive/plugin-workflows` | A job I did once, step by step, on real data, kept as a workflow in git: a tree of steps that launches my actions and calls the plugins' functions (a write asks me every time), waits for a state, repeats, asks me, and picks up again after a restart. See [its docs](plugins/workflows/docs/en/index.md). |
 | `@daive/plugin-multiplex` | Every session and run at work on one wall of tiles that never moves by itself, each keeping its seat; a digit opens one, from any page with `⌥`. Nothing leaves the machine. See [its docs](plugins/multiplex/docs/en/index.md). |

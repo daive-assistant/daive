@@ -81,9 +81,10 @@ export class TrackerRpcs extends RpcGroup.make(
 ## Settings and a secret
 
 A plugin declares its settings in its handle, each by its name with `setting`; Daive draws their
-form under **Settings › Plugins** and keeps what you save. A `secret` goes to the vault, never to
-a settings file. The server reads the others typed, `settings.read(TrackerPlugin.settings)`, and a
-secret alone, `settings.secret(TrackerPlugin.settings.token)`. See
+form under **Settings › Plugins** and keeps what you save. A `secret` is typed on the
+[vault](/daive/docs/concepts/secrets/)'s page, and `sentTo` names the setting that says where it
+goes. The server reads the others typed, `settings.read(TrackerPlugin.settings)`, and gets a handle
+on a secret, never its value, `settings.secret(TrackerPlugin.settings.token)`. See
 [Settings](/daive/docs/concepts/settings/).
 
 ```ts title="plugins/tracker/src/shared/plugin.ts"
@@ -108,6 +109,7 @@ export const TrackerPlugin = definePlugin("tracker", {
       label: TrackerMessages.text("token"),
       help: TrackerMessages.text("tokenHelp"),
       required: true,
+      sentTo: "url",
     }),
   },
 })

@@ -6,7 +6,7 @@ This is an early version: what it offers grows from one step to the next.
 
 ## Connect
 
-In the plugin's settings, I paste a personal API key, made in Linear under Settings, Account, Security and access. It is kept in Daive's vault and sent to Linear only, as Linear asks it (the key alone, no `Bearer`). `Test connection` says which workspace the key opens, and as whom.
+From the plugin's settings, I open the vault's page and paste a personal API key, made in Linear under Settings, Account, Security and access. It is kept in Daive's vault and sent to Linear only, as Linear asks it (the key alone, no `Bearer`). `Test connection` says which workspace the key opens, and as whom.
 
 One Linear workspace per project: a key of another workspace replaces the copy of the one before.
 

@@ -31,4 +31,4 @@ It declares no write: each one it makes through Daive (a comment, a label, a job
 
 A dry run holds back what goes through Daive, but the code itself runs for real: what it sends on its own with `fetch` leaves. A result obtained in a dry run is not kept for the next try.
 
-An address with a secret in it, such as a Slack webhook, would be in clear in the workflow's file, which is in git. For a repository others read, keep it in a file git ignores and read it from there.
+An address with a secret in it, such as a Slack webhook, would be in clear in the workflow's file, which is in git. For a repository others read, keep it in a file git ignores and read it from there. A step's code uses no secret of the vault: call [a script that does](../../../scripts/docs/en/secrets.md).
