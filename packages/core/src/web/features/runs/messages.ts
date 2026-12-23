@@ -220,44 +220,6 @@ export const RunsWebMessages = defineMessages("web.runs", {
     "queue.atOnceFailed": "The number of runs at once was not saved.",
     "queue.shortcutGroup": "Runs",
     "queue.shortcutPause": "Pause or resume the queue",
-    "reason.approval": "Waits for my go-ahead.",
-    "reason.kindMissing": "The plugin of this action is not here.",
-    "reason.reloading": (p: { plugin: string }) =>
-      `The ${p.plugin} plugin is being reloaded. It goes on once it is back.`,
-    "reason.paused": "The queue is paused.",
-    "reason.alonePaused": "Automations are paused.",
-    "reason.aloneHeld": (p: { at: number }, f: Formatters) =>
-      `Automatic work is held until ${f.time(p.at)}.`,
-    "reason.unreachable": (p: { target: string }) => `${p.target} did not answer three times.`,
-    "reason.unreachableIts": "Its target did not answer three times.",
-    "reason.later": (p: { at: number }, f: Formatters) => `Not before ${f.time(p.at)}.`,
-    "reason.tryAgain": (p: { at: number }, f: Formatters) =>
-      `Its target did not answer. Trying again at ${f.time(p.at)}.`,
-    "reason.quota": (p: { at: number }, f: Formatters) =>
-      `Claude's limit is reached. It starts again at ${f.time(p.at)}.`,
-    "reason.quotaYieldSession": (p: { percent: number; at: number }, f: Formatters) =>
-      `Leaves room for my work: session window at ${f.percent(p.percent / 100)}. Until ${f.time(p.at)}.`,
-    "reason.quotaYieldWeek": (p: { percent: number; at: number }, f: Formatters) =>
-      `Leaves room for my work: week window at ${f.percent(p.percent / 100)}. Until ${f.time(p.at)}.`,
-    "reason.target": (p: { action: string; target: string }) =>
-      `“${p.action}” already works on ${p.target}`,
-    "reason.targetIts": (p: { action: string }) => `“${p.action}” already works on its target`,
-    "reason.targetAnother": "Another run already works on its target",
-    "reason.folder": (p: { action: string; folder: string }) =>
-      `“${p.action}” writes in ${p.folder}`,
-    "reason.folderCut": (p: { action: string; folder: string }) =>
-      `“${p.action}” was cut in ${p.folder}: resume or stop it first.`,
-    "reason.folderAnother": (p: { folder: string }) => `Another run writes in ${p.folder}`,
-    "reason.slot": (p: { n: number }, f: Formatters) =>
-      f.plural(p.n, {
-        one: "The one place is taken",
-        other: `All ${f.number(p.n)} places are taken`,
-      }),
-    "reason.slotAlone": (p: { n: number }, f: Formatters) =>
-      f.plural(p.n, {
-        one: "1 automation is working, as many as allowed.",
-        other: `${f.number(p.n)} automations are working, as many as allowed.`,
-      }),
     "cut.title": (p: { n: number }, f: Formatters) =>
       f.plural(p.n, {
         one: "1 run was cut by the restart. Nothing starts in its folder.",

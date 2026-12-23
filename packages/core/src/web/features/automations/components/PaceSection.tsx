@@ -1,8 +1,9 @@
 import type { Text } from "@daive/sdk/contracts"
-import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
-import { Field, Input, Select, Switch } from "@daive/sdk/ui"
+import { useT, useText } from "@daive/sdk/i18n/react"
+import { Field, Input, Switch } from "@daive/sdk/ui"
+import { GatherFields } from "@daive/sdk/web"
 import { AutomationsWebMessages } from "../messages.ts"
-import { type Editing, waitsOf, withQuiet } from "../model/editor.ts"
+import type { Editing } from "../model/editor.ts"
 
 /**
  * "How often", on events: whether it starts once for a burst of them, once quiet or after the
@@ -19,11 +20,7 @@ export const PaceSection = ({
   readonly issues: ReadonlyArray<Text>
 }) => {
   const t = useT(AutomationsWebMessages)
-  const f = useFormatters()
   const text = useText()
-  const { gather } = editing
-  const optionsOf = (waits: ReadonlyArray<number>) =>
-    waits.map((ms) => ({ value: String(ms), label: f.duration(ms) }))
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <Switch
@@ -33,34 +30,10 @@ export const PaceSection = ({
         description={t("pace.gatherHelp")}
       />
       {editing.gathers ? (
-        <div className="flex min-w-0 flex-wrap gap-4">
-          <Field label={t("pace.quiet")}>
-            {(ids) => (
-              <Select<string>
-                id={ids.id}
-                aria-describedby={ids.describedBy}
-                className="w-48"
-                value={String(gather.quietMs)}
-                options={optionsOf(waitsOf(gather.quietMs))}
-                onChange={(ms) => setEditing({ ...editing, gather: withQuiet(gather, Number(ms)) })}
-              />
-            )}
-          </Field>
-          <Field label={t("pace.atMost")} help={t("pace.atMostHelp")}>
-            {(ids) => (
-              <Select<string>
-                id={ids.id}
-                aria-describedby={ids.describedBy}
-                className="w-48"
-                value={String(gather.atMostMs)}
-                options={optionsOf(waitsOf(gather.atMostMs, gather.quietMs))}
-                onChange={(ms) =>
-                  setEditing({ ...editing, gather: { ...gather, atMostMs: Number(ms) } })
-                }
-              />
-            )}
-          </Field>
-        </div>
+        <GatherFields
+          value={editing.gather}
+          onChange={(gather) => setEditing({ ...editing, gather })}
+        />
       ) : null}
       <Field
         label={t("pace.perDay")}

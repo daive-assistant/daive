@@ -151,86 +151,9 @@ export const heldByMe = (reasons: ReadonlyArray<HoldReason>): boolean =>
       (reason._tag === "Paused" && reason.only === "all"),
   )
 
-/** A folder's key as a sentence shows it: `api · fix/login`. Pure. */
-export const folderLabelOf = (folder: string): string => folder.replace("#", " · ")
-
-/** What a reason says of the runs it names, as the page knows them. */
-export interface ReasonContext {
-  /** The label of the run `id` (its action's), `null` when the page does not know it. */
-  readonly labelOf: (id: string) => string | null
-  /** The label of the first target of the run `id`, `null` for none or unknown. */
-  readonly targetOf: (id: string) => string | null
-  /** Whether the run `id` was cut (`interrupted`): it holds its folder until I resume or stop it. */
-  readonly cut: (id: string) => boolean
-}
-
 /** The label of the first target of `run`, or `null`. */
 export const targetLabelOf = (run: RunSummary | undefined): string | null =>
   run === undefined ? null : (Object.values(run.targets).flat()[0]?.label ?? null)
-
-/**
- * Why the run `id` waits, in a sentence (`web.runs`): the run a reason names by its label, its
- * folder as `api · fix/login`. Pure.
- */
-export const reasonText = (reason: HoldReason, id: string, context: ReasonContext): Text => {
-  const text = RunsWebMessages.text
-  switch (reason._tag) {
-    case "Approval":
-      return reason.note ?? text("reason.approval")
-    case "KindMissing":
-      return text("reason.kindMissing")
-    case "Reloading":
-      return text("reason.reloading", { plugin: reason.plugin })
-    case "Paused":
-      if (reason.only === "all") return text("reason.paused")
-      return reason.until === undefined
-        ? text("reason.alonePaused")
-        : text("reason.aloneHeld", { at: reason.until })
-    case "Unreachable": {
-      const target = context.targetOf(id)
-      return target === null
-        ? text("reason.unreachableIts")
-        : text("reason.unreachable", { target })
-    }
-    case "Later":
-      return reason.note === null
-        ? text("reason.later", { at: reason.at })
-        : text("reason.tryAgain", { at: reason.at })
-    case "Quota":
-      return reason.yielding === null
-        ? text("reason.quota", { at: reason.resetsAt })
-        : text(
-            reason.yielding.window === "session"
-              ? "reason.quotaYieldSession"
-              : "reason.quotaYieldWeek",
-            {
-              percent: Math.floor(reason.yielding.utilization),
-              at: reason.resetsAt,
-            },
-          )
-    case "Target": {
-      const action = context.labelOf(reason.run)
-      const target = context.targetOf(reason.run) ?? context.targetOf(id)
-      return action === null
-        ? text("reason.targetAnother")
-        : target === null
-          ? text("reason.targetIts", { action })
-          : text("reason.target", { action, target })
-    }
-    case "Folder": {
-      const action = context.labelOf(reason.run)
-      const folder = folderLabelOf(reason.folder)
-      if (action === null) return text("reason.folderAnother", { folder })
-      return context.cut(reason.run)
-        ? text("reason.folderCut", { action, folder })
-        : text("reason.folder", { action, folder })
-    }
-    case "Slot":
-      return reason.alone
-        ? text("reason.slotAlone", { n: reason.working })
-        : text("reason.slot", { n: reason.atOnce })
-  }
-}
 
 /** The run a reason names, which its sentence then links to; `null` for none. */
 export const reasonRun = (reason: HoldReason): string | null =>

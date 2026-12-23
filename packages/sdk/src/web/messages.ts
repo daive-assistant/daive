@@ -453,6 +453,49 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     "sight.workspaceGone": (p: { id: string }) => `${p.id}, a workspace Daive does not know now`,
     "sight.yes": "yes",
     "sight.no": "no",
+    /** The waits of a rule that gathers its events (`GatherFields`). */
+    "gather.quiet": "Wait until it is quiet for",
+    "gather.atMost": "At most",
+    "gather.atMostHelp": "It then starts even if it is not quiet.",
+    /** Why a run waits in the queue (`reasonText`). */
+    "holdReason.approval": "Waits for my go-ahead.",
+    "holdReason.kindMissing": "The plugin of this action is not here.",
+    "holdReason.reloading": (p: { plugin: string }) =>
+      `The ${p.plugin} plugin is being reloaded. It goes on once it is back.`,
+    "holdReason.paused": "The queue is paused.",
+    "holdReason.alonePaused": "Automations are paused.",
+    "holdReason.aloneHeld": (p: { at: number }, f: Formatters) =>
+      `Automatic work is held until ${f.time(p.at)}.`,
+    "holdReason.unreachable": (p: { target: string }) => `${p.target} did not answer three times.`,
+    "holdReason.unreachableIts": "Its target did not answer three times.",
+    "holdReason.later": (p: { at: number }, f: Formatters) => `Not before ${f.time(p.at)}.`,
+    "holdReason.tryAgain": (p: { at: number }, f: Formatters) =>
+      `Its target did not answer. Trying again at ${f.time(p.at)}.`,
+    "holdReason.quota": (p: { at: number }, f: Formatters) =>
+      `Claude's limit is reached. It starts again at ${f.time(p.at)}.`,
+    "holdReason.quotaYieldSession": (p: { percent: number; at: number }, f: Formatters) =>
+      `Leaves room for my work: session window at ${f.percent(p.percent / 100)}. Until ${f.time(p.at)}.`,
+    "holdReason.quotaYieldWeek": (p: { percent: number; at: number }, f: Formatters) =>
+      `Leaves room for my work: week window at ${f.percent(p.percent / 100)}. Until ${f.time(p.at)}.`,
+    "holdReason.target": (p: { action: string; target: string }) =>
+      `“${p.action}” already works on ${p.target}`,
+    "holdReason.targetIts": (p: { action: string }) => `“${p.action}” already works on its target`,
+    "holdReason.targetAnother": "Another run already works on its target",
+    "holdReason.folder": (p: { action: string; folder: string }) =>
+      `“${p.action}” writes in ${p.folder}`,
+    "holdReason.folderCut": (p: { action: string; folder: string }) =>
+      `“${p.action}” was cut in ${p.folder}: resume or stop it first.`,
+    "holdReason.folderAnother": (p: { folder: string }) => `Another run writes in ${p.folder}`,
+    "holdReason.slot": (p: { n: number }, f: Formatters) =>
+      f.plural(p.n, {
+        one: "The one place is taken",
+        other: `All ${f.number(p.n)} places are taken`,
+      }),
+    "holdReason.slotAlone": (p: { n: number }, f: Formatters) =>
+      f.plural(p.n, {
+        one: "1 automation is working, as many as allowed.",
+        other: `${f.number(p.n)} automations are working, as many as allowed.`,
+      }),
     /** What changed since my yes to a rule starting alone (`SightChanges`). */
     "changes.title": (p: { date: number }, f: Formatters) =>
       `It no longer starts alone: something changed since my yes of ${f.date(p.date)}.`,

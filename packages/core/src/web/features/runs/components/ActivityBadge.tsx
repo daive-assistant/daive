@@ -1,12 +1,11 @@
 import type { ActivityWait, TargetActivity, TargetRef } from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
 import { ActivityBadgeView, type LucideIcon, type Tone } from "@daive/sdk/ui"
-import { navigate } from "@daive/sdk/web"
+import { NO_NAMES, navigate, reasonText } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { Hand, ListChecks, MessageCircleQuestion, Pause, Send, ShieldQuestion } from "lucide-react"
 import { activityKey, targetActivityAtom } from "../data/runs.ts"
 import { RunsWebMessages } from "../messages.ts"
-import { reasonText } from "../model/queueModel.ts"
 import { runRoute } from "../model/runsModel.ts"
 
 type Word =
@@ -25,9 +24,6 @@ const WAITS: Readonly<Record<ActivityWait, { readonly icon: LucideIcon; readonly
   plan: { icon: ListChecks, word: "activityPlan" },
   confirm: { icon: Send, word: "activityConfirm" },
 }
-
-/** Run ids the reason's sentence cannot name: the badge says it without them. */
-const NO_NAMES = { labelOf: () => null, targetOf: () => null, cut: () => false }
 
 /**
  * Its tone, icon and words: never told by the color alone. `sessions`: the sessions that work on

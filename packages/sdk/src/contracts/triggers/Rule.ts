@@ -89,6 +89,9 @@ export const Gather = Schema.Struct({ quietMs: GatherMs, atMostMs: GatherMs }).c
 )
 export type Gather = typeof Gather.Type
 
+/** How a new rule waits once it gathers its events: a minute of quiet, 5 minutes at most. */
+export const NEW_GATHER: Gather = { quietMs: 60_000, atMostMs: 300_000 }
+
 /** How many times a day a rule with a cap of its own (`RuleSpec.perDay`) starts on its own. */
 const PerDay = Schema.Int.check(
   Schema.isBetween({

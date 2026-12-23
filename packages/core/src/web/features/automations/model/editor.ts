@@ -7,13 +7,13 @@ import {
   aloneSightOf,
   DEFAULT_LATE,
   type EventKind,
-  GATHER_MS,
   type Gather,
   isLiteral,
   isOutsideWorkspaces,
   type Launchable,
   launchableOf,
   lostInputsFrom,
+  NEW_GATHER,
   type OnSchedule,
   offeredLaunchables,
   RULE_ID_PATTERN,
@@ -49,9 +49,6 @@ export const NEW_SCHEDULE: OnSchedule = {
   when: { _tag: "Days", days: ["mon", "tue", "wed", "thu", "fri"], at: ["09:00"] },
   late: DEFAULT_LATE,
 }
-
-/** How a new automation waits once I ask it to gather its events: a minute of quiet, 5 at most. */
-export const NEW_GATHER: Gather = { quietMs: 60_000, atMostMs: 300_000 }
 
 /** What the editor holds: a rule of mine, as I write it. */
 export interface Editing {
@@ -373,29 +370,6 @@ export const worksNowhere = (
 }
 
 // ——— How often ———
-
-/** The waits the form offers, in ms, within `GATHER_MS`. */
-const WAITS_MS = [
-  GATHER_MS.min,
-  30_000,
-  60_000,
-  120_000,
-  300_000,
-  600_000,
-  900_000,
-  1_800_000,
-  GATHER_MS.max,
-] as const
-
-/** The waits offered from `min` on, `current` among them even when the form has no such choice. */
-export const waitsOf = (current: number, min: number = GATHER_MS.min): ReadonlyArray<number> =>
-  [...new Set([...WAITS_MS, current])].filter((ms) => ms >= min).toSorted((a, b) => a - b)
-
-/** `gather` with another quiet: the longest wait follows when it was shorter. Pure. */
-export const withQuiet = (gather: Gather, quietMs: number): Gather => ({
-  quietMs,
-  atMostMs: Math.max(quietMs, gather.atMostMs),
-})
 
 /** Its own cap of a day as a number; `null` without one, or while it does not read. */
 const perDayOf = (editing: Pick<Editing, "perDay">): number | null =>

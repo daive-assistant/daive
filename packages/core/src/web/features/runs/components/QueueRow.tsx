@@ -2,7 +2,14 @@ import { type HoldReason, type RunSummary, ruleKeyOf, seenOf } from "@daive/sdk/
 import { literal } from "@daive/sdk/i18n"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { Button, Row, Tooltip, toast } from "@daive/sdk/ui"
-import { causeTextOf, hrefOf, StateMark, type StateMarkProps } from "@daive/sdk/web"
+import {
+  causeTextOf,
+  hrefOf,
+  type ReasonContext,
+  reasonText,
+  StateMark,
+  type StateMarkProps,
+} from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -10,7 +17,7 @@ import { Zap } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { AutomationsWebMessages, allowAloneAtom, automationsAtom } from "../../automations/index.ts"
 import { TargetChip } from "../../catalog/index.ts"
-import { type ReasonContext, reasonRun, reasonText } from "../model/queueModel.ts"
+import { reasonRun } from "../model/queueModel.ts"
 import { runRoute } from "../model/runsModel.ts"
 
 /**
