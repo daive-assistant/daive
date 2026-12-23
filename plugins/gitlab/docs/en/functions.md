@@ -1,6 +1,6 @@
 # Functions
 
-Each synced merge request (the target `gitlab.merge_request`) has functions that the code I write calls: a script through `daive:gitlab`, an action's body through `RunScope.call`. Five read, and eleven write. A write is one request to GitLab, and nothing else rides along: no function merges, creates, closes or reopens a merge request, and an update names only its own field.
+Each synced merge request (the target `gitlab.merge_request`) has functions that the code I write calls: a script through `daive:gitlab`, an action's body through `RunScope.call`. Six read, and eleven write. A write is one request to GitLab, and nothing else rides along: no function merges, creates, closes or reopens a merge request, and an update names only its own field.
 
 ## Reads
 
@@ -11,6 +11,7 @@ None asks anything, and none changes what Daive keeps.
 | `get_merge_request` | `fresh` (off): on, GitLab now, else what Daive last read. | `title`, `description`, `state`, `draft`, `author`, `labels`, `reviewers`, `source_branch`, `target_branch`, `sha` (its head commit), `approved`, `approvals` (how many), `pipeline` (the status of its head pipeline, or `null`), `url`, `reference` (`team/api!42`). |
 | `find_merge_request` | `project` (`team/api`), `source_branch`; `target_branch` (none), when the branch has several. No target. | `merge_request`: the open one, as a target the other functions take. |
 | `list_discussions` | `unresolved` (off): on, open threads only. | `discussions`, each `{ id, resolvable, resolved, path, line, url }`; `notes`, each `{ discussion, author, body, created_at }`, in order; `cut`, when some were left out. GitLab's own notes ("added 2 commits") are not among them. |
+| `get_diff` | `paths` (none): files or folders (`src/api`), when all of them is too much. | `diff`, one text as `git diff` writes it; `files`, each `{ path, old_path, change, additions, deletions, diff }`, where `change` is `added`, `modified`, `renamed` or `deleted`; `sha`, the head commit it ends on; `cut`, when something was left out: past 200 files or 100 000 characters, or a file GitLab finds too large, whose `diff` is then `null`. Read from GitLab at each call; it fails while GitLab computes the diff. |
 | `get_pipeline` | none | `status`, `url` and `jobs` of its head pipeline, each `{ id, name, stage, status, allow_failure, url }` (`null` when the token may not read them), its trigger jobs last. |
 | `get_child_pipeline` | `job`: a trigger job of its head pipeline, by its name or its id. | `job_status`, the trigger job's own; `status`, `url` and `jobs` of the pipeline it started, `null` until it did. Read from GitLab at each call: call it again to follow it. |
 

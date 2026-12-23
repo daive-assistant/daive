@@ -535,6 +535,7 @@ const WRITES = [
 const READS = [
   "find_merge_request",
   "get_child_pipeline",
+  "get_diff",
   "get_merge_request",
   "get_pipeline",
   "list_discussions",
@@ -570,70 +571,88 @@ describe("the functions of the merge request kind, called by an action", () => {
     ),
   )
 
-  it.live("read the merge request, its discussions and its pipeline, and write nothing", () =>
-    withCaller(false, (ctx) =>
-      Effect.gen(function* () {
-        const read = yield* call(ctx, "get_merge_request")
-        assert.deepInclude(read.outputs, {
-          title: "Fix login redirect",
-          state: "opened",
-          draft: false,
-          source_branch: "fix-login-redirect",
-          target_branch: "main",
-          pipeline: "running",
-          reference: "team/api!42",
-          labels: [],
-          reviewers: [],
-        })
-        assert.match(String(read.outputs?.sha), /^[0-9a-f]{7,}$/)
-        assert.isNull(read.preview)
-        // Fresh, what GitLab says now.
-        yield* ctx.fake.change((world) => ({
-          ...world,
-          mergeRequests: world.mergeRequests.map((one) =>
-            one.id === 1042 ? { ...one, title: "Fix the login redirect" } : one,
-          ),
-        }))
-        const fresh = yield* call(ctx, "get_merge_request", { fresh: true })
-        assert.strictEqual(fresh.outputs?.title, "Fix the login redirect")
+  it.live(
+    "read the merge request, its discussions, its diff and its pipeline, and write nothing",
+    () =>
+      withCaller(false, (ctx) =>
+        Effect.gen(function* () {
+          const read = yield* call(ctx, "get_merge_request")
+          assert.deepInclude(read.outputs, {
+            title: "Fix login redirect",
+            state: "opened",
+            draft: false,
+            source_branch: "fix-login-redirect",
+            target_branch: "main",
+            pipeline: "running",
+            reference: "team/api!42",
+            labels: [],
+            reviewers: [],
+          })
+          assert.match(String(read.outputs?.sha), /^[0-9a-f]{7,}$/)
+          assert.isNull(read.preview)
+          // Fresh, what GitLab says now.
+          yield* ctx.fake.change((world) => ({
+            ...world,
+            mergeRequests: world.mergeRequests.map((one) =>
+              one.id === 1042 ? { ...one, title: "Fix the login redirect" } : one,
+            ),
+          }))
+          const fresh = yield* call(ctx, "get_merge_request", { fresh: true })
+          assert.strictEqual(fresh.outputs?.title, "Fix the login redirect")
 
-        const all = yield* call(ctx, "list_discussions", {}, MR_41)
-        const open = yield* call(ctx, "list_discussions", { unresolved: true }, MR_41)
-        const ids = (result: Result) =>
-          ((result.outputs?.discussions ?? []) as ReadonlyArray<{ readonly id: string }>).map(
-            (one) => one.id,
+          const all = yield* call(ctx, "list_discussions", {}, MR_41)
+          const open = yield* call(ctx, "list_discussions", { unresolved: true }, MR_41)
+          const ids = (result: Result) =>
+            ((result.outputs?.discussions ?? []) as ReadonlyArray<{ readonly id: string }>).map(
+              (one) => one.id,
+            )
+          assert.includeMembers(ids(all), ["d7003", "d7004", "d7012"])
+          assert.notInclude(ids(all), "d7011")
+          assert.sameMembers(ids(open), ["d7003", "d7004"])
+          const notes = open.outputs?.notes as ReadonlyArray<Readonly<Record<string, unknown>>>
+          assert.deepInclude(notes, {
+            discussion: "d7003",
+            author: "bob",
+            body: "This loads every order before cutting the page: can it ask the database for one page?",
+            created_at: notes.find((one) => one.discussion === "d7003")?.created_at,
+          })
+
+          const diff = yield* call(ctx, "get_diff")
+          const files = diff.outputs?.files as ReadonlyArray<Readonly<Record<string, unknown>>>
+          assert.deepStrictEqual(
+            files.map((one) => [one.path, one.old_path, one.change]),
+            [1, 2, 3, 4].map((n) => [`src/file-${n}.js`, null, "modified"]),
           )
-        assert.includeMembers(ids(all), ["d7003", "d7004", "d7012"])
-        assert.notInclude(ids(all), "d7011")
-        assert.sameMembers(ids(open), ["d7003", "d7004"])
-        const notes = open.outputs?.notes as ReadonlyArray<Readonly<Record<string, unknown>>>
-        assert.deepInclude(notes, {
-          discussion: "d7003",
-          author: "bob",
-          body: "This loads every order before cutting the page: can it ask the database for one page?",
-          created_at: notes.find((one) => one.discussion === "d7003")?.created_at,
-        })
+          assert.match(
+            String(diff.outputs?.diff),
+            /^diff --git a\/src\/file-1\.js b\/src\/file-1\.js\n/,
+          )
+          assert.isFalse(diff.outputs?.cut)
+          assert.strictEqual(diff.outputs?.sha, read.outputs?.sha)
+          const one = yield* call(ctx, "get_diff", { paths: ["src/file-2.js"] })
+          assert.lengthOf(one.outputs?.files as ReadonlyArray<unknown>, 1)
+          assert.notInclude(String(one.outputs?.diff), "file-1.js")
 
-        const pipeline = yield* call(ctx, "get_pipeline", {}, MR_38)
-        assert.strictEqual(pipeline.outputs?.status, "success")
-        const jobs = pipeline.outputs?.jobs as ReadonlyArray<Readonly<Record<string, unknown>>>
-        assert.deepStrictEqual(
-          jobs.map((one) => [one.id, one.name, one.stage, one.status]),
-          [
-            [6201, "build", "build", "success"],
-            [6202, "smoke", "test", "success"],
-            [6203, "deploy-review", "deploy", "manual"],
-            [6204, "smoke", "deploy", "manual"],
-            [6205, "review-app", "deploy", "manual"],
-          ],
-        )
-        assert.deepStrictEqual(
-          ctx.fake.writes.map(({ kind, entity, body }) => ({ kind, mr: entity?.id, body })),
-          [],
-        )
-        assert.isFalse(ctx.fake.requests.some((one) => one.method !== "GET"))
-      }),
-    ),
+          const pipeline = yield* call(ctx, "get_pipeline", {}, MR_38)
+          assert.strictEqual(pipeline.outputs?.status, "success")
+          const jobs = pipeline.outputs?.jobs as ReadonlyArray<Readonly<Record<string, unknown>>>
+          assert.deepStrictEqual(
+            jobs.map((one) => [one.id, one.name, one.stage, one.status]),
+            [
+              [6201, "build", "build", "success"],
+              [6202, "smoke", "test", "success"],
+              [6203, "deploy-review", "deploy", "manual"],
+              [6204, "smoke", "deploy", "manual"],
+              [6205, "review-app", "deploy", "manual"],
+            ],
+          )
+          assert.deepStrictEqual(
+            ctx.fake.writes.map(({ kind, entity, body }) => ({ kind, mr: entity?.id, body })),
+            [],
+          )
+          assert.isFalse(ctx.fake.requests.some((one) => one.method !== "GET"))
+        }),
+      ),
   )
 
   it.live("refuse every write while writes are off: before any card, and approved", () =>
