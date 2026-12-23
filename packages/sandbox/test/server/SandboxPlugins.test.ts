@@ -38,7 +38,7 @@ describe("loadSandboxPlugins", () => {
     const directory = mkdtempSync(join(tmpdir(), "daive-sandbox-entry-"))
     mkdirSync(join(directory, "src", "sandbox"), { recursive: true })
     writeFileSync(join(directory, "src", "sandbox", "index.ts"), "export default {}\n")
-    const source = { id, directory } as PluginSource
+    const source = { id, directory, manifest: { id, uses: ["relay"] } } as unknown as PluginSource
     return loadSandboxPlugins([source]).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -63,6 +63,7 @@ describe("loadSandboxPlugins", () => {
         loaded.map((one) => [one.id, one.entry.id]),
         [["greeter", "greeter"]],
       )
+      assert.deepStrictEqual(loaded[0]?.after, ["relay"])
     }),
   )
 

@@ -13,6 +13,7 @@ import {
   SandboxUsageError,
   SEED_PROFILES,
   seedFolders,
+  seedOrder,
   seedsFolderOf,
 } from "../../src/server/index.ts"
 
@@ -60,6 +61,28 @@ describe("the seeds of the test project", () => {
       Exit.isFailure(Effect.runSyncExit(decodeSeedFile("version: 1\nbase: ready\nlanguage: en\n"))),
     )
     assert.isTrue(Exit.isSuccess(Effect.runSyncExit(decodeSeedFile("version: 1\nbase: empty\n"))))
+  })
+})
+
+describe("seedOrder", () => {
+  const orderOf = (...plugins: ReadonlyArray<readonly [string, ReadonlyArray<string>]>) =>
+    seedOrder(plugins.map(([id, after]) => ({ id, after }))).map(({ id }) => id)
+
+  it("writes the seed of a plugin after those of the plugins it needs or uses", () => {
+    assert.deepStrictEqual(
+      orderOf(
+        ["pages", ["scripts", "views"]],
+        ["agents", []],
+        ["scripts", []],
+        ["views", ["scripts"]],
+      ),
+      ["scripts", "views", "pages", "agents"],
+    )
+  })
+
+  it("leaves none out: one it needs has no sandbox entry, or two need each other", () => {
+    assert.deepStrictEqual(orderOf(["pages", ["scripts"]], ["agents", []]), ["pages", "agents"])
+    assert.sameMembers(orderOf(["a", ["b"]], ["b", ["a"]], ["c", []]), ["a", "b", "c"])
   })
 })
 
