@@ -24,8 +24,8 @@ export const EVENTS = {
       description:
         "Someone wrote in a channel I follow, me included (`mine`). `channel` is its id in Slack, `thread` the thread the message is in (`<channel>:<ts>` of its first message, its own when it starts one), `from` who wrote it, `bot` whether an app did, `for_me` whether it mentions me or replies in a thread I wrote in.",
       fields: {
-        channel: field.string(),
-        thread: field.string(),
+        channel: field.idOf("channel"),
+        thread: field.idOf("thread"),
         from: field.optional(field.string()),
         mine: field.boolean(),
         bot: field.boolean(),

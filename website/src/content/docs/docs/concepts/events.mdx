@@ -30,7 +30,9 @@ export const Forge = definePlugin("forge", {
 })
 ```
 
-A field is required unless `field.optional` makes it so. The handle gives each event as a reference
+A field is required unless `field.optional` makes it so. One that holds the id of a row of your store
+is `field.idOf("merge_request")`: an automation's condition on it then shows the target's name beside
+the id. The handle gives each event as a reference
 (`Forge.events.merge_request.pipelineFailed`): a name or a value mistyped is TypeScript's error.
 The declaration is checked when the plugin loads. The data of an event follows its kind's fields,
 is at most 8 KiB, and its strings are scrubbed of every secret.

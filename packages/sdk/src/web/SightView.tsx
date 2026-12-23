@@ -19,6 +19,7 @@ import { useLateWords } from "./clock/LateField.tsx"
 import { workspacesAtom } from "./core.ts"
 import { eventKindsValueAtom } from "./events.ts"
 import { useEventWords } from "./eventWords.ts"
+import { useIdNames } from "./idNames.ts"
 import { SdkWebMessages } from "./messages.ts"
 import { hrefOf } from "./router.tsx"
 
@@ -112,12 +113,20 @@ const EventWords = ({ sight }: { readonly sight: AloneSight }) => {
   const wordsOf = useEventWords(kinds)
   const valueWords = useValueWords()
   const paceWords = usePaceWords()
+  const nameOf = useIdNames(kinds, sight)
   const eventOf = (name: string) =>
     t("sight.quoted", { label: wordsOf(name)?.label ?? t("sight.unknownEvent") })
-  const conditionsOf = (where: Readonly<Record<string, RuleScalar>>) =>
+  /** The id stays beside the name: it is what my yes holds, whatever takes that name later. */
+  const heldOf = (on: ReadonlyArray<string>, field: string, value: RuleScalar) => {
+    const label = nameOf(on, field, value)
+    return label === null
+      ? valueWords(value)
+      : t("sight.named", { label, value: valueWords(value) })
+  }
+  const conditionsOf = (on: ReadonlyArray<string>, where: Readonly<Record<string, RuleScalar>>) =>
     f.list(
       Object.entries(where).map(([field, value]) =>
-        t("sight.condition", { field, value: valueWords(value) }),
+        t("sight.condition", { field, value: heldOf(on, field, value) }),
       ),
     )
   const events = f.list(sight.on.map(eventOf), "disjunction")
@@ -129,11 +138,11 @@ const EventWords = ({ sight }: { readonly sight: AloneSight }) => {
       <span className="text-primary">
         {Object.keys(sight.where).length === 0
           ? events
-          : t("sight.whereAll", { events, conditions: conditionsOf(sight.where) })}
+          : t("sight.whereAll", { events, conditions: conditionsOf(sight.on, sight.where) })}
       </span>
       {onEach.map(([event, where]) => (
         <span key={event}>
-          {t("sight.whereOn", { event: eventOf(event), conditions: conditionsOf(where) })}
+          {t("sight.whereOn", { event: eventOf(event), conditions: conditionsOf([event], where) })}
         </span>
       ))}
       {paceWords(sight).map((line) => (

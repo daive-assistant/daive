@@ -2,7 +2,6 @@ import { dirname, isAbsolute, join, normalize, sep } from "node:path"
 import {
   type EntityRef,
   type EventData,
-  type EventDeclaration,
   entityRefOf,
   eventKindOf,
   NewNotification,
@@ -82,16 +81,20 @@ const homeNameOf = (id: string, name: string) => {
 
 /**
  * The first event among `declarations` that is about a kind the plugin's store does not declare,
- * if one is: a bug of the plugin, which fails its load.
+ * or has a field that holds the id of one, if one is: a bug of the plugin, which fails its load.
  */
 const strayEntityOf = (
   declarations: PluginDeclarations,
-): (EventDeclaration & { readonly entity: string }) | undefined => {
+): { readonly name: string; readonly entity: string } | undefined => {
   const kinds = declarations.store?.kinds ?? {}
-  return declarations.events.find(
-    (event): event is EventDeclaration & { readonly entity: string } =>
-      event.entity !== undefined && !Object.hasOwn(kinds, event.entity),
-  )
+  return declarations.events
+    .flatMap(({ name, entity, ids = {} }) =>
+      [...(entity === undefined ? [] : [entity]), ...Object.values(ids)].map((one) => ({
+        name,
+        entity: one,
+      })),
+    )
+    .find(({ entity }) => !Object.hasOwn(kinds, entity))
 }
 
 /**
