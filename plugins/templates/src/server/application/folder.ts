@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto"
-import { type DraftFile, type Issue, issueOf, Refused } from "@daive/sdk/contracts"
+import {
+  type DraftFile,
+  type Issue,
+  issueOf,
+  type NamedSchema,
+  Refused,
+} from "@daive/sdk/contracts"
 import { writeAtomically } from "@daive/sdk/server"
 import { Effect, FileSystem, Path } from "effect"
 import { TemplatesMessages } from "../../messages.ts"
@@ -47,9 +53,13 @@ export interface TemplateFolder {
 /**
  * The folder `dir` read as a template: its `template.json`, its code and its samples, no other
  * file. A link is never followed, whatever it leads to: it is an issue, and its file is not there
- * for the compiler. Nor is a file too long, or past the most a template holds.
+ * for the compiler. Nor is a file too long, or past the most a template holds. Its inputs and
+ * outputs follow `schemas`.
  */
-export const readTemplateFolder = Effect.fnUntraced(function* (dir: string) {
+export const readTemplateFolder = Effect.fnUntraced(function* (
+  dir: string,
+  schemas: ReadonlyArray<NamedSchema>,
+) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const files: Array<DraftFile> = []
@@ -89,7 +99,10 @@ export const readTemplateFolder = Effect.fnUntraced(function* (dir: string) {
     })
   yield* visit("")
   const has = (at: string) => files.some((one) => one.path === at)
-  const read = readTemplateFile(files.find((one) => one.path === TEMPLATE_FILE)?.content ?? null)
+  const read = readTemplateFile(
+    files.find((one) => one.path === TEMPLATE_FILE)?.content ?? null,
+    schemas,
+  )
   const text = markdownOf(read.file, files)
   // The text of the one and the code of the other are not files of theirs.
   const own = files.filter(

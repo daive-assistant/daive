@@ -8,7 +8,6 @@ import {
   type Issue,
   isListType,
   isLiteral,
-  isRecordType,
   isRequiredField,
   issueOf,
   isTextType,
@@ -104,21 +103,6 @@ export const typeOfKey = (key: TypeKey, first: ReadonlyArray<string>): FieldType
     default:
       return key
   }
-}
-
-/** How many levels of objects and lists are in a type, itself not counted (`TYPE_LIMITS.depth`). */
-export const depthOf = (type: FieldType): number =>
-  isListType(type)
-    ? 1 + depthOf(type.list)
-    : isRecordType(type)
-      ? Object.values(type.record).reduce((deepest, one) => Math.max(deepest, 1 + depthOf(one)), 0)
-      : 0
-
-/** How many fields and items a type describes, itself included. */
-export const fieldsIn = (type: FieldType): number => {
-  if (isListType(type)) return 1 + fieldsIn(type.list)
-  if (!isRecordType(type)) return 1
-  return Object.values(type.record).reduce((sum, field) => sum + fieldsIn(field), 1)
 }
 
 /**

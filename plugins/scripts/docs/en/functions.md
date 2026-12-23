@@ -65,7 +65,7 @@ The kind and name also work as text: `actions.launch({ kind: "agent", name: "rev
 
 ## The variables of the project
 
-`daive:variables` gives each constant of **Settings › Variables** by its name, typed:
+`daive:variables` gives each constant of **Tooling › Variables** by its name, typed:
 
 ```ts
 import { backendDevs } from "daive:variables"

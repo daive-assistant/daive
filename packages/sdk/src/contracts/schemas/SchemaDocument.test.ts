@@ -26,7 +26,7 @@ describe("the file of a schema", () => {
     expect(JSON.parse(text).schema).toEqual({ type: "array", items: { type: "string" } })
   })
 
-  it("gives back what was written, copies of other schemas with their names", () => {
+  it("gives back what was written, references to other schemas with their names", () => {
     const document = of({
       record: { items: { list: { choice: ["a", "b"], named: mySchemaName("letter") } } },
       required: ["items"],
@@ -66,7 +66,7 @@ describe("schemaIssues", () => {
     expect(codesOf(of({ list: "file" }))).toEqual([["schema", "file"]])
   })
 
-  it("refuses a schema that holds a copy of itself, at any depth", () => {
+  it("refuses a schema that holds itself, at any depth", () => {
     const itself: FieldType = { choice: ["a"], named: mySchemaName("finding") }
     expect(codesOf(of({ record: { a: { list: { record: { b: itself } } } } }))).toEqual([
       ["schema", "itself"],

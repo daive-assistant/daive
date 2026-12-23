@@ -12,8 +12,8 @@ import {
 import { Result } from "effect"
 
 /** The page of my schema `name`, and of the draft `id`, in Settings. */
-export const schemaRoute = (name: string) => `/settings/schemas/mine/${encodeURIComponent(name)}`
-export const schemaDraftRoute = (id: string) => `/settings/schemas/drafts/${id}`
+export const schemaRoute = (name: string) => `/schemas/mine/${encodeURIComponent(name)}`
+export const schemaDraftRoute = (id: string) => `/schemas/drafts/${id}`
 
 /** Where a file is, and the fingerprint of its text. */
 interface FileFacts {

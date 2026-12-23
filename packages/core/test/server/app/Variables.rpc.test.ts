@@ -138,6 +138,48 @@ describe("the variables of the project", () => {
     }).pipe(Effect.scoped, provided),
   )
 
+  it.live("follow the schema of their type, whose change is not theirs to approve", () =>
+    Effect.gen(function* () {
+      const { client, entryWhere } = yield* setup
+      const levels = (...choice: ReadonlyArray<string>) => ({
+        version: 1 as const,
+        name: "level",
+        label: "Level",
+        description: "",
+        schema: { choice },
+      })
+      const first = yield* client.SaveSchema({
+        document: levels("low", "high"),
+        previous: null,
+        base: null,
+      })
+      yield* client.SaveVariable({
+        document: {
+          ...DEVS,
+          type: { choice: ["low", "high"], named: "schemas.level" },
+          value: "high",
+        },
+        previous: null,
+        base: null,
+      })
+      const second = yield* client.SaveSchema({
+        document: levels("low", "severe"),
+        previous: "level",
+        base: first.digest,
+      })
+      const refused = yield* entryWhere((one) => one.issues.length > 0)
+      assert.strictEqual(refused.issues[0]?.at, "value")
+      assert.isTrue(refused.approved)
+      yield* client.SaveSchema({
+        document: levels("low", "severe", "high"),
+        previous: "level",
+        base: second.digest,
+      })
+      const fits = yield* entryWhere((one) => one.issues.length === 0)
+      assert.isTrue(fits.approved)
+    }).pipe(Effect.scoped, provided),
+  )
+
   it.live("that do not read, or hold a value of another type, are listed and not given", () =>
     Effect.gen(function* () {
       const { client, fs, folder, fileOf, pull } = yield* setup

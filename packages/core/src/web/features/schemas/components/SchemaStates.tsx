@@ -5,18 +5,13 @@ import { causeTextOf, hrefOf } from "@daive/sdk/web"
 import type { Cause } from "effect"
 import { FileQuestion, TriangleAlert } from "lucide-react"
 import type { ReactNode } from "react"
-import { SettingsWebMessages } from "../../settings/index.ts"
 import { SchemasWebMessages } from "../messages.ts"
 import { LIST } from "../model/addresses.ts"
 
-/** Settings, then its schemas: the way back from the page of one. */
+/** The schemas: the way back from the page of one. */
 export const useSchemaBreadcrumb = () => {
   const t = useT(SchemasWebMessages)
-  const settings = useT(SettingsWebMessages)
-  return [
-    { label: settings("title"), href: hrefOf("/settings") },
-    { label: t("title"), href: hrefOf(LIST) },
-  ]
+  return [{ label: t("title"), href: hrefOf(LIST) }]
 }
 
 export const SchemaLoading = () => {

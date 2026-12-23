@@ -1,5 +1,6 @@
 import { Schema } from "effect"
-import { FieldType, isFileType, isRecordType, someType } from "../values/FieldType.ts"
+import { referencesIn, schemaOf } from "../launch/namedSchemas.ts"
+import { FieldType, isFileType, isListType, isRecordType, someType } from "../values/FieldType.ts"
 import { canonicalJson } from "../values/fingerprint.ts"
 import { type Issue, issueOf } from "../values/Issue.ts"
 import { Value, valueIssues } from "../values/Value.ts"
@@ -12,7 +13,7 @@ export const VariableDocument = Schema.Struct({
   name: Schema.String,
   /** One sentence of what it is for; may be empty. */
   description: Schema.String,
-  /** A plain type, a copy of a named schema, or one of its own. */
+  /** A plain type, a named schema it refers to, or one of its own. */
   type: FieldType,
   value: Value,
 })
@@ -78,9 +79,31 @@ export const JAVASCRIPT_WORDS: ReadonlySet<string> = new Set([
 
 const encodeType = Schema.encodeSync(FieldType)
 
-/** What an approval of a variable is of: its type and its value, whatever the layout of its file. */
-export const variableContent = (document: Pick<VariableDocument, "type" | "value">): string =>
-  canonicalJson({ type: encodeType(document.type) as Value, value: document.value })
+/** `type` with each schema it refers to by its name alone, whatever shape that schema has now. */
+const byName = (type: FieldType): Value => {
+  const name = schemaOf(type)
+  if (name !== null) return { schema: name }
+  if (isListType(type)) return { list: byName(type.list) }
+  if (!isRecordType(type)) return encodeType(type) as Value
+  return {
+    record: Object.fromEntries(
+      Object.entries(type.record).map(([field, one]) => [field, byName(one)]),
+    ),
+  }
+}
+
+/**
+ * What an approval of a variable is of: its type and its value, whatever the layout of its file. A
+ * schema its type refers to is there by its name: that it changes is no change of the variable.
+ */
+export const variableContent = ({
+  type,
+  value,
+}: Pick<VariableDocument, "type" | "value">): string =>
+  canonicalJson({
+    type: referencesIn(type).length === 0 ? (encodeType(type) as Value) : byName(type),
+    value,
+  })
 
 /**
  * What is wrong with a variable by itself, each problem at its field (`name`, `type`,

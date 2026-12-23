@@ -7,6 +7,7 @@ import {
   type SchemaUse,
   schemaUsesOf,
   type TargetKindInfo,
+  unfitUsesOf,
 } from "../contracts/index.ts"
 import { DaiveClient } from "./client.ts"
 import { pluginsAtom } from "./core.ts"
@@ -31,11 +32,14 @@ export const namedSchemasAtom = Atom.make((get): ReadonlyArray<CatalogSchema> =>
   return catalog === null ? [] : namedSchemasOf(catalog)
 })
 
-/** Where each named schema is copied, by its whole name (`schemaUsesOf`); none before it is read. */
+/** Where each named schema is used, by its whole name (`schemaUsesOf`); none before it is read. */
 export const schemaUsesAtom = Atom.make((get): ReadonlyMap<string, ReadonlyArray<SchemaUse>> => {
   const catalog = get(catalogValueAtom)
   return catalog === null ? new Map() : schemaUsesOf(catalog)
 })
+
+/** What no longer fits a schema it uses, by the key of the holder (`unfitUsesOf`). */
+export const unfitUsesAtom = Atom.make((get) => unfitUsesOf(get(schemaUsesAtom)))
 
 /** The kind of target `kind` as the catalog declares it; `null` while unknown or absent. */
 export const targetKindAtom = Atom.family((kind: string) =>

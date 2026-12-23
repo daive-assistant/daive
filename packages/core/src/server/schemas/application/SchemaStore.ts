@@ -35,8 +35,8 @@ const refused = (message: Text) => new Refused({ message })
 /**
  * The schemas I write, one JSON file each in the project (`<project>/schemas/<name>.json`, in git):
  * the file is the truth, read again as soon as it changes, and one that does not read is listed
- * with why and never written over. What uses a schema holds its own copy, so no save here changes
- * an action.
+ * with why and never written over. What uses a schema refers to it: a save here changes the shape of
+ * its inputs and outputs at once, and what no longer fits is told (`unfitUsesOf`).
  */
 export class SchemaStore extends Context.Service<
   SchemaStore,

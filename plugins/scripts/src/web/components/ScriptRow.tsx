@@ -1,4 +1,4 @@
-import { type FieldType, issueText, WORKSPACE_KIND } from "@daive/sdk/contracts"
+import { type FieldType, issueText, subjectKey, WORKSPACE_KIND } from "@daive/sdk/contracts"
 import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import {
   Button,
@@ -13,6 +13,7 @@ import {
 import {
   hrefOf,
   navigate,
+  SchemaFitBadge,
   useActionLinks,
   useLaunch,
   useSubjectLook,
@@ -161,6 +162,7 @@ export const ScriptRow = ({
               </span>
             </Tooltip>
           ) : null}
+          <SchemaFitBadge holder={subjectKey({ kind: SCRIPT_KIND, name: script.name })} />
         </div>
         <p className="min-w-0 truncate text-small text-secondary" title={file.description}>
           {titled ? (

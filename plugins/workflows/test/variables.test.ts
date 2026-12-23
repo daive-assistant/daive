@@ -154,7 +154,7 @@ describe("the variables of the project in a workflow", () => {
               yield* core.AbandonRun({ id: later })
               yield* ended(later)
 
-              // Approved again, in Settings › Variables: its writes leave as before.
+              // Approved again, in Tooling › Variables: its writes leave as before.
               const [entry] = yield* until(core.WatchVariables(), (all) => all.length === 1)
               yield* core.ApproveVariable({ name: DEVS.name, base: entry?.digest ?? "" })
               yield* until(core.WatchCatalog(), (one) => one.variables.every((v) => v.approved))

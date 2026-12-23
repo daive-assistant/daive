@@ -138,6 +138,7 @@ const fakeScripts = (disk: Disk) => {
     )
   const notUsed = Effect.die("not used by the kind")
   return Scripts.of({
+    schemas: { now: Effect.succeed([]), changes: Stream.succeed([]) },
     folder: "/project/scripts",
     changes: Stream.make(Object.keys(disk.folders).map((name) => infoOf(name, disk))),
     list: Effect.succeed([]),

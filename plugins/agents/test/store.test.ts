@@ -1,8 +1,16 @@
-import { isTextKey, type Refused } from "@daive/sdk/contracts"
-import { PluginContext } from "@daive/sdk/server"
+import {
+  type CatalogSnapshot,
+  isTextKey,
+  literal,
+  type NamedSchema,
+  type RecordType,
+  type Refused,
+  referenceTo,
+} from "@daive/sdk/contracts"
+import { Catalog, PluginContext } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Exit, FileSystem, Layer, Option, Path, Stream } from "effect"
+import { Effect, Exit, FileSystem, Layer, Option, Path, Stream, SubscriptionRef } from "effect"
 import { AgentStore, textOf } from "../src/server/application/AgentStore.ts"
 import type { AgentDocument } from "../src/shared/index.ts"
 import { pluginContextAt } from "./fixtures.ts"
@@ -18,7 +26,10 @@ const agent: AgentDocument = {
 }
 
 /** The store, on a temporary folder standing for the project: its agents in `<project>/agents`. */
-const withStore = <A, E>(body: (folder: string) => Effect.Effect<A, E, AgentStore>) =>
+const withStore = <A, E>(
+  body: (folder: string) => Effect.Effect<A, E, AgentStore>,
+  snapshots: Stream.Stream<CatalogSnapshot> = Stream.never,
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -27,7 +38,19 @@ const withStore = <A, E>(body: (folder: string) => Effect.Effect<A, E, AgentStor
     yield* fs.makeDirectory(context.dataDirectory, { recursive: true })
     yield* fs.makeDirectory(path.dirname(context.authoredDirectory), { recursive: true })
     return yield* body(context.authoredDirectory).pipe(
-      Effect.provide(AgentStore.layer.pipe(Layer.provide(Layer.succeed(PluginContext, context)))),
+      Effect.provide(
+        AgentStore.layer.pipe(
+          Layer.provide(
+            Layer.merge(
+              Layer.succeed(PluginContext, context),
+              Layer.succeed(
+                Catalog,
+                Catalog.of({ changes: snapshots } as unknown as Catalog["Service"]),
+              ),
+            ),
+          ),
+        ),
+      ),
     )
   }).pipe(Effect.provide(NodeServices.layer))
 
@@ -202,6 +225,61 @@ describe("the agents store", () => {
         assert.isFalse(yield* fs.exists(`${folder}/Old Name.json`))
       }).pipe(Effect.provide(NodeServices.layer)),
     ),
+  )
+
+  it.live("follows a schema that changes, its file as it was", () =>
+    Effect.gen(function* () {
+      const finding = (record: Record<string, "path" | "text">): NamedSchema => ({
+        name: "schemas.finding",
+        plugin: "core",
+        label: literal("Finding"),
+        description: "",
+        type: { record, required: Object.keys(record) },
+        mine: true,
+      })
+      const snapshotOf = (schema: NamedSchema) =>
+        ({
+          schemas: [schema],
+          functions: [],
+          operations: [],
+          targetKinds: [],
+          stores: [],
+        }) as unknown as CatalogSnapshot
+      const before = finding({ file: "path" })
+      const after = finding({ file: "path", why: "text" })
+      const catalog = yield* SubscriptionRef.make(snapshotOf(before))
+      yield* withStore(
+        () =>
+          Effect.gen(function* () {
+            const store = yield* AgentStore
+            const type = referenceTo(before)
+            const typeWhen = (held: boolean) =>
+              store.entries.pipe(
+                Stream.map((all) => all[0]?.document?.inputs[0]?.type),
+                Stream.filter(
+                  (one) => one !== undefined && typeof one === "object" && "seen" in one === held,
+                ),
+                Stream.runHead,
+                Effect.timeout("2 seconds"),
+              )
+            const saved = yield* store.save(
+              { ...agent, inputs: [{ name: "finding", type, label: literal("Finding") }] },
+              null,
+              null,
+            )
+            yield* SubscriptionRef.set(catalog, snapshotOf(after))
+            assert.deepStrictEqual(Option.getOrNull(yield* typeWhen(true)), {
+              ...(after.type as RecordType),
+              named: "schemas.finding",
+              seen: before.type,
+            })
+            assert.strictEqual((yield* store.get("review"))?.digest, saved.digest)
+            yield* SubscriptionRef.set(catalog, snapshotOf(before))
+            assert.deepStrictEqual(Option.getOrNull(yield* typeWhen(false)), type)
+          }),
+        SubscriptionRef.changes(catalog),
+      )
+    }).pipe(Effect.scoped),
   )
 
   it.live(

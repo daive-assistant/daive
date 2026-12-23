@@ -1,10 +1,16 @@
 import { Braces, List, ListChecks } from "lucide-react"
-import { copiedFrom, type FieldType, isRecordType, TYPE_LIMITS } from "../contracts/index.ts"
+import {
+  type FieldType,
+  fieldsIn,
+  isRecordType,
+  schemaOf,
+  TYPE_LIMITS,
+} from "../contracts/index.ts"
 import { useT } from "../i18n/react.tsx"
 import { SegmentedControl } from "../ui/index.ts"
 import { SdkWebMessages } from "./messages.ts"
 import { SchemaByHand } from "./SchemaByHand.tsx"
-import { fieldsIn, printType, readType, typeKeyOf, typeOfKey } from "./specs.ts"
+import { printType, readType, typeKeyOf, typeOfKey } from "./specs.ts"
 import { EditedSchema, TypeDetails } from "./TypeFields.tsx"
 
 const SHAPES = [
@@ -72,7 +78,7 @@ export const SchemaEditor = ({ type, onChange, place, name, schema }: SchemaEdit
     >
       <EditedSchema value={schema}>
         <div className="flex min-w-0 flex-col gap-4">
-          {copiedFrom(type) === null ? (
+          {schemaOf(type) === null ? (
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
               <SegmentedControl
                 aria-label={t("schemas.shape")}

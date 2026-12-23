@@ -56,7 +56,7 @@ its `label`, `help` and `default` beside its type.
 
 ## Schemas
 
-An object, a list or a choice used in several places may have a name. **Settings › Schemas** lists
+An object, a list or a choice used in several places may have a name. **Tooling › Schemas** lists
 them all: mine, and those that come with Daive and the plugins (the fields of a target, a row of a
 store, what a function takes and gives), which are read only and can be duplicated.
 
@@ -76,11 +76,24 @@ It is edited as fields or as JSON, with a value to try beside it, or written wit
 a draft until I create it. The type of any input or output, or of a field in one, can then be a
 schema, and a schema may hold others, never itself.
 
-**What uses a schema holds a copy of it**, whole, which says where it comes from
-(`"x-daive-schema": "schemas.severity"`). So a schema that changes, or goes, changes nothing that
-runs or that I approved. The editor of each use says when its copy is behind and offers **Update**;
-**Detach** makes it a type of its own. The page of a schema lists what uses it, and what is behind.
-A question a workflow asks is not in that list.
+**What uses a schema refers to it** by its name (`"x-daive-schema": "schemas.severity"`) and follows
+it: a schema I change, or a `git pull` does, changes at once every input, output, field and variable
+that uses it. A run that started keeps what it started with.
+
+A change may leave behind what was written for the former shape: a script that never gives a field now
+required, an agent whose instructions name one that is gone. Daive says **No longer fits** on such an
+agent, script, template or workflow in its list, and gathers them at the top of **Tooling › Schemas**
+with what changed. An input reads the values of the schema, an output gives them: a new required field
+breaks only what gives them, a field taken away only what reads them. It is a warning: the action still
+launches, unless the change makes a problem of its own (a reference to a field that is gone).
+
+In the editor, the field shows what changed since I last checked it. **Mark as checked** says that
+the action is right as it is now; **Detach** makes the field a type of its own. An automation I let
+start the action alone asks me again after such a change.
+
+The file also holds the shape of the schema: it is what a use keeps when the schema is gone, and what
+tells what changed. `"x-daive-seen"` is the shape I last checked, there only until I check the new
+one. A question a workflow asks follows its schema too, but it is not in the list of the uses.
 
 ## Where a type is used
 

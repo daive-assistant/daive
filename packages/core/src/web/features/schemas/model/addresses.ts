@@ -1,5 +1,5 @@
-/** Settings › Schemas. */
-export const LIST = "/settings/schemas"
+/** Tooling › Schemas. */
+export const LIST = "/schemas"
 
 /** The editor of my schema `name`; `claude` unfolds Claude beside it. */
 export const mineRoute = (name: string, claude = false): string =>

@@ -7,7 +7,8 @@
 //   `branch`, `path`; `file` for an object that is a file given whole;
 // - `x-daive-target` of an object: a target of that kind;
 // - `title` and `description` of a property and of `items`;
-// - `x-daive-schema` of a choice, an array or an object: the schema of the catalog it is a copy of.
+// - `x-daive-schema` of a choice, an array or an object: the schema of the catalog it refers to, and
+//   `x-daive-seen` beside it: the schema as it was when what uses it was last checked against it.
 //
 // Everything else is a problem at its place, never dropped: a schema that reads says all it said.
 
@@ -30,8 +31,11 @@ export const TYPE_LIMITS = { depth: 8, fields: 200 } as const
 /** The word of a schema that says its value is a target of this kind. */
 export const TARGET_WORD = "x-daive-target"
 
-/** The word of a schema that says which schema of the catalog it is a copy of (`namedSchemas.ts`). */
+/** The word of a schema that says which schema of the catalog it refers to (`namedSchemas.ts`). */
 export const NAMED_WORD = "x-daive-schema"
+
+/** The word beside it that says the shape it was last checked against, once the schema changed. */
+export const SEEN_WORD = "x-daive-seen"
 
 const FORMATS = {
   uri: "url",
@@ -47,12 +51,20 @@ const TYPES = ["string", "number", "integer", "boolean", "array", "object"] as c
 type SchemaTypeWord = (typeof TYPES)[number]
 
 const WORDS: Readonly<Record<SchemaTypeWord, ReadonlyArray<string>>> = {
-  string: ["enum", "format", NAMED_WORD],
+  string: ["enum", "format", NAMED_WORD, SEEN_WORD],
   number: [],
   integer: [],
   boolean: [],
-  array: ["items", NAMED_WORD],
-  object: ["properties", "required", "additionalProperties", "format", TARGET_WORD, NAMED_WORD],
+  array: ["items", NAMED_WORD, SEEN_WORD],
+  object: [
+    "properties",
+    "required",
+    "additionalProperties",
+    "format",
+    TARGET_WORD,
+    NAMED_WORD,
+    SEEN_WORD,
+  ],
 }
 
 const REFERENCES = ["$ref", "$dynamicRef", "$defs", "definitions"]
@@ -76,8 +88,16 @@ const scalarSchemaOf = (type: Exclude<FieldType, { list: unknown } | { record: u
   return { type: "string", format }
 }
 
-const namedSchemaOf = ({ named }: { readonly named?: string }): JsonSchema =>
-  named === undefined ? {} : { [NAMED_WORD]: named }
+const namedSchemaOf = ({
+  named,
+  seen,
+}: {
+  readonly named?: string
+  readonly seen?: FieldType
+}): JsonSchema =>
+  named === undefined
+    ? {}
+    : { [NAMED_WORD]: named, ...(seen === undefined ? {} : { [SEEN_WORD]: schemaOfType(seen) }) }
 
 const aboutSchemaOf = (about: FieldAbout | undefined): JsonSchema => ({
   ...(about?.label === undefined ? {} : { title: about.label }),
@@ -290,10 +310,15 @@ export const schemaReader = (): SchemaReader => {
     return item === null ? { list } : { list, item }
   }
 
-  /** `type` with the schema it is a copy of, when it says one. */
+  /** `type` with the schema it refers to, when it says one. */
   const namedOf = (json: JsonSchema, type: FieldType | null, at: string): FieldType | null => {
     const named = json[NAMED_WORD]
-    if (named === undefined || type === null) return type
+    if (named === undefined || type === null) {
+      if (json[SEEN_WORD] !== undefined && type !== null) {
+        tell(issueOf(SchemaMessages.text("seen", { word: NAMED_WORD }), placeOf(at, SEEN_WORD)))
+      }
+      return type
+    }
     const place = placeOf(at, NAMED_WORD)
     if (typeof named !== "string" || named.trim() === "") {
       tell(issueOf(SchemaMessages.text("named"), place))
@@ -306,7 +331,14 @@ export const schemaReader = (): SchemaReader => {
       }
       return null
     }
-    return { ...type, named }
+    if (json[SEEN_WORD] === undefined) return { ...type, named }
+    const seen = typeOfSchema(json[SEEN_WORD])
+    if (seen._tag === "Type") return { ...type, named, seen: seen.type }
+    for (const issue of seen.problems) {
+      const inside = placeOf(at, SEEN_WORD)
+      tell({ ...issue, at: issue.at === undefined ? inside : placeOf(inside, issue.at) })
+    }
+    return null
   }
 
   const typeAt = (

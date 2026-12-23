@@ -14,8 +14,8 @@ my-project/
   daive.config.ts
   plugins/hello/       (optional) a plugin written inside the project
   agents/              what the team writes, one folder per plugin, in git
-  schemas/             the schemas the team writes (Settings › Schemas), in git
-  variables/           the constants the team shares (Settings › Variables), in git
+  schemas/             the schemas the team writes (Tooling › Schemas), in git
+  variables/           the constants the team shares (Tooling › Variables), in git
   .daive/              this machine's state and secrets, ignored by git
 ```
 
@@ -51,7 +51,7 @@ would track that folder.
 ## Variables
 
 A variable is a constant of the project: the people of a team, a threshold, a channel. It is one
-file, `variables/<name>.json`, that I edit in **Settings › Variables** as a form or as JSON:
+file, `variables/<name>.json`, that I edit in **Tooling › Variables** as a form or as JSON:
 
 ```json title="variables/backendDevs.json"
 {
@@ -64,7 +64,8 @@ file, `variables/<name>.json`, that I edit in **Settings › Variables** as a fo
 ```
 
 Its `type` is one of those of [inputs and outputs](/daive/docs/reference/types/), a file and a
-target excepted, or a copy of a schema. It is used by its name:
+target excepted, or a schema, which it then follows: a value the schema
+no longer takes is a problem of the variable. It is used by its name:
 
 | Where | How |
 | --- | --- |

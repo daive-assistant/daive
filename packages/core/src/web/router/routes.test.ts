@@ -34,23 +34,30 @@ describe("the core routes", () => {
     assert.isDefined(routeFor(coreRoutes, "/settings/automations")?.route.settingsTab)
   })
 
-  it("give the schemas a tab of Settings, and a new one the page of its draft", () => {
-    assert.isDefined(routeFor(coreRoutes, "/settings/schemas")?.route.settingsTab)
-    const fresh = routeFor(coreRoutes, "/settings/schemas/new")
-    const draft = routeFor(coreRoutes, "/settings/schemas/drafts/d1")
+  it("give the schemas a page, and a new one the page of its draft", () => {
+    assert.strictEqual(routeFor(coreRoutes, "/schemas")?.route.pattern, "/schemas")
+    assert.isUndefined(routeFor(coreRoutes, "/schemas")?.route.settingsTab)
+    const fresh = routeFor(coreRoutes, "/schemas/new")
+    const draft = routeFor(coreRoutes, "/schemas/drafts/d1")
     assert.isDefined(fresh?.route.frame)
     assert.strictEqual(fresh?.route.frame, draft?.route.frame)
-    assert.deepStrictEqual(routeFor(coreRoutes, "/settings/schemas/mine/finding")?.params, {
+    assert.deepStrictEqual(routeFor(coreRoutes, "/schemas/mine/finding")?.params, {
       name: "finding",
     })
   })
 
-  it("give the variables a tab of Settings, a page each, one named new included", () => {
-    assert.isDefined(routeFor(coreRoutes, "/settings/variables")?.route.settingsTab)
-    assert.isDefined(routeFor(coreRoutes, "/settings/variables/new"))
+  it("give the variables a page, and one each, one named new included", () => {
+    assert.strictEqual(routeFor(coreRoutes, "/variables")?.route.pattern, "/variables")
+    assert.isUndefined(routeFor(coreRoutes, "/variables")?.route.settingsTab)
+    assert.isDefined(routeFor(coreRoutes, "/variables/new"))
     assert.deepStrictEqual(routeFor(coreRoutes, variableRoute("backendDevs"))?.params, {
       name: "backendDevs",
     })
+  })
+
+  it("know the old addresses of the schemas and the variables, in Settings", () => {
+    for (const old of ["/settings/schemas", "/settings/schemas/mine/a", "/settings/variables/v/b"])
+      assert.isDefined(routeFor(coreRoutes, old), old)
   })
 
   it("give the functions of the plugins a tab of Settings", () => {

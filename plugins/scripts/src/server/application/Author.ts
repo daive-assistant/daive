@@ -72,7 +72,7 @@ export const SCRIPT_REFERENCE = `A script is a folder: \`script.json\` says what
 - Its default export is called once: \`export default async function (input, daive) { ... return { <output>: <value> } }\`. \`input\` holds the inputs by name; \`daive\` is \`daive:core\`. What it returns gives its outputs; what it prints goes to the run's log; what it throws fails the run.
 - \`daive:core\`: \`target\` (what it was launched on, or null), \`log\`, \`git\` and \`exec\` (commands run with no shell, each value one argument), \`notify\`, \`actions.launch\` and \`scripts.run\` (an agent or another script as a step of its run), \`runs.wait\`, \`targets\`, \`stores\`, \`state\` (a small store of its own between runs), \`ask\` (one question to Claude).
 - \`daive:<plugin>\`: the plugin's functions, \`await addLabels(target, { labels: ["ready"] })\`, or \`(input)\` for one that takes no target, and its store, \`store.merge_request.rows({ where: { state: "opened" }, limit: 50 })\`.
-- \`daive:variables\`: the variables of the project (Settings › Variables), typed constants the person keeps apart from the code: \`import { backendDevs } from "daive:variables"\`, always by name. Read them with \`${toolOf("read_modules")}\`, and use one rather than writing its value in the code. A script never changes one: \`state\` is for what it remembers.
+- \`daive:variables\`: the variables of the project (Tooling › Variables), typed constants the person keeps apart from the code: \`import { backendDevs } from "daive:variables"\`, always by name. Read them with \`${toolOf("read_modules")}\`, and use one rather than writing its value in the code. A script never changes one: \`state\` is for what it remembers.
 
 Types: ${TYPE_GUIDE}
 
@@ -238,6 +238,7 @@ export const AuthorTools = Layer.effectDiscard(
             path,
             draft === null ? label : "draft",
             folder,
+            yield* scripts.schemas.now,
             draft === null ? [] : [DRAFT_DAIVE_FOLDER],
           )
           const checked = withWritesIssues(read.script, yield* functionsNow(catalog))
@@ -369,7 +370,9 @@ export const makeOpenAuthor = Effect.gen(function* () {
       const folder = yield* held(
         writableFolder(yield* drafts.drafts.folderOf(input.draft), input.draft),
       )
-      const read = yield* readScriptFolder(fs, path, "draft", folder, [DRAFT_DAIVE_FOLDER])
+      const read = yield* readScriptFolder(fs, path, "draft", folder, yield* scripts.schemas.now, [
+        DRAFT_DAIVE_FOLDER,
+      ])
       yield* noLinkIn(read.fingerprints)
       const open = yield* writing({ draft: input.draft }, folder)
       return yield* open({ subject: draftLabelOf(input.draft), ...options })

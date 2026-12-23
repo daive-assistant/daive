@@ -43,23 +43,29 @@ const writtenType = Schema.makeFilter<Schema.Json>(() => true, {
  */
 export const FieldType: Schema.Codec<FieldModel, Schema.Json> = Schema.Json.check(writtenType).pipe(
   Schema.decodeTo(FieldShape, {
-    decode: SchemaGetter.transformEffect((json: Schema.Json, options) => {
-      if (isShortNotation(json)) {
-        return Schema.decodeUnknownEffect(FlatType)(json, options).pipe(
-          Effect.mapError((error) => error.issue),
+    decode: SchemaGetter.transformEffect(
+      (json: Schema.Json, options): Effect.Effect<FieldModel, SchemaIssue.Issue> => {
+        if (isShortNotation(json)) {
+          return Schema.decodeUnknownEffect(FlatType)(json, options).pipe(
+            Effect.mapError((error) => error.issue),
+          )
+        }
+        const read = typeOfSchema(json)
+        if (read._tag === "Type") return Effect.succeed(read.type)
+        const [first] = read.problems
+        return Effect.fail(
+          new SchemaIssue.Pointer(
+            first.at?.split(".") ?? [],
+            new SchemaIssue.InvalidValue({ message: issueWords(first) }),
+          ),
         )
-      }
-      const read = typeOfSchema(json)
-      if (read._tag === "Type") return Effect.succeed(read.type)
-      const [first] = read.problems
-      return Effect.fail(
-        new SchemaIssue.Pointer(
-          first.at?.split(".") ?? [],
-          new SchemaIssue.InvalidValue({ message: issueWords(first) }),
-        ),
-      )
+      },
+    ),
+    encode: SchemaGetter.transform((type): Schema.Json => {
+      if (!isFlatType(type)) return schemaOfType(type)
+      const flat: FlatType = type
+      return flat
     }),
-    encode: SchemaGetter.transform((type) => (isFlatType(type) ? type : schemaOfType(type))),
   }),
 )
 export type FieldType = FieldModel

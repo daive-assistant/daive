@@ -293,25 +293,44 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     "specs.stillFilled": (p: { from: string }) => `It is filled from ${p.from}. That goes with it.`,
     "specs.unreadBlocks":
       "A JSON Schema I am writing is not in the draft yet: fix it, or answer what it asks, before saving.",
-    /** The named schemas an input, an output or a field may be a copy of. */
+    /** The named schemas an input, an output or a field may refer to. */
     "schemas.mine": "Schemas",
     "schemas.custom": "Custom",
     "schemas.more": "Another schema",
     "schemas.pickTitle": "Use a schema",
     "schemas.pickHelp":
-      "The field gets a copy of it. When the schema changes, I am told, and nothing moves until I update.",
+      "The field follows it: a change to the schema changes it here too, and I am told when it no longer fits.",
     "schemas.search": "Search by name, plugin or field",
     "schemas.noMatch": "No schema matches.",
     "schemas.use": "Use it",
     "schemas.cancel": "Cancel",
-    "schemas.copyOf": (p: { schema: string }) => `A copy of ${p.schema}`,
-    "schemas.same": "Up to date",
-    "schemas.behind": "The schema changed",
+    "schemas.follow": (p: { schema: string }) => `Follows ${p.schema}`,
+    "schemas.follows": "Up to date",
+    "schemas.behind": "Not followed",
+    "schemas.unfit": "No longer fits",
     "schemas.gone": "No longer there",
+    "schemas.changed": "The schema changed",
+    "schemas.changedHelp":
+      "The schema changed since I last checked it here, and its new shape applies already.",
+    "schemas.check": "Mark as checked",
     "schemas.behindHelp":
-      "This field still has the schema as it was. Update it to take what it says now.",
-    "schemas.goneHelp": "The schema was removed or renamed. This copy keeps working as it is.",
-    "schemas.update": "Update",
+      "What the schema says now is too large to be used here. This keeps its former shape.",
+    /** What changed in a schema since it was last checked, a line each, after the name of the field. */
+    "changes.label": "What changed",
+    "changes.whole": "The value",
+    "changes.addedRequired": (p: { type: string }) => `new, required (${p.type})`,
+    "changes.addedOptional": (p: { type: string }) => `new, optional (${p.type})`,
+    "changes.removed": "removed",
+    "changes.required": "now required",
+    "changes.optional": "now optional",
+    "changes.type": (p: { from: string; to: string }) => `${p.from}, now ${p.to}`,
+    "changes.values": (p: { added: string; removed: string }) =>
+      [
+        ...(p.added === "" ? [] : [`now also ${p.added}`]),
+        ...(p.removed === "" ? [] : [`no longer ${p.removed}`]),
+      ].join(", "),
+    "changes.more": (p: { count: number }, f: Formatters) => `${f.number(p.count)} more`,
+    "schemas.goneHelp": "The schema was removed or renamed. This keeps the shape it had.",
     "schemas.open": "Open the schema",
     "schemas.detach": "Detach",
     "schemas.detachHint": "Edit it here, apart from its schema",

@@ -5,7 +5,13 @@ import {
   type Refused,
   type SessionSummary,
 } from "@daive/sdk/contracts"
-import { DRAFT_DAIVE_FOLDER, fakeOwnSession, PluginContext, Sessions } from "@daive/sdk/server"
+import {
+  Catalog,
+  DRAFT_DAIVE_FOLDER,
+  fakeOwnSession,
+  PluginContext,
+  Sessions,
+} from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Fiber, FileSystem, Layer, Path, type Scope, Stream } from "effect"
@@ -123,6 +129,10 @@ const withDrafts = <A, E>(
       Layer.provide(
         Layer.mergeAll(
           Layer.succeed(PluginContext, context),
+          Layer.succeed(
+            Catalog,
+            Catalog.of({ changes: Stream.never } as unknown as Catalog["Service"]),
+          ),
           Layer.succeed(Sessions, sessions.service),
         ),
       ),

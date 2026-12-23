@@ -13,8 +13,8 @@ export const SchemasMessages = defineMessages("core.schemas", {
     "issue.shape":
       "A schema is an object, a list or a choice: the other types have no need of one.",
     "issue.noField": "An object needs at least one field.",
-    "issue.itself": "This schema holds a copy of itself: take it out.",
-    "issue.copy": "This whole schema is a copy of another one: detach it, or use the other one.",
+    "issue.itself": "This schema holds itself: take it out.",
+    "issue.copy": "This whole schema only refers to another one: detach it, or use the other one.",
     "issue.file": "A schema holds no file: only an input asks for one.",
     "issue.unreadable": (p: { reason: string }) => `This file does not read: ${p.reason}`,
     "refused.invalid": "This schema has problems: fix them, then save.",

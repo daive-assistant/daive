@@ -20,7 +20,7 @@ export const VariablesMessages = defineMessages("core.variables", {
       `The value is too large: ${p.max} characters of JSON at most.`,
     "issue.unreadable": (p: { reason: string }) => `This file does not read: ${p.reason}`,
     "issue.unknown": (p: { name: string }) =>
-      `No variable named ${p.name} can be used: see Settings › Variables.`,
+      `No variable named ${p.name} can be used: see Tooling › Variables.`,
     "refused.invalid": "This variable has problems: fix them, then save.",
     "refused.unknown": (p: { name: string }) => `There is no variable named ${p.name}.`,
     "refused.changed": "The file changed since I read it: I look at it again first.",

@@ -281,6 +281,7 @@ const fakeCatalog = Catalog.of({
 const fakeStore = (document: AgentDocument) => {
   const entry = entryOf(document.name, textOf(document), `/agents/${document.name}.json`, 0)
   return AgentStore.of({
+    schemas: { now: Effect.succeed([]), changes: Stream.succeed([]) },
     entries: Stream.make([entry]),
     current: Effect.succeed([entry]),
     get: (name) => Effect.succeed(name === entry.name ? entry : undefined),

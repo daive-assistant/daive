@@ -24,7 +24,7 @@ export const VariableEntry = Schema.Struct({
 })
 export type VariableEntry = typeof VariableEntry.Type
 
-/** The variables of the project (Settings › Variables): their files, and my approval of each. */
+/** The variables of the project (Tooling › Variables): their files, and my approval of each. */
 export class VariableRpcs extends RpcGroup.make(
   /** Every variable, by name, at once and on every change (a save, a `git pull`, an approval). */
   Rpc.make("WatchVariables", { success: Schema.Array(VariableEntry), stream: true }),

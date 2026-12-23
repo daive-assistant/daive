@@ -157,7 +157,14 @@ export class ScriptTests extends Context.Service<
         const source = yield* sourceOf(input)
         // Judged as a saved script is: its fields, its folder, the writes it declares.
         const judged = input.script ?? "draft"
-        const read = yield* readScriptFolder(fs, path, judged, source.folder, source.aside)
+        const read = yield* readScriptFolder(
+          fs,
+          path,
+          judged,
+          source.folder,
+          yield* scripts.schemas.now,
+          source.aside,
+        )
         const issues = withWritesIssues(
           {
             name: judged,
@@ -204,7 +211,7 @@ export class ScriptTests extends Context.Service<
               scriptJsonOf(input.file, read.raw),
             )
             yield* fs.writeFileString(path.join(folder, SCRIPT_PROGRAM), input.code)
-            return yield* readScriptFolder(fs, path, judged, folder)
+            return yield* readScriptFolder(fs, path, judged, folder, yield* scripts.schemas.now)
           }).pipe(
             Effect.mapError(
               (error) =>

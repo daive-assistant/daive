@@ -2,6 +2,7 @@ import {
   pageField,
   type RunSummary,
   type Source,
+  subjectKey,
   type TargetKindInfo,
   textOf,
   WORKSPACE_SOURCE_FIELDS,
@@ -33,6 +34,7 @@ import {
   type QueryUpdate,
   RecentRuns,
   RunStatusBadge,
+  SchemaFitBadge,
   useHost,
   useLaunch,
   usePageContext,
@@ -549,6 +551,7 @@ const AgentRow = ({
                     {t("list.issues", { count: entry.issues.length })}
                   </span>
                 ) : null}
+                <SchemaFitBadge holder={subjectKey({ kind: AGENT_KIND, name: entry.name })} />
                 {hasDraft ? (
                   <span className="inline-flex items-center gap-1 rounded-md bg-waiting-soft px-1.5 py-0.5 text-[11px] font-medium text-waiting ring-1 ring-waiting-line ring-inset">
                     <span aria-hidden className="size-1.5 rounded-full bg-waiting-dot" />

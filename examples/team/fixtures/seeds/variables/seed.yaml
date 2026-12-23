@@ -1,5 +1,5 @@
 version: 1
-# Settings › Variables with three: one as I approved it (« reviewThreshold »), one a colleague
+# Tooling › Variables with three: one as I approved it (« reviewThreshold »), one a colleague
 # changed since (« backendDevs », to approve), one with a problem (« mainChannel »). An agent, a
 # script and a workflow use them.
 base: ready

@@ -1,4 +1,4 @@
-import { pageField, type Text } from "@daive/sdk/contracts"
+import { pageField, subjectKey, type Text } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import {
   AsyncContent,
@@ -19,6 +19,7 @@ import {
   failureTextOf,
   hrefOf,
   loadableOf,
+  SchemaFitBadge,
   useHost,
   useLaunch,
   usePageContext,
@@ -175,6 +176,7 @@ const TemplateCard = ({
           <span className="relative z-10">
             <StateBadge state={info.state} />
           </span>
+          <SchemaFitBadge holder={subjectKey({ kind: TEMPLATE_KIND, name: info.name })} />
           {info.compiledAt === null ? null : (
             <span className="truncate text-caption text-tertiary">
               {t("card.compiledAt")} <RelativeTime at={info.compiledAt} />

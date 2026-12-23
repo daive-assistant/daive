@@ -67,8 +67,11 @@ describe("the list of the schemas", () => {
     assert.strictEqual(more, 1)
   })
 
-  it("gathers the copies of one holder, those to update first", () => {
-    const use = (key: string, at: string, state: SchemaUse["state"]): SchemaUse => ({
+  it("gathers the references of one holder, those that no longer fit first, then those not followed", () => {
+    const use = (key: string, at: string, state: SchemaUse["state"], fits = true): SchemaUse => ({
+      schema: "schemas.finding",
+      changes: [],
+      fits,
       key,
       holder: { _tag: "Schema", name: key },
       label: literal(key),
@@ -78,15 +81,18 @@ describe("the list of the schemas", () => {
       state,
     })
     const holders = holdersOf([
-      use("a", "one", "same"),
-      use("b", "one", "same"),
+      use("a", "one", "follows"),
+      use("b", "one", "follows"),
       use("b", "two", "behind"),
+      use("c", "one", "behind", false),
+      use("c", "two", "behind"),
     ])
     assert.deepStrictEqual(
-      holders.map(({ use: { key }, state, places }) => [key, state, places.length]),
+      holders.map(({ use: { key }, state, fits, places }) => [key, state, fits, places.length]),
       [
-        ["b", "behind", 2],
-        ["a", "same", 1],
+        ["c", "behind", false, 2],
+        ["b", "behind", true, 2],
+        ["a", "follows", true, 1],
       ],
     )
   })

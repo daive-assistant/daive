@@ -5,18 +5,13 @@ import { causeTextOf, hrefOf } from "@daive/sdk/web"
 import type { Cause } from "effect"
 import { FileQuestion, TriangleAlert } from "lucide-react"
 import type { ReactNode } from "react"
-import { SettingsWebMessages } from "../../settings/index.ts"
 import { VariablesWebMessages } from "../messages.ts"
 import { LIST } from "../model/list.ts"
 
-/** Settings, then its variables: the way back from the page of one. */
+/** The variables: the way back from the page of one. */
 export const useVariableBreadcrumb = () => {
   const t = useT(VariablesWebMessages)
-  const settings = useT(SettingsWebMessages)
-  return [
-    { label: settings("title"), href: hrefOf("/settings") },
-    { label: t("title"), href: hrefOf(LIST) },
-  ]
+  return [{ label: t("title"), href: hrefOf(LIST) }]
 }
 
 export const VariableLoading = () => {

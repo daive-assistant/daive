@@ -218,7 +218,7 @@ export interface StartCard {
  * what changed, by file, each write it would make without asking me, and a link to its editor. Yes
  * approves the folder, as the card read it, and starts the script; no ends the run. A variable that
  * changed is shown with its value: yes lets this run use it, and approves it for no other (only I
- * do, in Settings › Variables).
+ * do, in Tooling › Variables).
  */
 export const startPreview = (card: StartCard): OperationPreview => {
   const { name, change } = card

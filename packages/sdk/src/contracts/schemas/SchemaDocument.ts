@@ -1,5 +1,5 @@
 import { Effect, Schema, SchemaGetter } from "effect"
-import { copiedFrom, isNameable } from "../launch/namedSchemas.ts"
+import { isNameable, schemaOf } from "../launch/namedSchemas.ts"
 import {
   FieldShape,
   FieldType,
@@ -46,7 +46,7 @@ export const SCHEMA_NAME = /^[a-z][a-z0-9_]{0,39}$/
 /** What the whole names of my schemas start with. No plugin has this id: the folder is the core's. */
 export const MY_SCHEMAS = "schemas"
 
-/** The whole name of my schema `name`, as what copies it says it (`x-daive-schema`). */
+/** The whole name of my schema `name`, as what refers to it says it (`x-daive-schema`). */
 export const mySchemaName = (name: string): string => `${MY_SCHEMAS}.${name}`
 
 const encodeDocument = Schema.encodeSync(SchemaDocument)
@@ -72,7 +72,7 @@ export const schemaIssues = (document: SchemaDocument): ReadonlyArray<Issue> => 
   else if (!SCHEMA_NAME.test(name)) add(SchemasMessages.text("issue.nameInvalid"), "name")
   if (label.trim() === "") add(SchemasMessages.text("issue.labelEmpty"), "label")
   if (!isNameable(schema)) add(SchemasMessages.text("issue.shape"), "schema")
-  else if (copiedFrom(schema) !== null) add(SchemasMessages.text("issue.copy"), "schema")
+  else if (schemaOf(schema) !== null) add(SchemasMessages.text("issue.copy"), "schema")
   if (isRecordType(schema) && Object.keys(schema.record).length === 0) {
     add(SchemasMessages.text("issue.noField"), "schema")
   }
@@ -80,7 +80,7 @@ export const schemaIssues = (document: SchemaDocument): ReadonlyArray<Issue> => 
     add(SchemasMessages.text("issue.noField"), "schema")
   }
   if (someType(schema, isFileType)) add(SchemasMessages.text("issue.file"), "schema")
-  if (someType(schema, (type) => type !== schema && copiedFrom(type) === mySchemaName(name))) {
+  if (someType(schema, (type) => type !== schema && schemaOf(type) === mySchemaName(name))) {
     add(SchemasMessages.text("issue.itself"), "schema")
   }
   return found

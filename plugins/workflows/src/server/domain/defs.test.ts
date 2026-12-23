@@ -3,6 +3,8 @@ import {
   type Launchable,
   launchableOfAction,
   literal,
+  type NamedSchema,
+  referenceTo,
 } from "@daive/sdk/contracts"
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Stream } from "effect"
@@ -69,6 +71,52 @@ describe("defsOf", () => {
     expect(innerPulled).not.toBe(innerMine)
     expect(outerPulled).not.toBe(outerMine)
     expect(digestsWith(true)).toEqual([innerMine, outerMine])
+  })
+
+  it("follows the schemas it refers to, wherever they are, and its digest says they changed", () => {
+    const level: NamedSchema = {
+      name: "schemas.level",
+      plugin: "core",
+      label: literal("Level"),
+      description: "",
+      type: { choice: ["low", "high"] },
+    }
+    const type = referenceTo(level)
+    const asking: WorkflowDocument = {
+      version: 1,
+      label: "Ask",
+      steps: [
+        {
+          id: "both",
+          kind: "parallel",
+          branches: [
+            {
+              label: "One",
+              steps: [
+                {
+                  id: "ask",
+                  kind: "ask",
+                  question: "Which?",
+                  fields: [{ name: "level", type, label: literal("Level") }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+    const files = [fileOf("inner", asking), fileOf("outer", calling("workflow:inner"))]
+    const defsWith = (...choice: ReadonlyArray<string>) =>
+      defsOf(files, { ...withoutWorkflows, schemas: [{ ...level, type: { choice } }] })
+    const digests = (defs: ReturnType<typeof defsOf>) => defs.map((one) => one.def?.digest)
+    const [same, moved] = [defsWith("low", "high"), defsWith("low")]
+    expect(same[0]?.entry.document).toEqual(asking)
+    expect(JSON.stringify(moved[0]?.entry.document)).toContain(
+      JSON.stringify({ choice: ["low"], named: level.name, seen: level.type }),
+    )
+    expect(digests(moved)[0]).not.toBe(digests(same)[0])
+    expect(digests(moved)[1]).not.toBe(digests(same)[1])
+    expect(digests(defsWith("low", "high"))).toEqual(digests(same))
   })
 
   it("gives each workflow its definition: inputs, bindings, outputs, effects, exclusive", () => {

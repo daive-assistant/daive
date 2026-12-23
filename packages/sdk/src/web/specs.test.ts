@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest"
-import { type InputSpec, literal, type OutputSpec, type RecordType } from "../contracts/index.ts"
+import {
+  fieldsIn,
+  type InputSpec,
+  literal,
+  type OutputSpec,
+  type RecordType,
+} from "../contracts/index.ts"
 import {
   editSpec,
   entriesOf,
-  fieldsIn,
   freeName,
   nameProblem,
   printSpecs,

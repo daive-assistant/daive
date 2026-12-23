@@ -27,14 +27,14 @@ export const SchemaDraftState = Schema.TaggedUnion({
 })
 export type SchemaDraftState = typeof SchemaDraftState.Type
 
-/** The schemas I write (Settings › Schemas): their files, the drafts of new ones, their author. */
+/** The schemas I write (Tooling › Schemas): their files, the drafts of new ones, their author. */
 export class SchemaRpcs extends RpcGroup.make(
   /** Every schema of mine, by name, at once and on every change (a save, a file edited by hand). */
   Rpc.make("WatchSchemas", { success: Schema.Array(SchemaEntry), stream: true }),
   /**
    * Saves `document` as `<name>.json`. `previous` is the name it had (a rename removes the old
    * file); `base` the digest the editor read, refused when the file changed since. Refused with
-   * its issues, by field, when the document has any. What holds a copy of it does not change.
+   * its issues, by field, when the document has any. What refers to it follows.
    */
   Rpc.make("SaveSchema", {
     payload: {
@@ -45,7 +45,7 @@ export class SchemaRpcs extends RpcGroup.make(
     success: SchemaEntry,
     error: Refused,
   }),
-  /** Removes the schema `name`: what holds a copy of it keeps it. */
+  /** Removes the schema `name`: what refers to it keeps the shape it had. */
   Rpc.make("DeleteSchema", { payload: { name: Schema.String }, error: Refused }),
   /** My drafts of new schemas, the latest change first, at once and on every change. */
   Rpc.make("WatchSchemaDrafts", { success: Schema.Array(DraftSummary), stream: true }),

@@ -1,7 +1,10 @@
 import {
   Binding,
+  type FieldType,
+  followSpecs,
   InputName,
   InputSpec,
+  type NamedSchema,
   OutputSpec,
   PlacementRule,
   Value,
@@ -386,6 +389,53 @@ export const allSteps = (
       ),
     ]
   })
+
+/** `document` with each schema its inputs, code and questions refer to as it is in `schemas`. */
+export const followDocument = (
+  document: WorkflowDocument,
+  schemas: ReadonlyArray<NamedSchema>,
+): WorkflowDocument => {
+  const all = (steps: ReadonlyArray<Step>): ReadonlyArray<Step> => steps.map(one)
+  const one = (step: Step): Step => {
+    switch (step.kind) {
+      case "code":
+        return step.outputs === undefined
+          ? step
+          : { ...step, outputs: followSpecs(step.outputs, schemas) }
+      case "ask":
+        return step.fields === undefined
+          ? step
+          : { ...step, fields: followSpecs(step.fields, schemas) }
+      case "if":
+        return {
+          ...step,
+          cases: step.cases.map((it) => ({ ...it, steps: all(it.steps) })),
+          ...(step.otherwise === undefined ? {} : { otherwise: all(step.otherwise) }),
+        }
+      case "parallel":
+        return { ...step, branches: step.branches.map((it) => ({ ...it, steps: all(it.steps) })) }
+      case "each":
+      case "repeat":
+        return { ...step, steps: all(step.steps) }
+      default:
+        return step
+    }
+  }
+  return {
+    ...document,
+    ...(document.inputs === undefined ? {} : { inputs: followSpecs(document.inputs, schemas) }),
+    steps: all(document.steps),
+  }
+}
+
+/** The types `document` says itself: of its inputs, of what its code gives, of what it asks. */
+export const typesOf = (document: WorkflowDocument): ReadonlyArray<FieldType> =>
+  [
+    ...(document.inputs ?? []),
+    ...allSteps(document.steps).flatMap(({ step }) =>
+      step.kind === "code" ? (step.outputs ?? []) : step.kind === "ask" ? (step.fields ?? []) : [],
+    ),
+  ].map((one) => one.type)
 
 // ——— Printing ———
 

@@ -1,5 +1,19 @@
-import { type Issue, issueOf, Refused, type Text, variableImportsOf } from "@daive/sdk/contracts"
-import { PluginContext, writeAtomically } from "@daive/sdk/server"
+import {
+  followSpecs,
+  type Issue,
+  issueOf,
+  type NamedSchema,
+  Refused,
+  type Text,
+  variableImportsOf,
+} from "@daive/sdk/contracts"
+import {
+  Catalog,
+  followNamedSchemas,
+  type NamedSchemas,
+  PluginContext,
+  writeAtomically,
+} from "@daive/sdk/server"
 import {
   Context,
   Effect,
@@ -79,7 +93,8 @@ export interface ScriptFolder extends ScriptReading {
 
 /**
  * The folder `dir` read as the script `name`, in one reading: its `script.json` and `script.ts` as
- * fingerprinted, its issues and its digest. A link is never followed for what is judged: it is an
+ * fingerprinted, its issues and its digest, each schema its inputs and outputs refer to as it is in
+ * `schemas`. A link is never followed for what is judged: it is an
  * issue, and its text only shown. `aside`: names of its root that are not the script's (a draft's
  * own files).
  */
@@ -88,6 +103,7 @@ export const readScriptFolder = (
   path: Path.Path,
   name: string,
   dir: string,
+  schemas: ReadonlyArray<NamedSchema>,
   aside: ReadonlyArray<string> = [],
 ): Effect.Effect<ScriptFolder> =>
   Effect.gen(function* () {
@@ -109,7 +125,12 @@ export const readScriptFolder = (
       fileText === null
         ? ({ _tag: "Unreadable", reason: missingFileReason() } as const)
         : readScriptJson(fileText)
-    const file = read._tag === "Read" ? read.file : emptyScriptFile()
+    const written = read._tag === "Read" ? read.file : emptyScriptFile()
+    const file: ScriptFile = {
+      ...written,
+      inputs: followSpecs(written.inputs, schemas),
+      outputs: followSpecs(written.outputs, schemas),
+    }
     const codeText = hasProgram ? yield* textOf(SCRIPT_PROGRAM) : null
     // From the very texts fingerprinted: what the code uses is what was judged.
     const imports = [...texts].flatMap(([file, text]) =>
@@ -155,6 +176,8 @@ export class Scripts extends Context.Service<
   {
     /** The scripts' folder (it may not exist yet). */
     readonly folder: string
+    /** The named schemas the scripts follow. */
+    readonly schemas: NamedSchemas
     /** Every script, by name, at once and then on every change. */
     readonly changes: Stream.Stream<ReadonlyArray<ScriptInfo>>
     /** Now, as last read. */
@@ -184,6 +207,7 @@ export class Scripts extends Context.Service<
       const path = yield* Path.Path
       const context = yield* PluginContext
       const root = context.authoredDirectory
+      const schemas = yield* followNamedSchemas(yield* Catalog)
       const writing = yield* Semaphore.make(1)
       const { isFolder, readText, namesIn } = folderFilesOf(fs)
 
@@ -192,7 +216,8 @@ export class Scripts extends Context.Service<
 
       // --- Reading -------------------------------------------------------------------------------
 
-      const load = (name: string, dir: string) => readScriptFolder(fs, path, name, dir)
+      const load = (name: string, dir: string) =>
+        Effect.flatMap(schemas.now, (known) => readScriptFolder(fs, path, name, dir, known))
 
       /** The script `name`, read now; `null` when there is no such folder. */
       const loadOne = (name: string) =>
@@ -247,6 +272,10 @@ export class Scripts extends Context.Service<
         yield* Effect.sleep(POLL_EVERY)
       })
       yield* Effect.forever(watchOnce).pipe(Effect.forkScoped)
+      yield* schemas.changes.pipe(
+        Stream.runForEach(() => writing.withPermits(1)(reread)),
+        Effect.forkScoped,
+      )
 
       // --- Writing -------------------------------------------------------------------------------
 
@@ -353,6 +382,7 @@ export class Scripts extends Context.Service<
 
       return Scripts.of({
         folder: root,
+        schemas,
         changes: SubscriptionRef.changes(listed),
         list: SubscriptionRef.get(listed),
         get: Effect.fn("scripts.Scripts.get")(function* (name: string) {

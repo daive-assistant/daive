@@ -81,7 +81,7 @@ const BrokenDraft = ({ id, entry }: { readonly id: string; readonly entry: Schem
 }
 
 /**
- * `/settings/schemas/new` (`?from=<whole name>`, `?claude=1`) and `/settings/schemas/drafts/:id`:
+ * `/schemas/new` (`?from=<whole name>`, `?claude=1`) and `/schemas/drafts/:id`:
  * the editor of a new schema. Opening it writes nothing: my first change, or my first message to
  * Claude, makes the draft, which then has its own address.
  */
@@ -94,10 +94,10 @@ const SchemaDraftPage = ({ params }: PageProps) => {
     fields:
       start === null
         ? {
-            page: pageField.technical("settings.schemas.draft"),
+            page: pageField.technical("schemas.draft"),
             draft: pageField.technical(id),
           }
-        : { page: pageField.technical("settings.schemas.new") },
+        : { page: pageField.technical("schemas.new") },
   })
   const t = useT(SchemasWebMessages)
   const text = useText()

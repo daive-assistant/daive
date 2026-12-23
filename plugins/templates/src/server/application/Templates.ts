@@ -1,5 +1,11 @@
 import { issueOf, isUnderWay, Refused, type Text } from "@daive/sdk/contracts"
-import { PluginContext, Sessions } from "@daive/sdk/server"
+import {
+  Catalog,
+  followNamedSchemas,
+  type NamedSchemas,
+  PluginContext,
+  Sessions,
+} from "@daive/sdk/server"
 import {
   Clock,
   Context,
@@ -37,6 +43,8 @@ export class Templates extends Context.Service<
   Templates,
   {
     readonly folder: string
+    /** The named schemas the templates follow. */
+    readonly schemas: NamedSchemas
     readonly list: Effect.Effect<ReadonlyArray<TemplateInfo>>
     readonly changes: Stream.Stream<ReadonlyArray<TemplateInfo>>
     /** The template `name` as its folder is now. */
@@ -70,6 +78,7 @@ export class Templates extends Context.Service<
       const shown = yield* Shown
       const sessions = yield* Sessions
       const root = context.authoredDirectory
+      const schemas = yield* followNamedSchemas(yield* Catalog)
       const reading = yield* Semaphore.make(1)
       const services = Context.make(FileSystem.FileSystem, fs).pipe(Context.add(Path.Path, path))
 
@@ -79,7 +88,10 @@ export class Templates extends Context.Service<
           Effect.map((info) => info.type === "Directory"),
           Effect.orElseSucceed(() => false),
         )
-      const readIn = (dir: string) => readTemplateFolder(dir).pipe(Effect.provideContext(services))
+      const readIn = (dir: string) =>
+        Effect.flatMap(schemas.now, (known) => readTemplateFolder(dir, known)).pipe(
+          Effect.provideContext(services),
+        )
 
       const folderOf = Effect.fn("templates.Templates.folderOf")(function* (name: string) {
         if (!isTemplateName(name) || !(yield* isFolder(dirOf(name)))) {
@@ -165,7 +177,7 @@ export class Templates extends Context.Service<
         }
         yield* Effect.sleep(POLL_EVERY)
       }).pipe(Effect.forever, Effect.forkScoped)
-      yield* shown.changes.pipe(
+      yield* Stream.merge(shown.changes, schemas.changes).pipe(
         Stream.runForEach(() => refresh),
         Effect.forkScoped,
       )
@@ -175,7 +187,14 @@ export class Templates extends Context.Service<
           Effect.map(folderOf(name), (dir) =>
             Stream.concat(
               Stream.make(undefined),
-              Stream.merge(ticks(dir), shown.changes.pipe(Stream.drop(1), Stream.as(undefined))),
+              Stream.mergeAll(
+                [
+                  ticks(dir),
+                  shown.changes.pipe(Stream.drop(1), Stream.as(undefined)),
+                  schemas.changes.pipe(Stream.drop(1), Stream.as(undefined)),
+                ],
+                { concurrency: "unbounded" },
+              ),
             ).pipe(
               Stream.mapEffect(() =>
                 Effect.gen(function* () {
@@ -264,6 +283,7 @@ export class Templates extends Context.Service<
 
       return Templates.of({
         folder: root,
+        schemas,
         list: SubscriptionRef.get(listed),
         changes: SubscriptionRef.changes(listed),
         read,

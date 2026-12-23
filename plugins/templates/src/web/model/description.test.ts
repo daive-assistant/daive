@@ -2,7 +2,14 @@ import { literal } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { scriptInputs } from "../../shared/issues.ts"
 import type { TemplateFile } from "../../shared/template.ts"
-import { describedText, firstSample, freeName, mappedData, offeredName } from "./description.ts"
+import {
+  describedText,
+  firstSample,
+  freeName,
+  mappedData,
+  offeredName,
+  typedText,
+} from "./description.ts"
 
 const FILE: TemplateFile = {
   version: 1,
@@ -36,6 +43,21 @@ describe("describedText", () => {
   it("says so when the text does not read", () => {
     assert.isNull(describedText("{", { label: "B" }))
     assert.isNull(describedText("[]", { label: "B" }))
+  })
+})
+
+describe("typedText", () => {
+  it("changes the type of one input and keeps the rest", () => {
+    const text = JSON.stringify({ ...FILE, extra: 1 })
+    const next = JSON.parse(typedText(text, "inputs", 1, { choice: ["core"] }) ?? "")
+    assert.deepStrictEqual(next, {
+      ...FILE,
+      inputs: [FILE.inputs[0], { ...FILE.inputs[1], type: { choice: ["core"] } }],
+      extra: 1,
+    })
+    assert.isNull(typedText(text, "outputs", 0, "string"))
+    assert.isNull(typedText(text, "inputs", 2, "string"))
+    assert.isNull(typedText("{", "inputs", 0, "string"))
   })
 })
 

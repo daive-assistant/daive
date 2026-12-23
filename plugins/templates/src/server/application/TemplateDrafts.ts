@@ -15,6 +15,7 @@ const DRAFTS_FOLDER = "drafts"
 export const draftWordsOf = (files: ReadonlyArray<DraftFile>) => {
   const { file } = readTemplateFile(
     files.find((one) => one.path === TEMPLATE_FILE)?.content ?? null,
+    [],
   )
   const said = (text: string | undefined) =>
     text === undefined || text.trim() === "" ? null : text.trim()
@@ -63,7 +64,10 @@ export class TemplateDrafts extends Context.Service<
         authorKind: AUTHOR_KIND,
         summaryOf: draftWordsOf,
       })
-      const readIn = (dir: string) => readTemplateFolder(dir).pipe(Effect.provideContext(services))
+      const readIn = (dir: string) =>
+        Effect.flatMap(templates.schemas.now, (known) => readTemplateFolder(dir, known)).pipe(
+          Effect.provideContext(services),
+        )
 
       const read = Effect.fn("templates.TemplateDrafts.read")(function* (id: string) {
         return yield* readIn(yield* drafts.folderOf(id))
@@ -87,9 +91,9 @@ export class TemplateDrafts extends Context.Service<
       })
 
       const watch = (id: string): Stream.Stream<SourceState, Refused> =>
-        drafts.watch(id).pipe(
+        Stream.zipLatest(drafts.watch(id), templates.schemas.changes).pipe(
           Stream.mapEffect(
-            (event): Effect.Effect<SourceState> =>
+            ([event]): Effect.Effect<SourceState> =>
               event._tag === "Gone"
                 ? Effect.succeed({ _tag: "Gone", savedAs: event.savedAs })
                 : Effect.map(readIn(event.folder), (folder) => ({
@@ -100,6 +104,7 @@ export class TemplateDrafts extends Context.Service<
                     compiled: null,
                   })),
           ),
+          Stream.takeUntil((state) => state._tag === "Gone"),
           Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
         )
 

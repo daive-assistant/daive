@@ -23,5 +23,5 @@ export const toApprove = (entry: VariableEntry): boolean =>
   !entry.approved && entry.document !== null && entry.issues.length === 0
 
 /** The addresses of the pages; one variable's is `variableRoute`. */
-export const LIST = "/settings/variables"
+export const LIST = "/variables"
 export const NEW = `${LIST}/new`
