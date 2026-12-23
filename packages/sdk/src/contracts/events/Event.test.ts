@@ -41,13 +41,15 @@ describe("eventKindOf", () => {
       name: "merge_request.pipelineFailed",
       label: literal("Pipeline failed"),
       description: "The pipeline of a merge request failed.",
-      fields: { sha: "string" },
+      fields: { sha: "string", parent: "string" },
       entity: "merge_request",
+      ids: { parent: "merge_request" },
     })
     assert.strictEqual(kind.name, "forge.merge_request.pipelineFailed")
     assert.strictEqual(kind.owner, "forge")
     assert.strictEqual(kind.entity, "forge.merge_request")
-    assert.deepStrictEqual(kind.data, { record: { sha: "string" } })
+    assert.deepStrictEqual(kind.ids, { parent: "forge.merge_request" })
+    assert.deepStrictEqual(kind.data, { record: { sha: "string", parent: "string" } })
     assert.strictEqual(kind.version, 1)
   })
 
@@ -57,7 +59,7 @@ describe("eventKindOf", () => {
       label: literal("Synced"),
       description: "A read ended.",
     })
-    assert.isFalse("entity" in kind)
+    assert.isFalse("entity" in kind || "ids" in kind)
     assert.deepStrictEqual(kind.data, { record: {} })
   })
 })

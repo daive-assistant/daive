@@ -94,6 +94,19 @@ describe("the sandbox of the Slack plugin", () => {
           // A burst in the channel I follow: one brief, one reply, and I am told of it once.
           const sight = (yield* ruleOnce(() => true))?.sight
           if (sight == null) return yield* Effect.die(new Error("no sight"))
+          // What I say yes to names the channel: its condition holds the id of a target.
+          const kinds = yield* until(core.WatchEventKinds(), (all) =>
+            all.some((one) => one.name === sight.on[0]),
+          )
+          const kind = kinds.find((one) => one.name === sight.on[0])?.ids?.channel ?? ""
+          const named = yield* until(
+            core.WatchTargets({ refs: [{ kind, id: INCIDENTS }] }),
+            () => true,
+          )
+          assert.deepStrictEqual(
+            named.map((one) => (one._tag === "Found" ? one.snapshot.label : one._tag)),
+            ["#incidents"],
+          )
           yield* core.AllowAlone({ owner: "slack", rule: INCIDENTS, seen: seenOf(sight) })
           yield* happen("slack/burst")
           yield* ruleOnce((one) => (one.held ?? 0) >= 20)

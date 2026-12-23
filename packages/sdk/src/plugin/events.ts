@@ -22,6 +22,8 @@ export interface FieldDecl<A, Optional extends boolean = boolean> {
   readonly type: RecordFieldType
   /** Whether the data may leave it out (`field.optional`). */
   readonly optional: Optional
+  /** The kind of the plugin's store whose row it names (`field.idOf`). */
+  readonly idOf?: string
   /** The type of its value, never there at run time. */
   readonly "~value"?: A
 }
@@ -32,6 +34,11 @@ const scalar = <A>(type: FlatScalarType): FieldDecl<A, false> => ({ type, option
 export const field = {
   /** One line. */
   string: () => scalar<string>("string"),
+  /**
+   * The id of a row of the kind `kind` of the plugin's store: a condition on it shows the name of
+   * the target of that kind beside it, when there is one.
+   */
+  idOf: (kind: string): FieldDecl<string, false> => ({ ...scalar<string>("string"), idOf: kind }),
   /** Several lines. */
   text: () => scalar<string>("text"),
   markdown: () => scalar<string>("markdown"),
@@ -92,6 +99,8 @@ export interface EventDecl<D> {
   readonly description: string
   readonly fields: Readonly<Record<string, RecordFieldType>>
   readonly required: ReadonlyArray<string>
+  /** Its fields that hold the id of a row, with the row's kind. */
+  readonly ids?: Readonly<Record<string, string>>
   readonly version?: number
   /** Its notice, when it tells the person: named as the event is, in its group, or as it says. */
   readonly notice?: EventNoticeOptions
@@ -120,12 +129,14 @@ export const event = <const F extends EventFields = {}>(declaration: {
   const fields: ReadonlyArray<[string, FieldDecl<unknown>]> = Object.entries(
     declaration.fields ?? {},
   )
+  const ids = fields.flatMap(([name, one]) => (one.idOf === undefined ? [] : [[name, one.idOf]]))
   return {
     _tag: "Event",
     label: declaration.label,
     description: declaration.description,
     fields: Object.fromEntries(fields.map(([name, one]) => [name, one.type])),
     required: fields.filter(([, one]) => !one.optional).map(([name]) => name),
+    ...(ids.length === 0 ? {} : { ids: Object.fromEntries(ids) }),
     ...(declaration.version === undefined ? {} : { version: declaration.version }),
     ...(declaration.notice === undefined ? {} : { notice: declaration.notice }),
   }
@@ -291,6 +302,7 @@ export const eventDeclarationsOf = (
     fields: decl.fields,
     ...(decl.required.length === 0 ? {} : { required: decl.required }),
     ...(group === undefined ? {} : { entity: group }),
+    ...(decl.ids === undefined ? {} : { ids: decl.ids }),
     ...(decl.version === undefined ? {} : { version: decl.version }),
   }))
 

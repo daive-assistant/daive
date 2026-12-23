@@ -163,6 +163,11 @@ export const EventKind = Schema.Struct({
   data: EventDataType,
   /** The kind of entity it happens to, whole (`forge.merge_request`), when it happens to one. */
   entity: Schema.optionalKey(Schema.String),
+  /**
+   * The fields of its data that hold the id of an entity, by name, with its kind, whole: where a
+   * page shows such a value, it can say the target it names (`#incidents`).
+   */
+  ids: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   version: Schema.Number,
 })
 export type EventKind = typeof EventKind.Type
@@ -185,6 +190,8 @@ export const EventDeclaration = Schema.Struct({
   required: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The kind of the plugin's store it happens to, by its local name. */
   entity: Schema.optionalKey(Schema.String),
+  /** Its fields that hold the id of a row of the plugin's store, with its kind's local name. */
+  ids: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   /** 1 without it; one more each time an optional field is added. */
   version: Schema.optionalKey(Schema.Number),
 })
@@ -201,6 +208,13 @@ export const eventKindOf = (owner: string, declaration: EventDeclaration): Event
     ...(declaration.required === undefined ? {} : { required: declaration.required }),
   },
   ...(declaration.entity === undefined ? {} : { entity: entityKindOf(owner, declaration.entity) }),
+  ...(declaration.ids === undefined
+    ? {}
+    : {
+        ids: Object.fromEntries(
+          Object.entries(declaration.ids).map(([name, kind]) => [name, entityKindOf(owner, kind)]),
+        ),
+      }),
   version: declaration.version ?? 1,
 })
 

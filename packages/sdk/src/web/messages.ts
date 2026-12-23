@@ -434,6 +434,8 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     "sight.quoted": (p: { label: string }) => `“${p.label}”`,
     "sight.unknownEvent": "an event Daive does not know",
     "sight.condition": (p: { field: string; value: string }) => `${p.field} is ${p.value}`,
+    /** A value that is the id of a target, with the target's label. */
+    "sight.named": (p: { label: string; value: string }) => `${p.label} (${p.value})`,
     "sight.whereAll": (p: { events: string; conditions: string }) =>
       `${p.events}, where ${p.conditions}`,
     "sight.whereOn": (p: { event: string; conditions: string }) =>

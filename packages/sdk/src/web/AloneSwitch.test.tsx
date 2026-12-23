@@ -14,6 +14,7 @@ import {
   Refused,
   type RuleView,
   seenOf,
+  type TargetRef,
 } from "../contracts/index.ts"
 import { CatalogRegistry } from "../i18n/index.ts"
 import { I18nProvider } from "../i18n/react.tsx"
@@ -128,11 +129,31 @@ const fakeDaive = (
               entity: "gitlab.merge_request",
               version: 1,
             },
+            {
+              name: "chat.message",
+              owner: "chat",
+              label: literal("A message"),
+              description: "",
+              data: { record: { room: "string", author: "string" } },
+              ids: { room: "chat.room" },
+              version: 1,
+            },
           ]),
           Stream.never,
         )
       case "WatchWorkspaces":
         return Stream.concat(Stream.make([{ id: "api", name: "api" }]), Stream.never)
+      case "WatchTargets":
+        return Stream.concat(
+          Stream.make(
+            (payload as { readonly refs: ReadonlyArray<TargetRef> }).refs.map((ref) =>
+              ref.id === "C0INCIDENTS"
+                ? { _tag: "Found", snapshot: { ref, label: "#incidents" } }
+                : { _tag: "Missing", ref, message: literal("Gone") },
+            ),
+          ),
+          Stream.never,
+        )
       case "WatchPlugins":
         return Stream.concat(Stream.make([]), Stream.never)
       default:
@@ -199,6 +220,27 @@ describe("AloneSwitch", () => {
     expect(container.querySelector('a[href="#/p/agents/fix-ci"]')?.textContent).toBe(
       "See the action",
     )
+  })
+
+  it("names the target a condition holds by its id, beside it, on the same fingerprint", async () => {
+    const chat = (room: string): AloneSight => ({
+      ...SIGHT,
+      on: ["chat.message"],
+      where: { room, author: "C0INCIDENTS" },
+    })
+    const sight = chat("C0INCIDENTS")
+    const fake = fakeDaive([rule({ sight })])
+    const container = await mount(fake)
+    // The field that holds a room's id, and no other of the same value.
+    expect(container.textContent).toContain(
+      "where room is #incidents (“C0INCIDENTS”) and author is “C0INCIDENTS”",
+    )
+    await click(radio(container, "Alone"))
+    expect(fake.asked).toEqual([
+      ["AllowAlone", { owner: "agents", rule: "fix-ci", seen: seenOf(sight) }],
+    ])
+    const gone = await mount(fakeDaive([rule({ sight: chat("C0GONE") })]))
+    expect(gone.textContent).toContain("where room is “C0GONE” and")
   })
 
   it("says yes on the fingerprint of the sight it draws, and says it once done", async () => {
