@@ -6,7 +6,7 @@ import {
   type SecretHandle,
 } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, FileSystem } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { NotionMessages as M } from "../src/messages.ts"
 import { unansweredNext } from "../src/sandbox/cues.ts"
@@ -155,6 +155,7 @@ describe("what an address names, on the fake Notion", () => {
     } as unknown as Connection<NotionConnection>
     return yield* makeFollows({ api, connection }).pipe(
       Effect.provideService(PluginFiles, memoryFiles().service),
+      Effect.provide(FileSystem.layerNoop({})),
     )
   })
 

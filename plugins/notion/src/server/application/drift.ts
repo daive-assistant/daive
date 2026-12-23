@@ -21,7 +21,10 @@ import type { Work } from "./work.ts"
  * (`changedUnderWork`) and tells me once; the next ones only bring it up to date.
  */
 
-/** The file of what was given of the page `id`. */
+/**
+ * The file of what was given of the page `id`. A sandbox's seed writes one once the plugin runs:
+ * it is looked for again then, as `follows.ts` does with its own.
+ */
 export const readsFile = (id: string): string => `reads/${id}.json`
 
 export const GivenFile = Schema.Struct({
