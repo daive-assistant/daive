@@ -292,6 +292,8 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "step.goesOnIn": (p: { step: string }) => `Goes on in ${p.step}`,
     "bench.pickFunction": "Pick a function",
     "bench.event": "Event",
+    "bench.eventForReal":
+      "A try records it for real, and my automations may start on it. “Try it without writing” starts none.",
     "bench.pickEvent": "Pick an event",
     "bench.noEvents": "I have no event yet.",
     "bench.openEvents": "Create one in Events",

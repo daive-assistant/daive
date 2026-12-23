@@ -33,6 +33,7 @@ Renaming an input, a field, a field of an object or an answer changes every step
 The bar at the foot of the canvas runs the draft. Each step runs for real.
 
 - **Run to here** (`⌘↵`, in the **Try** tab) runs up to the step I picked; **Run all** (`⇧⌘↵`) runs every step; **Try it without writing** (`⌥⌘↵`) runs it as a dry run, where a write is held back.
+- A step **Record an event** records it for real, as a launch would: my automations may start on it. A dry run records it too, marked as such, and none starts.
 - The cards take their state as the try goes. A question it asks is answered right there, over the bar.
 - A step whose inputs and action did not change since the last try (or, for a workflow I just opened, its last run) is **kept**: its card says `kept`, and it does not run again. A step I changed, or whose agent changed, says `will run`, with why. A step that failed is never kept. A kept read, question or wait gives what it gave the last time (my answer is not asked again), and a kept write is not sent again: `already sent, kept`.
 - In a try, **For each** runs one item only: a prompt is tuned on one case, not on 200. **Run the other 199** runs the rest, and says beforehand what it should cost.

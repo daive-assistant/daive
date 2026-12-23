@@ -101,7 +101,9 @@ through the same check:
 - **An automation on it** may hold a field to a value and give fields to the inputs of its action.
   It happens to no target: the action runs in the workspace of the run that recorded it, else in the
   automation's, or in none when it needs none.
-- **A test of a script records nothing**: the event is checked, and the log says so.
+- **A test of a script records nothing**: the event is checked, and the log says so. A try of a
+  workflow in its editor is real: its step records the event, and my automations may start on it.
+  **Try it without writing** starts none.
 - **When I change it**, what was recorded stays as it was. An automation whose condition or input
   reads a field that is gone says so in its editor, and does not fire on a condition it cannot read.
 
