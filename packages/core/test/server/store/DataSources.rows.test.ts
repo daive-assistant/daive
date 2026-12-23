@@ -10,7 +10,7 @@ import {
 } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Deferred, Effect, Fiber, FileSystem, Layer, Option, type Scope, Stream } from "effect"
+import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Home, Redactor } from "../../../src/server/platform/index.ts"
 import {
@@ -608,6 +608,127 @@ describe("DataSources, what a service rings", () => {
         yield* TestClock.adjust(MINUTE)
         assert.deepStrictEqual(without.reads, ["whole", "whole"])
         assert.deepStrictEqual(cannot.reads, ["whole", "b", "whole"])
+      }),
+    ),
+  )
+})
+
+describe("DataSources, a reader that interrupts itself", () => {
+  const unexpected = { key: "core.platform.unexpected" }
+
+  it.effect("counts its read as a failed one, answers who waits, and reads again", () =>
+    run(
+      Effect.gen(function* () {
+        const sources = yield* DataSources
+        const { reader, reads } = readerOf(worldOf({ a: "opened" }))
+        let interrupts = false
+        yield* opened({
+          ...reader,
+          read: (params, context) =>
+            Effect.tap(reader.read(params, context), () =>
+              interrupts ? Effect.interrupt : Effect.void,
+            ),
+        })
+        interrupts = true
+        const waiting = yield* Effect.forkChild(sources.refreshOf("forge"))
+        yield* settle
+        assert.isDefined(waiting.pollUnsafe())
+        const failing = yield* statusOf("forge.mine:me")
+        assert.deepStrictEqual([failing.state, failing.message], ["failing", unexpected])
+        assert.isNotNull(failing.failingSince)
+        assert.isNotNull(failing.nextAt)
+        assert.strictEqual(yield* stateOf("a"), "opened")
+
+        // By itself, when its backoff says.
+        interrupts = false
+        assert.deepStrictEqual(reads, ["whole", "whole"])
+        yield* TestClock.adjust(2 * IDLE)
+        assert.isAbove(reads.length, 2)
+        const again = yield* statusOf("forge.mine:me")
+        assert.deepStrictEqual([again.state, again.failingSince], ["ok", null])
+      }),
+    ),
+  )
+
+  it.effect("answers who asked for a row, and reads in whole what its service rang", () =>
+    run(
+      Effect.gen(function* () {
+        const sources = yield* DataSources
+        const world = worldOf({ a: "opened" })
+        const { reader, reads } = readerOf(world)
+        let tries = 0
+        yield* opened({
+          ...reader,
+          readRows: () =>
+            Effect.suspend(() => {
+              tries += 1
+              return Effect.interrupt
+            }),
+        })
+        const before = yield* statusOf("forge.mine:me")
+        const waiting = yield* Effect.forkChild(sources.refreshRowOf("forge", MR, "a"))
+        yield* settle
+        assert.strictEqual(tries, 1)
+        assert.deepStrictEqual(waiting.pollUnsafe(), Exit.succeed(true))
+        // As any read of rows that fails: the instance stays as it was.
+        assert.deepStrictEqual(yield* statusOf("forge.mine:me"), before)
+        assert.deepStrictEqual(reads, ["whole"])
+
+        world.states = { a: "merged" }
+        yield* sources.ring("forge", "mine", ringOf("a"))
+        yield* TestClock.adjust(MINUTE)
+        assert.strictEqual(tries, 2)
+        assert.deepStrictEqual(reads, ["whole", "whole"])
+        assert.strictEqual(yield* stateOf("a"), "merged")
+      }),
+    ),
+  )
+
+  it.effect("still stops with its plugin, in the middle of a read or of a read of rows", () =>
+    run(
+      Effect.gen(function* () {
+        const sources = yield* DataSources
+        const store = yield* sources.facetOf("forge")
+        for (const during of ["read", "readRows"] as const) {
+          const { reader, reads } = readerOf(worldOf({ a: "opened" }))
+          let holds = false
+          let stopped = 0
+          const held = Effect.onInterrupt(Effect.never, () =>
+            Effect.sync(() => {
+              stopped += 1
+            }),
+          )
+          const scope = yield* Scope.make()
+          const handle = yield* Scope.provide(
+            store.source("mine", {
+              ...reader,
+              read: (params, context) => (holds ? held : reader.read(params, context)),
+              readRows: () => held,
+            }),
+            scope,
+          )
+          yield* handle.open("me", null)
+          yield* settle
+          holds = true
+          const waiting = yield* Effect.forkChild(
+            during === "read" ? sources.refreshOf("forge") : sources.refreshRowOf("forge", MR, "a"),
+          )
+          yield* settle
+          assert.isUndefined(waiting.pollUnsafe())
+          yield* Scope.close(scope, Exit.void)
+          yield* settle
+          assert.isDefined(waiting.pollUnsafe())
+          assert.strictEqual(stopped, 1)
+          holds = false
+          yield* TestClock.adjust(6 * IDLE)
+          assert.deepStrictEqual(reads, ["whole"])
+          assert.deepStrictEqual(Option.getOrThrow(yield* Stream.runHead(sources.statuses)), [])
+          // Not a failure of the service: an instance opened again starts without one.
+          const { database } = yield* StoreDatabase
+          assert.isFalse(
+            JSON.stringify(database.all("SELECT * FROM sources")).includes("unexpected"),
+          )
+        }
       }),
     ),
   )
