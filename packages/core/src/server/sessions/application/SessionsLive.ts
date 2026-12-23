@@ -79,6 +79,7 @@ import {
   type Duration,
   Effect,
   Exit,
+  Fiber,
   FileSystem,
   Layer,
   Option,
@@ -319,6 +320,11 @@ interface Held {
   turn: boolean
   /** Completed when the turn under way ends. */
   turnEnded: Deferred.Deferred<void> | null
+  /**
+   * Set while the turn under way did not reach Claude Code yet (its process opens); completed once
+   * its message left, or could not.
+   */
+  leaving: Deferred.Deferred<void> | null
   /** The messages that wait for the turn under way to end, or for a place (`Session.queued`). */
   queue: Queue.Queue
   /**
@@ -720,6 +726,7 @@ export const SessionsService = Layer.effectContext(
           process: null,
           turn: false,
           turnEnded: null,
+          leaving: null,
           queue: [],
           later: [],
           kept: false,
@@ -2050,6 +2057,7 @@ export const SessionsService = Layer.effectContext(
         yield* append(one, new UserMessage({ text }))
         one.turn = true
         one.turnEnded = yield* Deferred.make<void>()
+        one.leaving = yield* Deferred.make<void>()
         one.turnFrom = yield* Clock.currentTimeMillis
         arm(one)
         yield* update(one, {
@@ -2062,8 +2070,9 @@ export const SessionsService = Layer.effectContext(
       })
 
     /** Opens the process of the turn `one` began (or keeps its own), and sends it `text`. */
-    const openAndSend = (one: Held, text: string) =>
-      Effect.gen(function* () {
+    const openAndSend = (one: Held, text: string) => {
+      const { leaving } = one
+      return Effect.gen(function* () {
         // A first turn: what begins with it (the review's start) runs while the process opens,
         // and Claude reads the message once both are done, or after 5 s.
         const begins =
@@ -2088,7 +2097,29 @@ export const SessionsService = Layer.effectContext(
           live: true,
           updatedAt: yield* Clock.currentTimeMillis,
         })
-      }).pipe(Effect.tapError((error) => failTurn(one, error.message)))
+      }).pipe(
+        Effect.tapError((error) => failTurn(one, error.message)),
+        // A failure ended the turn: the next one may have begun already, and has its own.
+        Effect.ensuring(
+          Effect.suspend(() => {
+            if (one.leaving === leaving) one.leaving = null
+            return leaving === null ? Effect.void : Deferred.succeed(leaving, undefined)
+          }),
+        ),
+      )
+    }
+
+    /**
+     * Runs `begin`, which begins a turn and gives how it goes on (`null`: it began none), then
+     * waits for that. The turn goes on by itself: whoever began it may be gone meanwhile (a run
+     * paused, a page closed), and a turn begun that nobody carries on would never end.
+     */
+    const carriedOn = <E, E2>(begin: Effect.Effect<Effect.Effect<void, E> | null, E2>) =>
+      Effect.uninterruptible(
+        Effect.flatMap(begin, (goesOn) =>
+          goesOn === null ? Effect.succeed(null) : Effect.forkIn(goesOn, scope),
+        ),
+      ).pipe(Effect.flatMap((fiber) => (fiber === null ? Effect.void : Fiber.join(fiber))))
 
     /** Takes the first message `one` queued, which its turn starts on. */
     const takeFirst = (one: Held): QueuedMessage | null => {
@@ -2421,7 +2452,7 @@ export const SessionsService = Layer.effectContext(
         yield* Effect.forEach(admitted, (one) => Effect.forkIn(Effect.ignore(goOn(one)), scope), {
           discard: true,
         })
-      })
+      }).pipe(Effect.uninterruptible)
 
     /** A place may have freed, or a message left: what waits is looked at again, apart. */
     const wake: Effect.Effect<void> = Effect.asVoid(Effect.forkIn(drain(), scope))
@@ -2493,28 +2524,32 @@ export const SessionsService = Layer.effectContext(
           ...(options?.mine === true ? { mine: true } : {}),
         }
         const now = options?.now === true
-        const admitted = yield* turns.withPermits(1)(
+        yield* carriedOn(
           Effect.gen(function* () {
-            if (one.turn || !now) {
-              one.queue = Queue.enqueue(one.queue, message)
-              if (!now && options?.by !== "plugin") one.kept = false
+            const admitted = yield* turns.withPermits(1)(
+              Effect.gen(function* () {
+                if (one.turn || !now) {
+                  one.queue = Queue.enqueue(one.queue, message)
+                  if (!now && options?.by !== "plugin") one.kept = false
+                }
+                if (one.turn) {
+                  yield* update(one, queueShown(one))
+                  return []
+                }
+                if (!now) return yield* letThrough(new Set())
+                yield* beginTurn(one, message.text)
+                return [{ one, text: message.text }]
+              }),
+            )
+            for (const other of admitted) {
+              if (other.one !== one) yield* Effect.forkIn(Effect.ignore(goOn(other)), scope)
             }
-            if (one.turn) {
-              yield* update(one, queueShown(one))
-              return []
-            }
-            if (!now) return yield* letThrough(new Set())
-            yield* beginTurn(one, message.text)
-            return [{ one, text: message.text }]
+            // Past the gate: those that wait are told how many work now.
+            if (now && admitted.length > 0) yield* wake
+            const own = admitted.find((it) => it.one === one)
+            return own === undefined ? null : goOn(own)
           }),
         )
-        for (const other of admitted) {
-          if (other.one !== one) yield* Effect.forkIn(Effect.ignore(goOn(other)), scope)
-        }
-        // Past the gate: those that wait are told how many work now.
-        if (now && admitted.length > 0) yield* wake
-        const own = admitted.find((it) => it.one === one)
-        if (own !== undefined) yield* goOn(own)
       })
 
     /**
@@ -2602,24 +2637,25 @@ export const SessionsService = Layer.effectContext(
      * if that message is still the first. Under way, they wait for its end, not for a place.
      */
     const startFirstNow = (one: Held, only?: string) =>
-      Effect.gen(function* () {
-        const text = yield* turns.withPermits(1)(
-          Effect.gen(function* () {
-            if (one.turn) return null
-            if (only !== undefined && one.queue[0]?.id !== only) return null
-            const first = takeFirst(one)
-            if (first === null) return null
-            const sent = yield* withLetters(one, first)
-            yield* beginTurn(one, sent.text)
-            return { ...sent, first }
-          }),
-        )
-        if (text === null) return
-        // Those that still wait are told how many work now.
-        yield* wake
-        yield* armMine(one, text.first)
-        yield* sendWith(one, text.text, text.letters)
-      })
+      carriedOn(
+        Effect.gen(function* () {
+          const begun = yield* turns.withPermits(1)(
+            Effect.gen(function* () {
+              if (one.turn) return null
+              if (only !== undefined && one.queue[0]?.id !== only) return null
+              const message = takeFirst(one)
+              if (message === null) return null
+              const sent = yield* withLetters(one, message)
+              yield* beginTurn(one, sent.text)
+              return { ...sent, one, message }
+            }),
+          )
+          if (begun === null) return null
+          // Those that still wait are told how many work now.
+          yield* wake
+          return goOn(begun)
+        }),
+      )
 
     /**
      * Send now: the message `id` of `one` goes first and lifts the mark of its queue; the turn under
@@ -2658,8 +2694,8 @@ export const SessionsService = Layer.effectContext(
       })
 
     /**
-     * Ends the turn under way of `one`, its queue dropped (unless `keep`: Send now); closes its
-     * process if it hangs.
+     * Ends the turn under way of `one`, its queue dropped (unless `keep`: Send now), once its
+     * message left if it did not yet; closes its process if it hangs.
      */
     const interruptTurn = (one: Held, keep = false) =>
       Effect.gen(function* () {
@@ -2676,10 +2712,15 @@ export const SessionsService = Layer.effectContext(
           )
           return yield* endTurn(one, "idle", true)
         }
-        const { process, turnEnded } = one
-        if (!one.turn || process === null || turnEnded === null) return
+        const { turnEnded } = one
+        if (!one.turn || turnEnded === null) return
         one.stopping = true
         yield* drop
+        // Its message did not leave yet: Claude reads it first, as the conversation shows, then the
+        // turn is stopped as any other. It may have ended meanwhile, its process failing to open.
+        if (one.leaving !== null) yield* Deferred.await(one.leaving)
+        const { process } = one
+        if (one.turnEnded !== turnEnded || process === null) return
         yield* Effect.ignore(process.conversation.interrupt)
         // Claude Code ends the turn itself, most of the time. When it does not, its process
         // is closed: the next message opens another one on the same conversation.
@@ -3518,20 +3559,22 @@ export const SessionsService = Layer.effectContext(
 
     /** "Wake now": `one` wakes up at once, on my place, in its own mode. */
     const wakeNowOf = (one: Held) =>
-      Effect.gen(function* () {
-        const text = yield* turns.withPermits(1)(
-          Effect.gen(function* () {
-            if (one.turn || !isSleeping(one.session.sleep)) {
-              return yield* refused(SessionsMessages.text("notAsleep"))
-            }
-            return yield* beginWake(one, true)
-          }),
-        )
-        if (text === null) return
-        // Those that still wait are told how many work now.
-        yield* wake
-        yield* openAndSend(one, text)
-      })
+      carriedOn(
+        Effect.gen(function* () {
+          const text = yield* turns.withPermits(1)(
+            Effect.gen(function* () {
+              if (one.turn || !isSleeping(one.session.sleep)) {
+                return yield* refused(SessionsMessages.text("notAsleep"))
+              }
+              return yield* beginWake(one, true)
+            }),
+          )
+          if (text === null) return null
+          // Those that still wait are told how many work now.
+          yield* wake
+          return openAndSend(one, text)
+        }),
+      )
 
     const inbox = SessionInbox.of({
       post: Effect.fn("sessions.SessionInbox.post")(function* (id: string, letter: Letter) {
