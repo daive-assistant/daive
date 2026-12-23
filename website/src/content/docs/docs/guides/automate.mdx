@@ -15,7 +15,8 @@ events, and their `entity`.
 `tracker.issue.closed` names an issue as its `entity`, and an issue is a target of the catalog. So
 on the Automations page, **Issue closed** is an event to watch for, under **Issues**, and the actions
 offered for it are those that launch on an issue: a session, or the script **Note on the issue**.
-The event's data (`assignee` of **Issue assigned**) can narrow it with conditions.
+The event's data (`assignee` of **Issue assigned**) can narrow it with conditions, and fill the inputs
+of the action: each input is fixed, taken from a field of the event, or left to the target.
 
 A new automation starts as a **Dry run** when its action can run dry (an agent, a script): each
 launch starts on its own, and the writes it would make through Daive are held and shown under the

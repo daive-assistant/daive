@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "title": "Tell me about a build",
+  "description": "Tells me how the build of a branch went.",
+  "inputs": [
+    { "name": "branch", "type": "string", "label": { "literal": "Branch" } },
+    { "name": "status", "type": "string", "label": { "literal": "Status" }, "default": "unknown" }
+  ],
+  "outputs": [],
+  "bindings": [],
+  "effects": "read"
+}
