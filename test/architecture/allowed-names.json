@@ -1,1 +1,7 @@
-[]
+[
+  {
+    "path": "packages/sdk/src/ui/primitives/actionIcons.ts",
+    "literal": "vault",
+    "reason": "The name of an icon the person picks for an action, not the plugin."
+  }
+]

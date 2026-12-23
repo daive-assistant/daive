@@ -21,10 +21,18 @@ export const MESSAGES = "src/messages.ts"
 
 /**
  * The subpaths a plugin's package may export: its parts (`PLUGIN_ENTRY_NAMES` of the core's
- * reader), `./shared`, what its sides and the plugins that declare it share, and `./sandbox`,
+ * reader), `./shared`, what its sides and the plugins that declare it share, and `./keeper`,
+ * the types of bridge it brings to the vault, which only the keeper reads, and `./sandbox`,
  * its sandbox entry, which only the sandbox reads.
  */
-export const PLUGIN_EXPORTS = ["./server", "./web", "./messages", "./shared", "./sandbox"]
+export const PLUGIN_EXPORTS = [
+  "./server",
+  "./web",
+  "./messages",
+  "./shared",
+  "./keeper",
+  "./sandbox",
+]
 
 /** Whether a name is the plugin's own: its id, or under it (`<id>.<name>`). */
 export const inNamespace = (id: string, name: string): boolean =>

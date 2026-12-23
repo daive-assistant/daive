@@ -6,7 +6,7 @@
  * The published packages (`@daive/sdk`, `@daive/core`, `@daive/sandbox` and the repository's own
  * plugins, `@daive/plugin-agents`, `@daive/plugin-gitlab`, `@daive/plugin-linear`,
  * `@daive/plugin-loops`, `@daive/plugin-multiplex`, `@daive/plugin-schedules`,
- * `@daive/plugin-scripts`, `@daive/plugin-vscode` and `@daive/plugin-workflows`) carry their
+ * `@daive/plugin-scripts`, `@daive/plugin-vault`, `@daive/plugin-vscode` and `@daive/plugin-workflows`) carry their
  * license, the Node they ask for and where their sources are (`repository`, with their folder),
  * publish as public, and have no `private` flag. Everything else (the root, the examples, every
  * plugin of an example) is private. In the repository every `exports` points at `src`, which Node
@@ -35,6 +35,7 @@ export const PUBLISHED: ReadonlyArray<string> = [
   "plugins/scripts",
   "plugins/skills",
   "plugins/templates",
+  "plugins/vault",
   "plugins/vscode",
   "plugins/workflows",
 ]
