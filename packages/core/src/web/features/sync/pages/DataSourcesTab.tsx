@@ -1,4 +1,5 @@
 import {
+  type ChannelStatus,
   type DataSourceStatus,
   pageField,
   type StoreInfo,
@@ -18,13 +19,14 @@ import {
   StatusDot,
   useNow,
 } from "@daive/sdk/ui"
-import { hrefOf, loadableOf, pluginsAtom, usePageContext } from "@daive/sdk/web"
+import { channelsAtom, hrefOf, loadableOf, pluginsAtom, usePageContext } from "@daive/sdk/web"
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { Database, Puzzle, RefreshCw, RotateCcw } from "lucide-react"
 import { useId, useState } from "react"
 import { SettingsFrame } from "../../settings/index.ts"
+import { ConnectionRow } from "../components/ConnectionRow.tsx"
 import { rebuildStoreAtom, refreshSourceAtom, sourcesAtom, storeInfoAtom } from "../data/sources.ts"
 import { SyncWebMessages } from "../messages.ts"
 import { readStateOf, showsKey, sourceGroups, storeRows } from "../model/dataSources.ts"
@@ -111,7 +113,11 @@ const SourceRow = ({
         </dd>
         <dt className="text-tertiary">{t("next")}</dt>
         <dd className="text-secondary tabular-nums">
-          {source.nextAt === null ? "–" : f.time(source.nextAt)}
+          {source.nextAt === null
+            ? "–"
+            : source.live
+              ? t("nextAtLatest", { time: f.time(source.nextAt) })
+              : f.time(source.nextAt)}
         </dd>
       </dl>
       <IconButton
@@ -125,13 +131,18 @@ const SourceRow = ({
   )
 }
 
-/** The instances of the plugins' sources, by plugin, each with "Read now"; "Read all now" above. */
+/**
+ * The instances of the plugins' sources, by plugin, each with "Read now", under the connections
+ * that speak for them; "Read all now" above.
+ */
 const Sources = ({
   sources,
+  channels,
   names,
   onRead,
 }: {
   readonly sources: ReadonlyArray<DataSourceStatus>
+  readonly channels: ReadonlyArray<ChannelStatus>
   readonly names: ReadonlyMap<string, string>
   readonly onRead: (id?: string) => void
 }) => {
@@ -139,7 +150,7 @@ const Sources = ({
   const now = useNow()
   return (
     <div className="flex flex-col gap-6">
-      {sourceGroups(sources, names).map((group) => (
+      {sourceGroups(sources, names, channels).map((group) => (
         <section key={group.owner} className="flex flex-col gap-2">
           <GroupLabel as="h2">{group.name}</GroupLabel>
           <PreferenceCard>
@@ -147,6 +158,14 @@ const Sources = ({
               aria-label={t("sourcesList", { plugin: group.name })}
               className="divide-y divide-subtle"
             >
+              {group.channels.map((channel) => (
+                <ConnectionRow
+                  key={channel.id}
+                  channel={channel}
+                  service={group.name}
+                  sources={group.sources}
+                />
+              ))}
               {group.sources.map((source) => (
                 <SourceRow
                   key={source.id}
@@ -272,6 +291,7 @@ const DataSourcesTab = () => {
   const t = useT(SyncWebMessages)
   const hasText = useHasText()
   const sources = useAtomValue(sourcesAtom)
+  const followed = useAtomValue(channelsAtom)
   const plugins = useAtomValue(pluginsAtom)
   const refreshStores = useAtomRefresh(storeInfoAtom)
   const refresh = useAtomSet(refreshSourceAtom, { mode: "promiseExit" })
@@ -290,6 +310,9 @@ const DataSourcesTab = () => {
   // A plugin's words come a moment after the page: its sources wait for them.
   const worded = (all: ReadonlyArray<DataSourceStatus>) =>
     all.filter((source) => hasText(source.label))
+  const channels = AsyncResult.isSuccess(followed)
+    ? followed.value.filter((channel) => hasText(channel.label))
+    : []
   const any = AsyncResult.isSuccess(sources) && worded(sources.value).length > 0
   return (
     <SettingsFrame
@@ -309,7 +332,7 @@ const DataSourcesTab = () => {
           state={loadableOf(sources)}
           skeleton={<ListSkeleton rows={2} />}
           errorTitle={t("readFailed")}
-          isEmpty={(all) => worded(all).length === 0}
+          isEmpty={(all) => worded(all).length === 0 && channels.length === 0}
           empty={
             <EmptyState
               icon={Puzzle}
@@ -324,7 +347,14 @@ const DataSourcesTab = () => {
             />
           }
         >
-          {(all) => <Sources sources={worded(all)} names={names} onRead={(id) => void read(id)} />}
+          {(all) => (
+            <Sources
+              sources={worded(all)}
+              channels={channels}
+              names={names}
+              onRead={(id) => void read(id)}
+            />
+          )}
         </AsyncContent>
         <Stores names={names} />
       </div>

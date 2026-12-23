@@ -96,6 +96,7 @@ export {
 } from "./specs.ts"
 export * from "./stillFilled.ts"
 export * from "./subjectLook.ts"
+export * from "./syncLine.ts"
 export * from "./TargetListFrame.tsx"
 export { TypeEditor } from "./TypeFields.tsx"
 export * from "./targetList.ts"

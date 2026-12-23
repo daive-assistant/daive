@@ -33,6 +33,12 @@ export const SyncWebMessages = defineMessages("web.sync", {
     lastRead: "Last read",
     lastSuccess: "Last good read",
     next: "Next",
+    /** The next read of a source its service speaks for: a signal has it read before. */
+    nextAtLatest: (p: { time: string }) => `${p.time} at the latest`,
+    reconnectLabel: (p: { plugin: string }) => `Reconnect ${p.plugin}`,
+    reconnectFailed: "The connection could not be opened again.",
+    openSettings: "Open its settings",
+    openSettingsLabel: (p: { plugin: string }) => `Open the settings of ${p.plugin}`,
     none: "never",
     rows: (p: { count: number }, f: Formatters) =>
       `${f.number(p.count)} ${f.plural(p.count, { one: "row", other: "rows" })}`,
