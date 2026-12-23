@@ -46,7 +46,10 @@ export const spaceForModel = (
     outside,
   }: {
     readonly englishOf: (text: Text) => string
-    /** The targets people outside wrote, by key: their titles are not given. */
+    /**
+     * The targets people outside wrote, by key: neither their titles nor who has them are given, a
+     * name there being whatever someone outside typed.
+     */
     readonly outside: ReadonlySet<string>
   },
 ) => {
@@ -62,24 +65,25 @@ export const spaceForModel = (
     space: space.name,
     ...(space.note === "" ? {} : { about: space.note }),
     folders: view.folders,
-    targets: view.targets.map(({ target, linkedTo }) => ({
-      target: target.label,
-      kind: kindOf(target.ref.kind)?.modelName ?? target.ref.kind,
-      title: outside.has(targetKey(target.ref))
-        ? "(written by people outside: read it with its own tool)"
-        : target.title,
-      stages: target.stages.map((id) => stageOf(target.ref.kind, id)),
-      ...(target.who === undefined ? {} : { who: target.who }),
-      ...(target.url === null ? {} : { url: target.url }),
-      ...(linkedTo.length === 0
-        ? {}
-        : {
-            linkedTo: linkedTo.map(
-              ({ key, certainty }) =>
-                `${labels.get(key) ?? key}${certainty === "guessed" ? " (guessed)" : ""}`,
-            ),
-          }),
-    })),
+    targets: view.targets.map(({ target, linkedTo }) => {
+      const isOutside = outside.has(targetKey(target.ref))
+      return {
+        target: target.label,
+        kind: kindOf(target.ref.kind)?.modelName ?? target.ref.kind,
+        title: isOutside ? "(written by people outside: read it with its own tool)" : target.title,
+        stages: target.stages.map((id) => stageOf(target.ref.kind, id)),
+        ...(target.who === undefined || isOutside ? {} : { who: target.who }),
+        ...(target.url === null ? {} : { url: target.url }),
+        ...(linkedTo.length === 0
+          ? {}
+          : {
+              linkedTo: linkedTo.map(
+                ({ key, certainty }) =>
+                  `${labels.get(key) ?? key}${certainty === "guessed" ? " (guessed)" : ""}`,
+              ),
+            }),
+      }
+    }),
     runs: view.runs.map((run) => ({
       run: run.id,
       action: subjectKey(run.subject),

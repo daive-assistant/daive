@@ -62,9 +62,9 @@ export class SpaceAuthor extends Context.Service<
       const english = englishReader()
       const snapshot = Effect.map(Stream.runHead(catalog.snapshot), Option.getOrNull)
 
-      /** The title of `ref` as Claude may read it: not one that people outside wrote. */
-      const titleOf = (ref: TargetRef, title: string) =>
-        Effect.map(links.published(ref), (now) => (now?.outside === true ? OUTSIDE : title))
+      /** Whether people outside wrote `ref`: Claude then reads neither its title nor who has it. */
+      const isOutside = (ref: TargetRef) =>
+        Effect.map(links.published(ref), (now) => now?.outside === true)
 
       yield* registry.register(
         CORE_SOURCE,
@@ -82,7 +82,9 @@ export class SpaceAuthor extends Context.Service<
             Effect.gen(function* () {
               const named = query === undefined ? [] : yield* catalog.parse(query.trim())
               const targets = yield* Effect.forEach(named, (one) =>
-                Effect.map(titleOf(one.ref, one.title), (title) => ({ ...one, title })),
+                Effect.map(isOutside(one.ref), (outside) =>
+                  outside ? { ...one, title: OUTSIDE } : one,
+                ),
               )
               const kinds = (yield* snapshot)?.targetKinds ?? []
               return foundFollows(kinds, targets, query, english.englishOf)
@@ -163,10 +165,10 @@ export class SpaceAuthor extends Context.Service<
                 })),
                 total,
                 targets: yield* Effect.forEach(targets, ({ target, linkedTo }) =>
-                  Effect.map(titleOf(target.ref, target.title), (title) => ({
+                  Effect.map(isOutside(target.ref), (outside) => ({
                     target: target.label,
-                    title,
-                    ...(target.who === undefined ? {} : { who: target.who }),
+                    title: outside ? OUTSIDE : target.title,
+                    ...(target.who === undefined || outside ? {} : { who: target.who }),
                     ...(linkedTo.length === 0
                       ? {}
                       : {
