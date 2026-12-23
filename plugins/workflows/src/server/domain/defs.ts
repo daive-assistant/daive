@@ -269,6 +269,7 @@ export const defsOf = (
       bindings: document.bindings ?? [],
       ...(document.placement === undefined ? {} : { placement: document.placement }),
       ...(document.workspaces === undefined ? {} : { workspaces: document.workspaces }),
+      ...(document.inMenus === undefined ? {} : { inMenus: document.inMenus }),
       effects: effectsOf(document, catalog),
       ...(document.shared === true ? {} : { exclusive: true }),
       ...(variables.length === 0 ? {} : { variables }),

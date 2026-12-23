@@ -16,7 +16,7 @@ The steps go from left to right, from the **Launch** card on. A step is a card: 
 
 A click on a card opens its panel. **Settings** says what the step is, what it gets (a value I type, or a reference `{ }` to what an earlier step gave) and what happens if it fails. A question has its text, what it shows, **What I fill in** (the fields asked with it, which the steps after it may read) and **My answers**: with none, I read it and press **Go on**.
 
-The panel of **Launch** has the workflow's own settings: its label, its description, what it **starts from**, the workspaces it **works in** (all of them, or those I pick: it is then offered and launched there only), its budget, and
+The panel of **Launch** has the workflow's own settings: its label, its description, what it **starts from**, whether to **offer it on its targets** (off, their **Actions** menu and their button leave it out, and everything else still launches it), the workspaces it **works in** (all of them, or those I pick: it is then offered and launched there only), its budget, and
 
 - **What I give it**: the inputs asked at each launch. Each has a name, a type, a label, a default, and is required or not. The fields of a question are written the same way. An object has fields and a list has items, each of any type, at any depth; **JSON Schema** shows the whole as text, to write by hand, with **Beautify** to lay it out and each problem at its line. A value typed by hand there is taken when I leave the text; while it does not read, the workflow cannot be saved.
 - **What it gives**: its outputs, each a name and the value it reads. Its type is the type of that value.

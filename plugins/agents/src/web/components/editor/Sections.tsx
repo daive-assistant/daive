@@ -14,6 +14,7 @@ import {
   type TargetKindInfo,
   variableRef,
   WORKSPACE_SOURCE_FIELDS,
+  withInMenus,
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import {
@@ -35,6 +36,7 @@ import {
 import {
   BindingsEditor,
   ButtonLookField,
+  InMenusSwitch,
   OutputEditor,
   RecommendedStages,
   SessionToolsPicker,
@@ -368,6 +370,12 @@ export const TargetsSection = (props: SectionProps) => {
         inputChip={(name) => <PlaceholderChip name={name} />}
       />
       <Issues issues={props.issues.get("bindings")} />
+      <InMenusSwitch
+        value={document.inMenus}
+        onChange={(inMenus) =>
+          change({ ...draft, document: withInMenus(document, inMenus) }, "inMenus")
+        }
+      />
       <WorkspacesField
         value={document.workspaces ?? []}
         onChange={(workspaces) =>

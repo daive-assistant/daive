@@ -1,7 +1,13 @@
-import { type CatalogSnapshot, type Issue, issueText, restrictedTo } from "@daive/sdk/contracts"
+import {
+  type CatalogSnapshot,
+  type Issue,
+  issueText,
+  restrictedTo,
+  withInMenus,
+} from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import { Field, FormSection, Input, IssueList, Textarea } from "@daive/sdk/ui"
-import { BindingsEditor, WorkspacesField } from "@daive/sdk/web"
+import { BindingsEditor, InMenusSwitch, WorkspacesField } from "@daive/sdk/web"
 import { ArrowUpFromLine, Crosshair, Send, Tag, TextCursorInput, Wallet } from "lucide-react"
 import { WorkflowsMessages } from "../../messages.ts"
 import { DEFAULT_BUDGET, type WorkflowDocument } from "../../shared/document.ts"
@@ -104,6 +110,10 @@ export const LaunchInspector = ({
               )
             }
             sentence={(kind) => t("editor.startsFromOne", { kind })}
+          />
+          <InMenusSwitch
+            value={document.inMenus}
+            onChange={(inMenus) => onChange((now) => withInMenus(now, inMenus))}
           />
           <WorkspacesField
             value={document.workspaces ?? []}

@@ -13,6 +13,7 @@ import {
   Subject,
   subjectKey,
   withButtonFile,
+  withInMenus,
 } from "./Action.ts"
 import { operationToolName } from "./Operation.ts"
 
@@ -56,6 +57,13 @@ describe("launchableOfAction", () => {
     assert.deepStrictEqual(launchableOfAction("agent", { ...def, tools }).tools, tools)
     assert.isUndefined(launchableOfAction("agent", { ...def, tools: [] }).tools)
     assert.isUndefined(launchableOfAction("agent", def).tools)
+  })
+
+  it("says that its targets do not offer it, and nothing when they do", () => {
+    const hidden = withInMenus(def, false)
+    assert.isFalse(launchableOfAction("agent", hidden).inMenus)
+    assert.isFalse("inMenus" in launchableOfAction("agent", { ...def, inMenus: true }))
+    assert.deepStrictEqual(withInMenus(hidden, true), def)
   })
 })
 

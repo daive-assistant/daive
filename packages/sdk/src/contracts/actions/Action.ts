@@ -223,6 +223,20 @@ export const withButtonFile = <A extends { readonly button?: ButtonFile }>(
   return (Object.keys(kept).length === 0 ? rest : { ...rest, button: kept }) as A
 }
 
+/** What says whether an action's targets offer it: they do, unless `inMenus` is `false`. */
+export interface InMenus {
+  readonly inMenus?: boolean | undefined
+}
+
+/** Whether the targets of `action` offer it in their menus. */
+export const isInMenus = ({ inMenus }: InMenus): boolean => inMenus !== false
+
+/** `action` offered by its targets or not; offered, the default, it says nothing of it. */
+export const withInMenus = <A extends InMenus>(action: A, inMenus: boolean): A => {
+  const { inMenus: _, ...rest } = action
+  return (inMenus ? rest : { ...rest, inMenus }) as A
+}
+
 /** What an action kind lists: one per agent, the core's three session actions. */
 export const ActionDef = Schema.Struct({
   /** Unique within its kind: lower case, digits, `-`. */
@@ -244,6 +258,12 @@ export const ActionDef = Schema.Struct({
    * (`Need.NotOffered`), nor launched there by anyone. Absent or empty: in every one.
    */
   workspaces: Schema.optionalKey(Schema.Array(WorkspaceHint)),
+  /**
+   * `false`: its targets do not offer it (`actionsFor`: their actions menu, their next step, the
+   * launch dialog opened on them). Whoever names it still launches it: a session, a script, a
+   * workflow, an automation, the palette, its own page. Absent = `true`.
+   */
+  inMenus: Schema.optionalKey(Schema.Boolean),
   effects: Effects,
   /**
    * Whether a person must be there. Absent = `true`. The mark is kept in every definition so that
@@ -362,6 +382,8 @@ export const Launchable = Schema.Struct({
   placement: PlacementRule,
   /** `ActionDef.workspaces`; absent for an action that works in every one. */
   workspaces: Schema.optionalKey(Schema.Array(WorkspaceHint)),
+  /** `ActionDef.inMenus`: `false` when its targets do not offer it, absent otherwise. */
+  inMenus: Schema.optionalKey(Schema.Boolean),
   effects: Effects,
   /** The kind's and the core's: any issue disables it in menus, with its reasons. */
   issues: Schema.Array(Issue),
@@ -406,6 +428,7 @@ export const launchableOfAction = (
   ...(def.workspaces === undefined || def.workspaces.length === 0
     ? {}
     : { workspaces: def.workspaces }),
+  ...(isInMenus(def) ? {} : { inMenus: false }),
   effects: def.effects,
   issues: [...def.issues, ...extraIssues],
   ...(def.exclusive === true ? { exclusive: true } : {}),

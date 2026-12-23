@@ -604,6 +604,7 @@ export const sectionOfPath = (at: string | undefined): SectionId => {
     case "inputs":
       return "inputs"
     case "workspaces":
+    case "inMenus":
       return "targets"
     case "bindings":
       return parts[2] === "recommendAt" ||

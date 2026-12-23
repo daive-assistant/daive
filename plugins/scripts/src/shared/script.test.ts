@@ -78,6 +78,13 @@ describe("actionDefOfScript", () => {
     )
   })
 
+  it("says that its targets do not offer it, as its file does", () => {
+    assert.isFalse("inMenus" in actionDefOfScript(script))
+    assert.isFalse(
+      actionDefOfScript({ ...script, file: { ...script.file, inMenus: false } }).inMenus,
+    )
+  })
+
   it("gives the core a launchable of the kind script, with its button and placement", () => {
     const launchable = launchableOfAction(
       SCRIPT_KIND,

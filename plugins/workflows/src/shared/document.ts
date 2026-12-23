@@ -354,6 +354,8 @@ export const WorkflowDocument = Schema.Struct({
   bindings: Schema.optionalKey(Schema.Array(Binding)),
   /** The only workspaces it works in, as each machine finds them; every one without it. */
   workspaces: Schema.optionalKey(Schema.Array(WorkspaceHint)),
+  /** `false`: its targets do not offer it in their menus; it is launched from anywhere else. */
+  inMenus: Schema.optionalKey(Schema.Boolean),
   placement: Schema.optionalKey(PlacementRule),
   /** Dollars a run may spend before it asks me; 10 without it. */
   budget: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),

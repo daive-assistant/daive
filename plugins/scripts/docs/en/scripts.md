@@ -54,6 +54,7 @@ This one labels a merge request for review and says in a comment which others of
 | `outputs` | What the script returns, read as these: each a `name`, a [`type`](#types), a `label` and a `description`, required unless `"required": false`. They become the run's outputs. |
 | `bindings` | The kinds of target it plugs onto, with the value each target gives its inputs. None: it launches on a workspace. |
 | `workspaces` | Optional: the only workspaces it is offered and launched in, each by its repository or its name: `[{ "repo": "gitlab.example.com/team/api", "name": "api" }]`. All of them without it. |
+| `inMenus` | Optional: `false` keeps it out of the **Actions** menu and the button of its targets, for a script that only other actions use. Sessions, scripts, workflows, automations and its own page still launch it. `true` without it. |
 | `placement` | Where it runs: the main folder (the default), an isolated copy, or the target's branch. |
 | `writes` | Optional: the functions that write it may call without asking me, once I approved its folder (`["gitlab.add_labels"]`). Every other write asks. See below. |
 | `secrets` | Optional: the names of the secrets of my vault its requests use (`["ACME_TOKEN"]`), never a value. See [Using a secret](secrets.md). |
