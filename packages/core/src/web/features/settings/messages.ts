@@ -103,6 +103,11 @@ export const SettingsWebMessages = defineMessages("web.settings", {
     "secretProblem.unreachable": "The bridge does not answer.",
     "secretProblem.unusable": "What the bridge gives cannot be used.",
     "secretProblem.unknown-type": "The project no longer lists the plugin this bridge comes from.",
+    "trust.title": ({ count }: { count: number }, f: Formatters) =>
+      `${f.plural(count, { one: "Trust this site", other: "Trust these sites" })}?`,
+    "trust.body": ({ origins }: { origins: string }) =>
+      `Claude will click and type on ${origins} without asking me, even while nobody is there.`,
+    "trust.confirm": "Trust",
     testConnection: "Test connection",
     saveAndTest: "Save and test",
     fixedOn: "On",

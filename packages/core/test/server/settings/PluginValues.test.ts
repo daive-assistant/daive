@@ -199,3 +199,36 @@ describe("PluginSettingsStore", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })
+
+describe("a setting of trusted origins", () => {
+  const fields: ReadonlyArray<SettingsField> = [
+    { type: "origins", name: "trusted", label: literal("Trusted") },
+  ]
+
+  it("is mine alone: a project cannot fix it", () => {
+    assert.deepStrictEqual(
+      fixedIssues("probe", fields, { trusted: ["https://a.example"] }).map((issue) => [
+        issue.at,
+        issue.code,
+      ]),
+      [["trusted", "core.settings.fixedMineAlone"]],
+    )
+  })
+
+  it("takes whole origins and nothing more", () => {
+    assert.deepStrictEqual(patchIssues(fields, {}, { trusted: ["https://a.example"] }), [])
+    for (const written of [
+      "https://a.example/",
+      "https://a.example/x",
+      "a.example",
+      "https://*.example",
+      "file:///etc",
+    ]) {
+      assert.deepStrictEqual(
+        patchIssues(fields, {}, { trusted: [written] }).map((issue) => issue.code),
+        ["core.settings.origin"],
+        written,
+      )
+    }
+  })
+})

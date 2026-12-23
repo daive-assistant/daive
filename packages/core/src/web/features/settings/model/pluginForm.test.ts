@@ -1,6 +1,7 @@
 import { literal, type PluginSettingsState } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import {
+  addedOrigins,
   blockingFields,
   changedValues,
   controlValue,
@@ -147,5 +148,25 @@ describe("the values of the form", () => {
     assert.deepStrictEqual(valueIssues(STATE, { url: "" }), {
       url: { key: "core.settings.required" },
     })
+  })
+})
+
+describe("an origin I trust", () => {
+  const tab: PluginSettingsState = {
+    plugin: "x",
+    fields: [{ type: "origins", name: "trusted", label: literal("Trusted") }],
+    values: { trusted: ["https://a.example"] },
+    fixed: [],
+    secrets: {},
+    hasCheck: false,
+    issues: [],
+  }
+
+  it("is confirmed when added, not when kept or taken away", () => {
+    assert.deepStrictEqual(
+      addedOrigins(tab, { trusted: ["https://a.example", "https://b.example"] }),
+      ["https://b.example"],
+    )
+    assert.deepStrictEqual(addedOrigins(tab, { trusted: [] }), [])
   })
 })

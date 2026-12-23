@@ -38,6 +38,7 @@ export const descriptorOf = (field: SettingsField): FieldDescriptor => {
       }
     case "path":
       return { ...base, kind: "path", directory: field.directory }
+    case "origins":
     case "list":
       return {
         ...base,

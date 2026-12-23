@@ -96,6 +96,15 @@ export const SettingsField = Schema.Union([
      */
     grammar: Schema.optionalKey(ListGrammar),
   }),
+  /**
+   * Web origins (`https://staging.example.com`) the plugin trusts. Trust is mine alone: a project
+   * cannot fix it, and my settings page confirms each one I add.
+   */
+  Schema.Struct({
+    type: Schema.Literal("origins"),
+    ...FieldBase,
+    placeholder: Schema.optionalKey(Schema.String),
+  }),
 ]).pipe(Schema.toTaggedUnion("type"))
 export type SettingsField = typeof SettingsField.Type
 
@@ -323,6 +332,23 @@ export const DEFAULT_PREFERENCES: Preferences = {
   automations: DEFAULT_AUTOMATIONS,
 }
 
+/** A host as it is named, or an IPv6 address: no `*` that would read as "any of them". */
+const HOST = /^(?:[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.?|\[[0-9a-f:.]+\])$/
+
+/** `text` is the origin of a web address, written as a browser writes it, and nothing more. */
+export const isWebOrigin = (text: string): boolean => {
+  try {
+    const url = new URL(text)
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      url.origin === text &&
+      HOST.test(url.hostname)
+    )
+  } catch {
+    return false
+  }
+}
+
 const isHttpUrl = (text: string): boolean => {
   try {
     const url = new URL(text)
@@ -395,6 +421,10 @@ const fieldIssue = (field: SettingsField, value: Value | undefined): Issue | nul
         if (parsed._tag === "Error") return issueOf(parsed.error.message, at)
       }
       return null
+    }
+    case "origins": {
+      if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return invalid
+      return value.every(isWebOrigin) ? null : issueOf(SettingsMessages.text("origin"), at)
     }
   }
 }
