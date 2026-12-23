@@ -456,6 +456,8 @@ const mutationOf = (
             ? { assignee: typeof input.assigneeId === "string" ? input.assigneeId : null }
             : {}),
           ...(typeof input.priority === "number" ? { priority: input.priority } : {}),
+          ...(typeof input.title === "string" ? { title: input.title } : {}),
+          ...(typeof input.estimate === "number" ? { estimate: input.estimate } : {}),
           ...(typeof input.description === "string" ? { description: input.description } : {}),
           labels,
         }

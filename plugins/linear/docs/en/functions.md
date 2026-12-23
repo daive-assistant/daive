@@ -7,7 +7,7 @@ The issue target (`linear.issue`) offers five operations to Claude in a session,
 | `read_issue` | read | Claude | none | `issue`: the issue as Markdown, its properties, description, blockers, sub-issues and last 20 comments. |
 | `search_issues` | read | Claude, scripts | `filter` (empty: every issue), `limit` (20; 50 at most). Takes no issue. | `issues`, each `{ key, title, team, state, state_type, priority, assignee, labels, parent, url, updated_at }`, newest change first; `total`, how many match in all. |
 | `post_comment` | write | Claude, scripts | `body`: Markdown. | none |
-| `update_issue` | write | Claude, scripts | Each optional, at least one: `state`, `assignee`, `priority`, `add_labels`, `remove_labels`, `description`. | none |
+| `update_issue` | write | Claude, scripts | Each optional, at least one: `title`, `state`, `assignee`, `priority`, `estimate`, `add_labels`, `remove_labels`, `description`. | none |
 | `create_issue` | write | Claude, scripts | `team` (its key), `title`, `description` (optional), `parent` (optional: a key, the new issue is its sub-issue). Takes no issue. | `issue`: the issue created, which the run lists among what it produced. |
 
 `read_issue` is for a model alone: a script reads the issue itself in the store (below). Its comments are read from Linear when it is called; everything else comes from Daive's copy. When Linear cannot be reached, the Markdown says the comments were not read.
@@ -16,9 +16,9 @@ The issue target (`linear.issue`) offers five operations to Claude in a session,
 
 ## The values of a write
 
-`update_issue` names everything by its name in the issue's team, case aside: a state (`In Review`), a member (their handle or their name, `me`, or `nobody` to unassign), a priority (`urgent`, `high`, `medium`, `low`, `none`), labels. A value Linear does not know is refused, with the list of the possible ones, in English, so that Claude can correct itself. The card shows each change from what it is to what it becomes: `State: Todo → In Review`, `Labels: + api, − ui`.
+`update_issue` names everything by its name in the issue's team, case aside: a state (`In Review`), a member (their handle or their name, `me`, or `nobody` to unassign), a priority (`urgent`, `high`, `medium`, `low`, `none`), labels. A `title` replaces the whole title, and an `estimate` is a whole number of points, on the scale of the team; it cannot be removed from here. A value Linear does not know is refused, with the list of the possible ones, in English, so that Claude can correct itself. The card shows each change from what it is to what it becomes: `State: Todo → In Review`, `Labels: + api, − ui`.
 
-A change is written over the issue as Daive read it, the card's. Just before it leaves, Daive reads the issue again: when Linear says otherwise for a field it changes (someone moved it, or edited the description), nothing is sent, and the call is refused. A new `description` replaces the whole text: lines already there leave as they are when nothing in them can wake someone up, and new or changed lines are made inert.
+A change is written over the issue as Daive read it, the card's. Just before it leaves, Daive reads the issue again: when Linear says otherwise for a field it changes (someone moved it, or edited the title or the description), nothing is sent, and the call is refused. A new `description` replaces the whole text: lines already there leave as they are when nothing in them can wake someone up, and new or changed lines are made inert.
 
 ## What every write holds
 

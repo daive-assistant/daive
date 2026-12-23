@@ -501,8 +501,10 @@ describe("the functions of the issue kind, called as the code I write calls them
         assert.deepStrictEqual(mutationsOf(ctx.fake), [])
 
         const { result } = yield* call(ctx, "update_issue", {
+          title: "Round the totals",
           state: "In Review",
           priority: "urgent",
+          estimate: 5,
           assignee: "nobody",
         })
         assert.isUndefined(result.failed, JSON.stringify(result.failed))
@@ -510,6 +512,8 @@ describe("the functions of the issue kind, called as the code I write calls them
         const world = yield* SubscriptionRef.get(ctx.fake.world)
         const eng7 = world.issues.find((one) => one.id === ENG_7)
         assert.strictEqual(eng7?.state, `${ENG}-state-review`)
+        assert.strictEqual(eng7?.title, "Round the totals")
+        assert.strictEqual(eng7?.estimate, 5)
         assert.strictEqual(eng7?.priority, 1)
         assert.isNull(eng7?.assignee)
       }),

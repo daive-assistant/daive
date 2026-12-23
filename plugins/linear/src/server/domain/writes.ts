@@ -16,9 +16,11 @@ export const WRITE_MUTATIONS = {
     query:
       "mutation issueUpdate($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }",
     fields: [
+      "title",
       "stateId",
       "assigneeId",
       "priority",
+      "estimate",
       "addedLabelIds",
       "removedLabelIds",
       "description",
@@ -45,9 +47,11 @@ export type WriteMutation = keyof typeof WRITE_MUTATIONS
 
 /** What an `issueUpdate` may change. */
 export interface IssueUpdate {
+  readonly title?: string
   readonly stateId?: string
   readonly assigneeId?: string | null
   readonly priority?: number
+  readonly estimate?: number
   readonly addedLabelIds?: ReadonlyArray<string>
   readonly removedLabelIds?: ReadonlyArray<string>
   readonly description?: string
@@ -121,13 +125,21 @@ export const requestOf = (what: LinearWrite): LinearRequest => {
 }
 
 /**
- * A change the writer makes: mine (`IssueChange`), or Claude's (`update_issue`), which may also
- * replace the description, written over the one it read (`expect.description`).
+ * A change the writer makes: mine (`IssueChange`), or one of `update_issue`, which may also set the
+ * title, the estimate and the description, each written over the one it read (`expect`).
  */
 export interface WriteChange {
   readonly id: string
-  readonly expect: IssueChange["expect"] & { readonly description?: string }
-  readonly set: IssueChange["set"] & { readonly description?: string }
+  readonly expect: IssueChange["expect"] & {
+    readonly title?: string
+    readonly estimate?: number | null
+    readonly description?: string
+  }
+  readonly set: IssueChange["set"] & {
+    readonly title?: string
+    readonly estimate?: number
+    readonly description?: string
+  }
 }
 
 /** The labels of `issue`, by id, in order. */
@@ -146,6 +158,9 @@ const sameSet = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
  */
 export const movedOf = (change: WriteChange, now: Issue): Text | null => {
   const expect = change.expect
+  if (expect.title !== undefined && expect.title !== now.title) {
+    return M.text("write.moved.title")
+  }
   if (expect.state !== undefined && expect.state !== now.state.id) {
     return M.text("write.moved.state", { now: now.state.name })
   }
@@ -156,6 +171,11 @@ export const movedOf = (change: WriteChange, now: Issue): Text | null => {
   }
   if (expect.priority !== undefined && expect.priority !== now.priority) {
     return M.text("write.moved.priority", { priority: now.priority })
+  }
+  if (expect.estimate !== undefined && expect.estimate !== now.estimate) {
+    return now.estimate === null
+      ? M.text("write.moved.unestimated")
+      : M.text("write.moved.estimate", { now: now.estimate })
   }
   if (expect.labels !== undefined && !sameSet(expect.labels, labelIdsOf(now))) {
     return M.text("write.moved.labels", { now: now.labels.map((one) => one.name).join(", ") })
@@ -176,11 +196,13 @@ export const writesOf = (change: WriteChange, now: Issue): ReadonlyArray<LinearW
   const input: {
     -readonly [K in keyof IssueUpdate]: IssueUpdate[K]
   } = {}
+  if (set.title !== undefined && set.title !== now.title) input.title = set.title
   if (set.state !== undefined && set.state !== now.state.id) input.stateId = set.state
   if (set.assignee !== undefined && set.assignee !== (now.assignee?.id ?? null)) {
     input.assigneeId = set.assignee
   }
   if (set.priority !== undefined && set.priority !== now.priority) input.priority = set.priority
+  if (set.estimate !== undefined && set.estimate !== now.estimate) input.estimate = set.estimate
   const added = (set.addLabels ?? []).filter((id) => !held.includes(id))
   const removed = (set.removeLabels ?? []).filter((id) => held.includes(id))
   if (added.length > 0) input.addedLabelIds = added
@@ -205,9 +227,11 @@ export const appliedOf = (change: WriteChange, now: Issue): boolean =>
 export const setsSomething = (change: WriteChange): boolean => {
   const set = change.set
   return (
+    set.title !== undefined ||
     set.state !== undefined ||
     set.assignee !== undefined ||
     set.priority !== undefined ||
+    set.estimate !== undefined ||
     (set.addLabels ?? []).length > 0 ||
     (set.removeLabels ?? []).length > 0 ||
     set.attach !== undefined ||
