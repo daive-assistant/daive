@@ -6,7 +6,7 @@ import { componentsCatalogs } from "@daive/sdk/ui"
 import { type AppHost, DaiveClient, HostContext, sdkWebCatalogs } from "@daive/sdk/web"
 import { RegistryProvider, useAtomValue } from "@effect/atom-react"
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest"
-import { Effect, Layer, Stream } from "effect"
+import { Deferred, Effect, Layer, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { act, type ReactNode, useEffect, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -678,11 +678,13 @@ describe("following", () => {
   it("keeps the choice of a view on screen, and its focus, while it is asked", async () => {
     openOn(SOURCE)
     const views = [{ id: "v1", name: "Sprint board" }]
+    // The view's answer comes when the test says so: never by a clock a busy machine outruns.
+    const answer = Deferred.makeUnsafe<void>()
     const notion = await mount(<NotionPage params={{}} />, {
       look: ({ view }) =>
         view === undefined
           ? Effect.succeed({ ...LOOKED, views } as Looked)
-          : Effect.delay(Effect.succeed({ ...LOOKED, views, view } as Looked), "80 millis"),
+          : Effect.as(Deferred.await(answer), { ...LOOKED, views, view } as Looked),
     })
     await settle(400)
     const label = [...document.querySelectorAll("label")].find((one) => one.textContent === "View")
@@ -703,6 +705,7 @@ describe("following", () => {
     assert.strictEqual(select(), before)
     assert.strictEqual(document.activeElement, before)
     assert.isTrue(inDialog("Follow").disabled)
+    await Effect.runPromise(Deferred.succeed(answer, undefined))
     await settle(150)
     assert.strictEqual(select(), before)
     assert.isFalse(inDialog("Follow").disabled)
