@@ -31,7 +31,8 @@ export default defineConfig({
 
 The scripts plugin writes one module per plugin with functions or a store, from the catalog:
 `daive:tracker` holds `readIssue` and `comment`, typed from their inputs and outputs, and `store`,
-which reads the issues the plugin keeps without calling the tracker. A script is a folder with a
+which reads the issues the plugin keeps without calling the tracker. **Settings › Functions** lists
+every function the plugins of the project offer, with its inputs and its outputs. A script is a folder with a
 `script.json` and a `script.ts`; this one launches on an issue (`bindings`) and comments on it.
 
 In a project, a script's folder is `scripts/<name>/`, in git. The sandbox never writes in the
