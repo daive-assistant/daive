@@ -2,7 +2,7 @@ import { Refused } from "@daive/sdk/contracts"
 import { definePlugin } from "@daive/sdk/plugin"
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
-import { EVENTS } from "./events.ts"
+import { EVENTS, NOTICES } from "./events.ts"
 import { Feed, JoinedChannel, SlackState, ThreadView } from "./model.ts"
 import { SETTINGS } from "./settings.ts"
 import { SLACK_STORE } from "./store.ts"
@@ -74,12 +74,13 @@ export class SlackRpcs extends RpcGroup.make(
 ) {}
 
 /**
- * The Slack plugin, declared once: its RPCs, its settings, its store and its events, which every side
- * and the tests take by reference (`SlackPlugin.settings.userToken`).
+ * The Slack plugin, declared once: its RPCs, its settings, its store, its events and its notices,
+ * which every side and the tests take by reference (`SlackPlugin.settings.userToken`).
  */
 export const SlackPlugin = definePlugin("slack", {
   rpcs: SlackRpcs,
   settings: SETTINGS,
   store: SLACK_STORE,
   events: EVENTS,
+  notices: NOTICES,
 })

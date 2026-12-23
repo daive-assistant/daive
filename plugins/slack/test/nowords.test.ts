@@ -10,7 +10,7 @@ import { dataSourceId } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { LIVE_KEY, SlackPlugin } from "../src/shared/index.ts"
-import { filesOf, follow, temporaryHome, watchOf } from "./home.ts"
+import { filesOf, follow, temporaryHome, turnOn, watchOf } from "./home.ts"
 
 /**
  * No word of anybody in a file of Daive: after each thing that happens in Slack, every file of its
@@ -61,6 +61,8 @@ describe("the words of Slack", () => {
           yield* until(core.WatchDataSources(), (all) =>
             all.some((one) => one.id === LIVE && one.live),
           )
+          // What tells me names a channel, and never what was written there.
+          yield* turnOn(["mentioned", "replied"])
           const events = (count: number) =>
             until(
               core.WatchEvents({ filter: {} }),

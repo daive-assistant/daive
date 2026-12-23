@@ -3,6 +3,7 @@ import { REPLIES_MAX, type Watch, type WatchReply } from "../../shared/index.ts"
 import {
   type EndedRun,
   hasMoved,
+  newlyProposed,
   withBrief,
   withDismissed,
   withoutAnswered,
@@ -134,6 +135,18 @@ describe("the replies proposed", () => {
         ["run-2-0", THREAD, "sent"],
       ])
     }
+  })
+
+  it("are news once each: not when proposed again to a thread where nobody wrote since", () => {
+    const other = `C0INCIDENTS:${at(-800)}`
+    const held = { ...WATCH, replies: [reply()] }
+    const next = withBrief(held, run({ replies: proposes(THREAD, other) }), [], NOW) ?? held
+    const newsOf = (before: Watch, heard: Parameters<typeof newlyProposed>[2]) =>
+      newlyProposed(before, next, heard).map((one) => one.thread)
+    expect(newsOf(WATCH, [])).toEqual([THREAD, other])
+    expect(newsOf(held, [])).toEqual([other])
+    expect(newsOf(held, [wrote(-60, false)])).toEqual([THREAD, other])
+    expect(newsOf(next, [wrote(5, false)])).toEqual([])
   })
 
   it("leave once I answered the thread, and say when it moved", () => {

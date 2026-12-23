@@ -10,6 +10,7 @@ import { makeFollowing } from "./application/following.ts"
 import { makeHistory } from "./application/history.ts"
 import { makeFollowed, registerKind } from "./application/kind.ts"
 import { makeLive } from "./application/live.ts"
+import { makeNotices } from "./application/notices.ts"
 import { makeOpened, makeReadThread } from "./application/opened.ts"
 import { registerReads } from "./application/reads.ts"
 import { makeReplies } from "./application/replies.ts"
@@ -45,7 +46,8 @@ const Live = Layer.unwrap(
       followed: () => new Set(watches.now().watches.keys()),
     })
     const history = makeHistory(web)
-    const live = yield* makeLive({ web, connection, feed, history, watches })
+    const notices = yield* makeNotices(feed)
+    const live = yield* makeLive({ web, connection, feed, history, watches, notices })
     const socket = yield* makeSocket({
       web,
       connection,
@@ -67,7 +69,7 @@ const Live = Layer.unwrap(
     const writer = yield* makeWriter({ web, connection, feed, read, live })
     yield* registerWrites({ writer, feed, threads })
     const watchRules = yield* makeWatchRules({ watches, feed })
-    const briefs = yield* makeBriefs({ watches, feed })
+    const briefs = yield* makeBriefs({ watches, feed, notices })
     const following = yield* makeFollowing({ watches, watchRules, feed })
     const replies = makeReplies({ watches, writer })
     const state = yield* makeState(connection)

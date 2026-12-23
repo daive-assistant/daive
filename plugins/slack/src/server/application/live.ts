@@ -18,6 +18,7 @@ import {
   type LiveParams,
   msOfTs,
   SlackPlugin,
+  type ThreadEvent,
 } from "../../shared/index.ts"
 import { MAX_PAGES, type SlackConnection, type SlackWeb } from "../adapters/web.ts"
 import { ChannelsAnswer, channelRowOf, channelTypesOf } from "../domain/answers.ts"
@@ -26,6 +27,7 @@ import { type FeedState, type Intent, movedThreadsOf } from "../domain/feed.ts"
 import type { Written } from "../domain/message.ts"
 import { feedChannelsOf, type SlackFeed } from "./feed.ts"
 import { CLOCKS_MS, type SlackHistory, THREADS_FROM_MS } from "./history.ts"
+import type { Notices } from "./notices.ts"
 import { toldOf } from "./told.ts"
 import type { Watches } from "./Watches.ts"
 
@@ -113,9 +115,10 @@ export const makeLive = (parts: {
   readonly feed: SlackFeed
   readonly history: SlackHistory
   readonly watches: Watches
+  readonly notices: Pick<Notices, "asked">
 }): Effect.Effect<Live, never, Store | Journal | Scope.Scope> =>
   Effect.gen(function* () {
-    const { web, connection, feed, history, watches } = parts
+    const { web, connection, feed, history, watches, notices } = parts
     const store = yield* Store
     const journal = yield* Journal
     const scope = yield* Effect.scope
@@ -308,6 +311,8 @@ export const makeLive = (parts: {
           yield* feed.written(written)
           // What the first read finds is where things stand.
           if (first) return
+          /** The threads news was recorded of, each with the last of it that asks me something. */
+          const asked = new Map<string, Exclude<ThreadEvent, "answered">>()
           for (const { channel, thread, message, event } of written) {
             if (message !== null) {
               yield* journal.append(SlackPlugin.events.channel.message, {
@@ -324,7 +329,7 @@ export const makeLive = (parts: {
               })
             }
             if (thread === null || event === null) continue
-            yield* journal.append(SlackPlugin.events.thread.byName(event.name), {
+            const isNew = yield* journal.append(SlackPlugin.events.thread.byName(event.name), {
               id: thread,
               key: event.key,
               data: {
@@ -332,7 +337,10 @@ export const makeLive = (parts: {
                 ...(event.from === null ? {} : { from: event.from }),
               },
             })
+            // Someone else's words always, even heard while a reply of mine is on its way.
+            if (isNew && event.name !== "answered") asked.set(thread, event.name)
           }
+          for (const [thread, name] of asked) yield* notices.asked(name, thread)
         }),
     })
 
