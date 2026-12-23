@@ -247,9 +247,13 @@ describe("the scripts plugin in the sandbox", () => {
         Effect.gen(function* () {
           const scripts = yield* pluginClient(ScriptsPlugin)
           const { home } = yield* (yield* sandboxClient).ListSandboxInfo()
+          // Those of this plugin's seed: other plugins of the project write some as mine too.
+          const seeds = new Set<string>(seededScripts().map((one) => one.name))
           const listed = yield* until(
-            scripts.WatchScripts(),
-            (all: ReadonlyArray<ScriptInfo>) => all.length === 4,
+            Stream.map(scripts.WatchScripts(), (all: ReadonlyArray<ScriptInfo>) =>
+              all.filter((one) => seeds.has(one.name)),
+            ),
+            (mine) => mine.length === 4,
           )
           assert.deepStrictEqual(
             listed.map((one) => [one.name, one.issues.length]),

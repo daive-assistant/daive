@@ -1,0 +1,7 @@
+{
+  "id": "pages",
+  "name": "Pages",
+  "description": "My own pages: a view of mine and the script behind it, opened from the menu or from a target, made with Claude.",
+  "category": "work",
+  "dependencies": ["scripts", "templates"]
+}

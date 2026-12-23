@@ -32,6 +32,7 @@ export const PUBLISHED: ReadonlyArray<string> = [
   "plugins/loops",
   "plugins/mcp-tools",
   "plugins/multiplex",
+  "plugins/pages",
   "plugins/schedules",
   "plugins/scripts",
   "plugins/skills",

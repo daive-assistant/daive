@@ -106,6 +106,7 @@ My tokens are in a vault, a process of its own that makes the requests that need
 | `@daive/plugin-skills` | My Claude Code skills, my workspaces' and my plugins': I see them, write them alone or with Claude, call them with `/`, and make one an agent (needs Agents). See [its docs](plugins/skills/docs/en/skills.md). |
 | `@daive/plugin-mcp-tools` | My scripts Claude can call during a session: I promote a script, say when to use it, and choose who has it; each call is a run of the script (needs Scripts). See [its docs](plugins/mcp-tools/docs/en/mcp-tools.md). |
 | `@daive/plugin-templates` | Rich views I write in React, alone or with Claude, fed by my scripts, shown in a conversation or exported as an HTML file; and texts in Markdown for the next step of a workflow (needs Scripts). See [its docs](plugins/templates/docs/en/templates.md). |
+| `@daive/plugin-pages` | My own pages in Daive, written with Claude: a form that launches one of my scripts and shows its result, or a view of what one reads; opened from the menu or from a target (needs Scripts and Templates). See [its docs](plugins/pages/docs/en/pages.md). |
 
 ## Checks
 

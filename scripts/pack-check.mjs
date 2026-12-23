@@ -138,6 +138,7 @@ const AUTHORED_BY_SEED = {
   "@daive/plugin-agents": "its seed ready writes the template agents as mine",
   "@daive/plugin-loops": "its seed ready writes a kept loop as mine",
   "@daive/plugin-mcp-tools": "its seed ready writes three tools as mine",
+  "@daive/plugin-pages": "its seed ready writes three pages as mine",
   "@daive/plugin-schedules": "its seed ready writes its schedules as mine",
   "@daive/plugin-scripts": "its seed ready writes its scripts as mine, each in its folder",
   "@daive/plugin-templates": "its seed ready writes its templates as mine, each in its folder",

@@ -102,10 +102,16 @@ describe("Templates in the team's sandbox", () => {
     onReady(
       Effect.gen(function* () {
         const templates = yield* pluginClient(TemplatesPlugin)
-        const all = yield* until(templates.WatchTemplates(), (list) => list.length === 6)
+        // Those of this plugin's seed: Pages writes one as mine too.
+        const seeds = [BOARD, FORM, KINDS, BROKEN, REPORT, DESCRIPTION]
+        const all = yield* until(templates.WatchTemplates(), (list) =>
+          seeds.every((name) => list.some((one) => one.name === name)),
+        )
         assert.deepStrictEqual(
-          all.map((one) => [one.name, one.issues.length]).toSorted(),
-          [BOARD, FORM, KINDS, BROKEN, REPORT, DESCRIPTION].map((name) => [name, 0]).toSorted(),
+          all
+            .flatMap((one) => (seeds.includes(one.name) ? [[one.name, one.issues.length]] : []))
+            .toSorted(),
+          seeds.map((name) => [name, 0]).toSorted(),
         )
         for (const name of [BOARD, FORM, KINDS, REPORT]) {
           assert.strictEqual((yield* templates.CompileTemplate({ name }))._tag, "Compiled", name)

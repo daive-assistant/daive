@@ -3,5 +3,15 @@
     "path": "packages/sdk/src/ui/primitives/actionIcons.ts",
     "literal": "vault",
     "reason": "The name of an icon the person picks for an action, not the plugin."
+  },
+  {
+    "path": "packages/core/src/web/palette/Palette.tsx",
+    "literal": "pages",
+    "reason": "The palette's own group of the pages of the app, not the plugin."
+  },
+  {
+    "path": "packages/sdk/src/server/RemoteClient.ts",
+    "literal": "pages",
+    "reason": "The method that reads every page of a remote list, not the plugin."
   }
 ]
