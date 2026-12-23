@@ -1,9 +1,16 @@
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
 import { Avatar, Badge, Button, Dot, IconButton } from "@daive/sdk/ui"
-import { ChevronDown, ChevronUp, ExternalLink, Lock, Paperclip } from "lucide-react"
+import { hrefOf } from "@daive/sdk/web"
+import { ChevronDown, ChevronUp, ExternalLink, Lock, MessagesSquare, Paperclip } from "lucide-react"
 import { memo, type ReactNode } from "react"
 import { SlackMessages } from "../../messages.ts"
-import { type FeedChannel, type FeedMessage, msOfTs, type Space } from "../../shared/index.ts"
+import {
+  type FeedChannel,
+  type FeedMessage,
+  msOfTs,
+  type Space,
+  threadRoute,
+} from "../../shared/index.ts"
 import { type Line, slackUrlOf } from "../model/feed.ts"
 import { Mrkdwn, type Names } from "./Mrkdwn.tsx"
 
@@ -14,7 +21,7 @@ export interface FeedLook extends Names {
 }
 
 /** The time of a message, its whole date on hover. */
-const When = ({ ts, now }: { readonly ts: string; readonly now: number }) => {
+export const When = ({ ts, now }: { readonly ts: string; readonly now: number }) => {
   const t = useT(SlackMessages)
   const f = useFormatters()
   const at = msOfTs(ts)
@@ -59,7 +66,7 @@ const Where = ({
   )
 }
 
-const useNameOf = (look: FeedLook) => {
+export const useNameOf = (look: FeedLook) => {
   const t = useT(SlackMessages)
   return (from: string | null, message?: FeedMessage): string =>
     message?.mine === true
@@ -68,7 +75,7 @@ const useNameOf = (look: FeedLook) => {
 }
 
 /** The names of its files: each opens the message in Slack, which keeps them. */
-const Files = ({
+export const Files = ({
   files,
   url,
 }: {
@@ -103,7 +110,13 @@ const Files = ({
   )
 }
 
-const Words = ({ message, look }: { readonly message: FeedMessage; readonly look: FeedLook }) => {
+export const Words = ({
+  message,
+  look,
+}: {
+  readonly message: FeedMessage
+  readonly look: FeedLook
+}) => {
   const t = useT(SlackMessages)
   if (message.text.trim() !== "") return <Mrkdwn text={message.text} names={look} />
   return message.files.length > 0 ? null : (
@@ -119,93 +132,119 @@ export interface FeedRowProps {
   readonly onToggle: (id: string) => void
   /** What was heard of its thread, once unfolded. */
   readonly thread: ReadonlyArray<FeedMessage>
+  /** Opens its thread, by its address in Slack. */
+  readonly onOpenThread: (link: string) => void
 }
 
 /** A line of the feed: who, where and when, then the words, three lines of them until unfolded. */
-export const FeedRow = memo(({ line, look, now, open, onToggle, thread }: FeedRowProps) => {
-  const t = useT(SlackMessages)
-  const nameOf = useNameOf(look)
-  const message = line._tag === "Message" ? line.message : null
-  const at =
-    line._tag === "Message"
-      ? line.message
-      : { channel: line.channel, ts: line.ts, thread: line.thread }
-  const url = slackUrlOf(look.space, at)
-  const name = nameOf(line._tag === "Message" ? line.message.from : line.from, message ?? undefined)
-  const channel = look.channels[at.channel]
-  return (
-    <div
-      data-line={line.id}
-      data-row-tone={line._tag === "Asked" || line.waits ? "waiting" : undefined}
-      className="group/row flex min-w-0 items-start gap-3 px-4 py-2.5"
-    >
-      <Avatar name={name} size="lg" labelled={false} className="mt-0.5" />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-small text-secondary">
-          <span className="truncate font-medium text-primary">{name}</span>
-          {message?.bot === true ? <Badge>{t("message.app")}</Badge> : null}
-          <Dot />
-          <Where id={at.channel} direct={message?.direct === true} look={look} />
-          <Dot />
-          <When ts={line.ts} now={now} />
-          {message?.edited === true ? <span>({t("message.edited")})</span> : null}
-          {line._tag === "Asked" || line.waits ? (
-            <Badge tone="waiting">{t("message.forMe")}</Badge>
-          ) : null}
-          {message?.reply === true ? <Badge variant="outline">{t("message.reply")}</Badge> : null}
-          {message?.direct === true ? <Badge tone="info">{t("message.onlyMe")}</Badge> : null}
-          {channel?.shared === true ? <Badge variant="outline">{t("message.shared")}</Badge> : null}
-        </div>
-        {message === null ? (
-          <p className="text-body text-secondary">{t("message.asked")}</p>
-        ) : (
-          <>
-            <div
-              className={`min-w-0 text-body break-words whitespace-pre-wrap text-primary ${open ? "" : "line-clamp-3"}`}
-            >
-              <Words message={message} look={look} />
-            </div>
-            {message.files.length === 0 ? null : <Files files={message.files} url={url} />}
-            {open ? (
-              <Unfolded thread={thread} current={message.id} look={look} now={now} url={url} />
+export const FeedRow = memo(
+  ({ line, look, now, open, onToggle, thread, onOpenThread }: FeedRowProps) => {
+    const t = useT(SlackMessages)
+    const nameOf = useNameOf(look)
+    const message = line._tag === "Message" ? line.message : null
+    const at =
+      line._tag === "Message"
+        ? line.message
+        : { channel: line.channel, ts: line.ts, thread: line.thread }
+    const url = slackUrlOf(look.space, at)
+    const name = nameOf(
+      line._tag === "Message" ? line.message.from : line.from,
+      message ?? undefined,
+    )
+    const channel = look.channels[at.channel]
+    return (
+      <div
+        data-line={line.id}
+        data-row-tone={line._tag === "Asked" || line.waits ? "waiting" : undefined}
+        className="group/row flex min-w-0 items-start gap-3 px-4 py-2.5"
+      >
+        <Avatar name={name} size="lg" labelled={false} className="mt-0.5" />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-small text-secondary">
+            <span className="truncate font-medium text-primary">{name}</span>
+            {message?.bot === true ? <Badge>{t("message.app")}</Badge> : null}
+            <Dot />
+            <Where id={at.channel} direct={message?.direct === true} look={look} />
+            <Dot />
+            <When ts={line.ts} now={now} />
+            {message?.edited === true ? <span>({t("message.edited")})</span> : null}
+            {line._tag === "Asked" || line.waits ? (
+              <Badge tone="waiting">{t("message.forMe")}</Badge>
             ) : null}
-          </>
-        )}
+            {message?.reply === true ? <Badge variant="outline">{t("message.reply")}</Badge> : null}
+            {message?.direct === true ? <Badge tone="info">{t("message.onlyMe")}</Badge> : null}
+            {channel?.shared === true ? (
+              <Badge variant="outline">{t("message.shared")}</Badge>
+            ) : null}
+          </div>
+          {message === null ? (
+            <p className="text-body text-secondary">{t("message.asked")}</p>
+          ) : (
+            <>
+              <div
+                className={`min-w-0 text-body break-words whitespace-pre-wrap text-primary ${open ? "" : "line-clamp-3"}`}
+              >
+                <Words message={message} look={look} />
+              </div>
+              {message.files.length === 0 ? null : <Files files={message.files} url={url} />}
+              {open ? (
+                <Unfolded
+                  thread={thread}
+                  current={message.id}
+                  look={look}
+                  now={now}
+                  url={url}
+                  onOpenThread={message.direct ? null : onOpenThread}
+                />
+              ) : null}
+            </>
+          )}
+        </div>
+        {/* Out of the way of Tab, as `Enter` and `o` do the same; and no tooltip each, on 500 rows. */}
+        <div className="flex shrink-0 items-center gap-1">
+          {url === null ? null : (
+            <IconButton
+              icon={ExternalLink}
+              label={t("message.openInSlack")}
+              title={t("message.openInSlack")}
+              tooltip={false}
+              tabIndex={-1}
+              size="sm"
+              href={url}
+              target="_blank"
+              data-open-slack=""
+              // Enter opens a thread whose words are not here where they are.
+              data-row-link={message === null ? "" : undefined}
+            />
+          )}
+          {message === null ? (
+            <IconButton
+              icon={MessagesSquare}
+              label={t("message.openThread")}
+              title={t("message.openThread")}
+              tooltip={false}
+              tabIndex={-1}
+              size="sm"
+              href={hrefOf(threadRoute(at.thread))}
+            />
+          ) : (
+            <IconButton
+              icon={open ? ChevronUp : ChevronDown}
+              label={open ? t("message.fold") : t("message.unfold")}
+              title={open ? t("message.fold") : t("message.unfold")}
+              tooltip={false}
+              tabIndex={-1}
+              size="sm"
+              aria-expanded={open}
+              onClick={() => onToggle(message.id)}
+              data-row-link=""
+            />
+          )}
+        </div>
       </div>
-      {/* Out of the way of Tab, as `Enter` and `o` do the same; and no tooltip each, on 500 rows. */}
-      <div className="flex shrink-0 items-center gap-1">
-        {url === null ? null : (
-          <IconButton
-            icon={ExternalLink}
-            label={t("message.openInSlack")}
-            title={t("message.openInSlack")}
-            tooltip={false}
-            tabIndex={-1}
-            size="sm"
-            href={url}
-            target="_blank"
-            data-open-slack=""
-            // Enter opens a thread whose words are not here where they are.
-            data-row-link={message === null ? "" : undefined}
-          />
-        )}
-        {message === null ? null : (
-          <IconButton
-            icon={open ? ChevronUp : ChevronDown}
-            label={open ? t("message.fold") : t("message.unfold")}
-            title={open ? t("message.fold") : t("message.unfold")}
-            tooltip={false}
-            tabIndex={-1}
-            size="sm"
-            aria-expanded={open}
-            onClick={() => onToggle(message.id)}
-            data-row-link=""
-          />
-        )}
-      </div>
-    </div>
-  )
-})
+    )
+  },
+)
 FeedRow.displayName = "FeedRow"
 
 /** Under a message unfolded: its thread as it was heard, and the way to it in Slack. */
@@ -215,12 +254,15 @@ const Unfolded = ({
   look,
   now,
   url,
+  onOpenThread,
 }: {
   readonly thread: ReadonlyArray<FeedMessage>
   readonly current: string
   readonly look: FeedLook
   readonly now: number
   readonly url: string | null
+  /** `null` for a direct message, which has no page. */
+  readonly onOpenThread: ((link: string) => void) | null
 }): ReactNode => {
   const t = useT(SlackMessages)
   const nameOf = useNameOf(look)
@@ -247,7 +289,12 @@ const Unfolded = ({
         </ol>
       )}
       {url === null ? null : (
-        <div>
+        <div className="flex flex-wrap gap-2">
+          {onOpenThread === null ? null : (
+            <Button size="sm" icon={MessagesSquare} onClick={() => onOpenThread(url)}>
+              {t("message.openThread")}
+            </Button>
+          )}
           <Button
             size="sm"
             shortcut="o"

@@ -34,7 +34,7 @@ import {
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { ArrowUp, MessagesSquare, Plug, Unplug } from "lucide-react"
+import { ArrowUp, Link2, MessagesSquare, Plug, Unplug } from "lucide-react"
 import {
   type ReactNode,
   type RefObject,
@@ -49,6 +49,8 @@ import type { Feed, FeedMessage, SlackState } from "../../shared/index.ts"
 import { SlackPlugin } from "../../shared/index.ts"
 import { type FeedLook, FeedRow } from "../components/FeedRow.tsx"
 import { ObstacleBanner } from "../components/ObstacleBanner.tsx"
+import { OpenThreadDialog } from "../components/OpenThreadDialog.tsx"
+import { useThreads } from "../components/useThreads.tsx"
 import { feedAtom, refreshAtom, slackAtom, socketAtom, syncAtom } from "../data/slack.ts"
 import { SHOWS, type Show, type Shown, shownOf, stretchesOf, threadOf } from "../model/feed.ts"
 import { isBlocking, isClosed, type Obstacle, obstacleOf } from "../model/tokens.ts"
@@ -213,10 +215,12 @@ const Lines = ({
   shown: { feed, lines, gaps },
   show,
   slack,
+  onOpenThread,
 }: {
   readonly shown: Shown
   readonly show: Show
   readonly slack: SlackState
+  readonly onOpenThread: (link: string) => void
 }) => {
   const t = useT(SlackMessages)
   // Only its day is read: a row is not drawn again at each tick of the clock.
@@ -278,6 +282,7 @@ const Lines = ({
               now={now}
               open={open}
               onToggle={toggle}
+              onOpenThread={onOpenThread}
               thread={open && line._tag === "Message" ? threadOf(feed, line.message) : NO_THREAD}
             />
           )
@@ -288,12 +293,17 @@ const Lines = ({
   )
 }
 
-/** Opens in Slack the message whose row has the focus. */
-const openFocused = () =>
+/** The way to Slack of the row that has the focus. */
+const focusedAnchor = () =>
   document.activeElement
     ?.closest("[data-list-key]")
-    ?.querySelector<HTMLElement>("[data-open-slack]")
-    ?.click()
+    ?.querySelector<HTMLAnchorElement>("a[data-open-slack]")
+
+/** Opens in Slack the message whose row has the focus. */
+const openFocused = () => focusedAnchor()?.click()
+
+/** Its link. */
+const focusedLink = () => focusedAnchor()?.href
 
 /**
  * `Slack`: what happens in my channels as it happens, the newest first. The words are in memory
@@ -317,6 +327,38 @@ export const SlackPage = (): ReactNode => {
       run: openFocused,
     },
     [],
+  )
+  const [pasting, setPasting] = useState(false)
+  const { show: openThread, work } = useThreads()
+  /** What had the focus when the dialog opened by its key: it has it again after. */
+  const before = useRef<HTMLElement | null>(null)
+  useShortcut(
+    {
+      id: "slack.paste",
+      keys: ["p"],
+      scope: "list",
+      group: SlackMessages.text("shortcut.group"),
+      label: SlackMessages.text("shortcut.paste"),
+      run: () => {
+        before.current = document.activeElement as HTMLElement | null
+        setPasting(true)
+      },
+    },
+    [],
+  )
+  useShortcut(
+    {
+      id: "slack.work",
+      keys: ["w"],
+      scope: "list",
+      group: SlackMessages.text("shortcut.group"),
+      label: SlackMessages.text("shortcut.work"),
+      run: () => {
+        const link = focusedLink()
+        if (link !== undefined) void work(link)
+      },
+    },
+    [work],
   )
   const connected = loadableOf(
     AsyncResult.all([useAtomValue(slackAtom), useAtomValue(vaultAtom)] as const),
@@ -366,6 +408,16 @@ export const SlackPage = (): ReactNode => {
             isNew ? undefined : (
               <>
                 <LiveLine />
+                <Button
+                  icon={Link2}
+                  shortcut="p"
+                  onClick={(event) => {
+                    before.current = event.currentTarget
+                    setPasting(true)
+                  }}
+                >
+                  {t("open.action")}
+                </Button>
                 <IconButton icon={Plug} label={t("feed.connection")} href={CONNECT_HREF} />
               </>
             )
@@ -396,6 +448,12 @@ export const SlackPage = (): ReactNode => {
         />
       }
     >
+      {pasting ? (
+        <OpenThreadDialog
+          onClose={() => setPasting(false)}
+          returnFocus={() => before.current?.focus()}
+        />
+      ) : null}
       {ready === null || isNew ? null : (
         <AboveFeed scroller={scroller}>
           <Trouble slack={ready[0]} obstacle={obstacleOf(...ready)} />
@@ -433,7 +491,12 @@ export const SlackPage = (): ReactNode => {
                   errorTitle={t("error.feed")}
                 >
                   {(value) => (
-                    <Lines shown={shown ?? shownOf(value, held, show)} show={show} slack={slack} />
+                    <Lines
+                      shown={shown ?? shownOf(value, held, show)}
+                      show={show}
+                      slack={slack}
+                      onOpenThread={openThread}
+                    />
                   )}
                 </AsyncContent>
               )
