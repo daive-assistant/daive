@@ -1,0 +1,68 @@
+---
+title: Focus and spaces
+description: One subject, everything about it in one place, and one conversation to run it from.
+sidebar:
+  order: 10
+---
+
+Daive has two **modes**, switched at the top right (or `g f`). **Build** is where you make things:
+agents, scripts, workflows, settings. **Focus** is where you get work done, on several subjects at
+once. Switching back returns you to the page you left.
+
+## Spaces
+
+A **space** gathers one subject. It follows:
+
+- a whole group of a plugin: a Linear project, a GitLab repository;
+- a repository only for what is **linked** to the rest: follow a project with its repository
+  linked, and the space shows the merge requests of its issues, whoever wrote them, and not the
+  others;
+- one issue or merge request alone, by its reference.
+
+A merge request belongs to an issue when either says so, or when its branch names the issue: the
+space then says "a guess".
+
+The spaces are the tabs of the bar. Each says how many things wait for you in it, or that something
+works there. They are yours: `spaces.json` in the home of this machine, never in git. A space you put
+aside keeps everything but follows nothing and tells nothing.
+
+## What a space shows
+
+One or two panes, kept as you left them when you come back:
+
+- **Everything it holds**: the issues, by stage, each with its merge requests under it. An action
+  launched from here opens beside the list, and stays in the space.
+- **A run**, on the conversation that waits for you, even when it is one of its steps.
+- **An issue or a merge request**, on the page its plugin gives it.
+- **Buddy**, the conversation of the space.
+
+**Live** lists what happens: what arrives, moves to another stage or leaves, the runs that start and
+end. What happened while you were in another space is told once when you come back.
+
+| Key | What it does |
+|---|---|
+| `⌥1` to `⌥9` | Goes to a space; held, only looks at it |
+| `.` | Goes to the next thing that waits for you, from space to space |
+| `b`, `a`, `l` | Buddy, everything it holds, live |
+| `c` | A new session in the space |
+
+## Buddy
+
+**Buddy** is one session of Claude per space. It reads the space (`core_space`), launches your
+agents, scripts and workflows on what it holds, and hears what happens there: with your next message,
+or at once if you let news wake it. It works in the workspace you choose, or in a folder of its own.
+
+It **asks before each launch**. You may let it start an action alone, one by one and space by space:
+
+- on what the space holds, and nothing else;
+- as the action is now: once it changes, Buddy asks again;
+- not when Buddy fills its inputs after reading a text written outside your team;
+- up to a number of launches in 24 hours, 10 unless you say otherwise.
+
+It frees the launch, not what the action writes: each write still asks, as for any run.
+
+## For a plugin
+
+A space knows no plugin. A kind of target says what its targets are gathered by (`groups`), who has
+one (`whoOf`), and keeps reading what the spaces follow (`follow`): see
+[Let Claude act on an issue](/daive/docs/guides/targets/#in-a-space).
