@@ -181,6 +181,7 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     keepPlanning: "Keep planning",
     planFeedback: "What is wrong (Claude reads it)",
     send: "Send",
+    showIt: "Show it",
     confirmTitle: "Claude wants to act outside",
     readOutsideWarning: "This session read outside text: check that this action is really mine.",
     resultTitle: "Declared result",

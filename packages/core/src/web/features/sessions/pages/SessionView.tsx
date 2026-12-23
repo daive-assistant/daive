@@ -208,6 +208,10 @@ export const SessionView = ({
       sides: fileSidesOf(sides),
       open: openPluginSide,
       openFile: askSide,
+      show: (next: string) =>
+        next === openPluginSide || !sides.some(({ value }) => value.id === next)
+          ? null
+          : () => askSide(next, null),
     }),
     [sides, openPluginSide, askSide],
   )

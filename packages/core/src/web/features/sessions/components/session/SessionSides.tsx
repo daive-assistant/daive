@@ -32,6 +32,8 @@ export interface SessionSideApi {
   readonly open: string | null
   /** Asks the side `side` to open `open`: its `onOpen` says whether the page splits for it. */
   readonly openFile: (side: string, open: SideOpen) => void
+  /** Opens the side `side`, asked of nothing; `null` when it is open or the session has none. */
+  readonly show: (side: string) => (() => void) | null
 }
 
 export const SessionSideContext = createContext<SessionSideApi | null>(null)
@@ -80,6 +82,12 @@ export const OpenFileInSide = ({
       ))}
     </span>
   )
+}
+
+/** Opens the side `side` of the session, `null` when there is nothing to open. */
+export const useShowSide = (side: string | undefined): (() => void) | null => {
+  const api = useContext(SessionSideContext)
+  return api === null || side === undefined ? null : api.show(side)
 }
 
 /**

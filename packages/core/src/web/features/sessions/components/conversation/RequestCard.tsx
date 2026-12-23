@@ -10,7 +10,7 @@ import {
 import { TextView, useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import { Button, CodeBlock, Disclosure, Input, Kbd, Textarea, useNow } from "@daive/sdk/ui"
 import { Markdown } from "@daive/sdk/ui/content"
-import { failureTextOf, useVault, VaultButton } from "@daive/sdk/web"
+import { failureTextOf, useSlots, useVault, VaultButton } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import {
   Ban,
@@ -19,6 +19,7 @@ import {
   Circle,
   CircleDot,
   ClipboardList,
+  Eye,
   Hand,
   Hourglass,
   KeyRound,
@@ -77,6 +78,7 @@ import {
 } from "../../model/requests.ts"
 import { endLookOf } from "../../model/shellModel.ts"
 import { OperationPreviewView } from "../OperationPreviewView.tsx"
+import { useShowSide } from "../session/SessionSides.tsx"
 import { LiveCommandCard, useEndWords, useLiveCommand, useSessionCommands } from "./Commands.tsx"
 import { ConversationSession } from "./folds.tsx"
 import { useSessionActions } from "./SessionActions.tsx"
@@ -722,6 +724,7 @@ const ConfirmCard = ({
   const text = useText()
   const { pending, error, answer } = useAnswer(onAnswer)
   const preview = request.preview
+  const show = useShowSide(useSlots().toolCards.get(request.tool)?.value.side)
   const send = () => answer("send", new Allow())
   const title = preview === null ? t("confirmTitle") : text(preview.label)
   return (
@@ -753,6 +756,11 @@ const ConfirmCard = ({
           >
             {request.no === undefined ? t("cancel") : <TextView text={request.no} />}
           </Button>
+          {show === null ? null : (
+            <Button variant="ghost" size="sm" icon={Eye} onClick={show}>
+              {t("showIt")}
+            </Button>
+          )}
         </>
       }
     >
