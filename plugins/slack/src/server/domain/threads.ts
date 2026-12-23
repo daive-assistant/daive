@@ -56,6 +56,12 @@ export interface Thread {
   readonly addresses: ReadonlyArray<string>
 }
 
+/** `<channel>:<ts>`; a channel's id, never a direct message's. */
+const THREAD_ID = /^([CG][A-Z0-9]+):\d+\.\d+$/
+
+/** The channel of the thread `id`, as someone gives it; `null` when no channel has such a thread. */
+export const channelIn = (id: string): string | null => THREAD_ID.exec(id)?.[1] ?? null
+
 /** The channel of a thread, from its id. */
 export const channelOfThreadId = (id: string): string => id.slice(0, id.indexOf(":"))
 
@@ -156,7 +162,8 @@ export const threadsOf = (known: Known): ReadonlyArray<Thread> => {
     .map(({ thread }) => thread)
 }
 
-const addressOf = (space: string, channel: string, ts: string): string | null =>
+/** The address in Slack of the message `ts` of `channel`. */
+export const addressOf = (space: string, channel: string, ts: string): string | null =>
   URL.canParse(space) ? new URL(`/archives/${channel}/p${ts.replace(".", "")}`, space).href : null
 
 /** The messages of a thread shown at once, at most. */

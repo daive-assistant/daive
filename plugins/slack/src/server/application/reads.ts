@@ -16,6 +16,7 @@ import { movedThreadsOf } from "../domain/feed.ts"
 import { fitting, givenOf, MESSAGES_AT_MOST, namedIn } from "../domain/given.ts"
 import type { Written } from "../domain/message.ts"
 import { reasonOf } from "../domain/reason.ts"
+import { channelIn } from "../domain/threads.ts"
 import type { SlackFeed } from "./feed.ts"
 import { type Read, type SlackHistory, unreadTextOf } from "./history.ts"
 import type { FollowedChannel } from "./kind.ts"
@@ -36,9 +37,6 @@ const DAY_MS = 24 * 60 * 60_000
 /** What one read may cost: pages of the channel's history, and threads. */
 const PAGES_MAX = 5
 const THREADS_MAX = 20
-
-/** `<channel>:<ts>`; a channel's id, never a direct message's. */
-const THREAD_ID = /^([CG][A-Z0-9]+):\d+\.\d+$/
 
 const MESSAGE_FIELDS = {
   record: {
@@ -202,7 +200,7 @@ export const makeReads = (parts: {
     run: (_, input) =>
       Effect.gen(function* () {
         const id = String(input.thread).trim()
-        const channel = THREAD_ID.exec(id)?.[1] ?? null
+        const channel = channelIn(id)
         const { place } = yield* feed.now
         const where = channel === null ? undefined : place?.channels.get(channel)
         // The same answer whatever is there: a refusal does not say that a thread exists.

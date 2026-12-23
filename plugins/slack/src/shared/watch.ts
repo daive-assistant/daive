@@ -31,7 +31,7 @@ export const WatchReply = Schema.Struct({
   thread: Schema.String,
   body: Schema.String,
   why: Schema.String,
-  /** When the run that proposed it started, epoch ms; once dismissed, when I dismissed it. */
+  /** When the run that proposed it started, epoch ms; once dismissed or sent, when I did. */
   at: Schema.Number,
   state: Schema.Literals(["proposed", "sent", "dismissed"]),
 })

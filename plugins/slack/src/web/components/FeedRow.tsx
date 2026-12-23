@@ -1,7 +1,15 @@
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
 import { Avatar, Badge, Button, Dot, IconButton } from "@daive/sdk/ui"
 import { hrefOf } from "@daive/sdk/web"
-import { ChevronDown, ChevronUp, ExternalLink, Lock, MessagesSquare, Paperclip } from "lucide-react"
+import {
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  Lock,
+  MessagesSquare,
+  Paperclip,
+  Reply,
+} from "lucide-react"
 import { memo, type ReactNode } from "react"
 import { SlackMessages } from "../../messages.ts"
 import {
@@ -134,11 +142,13 @@ export interface FeedRowProps {
   readonly thread: ReadonlyArray<FeedMessage>
   /** Opens its thread, by its address in Slack. */
   readonly onOpenThread: (link: string) => void
+  /** My reply in its thread. */
+  readonly onReply: (thread: string, where: FeedChannel | undefined) => void
 }
 
 /** A line of the feed: who, where and when, then the words, three lines of them until unfolded. */
 export const FeedRow = memo(
-  ({ line, look, now, open, onToggle, thread, onOpenThread }: FeedRowProps) => {
+  ({ line, look, now, open, onToggle, thread, onOpenThread, onReply }: FeedRowProps) => {
     const t = useT(SlackMessages)
     const nameOf = useNameOf(look)
     const message = line._tag === "Message" ? line.message : null
@@ -152,6 +162,9 @@ export const FeedRow = memo(
       message ?? undefined,
     )
     const channel = look.channels[at.channel]
+    // Not in a direct message, nor in a channel I left.
+    const reply =
+      channel === undefined || message?.direct === true ? null : () => onReply(at.thread, channel)
     return (
       <div
         data-line={line.id}
@@ -195,6 +208,7 @@ export const FeedRow = memo(
                   now={now}
                   url={url}
                   onOpenThread={message.direct ? null : onOpenThread}
+                  onReply={reply}
                 />
               ) : null}
             </>
@@ -202,6 +216,18 @@ export const FeedRow = memo(
         </div>
         {/* Out of the way of Tab, as `Enter` and `o` do the same; and no tooltip each, on 500 rows. */}
         <div className="flex shrink-0 items-center gap-1">
+          {reply === null ? null : (
+            <IconButton
+              icon={Reply}
+              label={t("reply.title")}
+              title={t("reply.title")}
+              tooltip={false}
+              tabIndex={-1}
+              size="sm"
+              onClick={reply}
+              data-reply-to=""
+            />
+          )}
           {url === null ? null : (
             <IconButton
               icon={ExternalLink}
@@ -255,6 +281,7 @@ const Unfolded = ({
   now,
   url,
   onOpenThread,
+  onReply,
 }: {
   readonly thread: ReadonlyArray<FeedMessage>
   readonly current: string
@@ -263,6 +290,8 @@ const Unfolded = ({
   readonly url: string | null
   /** `null` for a direct message, which has no page. */
   readonly onOpenThread: ((link: string) => void) | null
+  /** `null` where Daive writes nothing. */
+  readonly onReply: (() => void) | null
 }): ReactNode => {
   const t = useT(SlackMessages)
   const nameOf = useNameOf(look)
@@ -290,6 +319,11 @@ const Unfolded = ({
       )}
       {url === null ? null : (
         <div className="flex flex-wrap gap-2">
+          {onReply === null ? null : (
+            <Button size="sm" icon={Reply} shortcut="r" onClick={onReply}>
+              {t("reply.action")}
+            </Button>
+          )}
           {onOpenThread === null ? null : (
             <Button size="sm" icon={MessagesSquare} onClick={() => onOpenThread(url)}>
               {t("message.openThread")}

@@ -3,6 +3,7 @@ import {
   defineSandboxPlugin,
   FakePush,
   FakeStore,
+  FakeWrites,
   SandboxControl,
 } from "@daive/sdk/sandbox"
 import { Clock, Effect, Layer, Schema, SubscriptionRef } from "effect"
@@ -10,11 +11,12 @@ import { HttpRouter, HttpServerResponse } from "effect/http"
 import { SlackMessages as M } from "../messages.ts"
 import { SlackPlugin } from "../shared/index.ts"
 import { CONVERSATIONS, MESSAGE_DURING_A_RUN } from "./conversations.ts"
-import { answer, OPEN, openAnswer } from "./fake.ts"
+import { answer, OPEN, openAnswer, POST, postedAnswer } from "./fake.ts"
 import { DISCONNECT, deletedFrame, helloOf, writtenFrame } from "./frames.ts"
 import {
   ASKED_KEY,
   Asked,
+  answering,
   EXPORT_THREAD,
   FAKE_APP_TOKEN,
   FAKE_USER_TOKEN,
@@ -63,6 +65,7 @@ const write = (message: Omit<FakeMessage, "ts">, times = 1) =>
     const written = yield* SubscriptionRef.modify(held, (was) => withWritten(was, now, message))
     const frame = writtenFrame(yield* SubscriptionRef.get(held), written)
     for (let n = 0; n < times; n++) yield* push.push(frame)
+    return written
   })
 
 /** What a call says, in its query or in its JSON body, as text. */
@@ -73,12 +76,17 @@ const paramsOf = (url: string, body: unknown): Readonly<Record<string, string>> 
     : {}),
 })
 
-/** The fake Slack: `/api/<method>`, answered from the world (`fake.ts`) and counted; `/link`, live. */
+/**
+ * The fake Slack: `/api/<method>`, answered from the world (`fake.ts`) and counted, a message it
+ * takes recorded in `FakeWrites`; `/link`, live.
+ */
 const routes = Layer.unwrap(
   Effect.gen(function* () {
     const held = yield* world
     const counts = yield* asked
+    const writes = yield* FakeWrites
     const push = yield* FakePush
+    const services = yield* Effect.context<FakePush | FakeStore>()
     const live = HttpRouter.add("GET", "/link", () =>
       Effect.flatMap(SubscriptionRef.get(held), ({ others }) =>
         push.accept({ hello: (open) => helloOf(open + others) }),
@@ -105,11 +113,30 @@ const routes = Layer.unwrap(
             ),
           )
         }
-        const found = answer(yield* SubscriptionRef.get(held), {
+        const params = paramsOf(request.url, body)
+        const now = yield* SubscriptionRef.get(held)
+        const found = answer(now, {
           method,
           authorization: request.headers.authorization ?? null,
-          params: paramsOf(request.url, body),
+          params,
         })
+        if (method === POST && found.body.ok === true) {
+          const { unanswered } = now
+          if (unanswered === "lost") return HttpServerResponse.empty({ status: 503 })
+          yield* writes.record({ kind: POST, body })
+          const message = yield* write(
+            {
+              channel: params.channel ?? "",
+              user: now.me,
+              text: params.text ?? "",
+              thread: params.thread_ts ?? null,
+            },
+            unanswered === "kept" ? 0 : 1,
+          ).pipe(Effect.provideContext(services))
+          return unanswered === "kept"
+            ? HttpServerResponse.empty({ status: 503 })
+            : HttpServerResponse.jsonUnsafe(postedAnswer(message), { headers: found.headers })
+        }
         return HttpServerResponse.jsonUnsafe(found.body, { headers: found.headers })
       }),
     )
@@ -295,6 +322,16 @@ const cues = [
     run: ({ scope }) => change((held) => withoutScope(held, scope ?? "groups:read")),
   }),
   defineCue({
+    name: "unanswered",
+    routes: ROUTES,
+    description: M.text("cue.unanswered"),
+    args: Schema.Struct({ how: Schema.optional(Schema.Literals(["kept", "lost", "no"])) }),
+    run: ({ how }) =>
+      Effect.flatMap(world, (held) =>
+        SubscriptionRef.update(held, (now) => answering(now, how ?? "lost")),
+      ),
+  }),
+  defineCue({
     name: "empty",
     routes: ROUTES,
     description: M.text("cue.empty"),
@@ -311,7 +348,7 @@ const cues = [
 
 /**
  * Slack in the sandbox: a fake workspace on 127.0.0.1. `ready` points the plugin at it with two
- * made-up tokens; `empty` leaves it to be connected. The agent that follows a channel is played by
+ * made-up tokens, posting allowed; `empty` leaves it to be connected. The agent that follows a channel is played by
  * `follows-the-channel`; each other conversation is one way it may go.
  */
 export default defineSandboxPlugin(SlackPlugin, {
@@ -320,7 +357,7 @@ export default defineSandboxPlugin(SlackPlugin, {
     Effect.gen(function* () {
       yield* world
       if (seed.profile !== "ready" || seed.remoteUrl === null) return
-      yield* seed.settings.save({ url: `${seed.remoteUrl}/api` })
+      yield* seed.settings.save({ url: `${seed.remoteUrl}/api`, allowWrites: true })
       yield* seed.settings.secret(SlackPlugin.settings.userToken, FAKE_USER_TOKEN)
       yield* seed.settings.secret(SlackPlugin.settings.appToken, FAKE_APP_TOKEN)
     }),

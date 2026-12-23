@@ -57,6 +57,12 @@ export const nameOf = ({ user }: typeof UserAnswer.Type): string =>
 /** `conversations.history` and `conversations.replies`: messages, left as they came. */
 export const MessagesAnswer = Schema.Struct({ messages: Schema.Array(Schema.Unknown) })
 
+/** `chat.postMessage`: the message as Slack keeps it, left as it came. */
+export const PostedAnswer = Schema.Struct({
+  ts: Schema.String,
+  message: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+})
+
 const decodeHead = Schema.decodeUnknownOption(
   Schema.Struct({
     ts: Schema.String,

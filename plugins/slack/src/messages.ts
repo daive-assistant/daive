@@ -107,6 +107,7 @@ export const SlackMessages = defineMessages("slack", {
 
     "shortcut.follow": "Follow a channel",
     "shortcut.dismiss": "Dismiss the reply",
+    "shortcut.reply": "Reply in the thread",
 
     "followed.title": "Channels I follow",
     "followed.none": "None yet: an agent of mine keeps the brief of a channel up to date.",
@@ -162,7 +163,7 @@ export const SlackMessages = defineMessages("slack", {
     "page.changed.same": "Nothing changed since the brief before.",
 
     "page.replies": "Proposed replies",
-    "page.replies.help": "Nothing leaves by itself: I copy one, and send it from Slack.",
+    "page.replies.help": "Nothing leaves by itself: I correct one if I want to, then I send it.",
     "page.replies.none": "No reply is proposed.",
     "reply.to": (p: { name: string }) => `To ${p.name}`,
     "reply.toThread": "In a thread",
@@ -174,6 +175,15 @@ export const SlackMessages = defineMessages("slack", {
     "reply.copy": "Copy the reply",
     "reply.dismiss": "Dismiss",
     "reply.thread": "Open the thread",
+    "reply.title": "Reply in the thread",
+    "reply.action": "Reply",
+    "reply.words": "Reply",
+    "reply.app": "Slack shows the name of my app beside it.",
+    "reply.send": "Send as me",
+    "reply.sent": "Sent",
+    "reply.reset": "Back to what Claude wrote",
+    "reply.cancel": "Cancel",
+    "reply.allow": "Allow it in the settings",
 
     "page.live": "Live",
     "page.live.none": "Nothing heard in it since Daive listens.",
@@ -237,7 +247,7 @@ export const SlackMessages = defineMessages("slack", {
     "follow.where.goes":
       "It leaves for Anthropic, as all that Claude reads, and stays in the conversations Claude Code keeps on this machine.",
     "follow.where.stays":
-      "The brief and the replies stay in Daive, on this machine. Nothing is sent to Slack.",
+      "The brief and the replies stay in Daive, on this machine. A reply leaves for Slack only when I send it.",
     "follow.alone": "Whether it starts alone",
     "follow.alone.help":
       "Until I say so, each burst of messages waits for my go-ahead before it is read.",
@@ -369,6 +379,25 @@ export const SlackMessages = defineMessages("slack", {
       "This agent cannot follow a channel: it must work on a Slack channel and give a summary back.",
     "watch.rhythm": "The wait at most cannot be shorter than the wait for quiet.",
 
+    "write.off": "Daive may not post to Slack.",
+    "write.empty": "The reply is empty.",
+    "write.tooLong": (p: { max: number }, f: Formatters) =>
+      `A reply has ${f.number(p.max)} characters at most.`,
+    "write.refused": "Slack did not take the reply: nothing was sent.",
+    "write.unknown":
+      "Slack did not answer. The reply is not in the thread yet, but it may have left: look in Slack before sending it again.",
+    "write.unread":
+      "Slack did not answer, and the thread could not be read again: the reply may have left. Look in Slack before sending it again.",
+    "write.done":
+      "This reply is no longer proposed: I answered, sent it or dismissed it. Nothing more was sent.",
+    "write.seenBy": "Seen by everyone in",
+    "write.seenOutside": "Seen by everyone, another organization too, in",
+    "write.as": "As me, with the name of my app beside it",
+    "operation.reply": "Reply in Slack",
+    "operation.reply.text": "Reply",
+    "operation.reply.url": "Reply in Slack",
+    "operation.reply.allow": "Send as me",
+
     "read.channel": "Read a channel I follow",
     "read.channel.since": "Since",
     "read.channel.sinceHelp": (p: { days: number }) =>
@@ -399,6 +428,8 @@ export const SlackMessages = defineMessages("slack", {
     "cue.secondDaive": "Another connection of the same app opens, and shares what Slack sends.",
     "cue.tokenRevoked": "Slack revokes the token of the app: every request is refused.",
     "cue.scopeMissing": "The app loses a scope, groups:read unless another is named.",
+    "cue.unanswered":
+      "Slack stops answering what is posted: kept (it took it all the same), lost (it did not, the default), or no.",
     "cue.empty": "I leave every channel.",
     "cue.many": "I am in as many channels as asked, and in no other.",
   },

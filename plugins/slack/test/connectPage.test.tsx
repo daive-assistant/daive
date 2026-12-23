@@ -50,6 +50,7 @@ const READY: SlackState = {
   },
   scopes: ["channels:read", "channels:history", "users:read"],
   missing: [],
+  writes: true,
 }
 const NEW: SlackState = { ...READY, userToken: false, appToken: false, who: null, scopes: [] }
 

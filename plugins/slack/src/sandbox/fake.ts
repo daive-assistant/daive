@@ -63,6 +63,25 @@ const messageOf = (world: FakeSlack, message: FakeMessage): Answer => {
   }
 }
 
+/** The one method that writes. */
+export const POST = "chat.postMessage"
+
+/** What it answers of the message it took: mine, with the mark of the app. */
+export const postedAnswer = (message: FakeMessage): Answer => ({
+  ok: true,
+  channel: message.channel,
+  ts: message.ts,
+  message: {
+    type: "message",
+    user: message.user,
+    bot_id: "B0DAIVE",
+    app_id: "A0DAIVE",
+    text: message.text,
+    ts: message.ts,
+    ...(message.thread === null ? {} : { thread_ts: message.thread }),
+  },
+})
+
 const METHODS: Readonly<
   Record<
     string,
@@ -129,6 +148,17 @@ const METHODS: Readonly<
       messages.map((one) => messageOf(world, one)),
       params,
     )
+  },
+
+  // Checked here; the message itself is written by who serves it, from what `ok` says.
+  [POST]: (world, params, needs) => {
+    needs("chat:write")
+    const channel = world.channels.find((one) => one.id === params.channel)
+    if (channel === undefined || (channel.private && !channel.member)) {
+      return refused("channel_not_found")
+    }
+    if (!channel.member) return refused("not_in_channel")
+    return (params.text ?? "").trim() === "" ? refused("no_text") : { ok: true }
   },
 
   "users.info": (world, params, needs) => {

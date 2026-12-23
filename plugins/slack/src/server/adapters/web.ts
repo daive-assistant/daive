@@ -11,6 +11,7 @@ import type { CursorRow } from "../../shared/index.ts"
 import { AuthAnswer, Envelope, NextPage, scopesOfHeader } from "../domain/answers.ts"
 import { codeOf, reasonOfError } from "../domain/errors.ts"
 import { turnOf } from "../domain/pace.ts"
+import type { SlackWrite } from "../domain/writes.ts"
 
 /**
  * The one file that calls Slack's Web API, over the core's requests to an outside service
@@ -75,6 +76,12 @@ export interface SlackWeb {
     schema: Schema.Codec<A, I>,
     options?: { readonly maxPages?: number },
   ) => Effect.Effect<SlackPages<A>, RemoteError>
+  /** A write of the closed list (`domain/writes.ts`): sent once, never tried again. */
+  readonly sendOnce: <A, I>(
+    connection: SlackConnection,
+    write: SlackWrite,
+    schema: Schema.Codec<A, I>,
+  ) => Effect.Effect<A, RemoteError>
 }
 
 const unexpected = (status: number) => new RemoteError({ reason: "unexpected", status, code: null })
@@ -84,25 +91,22 @@ export const makeWeb: Effect.Effect<SlackWeb, never, HttpClient.HttpClient> = Ef
   function* () {
     const client = yield* HttpClient.HttpClient
     /** When the last requests of each method left, or will. */
-    const sent = new Map<SlackRead, ReadonlyArray<number>>()
+    const sent = new Map<string, ReadonlyArray<number>>()
 
-    const turn = (method: SlackRead) =>
+    const turn = (method: string) =>
       Effect.flatMap(Clock.currentTimeMillis, (now) => {
         const next = turnOf(sent.get(method) ?? [], now)
         sent.set(method, next.sent)
         return next.at > now ? Effect.sleep(next.at - now) : Effect.void
       })
 
-    /** Sends one read: its body once Slack said `ok`, and its headers. */
-    const send = (connection: SlackConnection, method: SlackRead, params: SlackParams) => {
-      const address = `${connection.url}/${method}`
-      const request =
-        READS[method] === "GET"
-          ? HttpClientRequest.get(address, { urlParams: params, acceptJson: true })
-          : HttpClientRequest.post(address, { acceptJson: true }).pipe(
-              HttpClientRequest.bodyJsonUnsafe(params),
-            )
-      return Effect.gen(function* () {
+    /** Sends `request` once, in its turn: its body once Slack said `ok`, and its headers. */
+    const once = (
+      connection: SlackConnection,
+      method: string,
+      request: HttpClientRequest.HttpClientRequest,
+    ) =>
+      Effect.gen(function* () {
         yield* turn(method)
         const response = yield* sendRemote(
           client,
@@ -121,12 +125,32 @@ export const makeWeb: Effect.Effect<SlackWeb, never, HttpClient.HttpClient> = Ef
           })
         }
         return { body, status, headers }
-      }).pipe(
+      })
+
+    const posted = (connection: SlackConnection, method: string, params: SlackParams) =>
+      HttpClientRequest.post(`${connection.url}/${method}`, { acceptJson: true }).pipe(
+        HttpClientRequest.bodyJsonUnsafe(params),
+      )
+
+    const sayCode = (error: RemoteError) =>
+      Effect.annotateCurrentSpan("code", error.code ?? error.reason)
+
+    /** Sends one read, again after a transient failure. */
+    const send = (connection: SlackConnection, method: SlackRead, params: SlackParams) =>
+      once(
+        connection,
+        method,
+        READS[method] === "GET"
+          ? HttpClientRequest.get(`${connection.url}/${method}`, {
+              urlParams: params,
+              acceptJson: true,
+            })
+          : posted(connection, method, params),
+      ).pipe(
         retryRemote,
-        Effect.tapError((error) => Effect.annotateCurrentSpan("code", error.code ?? error.reason)),
+        Effect.tapError(sayCode),
         Effect.withSpan("slack.Web.read", { attributes: { method } }),
       )
-    }
 
     const decode = <A, I>(
       schema: Schema.Codec<A, I>,
@@ -163,6 +187,12 @@ export const makeWeb: Effect.Effect<SlackWeb, never, HttpClient.HttpClient> = Ef
           }
           return { pages, truncated: true }
         }),
+      sendOnce: (connection, { method, params }, schema) =>
+        once(connection, method, posted(connection, method, params)).pipe(
+          Effect.flatMap((answer) => decode(schema, answer)),
+          Effect.tapError(sayCode),
+          Effect.withSpan("slack.Web.write", { attributes: { method } }),
+        ),
     }
   },
 )

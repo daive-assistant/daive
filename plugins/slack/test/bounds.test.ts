@@ -104,7 +104,7 @@ describe("what Claude reads of Slack", () => {
           const catalog = yield* until(
             core.WatchCatalog(),
             (it: CatalogSnapshot) =>
-              it.functions.filter((one) => one.plugin === "slack").length === 2,
+              it.functions.filter((one) => one.plugin === "slack").length === 3,
           )
           for (const all of [catalog.operations, catalog.functions]) {
             assert.deepStrictEqual(
@@ -113,6 +113,7 @@ describe("what Claude reads of Slack", () => {
                 .map((one) => [one.id, one.effect])
                 .sort(),
               [
+                ["slack.post_reply", "write"],
                 ["slack.read_channel", "read"],
                 ["slack.read_thread", "read"],
               ],

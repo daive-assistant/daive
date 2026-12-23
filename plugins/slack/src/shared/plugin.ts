@@ -59,6 +59,18 @@ export class SlackRpcs extends RpcGroup.make(
     payload: { channel: Schema.String, reply: Schema.String },
     error: Refused,
   }),
+  /**
+   * My gesture: posts `body` in a thread, as me, once, as it reads. `proposal`: the reply Claude
+   * proposed there, as it was or corrected; one I sent or dismissed meanwhile does not leave.
+   */
+  Rpc.make("SendReply", {
+    payload: {
+      thread: Schema.String,
+      body: Schema.String,
+      proposal: Schema.optionalKey(Schema.String),
+    },
+    error: Refused,
+  }),
 ) {}
 
 /**

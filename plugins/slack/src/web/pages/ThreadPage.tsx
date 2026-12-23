@@ -27,7 +27,7 @@ import {
 } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { ExternalLink, MessagesSquare, Play, Unplug } from "lucide-react"
+import { ExternalLink, MessagesSquare, Play, Reply, Unplug } from "lucide-react"
 import type { ReactNode } from "react"
 import { SlackMessages } from "../../messages.ts"
 import {
@@ -38,6 +38,7 @@ import {
   tsOfThreadId,
 } from "../../shared/index.ts"
 import { type FeedLook, Files, useNameOf, When, Words } from "../components/FeedRow.tsx"
+import { useReply } from "../components/useReply.tsx"
 import { useThreads } from "../components/useThreads.tsx"
 import { slackAtom, threadAtom } from "../data/slack.ts"
 import { slackUrlOf } from "../model/feed.ts"
@@ -164,6 +165,7 @@ export const ThreadPage = ({ params }: PageProps): ReactNode => {
   const read = useAtomValue(threadAtom(id))
   const slack = useAtomValue(slackAtom)
   const { show, work } = useThreads()
+  const { replyTo, dialog } = useReply()
 
   const who = AsyncResult.isSuccess(slack) ? slack.value.who : null
   const view = AsyncResult.isSuccess(read) ? read.value : null
@@ -193,6 +195,18 @@ export const ThreadPage = ({ params }: PageProps): ReactNode => {
       },
     },
     [url],
+  )
+  const reply = () => replyTo(id, channel)
+  useShortcut(
+    {
+      id: "slack.thread.reply",
+      keys: ["r"],
+      scope: "target",
+      group,
+      label: SlackMessages.text("shortcut.reply"),
+      run: reply,
+    },
+    [id, channel, replyTo],
   )
   const workOnIt = url === null ? undefined : () => void work(url)
   useShortcut(
@@ -252,6 +266,11 @@ export const ThreadPage = ({ params }: PageProps): ReactNode => {
                     variant="outline"
                   />
                 ) : null}
+                {channel === undefined ? null : (
+                  <Button icon={Reply} shortcut="r" onClick={reply}>
+                    {t("reply.action")}
+                  </Button>
+                )}
                 <Button variant="primary" icon={Play} shortcut="w" onClick={workOnIt}>
                   {t("thread.workOn")}
                 </Button>
@@ -262,6 +281,7 @@ export const ThreadPage = ({ params }: PageProps): ReactNode => {
       }
       aside={view?.open === true ? <Around id={id} /> : undefined}
     >
+      {dialog}
       <AsyncContent
         state={loadableOf(read)}
         skeleton={<ListSkeleton rows={4} />}

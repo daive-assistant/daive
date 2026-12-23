@@ -41,11 +41,12 @@ import {
 import { SlackMessages } from "../../messages.ts"
 import type { Feed, FeedMessage, SlackState } from "../../shared/index.ts"
 import { FOLLOW_ROUTE, SlackPlugin } from "../../shared/index.ts"
-import { type FeedLook, FeedRow } from "../components/FeedRow.tsx"
+import { type FeedLook, FeedRow, type FeedRowProps } from "../components/FeedRow.tsx"
 import { FollowedStrip } from "../components/FollowedStrip.tsx"
-import { focusedLink, openFocused } from "../components/focused.ts"
+import { focusedLink, openFocused, replyToFocused } from "../components/focused.ts"
 import { OpenThreadDialog } from "../components/OpenThreadDialog.tsx"
 import { CONNECT_HREF, Trouble } from "../components/Trouble.tsx"
+import { useReply } from "../components/useReply.tsx"
 import { useThreads } from "../components/useThreads.tsx"
 import { feedAtom, refreshAtom, slackAtom, socketAtom, syncAtom } from "../data/slack.ts"
 import { SHOWS, type Show, type Shown, shownOf, stretchesOf, threadOf } from "../model/feed.ts"
@@ -148,11 +149,13 @@ const Lines = ({
   show,
   slack,
   onOpenThread,
+  onReply,
 }: {
   readonly shown: Shown
   readonly show: Show
   readonly slack: SlackState
   readonly onOpenThread: (link: string) => void
+  readonly onReply: FeedRowProps["onReply"]
 }) => {
   const t = useT(SlackMessages)
   // Only its day is read: a row is not drawn again at each tick of the clock.
@@ -215,6 +218,7 @@ const Lines = ({
               open={open}
               onToggle={toggle}
               onOpenThread={onOpenThread}
+              onReply={onReply}
               thread={open && line._tag === "Message" ? threadOf(feed, line.message) : NO_THREAD}
             />
           )
@@ -248,8 +252,20 @@ export const SlackPage = (): ReactNode => {
     },
     [],
   )
+  useShortcut(
+    {
+      id: "slack.reply",
+      keys: ["r"],
+      scope: "list",
+      group: SlackMessages.text("shortcut.group"),
+      label: SlackMessages.text("shortcut.reply"),
+      run: replyToFocused,
+    },
+    [],
+  )
   const [pasting, setPasting] = useState(false)
   const { show: openThread, work } = useThreads()
+  const { replyTo, dialog } = useReply()
   /** What had the focus when the dialog opened by its key: it has it again after. */
   const before = useRef<HTMLElement | null>(null)
   useShortcut(
@@ -385,6 +401,7 @@ export const SlackPage = (): ReactNode => {
           returnFocus={() => before.current?.focus()}
         />
       ) : null}
+      {dialog}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {ready === null || isNew ? null : (
           <AboveFeed scroller={scroller}>
@@ -428,6 +445,7 @@ export const SlackPage = (): ReactNode => {
                         show={show}
                         slack={slack}
                         onOpenThread={openThread}
+                        onReply={replyTo}
                       />
                     )}
                   </AsyncContent>

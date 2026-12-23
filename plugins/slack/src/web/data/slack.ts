@@ -98,3 +98,5 @@ export const saveWatchAtom = SlackClient.mutation("SaveWatch")
 export const pauseWatchAtom = SlackClient.mutation("PauseWatch")
 export const removeWatchAtom = SlackClient.mutation("RemoveWatch")
 export const dismissReplyAtom = SlackClient.mutation("DismissReply")
+/** My gesture: a reply that leaves for Slack. */
+export const sendReplyAtom = SlackClient.mutation("SendReply")

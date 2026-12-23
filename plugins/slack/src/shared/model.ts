@@ -112,6 +112,8 @@ export const SlackState = Schema.Struct({
   scopes: Schema.Array(Schema.String),
   /** The scopes the app needs and does not have. */
   missing: Schema.Array(Schema.String),
+  /** I allowed Daive to post to Slack. */
+  writes: Schema.Boolean,
 })
 export type SlackState = typeof SlackState.Type
 
