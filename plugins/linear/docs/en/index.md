@@ -123,6 +123,10 @@ Where it starts, in this order:
 
 It names a repository (the host and path of the folder's `origin`), never a folder of my machine. A folder without `origin` cannot be a rule's: it offers only `Only this time`. A file that cannot be read is never written over.
 
+### In a space
+
+A space of the Focus mode follows a whole project, or an issue by its key. It shows the issues of the project whoever has them, with the merge requests linked to them: those Linear attaches, and those whose branch names the issue.
+
 ### Linear behind
 
 With several issues checked in the list, `Start 6 issues` opens the same launch dialog in batch mode: one run per issue, all under one group, each planned for itself (its branch, its folder, its blocker's branch). A run the queue holds shows in `Up next` with its reason. A session I open myself starts at once, as the core does for any session: only the runs of an action that takes a place (an agent) wait for one.

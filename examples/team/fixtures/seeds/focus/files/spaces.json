@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "spaces": [
+    {
+      "id": "exports",
+      "name": "Exports",
+      "note": "Ship the exports before the end of the month. Ask before any migration.",
+      "follows": [
+        {
+          "_tag": "Group",
+          "kind": "linear.issue",
+          "group": "project-exports",
+          "label": "Exports",
+          "only": "all"
+        },
+        {
+          "_tag": "Target",
+          "ref": {
+            "kind": "linear.issue",
+            "id": "issue-eng-43"
+          },
+          "label": "ENG-43"
+        },
+        {
+          "_tag": "Target",
+          "ref": {
+            "kind": "linear.issue",
+            "id": "issue-eng-45"
+          },
+          "label": "ENG-45"
+        },
+        {
+          "_tag": "Group",
+          "kind": "gitlab.merge_request",
+          "group": "team/api",
+          "label": "team/api",
+          "only": "linked"
+        }
+      ],
+      "workspace": null,
+      "buddy": null,
+      "awake": false,
+      "alone": [],
+      "alonePerDay": 10,
+      "parked": false,
+      "createdAt": 1766480400000,
+      "runs": [],
+      "started": []
+    },
+    {
+      "id": "api",
+      "name": "The API",
+      "note": "",
+      "follows": [
+        {
+          "_tag": "Group",
+          "kind": "gitlab.merge_request",
+          "group": "team/api",
+          "label": "team/api",
+          "only": "all"
+        }
+      ],
+      "workspace": null,
+      "buddy": null,
+      "awake": false,
+      "alone": [],
+      "alonePerDay": 10,
+      "parked": false,
+      "createdAt": 1766480400000,
+      "runs": [],
+      "started": []
+    }
+  ]
+}

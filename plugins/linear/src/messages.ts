@@ -142,6 +142,7 @@ export const LinearMessages = defineMessages("linear", {
 
     "kind.issue": "Issue",
     "kind.issues": "Issues",
+    "kind.projects": "Projects",
     "kind.missing": "This issue does not exist, or your key cannot see it.",
     "kind.unreachable": "Linear cannot be reached.",
     "field.key": "Key",

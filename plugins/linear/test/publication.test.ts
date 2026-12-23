@@ -131,6 +131,7 @@ describe("the issue kind, published", () => {
       following: { current: () => new Map() } as unknown as Following,
       me: () => "ada",
       now: () => Date.parse("2026-12-21T09:00:00.000Z"),
+      projects: Stream.empty,
     })
     const rows = Array.from({ length: 5_000 }, (_, n) => rowOf(issueOf(n)))
     const entityOf = kind.store?.entityOf
