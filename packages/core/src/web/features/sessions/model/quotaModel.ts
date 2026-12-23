@@ -16,6 +16,26 @@ export const shareOf = (window: QuotaWindow) => Math.min(1, Math.max(0, window.u
 /** What tells two windows apart, for a key. */
 export const keyOf = (window: QuotaWindow) => `${window.kind}:${window.model ?? ""}`
 
+/** The window the ring shows: the week's, else the first one read; `null` when there is none. */
+export const weekOf = (windows: ReadonlyArray<QuotaWindow>): QuotaWindow | null =>
+  windows.find((window) => window.kind === "week") ?? windows[0] ?? null
+
+const LEVELS: ReadonlyArray<QuotaLevel> = ["ok", "warning", "critical"]
+
+/**
+ * What the ring alone would hide: how close the windows it does not show are to their limit, at
+ * least a warning when the pace fills one before it resets. `ok` when the ring says it all.
+ */
+export const hiddenLevelOf = (view: Pick<QuotaView, "windows" | "forecast">): QuotaLevel => {
+  const shown = weekOf(view.windows)
+  const others = view.windows
+    .filter((window) => window !== shown)
+    .map((window) => LEVELS.indexOf(levelOf(window.utilization)))
+  const level = Math.max(view.forecast === null ? 0 : 1, ...others)
+  const said = shown === null ? 0 : LEVELS.indexOf(levelOf(shown.utilization))
+  return level > said ? (LEVELS[level] ?? "ok") : "ok"
+}
+
 /** How long until the window starts again from `now`, never below zero; `null` when unknown. */
 export const untilReset = (window: QuotaWindow, now: number): number | null =>
   window.resetsAt === null ? null : Math.max(0, window.resetsAt - now)

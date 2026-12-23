@@ -1,27 +1,19 @@
 import { defineMessages, type Formatters } from "@daive/sdk/i18n"
 
 /**
- * What the sync status says, namespace `web.sync`: the sidebar's mark, the palette's note and
+ * What the sync status says, namespace `web.sync`: the line of the sidebar's menu, the palette's note and
  * Settings › Data sources.
  */
 export const SyncWebMessages = defineMessages("web.sync", {
   en: {
-    // The sidebar's mark.
-    markHowTo: "How Daive follows its plugins' services",
+    // The line of the menu at the foot of the sidebar.
     markSynced: (p: { time: string }) => `Synced ${p.time}`,
     markLate: (p: { time: string }) => `Synced ${p.time}, late`,
     markNever: "Not synced yet",
-    markNeverShort: "Never",
     markFailing: (p: { service: string; count: number }, f: Formatters) =>
       p.count > 1
         ? `${f.number(p.count)} services no longer answer`
         : `${p.service} no longer answers`,
-    markSourceRead: (p: { label: string; time: string }) => `${p.label}: read ${p.time}`,
-    markSourceNever: (p: { label: string }) => `${p.label}: not read yet`,
-    markSourceReading: (p: { label: string }) => `${p.label}: reading`,
-    markSourceLimited: (p: { label: string; state: string }) => `${p.label}: ${p.state}`,
-    markSourceFailing: (p: { label: string; time: string }) =>
-      `${p.label}: no longer answers since ${p.time}`,
 
     // Settings › Data sources.
     title: "Data sources",

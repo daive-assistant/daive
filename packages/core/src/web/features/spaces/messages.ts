@@ -6,7 +6,7 @@ export const SpacesWebMessages = defineMessages("core.focus", {
     title: "Focus",
     spaceTitle: "Space",
     // The two modes.
-    mode: "Mode",
+    "mode.switch": (p: { mode: string; other: string }) => `${p.mode} mode: switch to ${p.other}`,
     "mode.build": "Build",
     "mode.focus": "Focus",
     "mode.buildHint": "The whole of Daive: make and change my actions, settings and data",

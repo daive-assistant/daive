@@ -20,8 +20,8 @@ export const useQuotaReached = (): { readonly until: number; readonly paused: nu
 }
 
 /**
- * What the header says in place of the gauges once Claude's usage limit is reached: "Limit reached
- * · back at 4:10 PM". The icon and the words say it: it is not told by color alone.
+ * What shows beside the ring of my quotas once Claude's usage limit is reached: "Limit reached ·
+ * back at 4:10 PM". The icon and the words say it: it is not told by color alone.
  */
 export const QuotaPill = ({
   reached,
@@ -39,7 +39,7 @@ export const QuotaPill = ({
       align="end"
       content={t("quotaReachedLong", { time, count: reached.paused })}
     >
-      <span>
+      <span className="min-w-0">
         <Badge tone="danger" icon={TimerReset}>
           {t("quotaReached", { time })}
         </Badge>

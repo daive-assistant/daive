@@ -11,13 +11,13 @@ import {
   QuotaPill,
   useQuotaReached,
 } from "../features/sessions/index.ts"
-import { FOCUS, ModeSwitch, SpacesWebMessages, SpaceTabs } from "../features/spaces/index.ts"
+import { FOCUS, SpacesWebMessages, SpaceTabs } from "../features/spaces/index.ts"
 import { ShellMessages } from "../messages.ts"
 import { paletteAtom } from "./state.ts"
 
 /**
- * The one bar of the Focus mode, in place of the sidebar and the header: my spaces as tabs, then
- * what concerns them all, the same as in Build, and the switch back to it.
+ * The one bar of the Focus mode, in place of the sidebar: my spaces as tabs, then what concerns
+ * them all, the same as in Build.
  */
 export const FocusBar = () => {
   const t = useT(SpacesWebMessages)
@@ -39,10 +39,11 @@ export const FocusBar = () => {
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <span className="hidden items-center gap-3 @5xl:flex">
-          <QueuePill />
+          <QueuePill mode="bar" />
           <AutomaticWorkHeld />
-          {reached === null ? <QuotaMenu /> : <QuotaPill reached={reached} />}
+          {reached === null ? null : <QuotaPill reached={reached} />}
         </span>
+        <QuotaMenu />
         <IconButton
           size="sm"
           icon={Search}
@@ -51,7 +52,6 @@ export const FocusBar = () => {
           onClick={() => openPalette("all")}
         />
         <NotificationBell />
-        <ModeSwitch />
       </div>
     </header>
   )

@@ -5,7 +5,7 @@ import {
   type Text,
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
-import { DaiveLoader, IconButton, Popover, toast } from "@daive/sdk/ui"
+import { CountBadge, DaiveLoader, IconButton, Popover, toast } from "@daive/sdk/ui"
 import {
   Countdown,
   failureTextOf,
@@ -102,12 +102,12 @@ const Row = ({
 }
 
 /**
- * The active sessions, in the header on every page, left of my quotas: one button
- * that counts them, spins while one works and says how many wait for me; it opens their list,
- * waiting for me first, where I go to one or close it, then the plugins' links
- * (`WebPlugin.openSessionsLinks`). Nothing while none is open.
+ * The active sessions, in the sidebar under the search: one button that counts them, spins while
+ * one works and says how many wait for me; it opens their list, waiting for me first, where I go
+ * to one or close it, then the plugins' links (`WebPlugin.openSessionsLinks`). Nothing while none
+ * is open. `rail`: its icon alone, with the count.
  */
-export const ActiveSessionsMenu = () => {
+export const ActiveSessionsMenu = ({ mode }: { readonly mode: "full" | "rail" }) => {
   const t = useT(SessionsWebMessages)
   const text = useText()
   const active = useAtomValue(openSessionsAtom)
@@ -118,6 +118,24 @@ export const ActiveSessionsMenu = () => {
   const [closing, setClosing] = useState<Session | null>(null)
   if (active.length === 0) return null
   const summary = activeSummaryOf(active)
+  const waiting =
+    summary.waiting === 0
+      ? null
+      : t("activeWaiting", { count: summary.waiting, waitingFor: "mixed" })
+  const count = t("activeCount", { count: summary.total })
+  const icon =
+    summary.working > 0 ? (
+      <DaiveLoader
+        aria-hidden
+        className="size-4 shrink-0 animate-rock text-working-dot motion-reduce:animate-none"
+      />
+    ) : (
+      <MessagesSquare aria-hidden className="size-4 shrink-0 text-tertiary" />
+    )
+  const tone =
+    waiting === null
+      ? "ring-default hover:bg-default/60 data-[state=open]:bg-default/60"
+      : "bg-waiting-soft ring-waiting-line"
   const closeNow = async (session: Session, worktree: "keep" | "remove"): Promise<Text | null> => {
     const exit = await close({ payload: { id: session.id, worktree } })
     if (Exit.isSuccess(exit)) {
@@ -142,41 +160,45 @@ export const ActiveSessionsMenu = () => {
       <Popover
         open={open}
         onOpenChange={setOpen}
-        align="end"
+        side={mode === "rail" ? "right" : "bottom"}
         // The panel takes the focus, not the first "Close": its tooltip would open at once.
         focusPanel
         className="w-96 max-w-[calc(100vw-16px)] p-1.5"
         aria-label={t("activeLabel")}
         trigger={
-          <button
-            type="button"
-            title={t("activeHint")}
-            className={`flex h-7 min-w-0 shrink-0 items-center gap-1.5 rounded-lg px-2 text-small font-medium whitespace-nowrap ring-1 transition-colors focus-visible:outline-2 focus-visible:outline-focus ${
-              summary.waiting > 0
-                ? "bg-waiting-soft ring-waiting-line"
-                : "ring-default hover:bg-hover"
-            }`}
-          >
-            {summary.working > 0 ? (
-              <DaiveLoader
-                aria-hidden
-                className="size-3.5 animate-rock text-working-dot motion-reduce:animate-none"
+          mode === "rail" ? (
+            <button
+              type="button"
+              aria-label={waiting === null ? count : `${count} · ${waiting}`}
+              title={waiting === null ? count : `${count} · ${waiting}`}
+              className={`relative flex size-9 shrink-0 items-center justify-center rounded-lg ring-1 transition-colors focus-visible:outline-2 focus-visible:outline-focus ${tone}`}
+            >
+              {icon}
+              <CountBadge
+                count={waiting === null ? summary.total : summary.waiting}
+                tone={waiting === null ? "accent" : "waiting"}
+                label=""
+                className="absolute -top-1 -right-1 ring-2 ring-canvas"
               />
-            ) : (
-              <MessagesSquare aria-hidden className="size-3.5 text-tertiary" />
-            )}
-            <span className="text-secondary">{t("activeCount", { count: summary.total })}</span>
-            {summary.waiting === 0 ? null : (
-              <span className="text-waiting">
-                · {t("activeWaiting", { count: summary.waiting, waitingFor: "mixed" })}
+            </button>
+          ) : (
+            <button
+              type="button"
+              title={t("activeHint")}
+              className={`flex h-8 w-full min-w-0 items-center gap-2 rounded-lg px-2.5 text-small font-medium whitespace-nowrap ring-1 transition-colors ring-inset focus-visible:outline-2 focus-visible:outline-focus ${tone}`}
+            >
+              {icon}
+              <span className="min-w-0 flex-1 truncate text-left text-secondary">
+                {count}
+                {waiting === null ? null : <span className="text-waiting"> · {waiting}</span>}
               </span>
-            )}
-            <ChevronDown aria-hidden className="size-3.5 text-tertiary" />
-          </button>
+              <ChevronDown aria-hidden className="size-3.5 shrink-0 text-tertiary" />
+            </button>
+          )
         }
       >
         <p className="flex flex-wrap items-center gap-x-1.5 px-2 pt-1 pb-1.5 text-small font-medium text-secondary">
-          {t("activeCount", { count: summary.total })}
+          {count}
           {summary.working === 0 ? null : (
             <span className="text-working">· {t("activeWorking", { count: summary.working })}</span>
           )}

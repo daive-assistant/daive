@@ -88,7 +88,7 @@ export const SpendShare = Schema.Struct({
 export type SpendShare = typeof SpendShare.Type
 
 /**
- * What the header and the menu of Claude's limit read (`WatchQuota`): the windows as last read,
+ * What the ring and the menu of Claude's limit read (`WatchQuota`): the windows as last read,
  * when, where the pace leads, and who spent what Daive spent in the last half hour.
  */
 export const QuotaView = Schema.Struct({

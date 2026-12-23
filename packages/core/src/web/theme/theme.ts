@@ -53,7 +53,7 @@ export const isStaleEcho = (theme: Theme): boolean => {
 }
 
 /**
- * Changes the theme, from the sidebar's switch or the palette: at once here, then saved on the
+ * Changes the theme, from the sidebar's menu or the palette: at once here, then saved on the
  * server; whether the server saved it. A server that does not save it leaves the choice in this
  * browser.
  */

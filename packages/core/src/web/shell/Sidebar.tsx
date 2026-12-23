@@ -1,14 +1,6 @@
 import { categoryTitle, NAV_CATEGORIES, type NavCategory } from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
-import {
-  BrandMark,
-  CountBadge,
-  IconButton,
-  KeyCombo,
-  SegmentedControl,
-  Tooltip,
-  useMediaQuery,
-} from "@daive/sdk/ui"
+import { BrandMark, CountBadge, IconButton, KeyCombo, Tooltip, useMediaQuery } from "@daive/sdk/ui"
 import {
   hrefOf,
   Link,
@@ -24,16 +16,20 @@ import {
   ChevronDown,
   ChevronRight,
   CircleAlert,
-  Monitor,
-  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
-  Sun,
 } from "lucide-react"
 import { Fragment, type ReactNode, useEffect, useId, useMemo, useState } from "react"
 import { NotificationBell } from "../features/notifications/index.ts"
-import { SyncMark } from "../features/sync/index.ts"
+import { QueuePill } from "../features/runs/index.ts"
+import {
+  ActiveSessionsMenu,
+  AutomaticWorkHeld,
+  QuotaMenu,
+  QuotaPill,
+  useQuotaReached,
+} from "../features/sessions/index.ts"
 import { ShellMessages } from "../messages.ts"
 import { coreNav } from "../nav/sections.ts"
 import {
@@ -51,8 +47,7 @@ import {
 } from "../nav/sidebar.ts"
 import { useCategoryOf } from "../nav/useCategoryOf.ts"
 import { useNavigation } from "../nav/useNavigation.ts"
-import { THEMES, type Theme } from "../theme/interface.ts"
-import { themeAtom, useSetTheme } from "../theme/theme.ts"
+import { SidebarMenu } from "./SidebarMenu.tsx"
 import {
   keepFolded,
   keepOpenRows,
@@ -297,30 +292,6 @@ const SearchButton = ({ mode }: { readonly mode: Mode }) => {
   )
 }
 
-const THEME_ICONS = { system: Monitor, light: Sun, dark: Moon } as const
-
-/** The theme switch: three icons in a small segmented control. */
-const ThemeSwitch = () => {
-  const t = useT(ShellMessages)
-  const current = useAtomValue(themeAtom)
-  const setTheme = useSetTheme()
-  const label = { system: t("themeSystem"), light: t("themeLight"), dark: t("themeDark") }
-  return (
-    <SegmentedControl<Theme>
-      size="sm"
-      aria-label={t("theme")}
-      value={current}
-      onChange={(theme) => void setTheme(theme)}
-      options={THEMES.map((theme) => ({
-        value: theme,
-        label: label[theme],
-        icon: THEME_ICONS[theme],
-        iconOnly: true,
-      }))}
-    />
-  )
-}
-
 /** Daive: the gradient mark, the name and the tagline; a link home. */
 const Brand = ({ mode }: { readonly mode: Mode }) => {
   const t = useT(ShellMessages)
@@ -476,8 +447,44 @@ const Category = ({
   )
 }
 
-/** The sidebar's content, full or as a rail. */
-const Panel = ({ mode }: { readonly mode: Mode }) => {
+/**
+ * The foot of the sidebar: once Claude's limit is reached or while automatic work is held, that in
+ * words; then the menu (`SidebarMenu`) and my Claude quotas.
+ */
+const Foot = ({
+  mode,
+  entries,
+  path,
+  quota,
+}: {
+  readonly mode: Mode
+  readonly entries: ReadonlyArray<SidebarEntry>
+  readonly path: string
+  readonly quota: boolean
+}) => {
+  const reached = useQuotaReached()
+  const full = mode === "full"
+  return (
+    <div className={`mt-3 flex flex-col gap-2 ${full ? "" : "items-center"}`}>
+      {full ? (
+        <div className="flex flex-col items-start gap-1.5 px-1 empty:hidden">
+          {reached === null ? null : <QuotaPill reached={reached} />}
+          <AutomaticWorkHeld />
+        </div>
+      ) : null}
+      <div className={full ? "flex items-center gap-1.5" : "flex flex-col items-center gap-1"}>
+        <SidebarMenu mode={mode} entries={entries} path={path} />
+        {quota ? <QuotaMenu side={full ? "top" : "right"} align={full ? "start" : "end"} /> : null}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The sidebar's content, full or as a rail. `quota`: whether it holds my quotas, whose menu opens
+ * from anywhere (`g u`): only one of the two shown at once has them.
+ */
+const Panel = ({ mode, quota = true }: { readonly mode: Mode; readonly quota?: boolean }) => {
   const t = useT(ShellMessages)
   const path = routeOf(usePath())
   const { loading = false } = useSlots()
@@ -532,8 +539,12 @@ const Panel = ({ mode }: { readonly mode: Mode }) => {
           <SearchButton mode={mode} />
         </div>
       )}
+      <div className={`mt-2 flex flex-col gap-1 empty:hidden ${full ? "" : "items-center"}`}>
+        <ActiveSessionsMenu mode={mode} />
+        <QueuePill mode={mode} />
+      </div>
       <div
-        className={`-mx-1 mt-5 flex min-h-0 flex-1 flex-col overflow-y-auto px-1 ${full ? "gap-4" : "items-center gap-2"}`}
+        className={`-mx-1 mt-4 flex min-h-0 flex-1 flex-col overflow-y-auto px-1 ${full ? "gap-4" : "items-center gap-2"}`}
       >
         {sections.top.length === 0 ? null : (
           <ul className={`flex flex-col gap-0.5 ${full ? "" : "items-center"}`}>
@@ -555,33 +566,16 @@ const Panel = ({ mode }: { readonly mode: Mode }) => {
           </Fragment>
         ))}
       </div>
-      <div className={`mt-4 flex flex-col gap-0.5 ${full ? "" : "items-center"}`}>
-        <ul className={`flex flex-col gap-0.5 ${full ? "" : "items-center"}`}>
-          {sections.bottom.map((entry) => (
-            <Entry key={entry.key} entry={entry} path={path} mode={mode} />
-          ))}
-        </ul>
-        {full ? (
-          <div className="mt-3 flex items-center gap-2 pr-0.5 pl-2">
-            <SyncMark mode="full" />
-            <div className="ml-auto shrink-0">
-              <ThemeSwitch />
-            </div>
-          </div>
-        ) : (
-          <div className="mt-2">
-            <SyncMark mode="rail" />
-          </div>
-        )}
-      </div>
+      <Foot mode={mode} entries={sections.bottom} path={path} quota={quota} />
     </div>
   )
 }
 
 /**
- * The sidebar: Daive and the search at the top; the core's top entries, then the core's and the
- * plugins' entries in their categories, each under a small uppercase label that folds it; Plugins,
- * Settings and the theme switch at the foot. From 1280 px it is full unless I fold it (`Mod+B`,
+ * The sidebar: Daive and the search at the top, my active sessions and the queue under it; the
+ * core's top entries, then the core's and the plugins' entries in their categories, each under a
+ * small uppercase label that folds it; the menu (Plugins, Settings, the theme) and my Claude
+ * quotas at the foot. From 1280 px it is full unless I fold it (`Mod+B`,
  * kept in this browser); below, a rail of icons whose names show in tooltips, and `Mod+B` shows
  * the full sidebar over the page until I go somewhere.
  */
@@ -607,7 +601,7 @@ export const Sidebar = () => {
   return (
     <>
       <nav aria-label={t("navigation")} className="relative shrink-0 bg-canvas">
-        <Panel mode={mode} />
+        <Panel mode={mode} quota={!overlay || wide} />
       </nav>
       {overlay && !wide ? (
         <div className="fixed inset-0 z-40 flex">

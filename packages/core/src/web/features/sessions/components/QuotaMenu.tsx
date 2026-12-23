@@ -11,13 +11,23 @@ import { navigate } from "@daive/sdk/web"
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { ArrowRight, CirclePause, Play, TrendingUp } from "lucide-react"
+import { ArrowRight, CirclePause, Pause, Play, TimerReset } from "lucide-react"
 import { useEffect } from "react"
 import { preferencesAtom, setPreferencesAtom } from "../../settings/index.ts"
 import { quotaAtom, quotaMenuAtom } from "../data/quota.ts"
 import { SessionsWebMessages } from "../messages.ts"
-import { holdUntilOf, spendRouteOf } from "../model/quotaModel.ts"
-import { QuotaGauges } from "./QuotaGauges.tsx"
+import {
+  hiddenLevelOf,
+  holdUntilOf,
+  levelOf,
+  type QuotaLevel,
+  shareOf,
+  spendRouteOf,
+  weekOf,
+} from "../model/quotaModel.ts"
+import { QuotaGauges, useWindowName } from "./QuotaGauges.tsx"
+import { useQuotaReached } from "./QuotaPill.tsx"
+import { Ring } from "./Ring.tsx"
 
 const DAY_MS = 24 * 3_600_000
 
@@ -65,39 +75,104 @@ const useOwnerName = () => {
   }
 }
 
+/** Until when what starts alone is held (`automations.pausedUntil`); `null` while it is not. */
+const useHeldUntil = (): number | null => {
+  const now = useNow()
+  const automations = useAutomations()
+  return automations === null || automations.paused ? null : aloneHeldUntil(automations, now)
+}
+
+const RING_TONES: Record<QuotaLevel, string> = {
+  ok: "text-accent",
+  warning: "text-warning-dot",
+  critical: "text-danger-dot",
+}
+
 /**
- * The header's gauges as the trigger of the menu of Claude's limit (`g u` opens it too), with
- * "Limit ~2:52 PM" when the pace fills a window before it resets. Nothing when the limits do not
- * apply (an API key).
+ * My Claude quotas as one round button: a ring filled with the week's share, its number inside,
+ * and a dot when another window is closer to its limit than the ring says. It opens the menu of
+ * Claude's limit (`g u` opens it too), where every window shows. Once the limit is reached, or
+ * while automatic work is held, an icon takes the number's place. Its place is kept while the
+ * first read comes; nothing when the limits do not apply (an API key).
  */
-export const QuotaMenu = () => {
+export const QuotaMenu = ({
+  side = "bottom",
+  align = "end",
+}: {
+  readonly side?: "top" | "right" | "bottom" | undefined
+  readonly align?: "start" | "end" | undefined
+}) => {
   const t = useT(SessionsWebMessages)
+  const f = useFormatters()
   const quota = useAtomValue(quotaAtom)
   const [open, setOpen] = useAtom(quotaMenuAtom)
   const now = useNow()
   const timeOf = useTimeOf()
+  const nameOf = useWindowName()
+  const reached = useQuotaReached()
+  const heldUntil = useHeldUntil()
   const view = AsyncResult.isSuccess(quota) ? quota.value : null
   if (view !== null && view.windows.length === 0) return null
+  const week = view === null ? null : weekOf(view.windows)
+  const hidden = view === null ? "ok" : hiddenLevelOf(view)
   const forecast = view?.forecast ?? null
+  const Icon = reached !== null ? TimerReset : heldUntil !== null ? Pause : null
+  // What the ring, its dot and its icon show, in words: the button's name and its tooltip.
+  const lines = [
+    ...(reached === null ? [] : [t("quotaReached", { time: timeOf(reached.until, now) })]),
+    ...(heldUntil === null ? [] : [t("quotaHeld", { time: timeOf(heldUntil, now) })]),
+    ...(view?.windows ?? []).map((window) =>
+      t("quotaUsed", { window: nameOf(window), share: f.percent(shareOf(window)) }),
+    ),
+    ...(forecast === null ? [] : [t("quotaForecastPill", { time: timeOf(forecast.at, now) })]),
+  ]
   return (
     <Popover
       open={open && view !== null}
       onOpenChange={setOpen}
-      align="end"
+      side={side}
+      align={align}
       focusPanel
       className="w-[440px] max-w-[calc(100vw-16px)] p-3"
       aria-label={t("quotaMenuTitle")}
       trigger={
         <button
           type="button"
-          title={t("quotaMenuOpen")}
-          className="flex min-w-0 items-center gap-3 rounded-lg px-1.5 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus @md:gap-5"
+          aria-label={[t("quotaMenuTitle"), ...lines].join(". ")}
+          title={lines.join("\n")}
+          data-testid="quota-ring"
+          className="relative flex size-9 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus data-[state=open]:bg-hover"
         >
-          <QuotaGauges />
-          {forecast === null ? null : (
-            <Badge tone="warning" icon={TrendingUp}>
-              {t("quotaForecastPill", { time: timeOf(forecast.at, now) })}
-            </Badge>
+          <span
+            className={
+              reached !== null
+                ? "text-danger-dot"
+                : RING_TONES[week === null ? "ok" : levelOf(week.utilization)]
+            }
+          >
+            <Ring
+              share={reached !== null ? 1 : week === null ? 0 : shareOf(week)}
+              thickness={1.25}
+              className="size-8"
+            />
+          </span>
+          <span
+            aria-hidden
+            className="absolute inset-0 flex items-center justify-center text-[10px] font-semibold text-secondary tabular-nums"
+          >
+            {Icon !== null ? (
+              <Icon className={`size-3.5 ${reached !== null ? "text-danger" : ""}`} />
+            ) : week === null ? null : (
+              Math.round(shareOf(week) * 100)
+            )}
+          </span>
+          {hidden === "ok" || reached !== null ? null : (
+            <span
+              aria-hidden
+              className={`absolute top-0 right-0 size-2.5 rounded-full ring-2 ring-canvas ${
+                hidden === "critical" ? "bg-danger-dot" : "bg-warning-dot"
+              }`}
+            />
           )}
         </button>
       }
@@ -107,7 +182,7 @@ export const QuotaMenu = () => {
   )
 }
 
-/** The menu: the window, where the pace leads, who spent, and the hold of automatic work. */
+/** The menu: every window, where the pace leads, who spent, and the hold of automatic work. */
 const QuotaMenuBody = ({
   view,
   onDone,
@@ -116,17 +191,14 @@ const QuotaMenuBody = ({
   readonly onDone: () => void
 }) => {
   const t = useT(SessionsWebMessages)
-  const f = useFormatters()
   const now = useNow()
   const timeOf = useTimeOf()
   const ownerName = useOwnerName()
   const automations = useAutomations()
   const hold = useHold()
   const forecast = view.forecast
-  const shown =
-    view.windows.find((window) => window.kind === (forecast?.window ?? "session")) ??
-    view.windows[0]
-  const resetsAt = shown?.resetsAt ?? null
+  const resetsAt =
+    (view.windows.find((window) => window.kind === "session") ?? view.windows[0])?.resetsAt ?? null
   const holdUntil = holdUntilOf(view, now)
   const heldUntil = automations === null ? null : aloneHeldUntil(automations, now)
   const held = heldUntil !== null && automations?.paused !== true
@@ -162,20 +234,15 @@ const QuotaMenuBody = ({
   const only = view.spend.length === 1 ? (view.spend[0]?.owner ?? null) : null
   return (
     <div className="flex flex-col gap-3 text-small">
+      <h2 className="font-semibold text-primary">{t("quotaMenuTitle")}</h2>
+      <QuotaGauges windows={view.windows} />
       <div className="flex flex-col gap-1">
-        <h2 className="font-semibold text-primary">{t("quotaMenuTitle")}</h2>
-        {shown === undefined ? null : (
-          <p className="text-secondary">
-            {t("quotaMenuWindow", {
-              window: shown.kind === "week" ? t("quotaMenuWeek") : t("quotaMenuSession"),
-              share: f.percent(Math.min(1, Math.max(0, shown.utilization / 100))),
-              time: resetsAt === null ? "—" : timeOf(resetsAt, now),
-            })}
-          </p>
-        )}
         <p className="text-secondary">
           {forecast !== null
             ? t("quotaForecast", {
+                window: t(
+                  forecast.window === "week" ? "quotaForecastWeek" : "quotaForecastSession",
+                ),
                 at: timeOf(forecast.at, now),
                 earliest: timeOf(forecast.earliest, now),
                 latest: timeOf(forecast.latest, now),
@@ -267,7 +334,7 @@ const SpendRow = ({ row, label }: { readonly row: SpendShare; readonly label: st
 }
 
 /**
- * "Automatic work held · until 4:10 PM" in the header while what starts alone is held until a time
+ * "Automatic work held · until 4:10 PM" while what starts alone is held until a time
  * (`automations.pausedUntil`), with Release. Nothing otherwise, nor for the pause of the
  * automations, which the queue says.
  */
@@ -275,13 +342,11 @@ export const AutomaticWorkHeld = () => {
   const t = useT(SessionsWebMessages)
   const now = useNow()
   const timeOf = useTimeOf()
-  const automations = useAutomations()
   const hold = useHold()
-  if (automations === null || automations.paused) return null
-  const until = aloneHeldUntil(automations, now)
+  const until = useHeldUntil()
   if (until === null) return null
   return (
-    <span className="flex shrink-0 items-center gap-1.5">
+    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
       <Badge tone="neutral" icon={CirclePause}>
         {t("quotaHeld", { time: timeOf(until, now) })}
       </Badge>

@@ -400,8 +400,6 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     placeBranchAfter:
       ", up to date with the remote: Daive fetches the branch, then creates its worktree or moves forward the one that has it, keeping the local commits not pushed yet.",
     quotaTitle: "My Claude quotas",
-    quotaSession: "Session",
-    quotaWeek: "Week",
     quotaSessionLong: "5-hour session",
     quotaWeekLong: "Week, all models",
     quotaModelLong: (p: { model: string }) => `${p.model} week`,
@@ -409,13 +407,10 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     quotaResetsIn: (p: { duration: string; at: string }) =>
       `Starts again in ${p.duration}, on ${p.at}`,
     quotaMenuTitle: "Claude's limit",
-    quotaMenuOpen: "Claude's limit: who spends, and where it leads",
-    quotaMenuSession: "Session window",
-    quotaMenuWeek: "Week window",
-    quotaMenuWindow: (p: { window: string; share: string; time: string }) =>
-      `${p.window} · ${p.share} · resets at ${p.time}`,
-    quotaForecast: (p: { at: string; earliest: string; latest: string }) =>
-      `At this pace it fills around ${p.at} (${p.earliest} to ${p.latest}).`,
+    quotaForecast: (p: { window: string; at: string; earliest: string; latest: string }) =>
+      `At this pace ${p.window} fills around ${p.at} (${p.earliest} to ${p.latest}).`,
+    quotaForecastSession: "the 5-hour session",
+    quotaForecastWeek: "the week",
     quotaNoForecast: (p: { time: string }) => `No limit in sight before the reset at ${p.time}.`,
     quotaNoForecastUnknown: "No limit in sight.",
     quotaForecastPill: (p: { time: string }) => `Limit ~${p.time}`,
