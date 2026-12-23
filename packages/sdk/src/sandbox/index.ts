@@ -175,13 +175,15 @@ export interface PastRun {
 export type SandboxEnv = FakeStore | FakeWrites | SandboxControl | FileSystem.FileSystem | Path.Path
 
 /**
- * A real git repository the seed creates under `<home>/repos/<name>`, with a bare remote under
+ * A real git repository the seed creates under `<home>/repos/<folder>`, with a bare remote under
  * `<home>/remotes/<group>/<name>.git` (so that its remote path reads `<group>/<name>`).
  */
 export interface RepoSpec {
   readonly name: string
   /** The group of its remote: `team` when absent. */
   readonly group?: string
+  /** Its folder: `name` when absent. Another one when two groups have a repository of that name. */
+  readonly folder?: string
   /** The message of its first commit, which holds `files`: `Initial commit` when absent. */
   readonly message?: string
   readonly files: Readonly<Record<string, string>>
@@ -190,6 +192,11 @@ export interface RepoSpec {
     readonly name: string
     readonly files: Readonly<Record<string, string>>
     readonly pushed: boolean
+    /**
+     * The ref it is pushed to rather than a branch of its name (`refs/pull/45/head`, as a forge
+     * keeps the branch of a fork): the repository then has no branch of its own for it.
+     */
+    readonly ref?: string
     /** Its commit's message: `Work on <name>` when absent. */
     readonly message?: string
   }>

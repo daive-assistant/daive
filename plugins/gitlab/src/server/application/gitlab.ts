@@ -306,7 +306,7 @@ export class GitLab extends Context.Service<
               facts: read.facts,
               discussions: read.discussions,
               discussionsCut: read.discussionsCut,
-              workspace: workspaceFor(mr.project, all),
+              workspace: workspaceFor(mr, all),
               readAt,
             }
           })

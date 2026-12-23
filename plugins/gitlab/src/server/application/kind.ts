@@ -345,7 +345,7 @@ export const mergeRequestKind = (input: {
           .pipe(Effect.mapError(unreachable))
         return id === null ? null : { kind: MERGE_REQUEST_KIND, id }
       }),
-    workspaceFor: (row, workspaces) => workspaceFor(row.mergeRequest.project, workspaces),
+    workspaceFor: (row, workspaces) => workspaceFor(row.mergeRequest, workspaces),
     refresh: () => sources.refresh,
     views: VIEWS.map(catalogViewOf),
     addedViews: views.changes.pipe(

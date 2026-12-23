@@ -4,6 +4,7 @@ import {
   type BatchRow,
   type Connection,
   type DataSourceHandle,
+  type GraphQLClient,
   PluginSettings,
   type ReadContext,
   type RemoteError,
@@ -52,7 +53,7 @@ import {
   type UnreadableFile,
   type Work,
 } from "../../shared/index.ts"
-import type { GraphQLClient, LinearConnection, RateLimits } from "../adapters/graphql.ts"
+import type { LinearConnection, RateLimits } from "../adapters/graphql.ts"
 import {
   CHANGES_PAGES,
   COPY_PAGES,

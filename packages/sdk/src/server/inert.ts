@@ -34,6 +34,12 @@ export interface InertRules {
    * where it is no link. Its flags are kept, and it is looked for everywhere in the line.
    */
   readonly profiles?: RegExp
+  /**
+   * What an `@` that may name someone is written as, for a service that reads mentions once Markdown
+   * took the backslash away (GitHub): the `@` and something that parts it from the name. A
+   * backslash before it otherwise.
+   */
+  readonly at?: string
 }
 
 /**
@@ -172,7 +178,11 @@ export const withoutMention = (line: string, rules: InertRules = {}): string =>
       .replace(LINK_TO_AT, "$1./")
       .replace(DEFINED_AS_AT, "$1./")
       .replace(MENTION, (mention: string, slashes: string, at: number, whole: string) =>
-        slashes === "" && /[A-Za-z0-9]/.test(whole[at - 1] ?? "") ? mention : escaped(slashes, "@"),
+        slashes === "" && /[A-Za-z0-9]/.test(whole[at - 1] ?? "")
+          ? mention
+          : rules.at === undefined
+            ? escaped(slashes, "@")
+            : `${slashes}${rules.at}`,
       ),
     rules,
   )

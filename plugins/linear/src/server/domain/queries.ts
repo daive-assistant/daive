@@ -1,3 +1,4 @@
+import type { GraphQLRequest } from "@daive/sdk/server"
 import { Schema, SchemaGetter } from "effect"
 import { STATE_TYPES, type StateType } from "../../shared/model.ts"
 
@@ -23,11 +24,7 @@ export const ISSUE_FIELDS = `id identifier title url description priority branch
 const PAGE_INFO = "pageInfo { hasNextPage endCursor }"
 
 /** A request: its operation's name, its text and its variables. */
-export interface LinearRequest {
-  readonly operation: string
-  readonly query: string
-  readonly variables?: Readonly<Record<string, unknown>>
-}
+export type LinearRequest = GraphQLRequest
 
 export const viewerQuery: LinearRequest = {
   operation: "Viewer",

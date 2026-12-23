@@ -411,7 +411,7 @@ export class Workspaces extends Context.Service<
               return placed(made.path)
             }
             case "Branch": {
-              const made = yield* worktrees.checkoutBranch(id, checkout.branch, run)
+              const made = yield* worktrees.checkoutBranch(id, checkout, run)
               return placed(made.path)
             }
           }

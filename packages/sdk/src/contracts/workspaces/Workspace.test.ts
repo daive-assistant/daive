@@ -7,6 +7,7 @@ import {
   DEFAULT_WORKTREE_POLICY,
   remotePathOf,
   type Workspace,
+  workspacesOfRemote,
   worktreeFolderOf,
   worktreePathFor,
 } from "./Workspace.ts"
@@ -48,6 +49,33 @@ describe("remotePathOf", () => {
     assert.strictEqual(remotePathOf("/local/path/repo.git"), null)
     assert.strictEqual(remotePathOf("file:///local/repo.git"), null)
     assert.strictEqual(remotePathOf("https://git.example.com/"), null)
+  })
+})
+
+describe("workspacesOfRemote", () => {
+  const at = (id: string, remote: string | null) => ({ id, remote })
+  const idsOf = (host: string, path: string, all: ReadonlyArray<ReturnType<typeof at>>) =>
+    workspacesOfRemote(all, { host, path }).map((one) => one.id)
+
+  it("tells two forges with the same path apart, whatever the case", () => {
+    const all = [
+      at("hub", "git@github.com:Team/API.git"),
+      at("lab", "https://gitlab.com/team/api"),
+      at("over443", "ssh://git@ssh.github.com:443/team/api.git"),
+      at("other", "git@github.com:team/api-docs.git"),
+      at("none", null),
+    ]
+    assert.deepStrictEqual(idsOf("GitHub.com", "team/api", all), ["hub", "over443"])
+    assert.deepStrictEqual(idsOf("gitlab.com", "team/api", all), ["lab"])
+  })
+
+  it("judges a remote on disk by the end of its path", () => {
+    const all = [
+      at("disk", "/srv/git/team/api.git"),
+      at("url", "file:///srv/git/team/api"),
+      at("longer", "/srv/git/my-team/api.git"),
+    ]
+    assert.deepStrictEqual(idsOf("github.com", "team/api", all), ["disk", "url"])
   })
 })
 

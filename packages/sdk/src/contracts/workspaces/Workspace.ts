@@ -154,6 +154,47 @@ export const remotePathOf = (
   return host === "" || path === "" ? null : { host: host.toLowerCase(), path }
 }
 
+/** A repository of a forge: the host it is cloned from, and its path there (`acme/api`). */
+export interface RemoteRepository {
+  readonly host: string
+  readonly path: string
+}
+
+/** The host a forge also answers SSH on, over 443: `ssh.github.com`, `altssh.gitlab.com`. */
+const SSH_HOST = /^(?:alt)?ssh\./
+
+/**
+ * Whether `remote` is a clone of `repository`: its host (or its SSH one, `ssh.<host>`) and its path,
+ * whatever their case. A remote
+ * on disk (`/srv/git/acme/api.git`, `file://…`, as a sandbox's) names no host: the end of its path
+ * alone is judged.
+ */
+export const isRemoteOf = (remote: string, repository: RemoteRepository): boolean => {
+  const wanted = repository.path.toLowerCase()
+  const read = remotePathOf(remote)
+  if (read !== null) {
+    const host = repository.host.toLowerCase()
+    return (
+      (read.host === host || read.host.replace(SSH_HOST, "") === host) &&
+      read.path.toLowerCase() === wanted
+    )
+  }
+  const local = remote
+    .trim()
+    .replace(/^file:\/\//, "")
+    .replace(/\/+$/, "")
+    .replace(/\.git$/, "")
+    .toLowerCase()
+  return local.startsWith("/") && local.endsWith(`/${wanted}`)
+}
+
+/** The workspaces that are clones of `repository`: two forges with the same path are told apart. */
+export const workspacesOfRemote = <W extends Pick<Workspace, "remote">>(
+  workspaces: ReadonlyArray<W>,
+  repository: RemoteRepository,
+): ReadonlyArray<W> =>
+  workspaces.filter((one) => one.remote !== null && isRemoteOf(one.remote, repository))
+
 /** Accents off: `é` → `e`. */
 const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "")
 

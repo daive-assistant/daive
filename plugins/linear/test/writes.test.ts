@@ -191,11 +191,8 @@ describe("the plugin's writes to Linear", () => {
     })
   })
 
-  it("name the door only on its way: the adapter that makes it, the writer that calls it", () => {
-    expect(Object.keys(occurrences(SOURCES, MUTATE)).sort()).toEqual([
-      "adapters/graphql.ts",
-      "application/writer.ts",
-    ])
+  it("name the door only where it is called: the writer", () => {
+    expect(Object.keys(occurrences(SOURCES, MUTATE))).toEqual(["application/writer.ts"])
     // Called once, by the writer, marked as Daive's own around it, on a request of the list.
     expect(occurrences(SOURCES, /\bgraphql\s*\.\s*mutate\b/)).toEqual({
       "application/writer.ts": 1,
@@ -266,19 +263,13 @@ describe("the plugin's writes to Linear", () => {
     for (const path of ["application/writer.ts", "application/writes.ts", "domain/writes.ts"]) {
       expect(namesAt(path), path).not.toMatch(/\bretry|\brepeat|\bSchedule\b/)
     }
-    // The adapter's mutate is its `once`: a read alone is tried again.
-    expect(codeAt("adapters/graphql.ts")).toMatch(
-      /mutate: \(connection, request, schema\) => run\(connection, request, schema, "once"\)/,
-    )
-    expect(codeAt("adapters/graphql.ts")).toMatch(
-      /tried === "again"\s*\?\s*retryRemote\(once\(connection, request, schema\)\)\s*:\s*once\(connection, request, schema\)/,
-    )
+    // The client tries a read again, never its mutation (`RemoteClient.test.ts` of the SDK).
+    expect(namesAt("adapters/graphql.ts")).not.toMatch(/\bretry|\brepeat|\bSchedule\b/)
   })
 
-  it("send requests through the adapter alone", () => {
-    expect(Object.keys(occurrences(SOURCES, /\bHttpClient(Request)?\b/))).toEqual([
-      "adapters/graphql.ts",
-    ])
+  it("send requests through the SDK's client alone, which the adapter makes once", () => {
+    expect(occurrences(SOURCES, /\bmakeGraphQLClient\b/)).toEqual({ "adapters/graphql.ts": 2 })
+    expect(occurrences(SOURCES, /\bHttpClientRequest\b/)).toEqual({})
     expect(occurrences(SOURCES, /["']effect\/http["']/, "code")).toEqual({
       "adapters/graphql.ts": 1,
     })

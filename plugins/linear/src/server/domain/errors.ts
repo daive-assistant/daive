@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import type { GraphQLErrors } from "@daive/sdk/server"
 
 /**
  * What Linear's `errors` say, as a reason: Linear answers 200 with `errors`, which an HTTP status
@@ -8,15 +8,6 @@ import { Schema } from "effect"
 
 /** The reasons of `RemoteError` an answer's errors may give. */
 export type ErrorReason = "limited" | "refused" | "forbidden" | "missing" | "failed"
-
-/** The `errors` of an answer, as far as the plugin reads them. */
-export const GraphQLErrors = Schema.Array(
-  Schema.Struct({
-    message: Schema.optionalKey(Schema.String),
-    extensions: Schema.optionalKey(Schema.Struct({ code: Schema.optionalKey(Schema.String) })),
-  }),
-)
-export type GraphQLErrors = typeof GraphQLErrors.Type
 
 /** Linear's code of the first error that has one, `null` without. */
 export const codeOfErrors = (errors: GraphQLErrors): string | null =>

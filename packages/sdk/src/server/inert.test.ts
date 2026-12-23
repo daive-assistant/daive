@@ -40,6 +40,15 @@ describe("inertOf: what a plugin sends acts with nobody's rights", () => {
     )
   })
 
+  it("parts an @ from its name, for a service that reads mentions once the backslash is gone", () => {
+    const at = { at: "@\u2060" }
+    expect(inertOf("Thanks @ana, &#64;all (\\@bob)", at)).toBe(
+      "Thanks @\u2060ana, @\u2060all (\\@\u2060bob)",
+    )
+    expect(inertOf("me@example.com", at)).toBe("me@example.com")
+    expect(inertOf("`@ana`", at)).not.toContain("@ana")
+  })
+
   it("opens no HTML block, where an escape would not hold", () => {
     expect(inertOf("<details>\n@all\n</details>\n> <div>\n- <!-- x -->\n 1. <p>\na <b>")).toBe(
       "\\<details>\n\\@all\n\\</details>\n> \\<div>\n- \\<!-- x -->\n 1. \\<p>\na <b>",

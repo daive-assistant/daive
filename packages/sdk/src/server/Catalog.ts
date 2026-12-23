@@ -116,6 +116,12 @@ export interface TargetKind<E> {
   /** The git branch it names, e.g. a merge request's source branch. Its presence makes `hasBranch`. */
   readonly branchOf?: (entity: E) => string | null
   /**
+   * The ref of the workspace's remote its branch is fetched from (`refs/pull/7/head`), when that
+   * branch is in another repository (a fork): `branchOf` then names the local branch it is kept in,
+   * which nothing is pushed from. `null`: `branchOf` is a branch of the remote. Pure.
+   */
+  readonly branchRefOf?: (entity: E) => string | null
+  /**
    * Reads it again by id, with a timeout of 15 s. A `TargetMissing` names it by its whole
    * reference (`entityRefOf(plugin, kind, id)`).
    */

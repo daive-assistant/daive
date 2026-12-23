@@ -88,6 +88,29 @@ describe("a plugin's notices", () => {
   })
 })
 
+describe("a notice of two events of one name", () => {
+  it("takes the name its event gives it", () => {
+    const told = (kind?: string) => ({
+      level: "info" as const,
+      label,
+      help: label,
+      ...(kind === undefined ? {} : { kind }),
+    })
+    const Two = definePlugin("two", {
+      events: {
+        pull: { closed: event({ label, description: "Closed.", notice: told() }) },
+        issue: { closed: event({ label, description: "Closed.", notice: told("issueClosed") }) },
+      },
+    })
+    assert.deepStrictEqual(
+      Two.declared.notices.map((one) => one.kind),
+      ["closed", "issueClosed"],
+    )
+    assert.strictEqual(Two.events.issue.closed.notice, "issueClosed")
+    assert.strictEqual(Two.events.issue.closed.name, "two.issue.closed")
+  })
+})
+
 describe("a custom event", () => {
   it("is the person's, in the custom namespace", () => {
     assert.deepStrictEqual(customEvent("build.finished"), {

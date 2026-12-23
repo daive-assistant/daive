@@ -7,6 +7,7 @@ import {
 } from "@daive/sdk/contracts"
 import {
   type Connection,
+  type GraphQLClient,
   type RemoteError,
   Runs,
   SourceFailed,
@@ -39,7 +40,7 @@ import {
   startMoveOf,
   type TeamValues,
 } from "../../shared/index.ts"
-import type { GraphQLClient, LinearConnection } from "../adapters/graphql.ts"
+import type { LinearConnection } from "../adapters/graphql.ts"
 import { issueOf, issueOfRow, issueRowOf } from "../domain/issue.ts"
 import {
   type CommentNode,

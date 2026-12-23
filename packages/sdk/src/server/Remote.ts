@@ -46,7 +46,7 @@ export class RemoteError extends Schema.TaggedError<RemoteError>()("RemoteError"
   ]),
   status: Schema.NullOr(Schema.Number),
   code: Schema.NullOr(Schema.String),
-  /** A 429 that says how long to wait (`Retry-After`), in milliseconds: `retryAfterOf`. */
+  /** How long a limit asks to wait, in milliseconds, when it says it: `limitWaitOf`. */
   retryAfterMs: Schema.optionalKey(Schema.Number),
   /** Why the vault did not send it, for the reason `secret`. */
   refusal: Schema.optionalKey(SecretRefused),
@@ -69,6 +69,31 @@ export const retryAfterOf = (headers: Headers.Headers, now: number): number | nu
   if (!Number.isFinite(milliseconds) || milliseconds <= 0) return null
   return Math.min(Math.ceil(milliseconds), MAX_RETRY_AFTER_MS)
 }
+
+/**
+ * How long a limit asks to wait, in milliseconds, at most an hour: its `Retry-After`, else the time
+ * its window starts again (`x-ratelimit-reset`, in seconds since the epoch) once nothing is left of
+ * it (`x-ratelimit-remaining: 0`). `null` when it says neither.
+ */
+export const limitWaitOf = (headers: Headers.Headers, now: number): number | null => {
+  const asked = retryAfterOf(headers, now)
+  if (asked !== null) return asked
+  if (headers["x-ratelimit-remaining"]?.trim() !== "0") return null
+  const reset = (headers["x-ratelimit-reset"] ?? "").trim()
+  if (!/^\d+$/.test(reset)) return null
+  const milliseconds = Number(reset) * 1000 - now
+  return milliseconds <= 0 ? null : Math.min(milliseconds, MAX_RETRY_AFTER_MS)
+}
+
+/**
+ * Whether an answer is a limit: a 429, or a 403 that says it is one (a `Retry-After`, or nothing
+ * left of the window), as some services answer. A 403 without either is a refusal.
+ */
+export const isLimit = (status: number, headers: Headers.Headers): boolean =>
+  status === 429 ||
+  (status === 403 &&
+    ((headers["retry-after"] ?? "").trim() !== "" ||
+      headers["x-ratelimit-remaining"]?.trim() === "0"))
 
 /** How long one request may take. */
 export const REMOTE_TIMEOUT = Duration.seconds(20)
@@ -131,19 +156,25 @@ export const sendRemote = (
   )
 
 /**
- * An answer of 400 and above fails with the error of its status (`remoteErrorOfStatus`); a 429
- * that says how long to wait carries it (`retryAfterMs`).
+ * An answer of 400 and above fails with the error of its status (`remoteErrorOfStatus`); a limit
+ * (`isLimit`) is limited whatever its status, and carries how long to wait when it says it.
  */
 export const failOnStatus = (
   response: HttpClientResponse.HttpClientResponse,
 ): Effect.Effect<HttpClientResponse.HttpClientResponse, RemoteError> =>
   response.status >= 400
-    ? Effect.map(Clock.currentTimeMillis, (now) =>
-        remoteErrorOfStatus(
-          response.status,
-          response.status === 429 ? retryAfterOf(response.headers, now) : null,
-        ),
-      ).pipe(Effect.flatMap(Effect.fail))
+    ? Effect.flatMap(Clock.currentTimeMillis, (now) => {
+        if (!isLimit(response.status, response.headers)) {
+          return Effect.fail(remoteErrorOfStatus(response.status))
+        }
+        const retryAfterMs = limitWaitOf(response.headers, now)
+        return new RemoteError({
+          reason: "limited",
+          status: response.status,
+          code: null,
+          ...(retryAfterMs === null ? {} : { retryAfterMs }),
+        })
+      })
     : Effect.succeed(response)
 
 /** The JSON of an answer, decoded with `schema`: what does not decode is unexpected. */
