@@ -8,7 +8,7 @@ import {
   Text,
 } from "@daive/sdk/contracts"
 import { STORE_FIELD_PATTERN, STORE_NAME_PATTERN, type StoreSpec } from "@daive/sdk/plugin"
-import type { Batch, KindChanges, Row, RowId, SourceFailed } from "@daive/sdk/server"
+import type { Batch, KindChanges, Row, RowId, RowRef, SourceFailed } from "@daive/sdk/server"
 import {
   Clock,
   Context,
@@ -25,6 +25,7 @@ import { Redactor } from "../../platform/index.ts"
 import {
   type HeldRow,
   type Holding,
+  idOf,
   planWrite,
   rowOf,
   scrubbedValue,
@@ -214,17 +215,32 @@ export class Stores extends Context.Service<
       id: RowId,
     ) => Effect.Effect<boolean>
     /**
+     * The row through which the instance holds the row `id` of `kind` now, of a kind its source
+     * reads: itself, or the row that owns it for an owned kind; `null` when it does not hold it.
+     * A kind `owner` did not declare dies.
+     */
+    readonly heldThrough: (
+      owner: string,
+      source: string,
+      key: string,
+      kind: string,
+      id: RowId,
+    ) => Effect.Effect<RowRef | null>
+    /**
      * Writes what a read of the instance gave, all of it or nothing, and says what it changed.
      * None, and nothing written, when `current` says the read is no longer the instance's (it
      * was closed, opened again or emptied meanwhile). Refused when the batch is not one the
      * source may give: a bug of the plugin, said in a sentence.
+     *
+     * `rowsOnly`: the batch comes from a read of some rows (`DataSourceReader.readRows`), not of
+     * the instance: when it was last read and whether it fails stay as they were.
      */
     readonly apply: (
       owner: string,
       source: string,
       key: string,
       batch: Batch,
-      options?: { readonly current?: () => boolean },
+      options?: { readonly current?: () => boolean; readonly rowsOnly?: boolean },
     ) => Effect.Effect<Option.Option<Written>, Refused>
     /** Keeps that the instance fails since `since`, and why. */
     readonly failed: (
@@ -615,6 +631,30 @@ export class Stores extends Context.Service<
         return yield* Effect.sync(() => rowsNow(owner, { kind, source: { name, key } }))
       })
 
+      const throughOf = (
+        owner: string,
+        name: string,
+        key: string,
+        kind: string,
+        id: RowId,
+      ): RowRef | null => {
+        const schema = kindOf(owner, kind)
+        if (schema.owner === null) {
+          const held = database.get(SQL.member, [owner, name, key, kind, String(id)])
+          return held === undefined ? null : { kind, id: idOf(schema, String(id)) }
+        }
+        const through = database.get<{ kind: string; id: string }>(SQL.ownedMember, [
+          owner,
+          kind,
+          String(id),
+          name,
+          key,
+        ])
+        return through === undefined
+          ? null
+          : { kind: through.kind, id: idOf(kindOf(owner, through.kind), through.id) }
+      }
+
       const holds = Effect.fn("store.Stores.holds")(function* (
         owner: string,
         name: string,
@@ -622,14 +662,17 @@ export class Stores extends Context.Service<
         kind: string,
         id: RowId,
       ) {
-        return yield* Effect.sync(() => {
-          const schema = kindOf(owner, kind)
-          const held =
-            schema.owner === null
-              ? database.get(SQL.member, [owner, name, key, kind, String(id)])
-              : database.get(SQL.ownedMember, [owner, kind, String(id), name, key])
-          return held !== undefined
-        })
+        return yield* Effect.sync(() => throughOf(owner, name, key, kind, id) !== null)
+      })
+
+      const heldThrough = Effect.fn("store.Stores.heldThrough")(function* (
+        owner: string,
+        name: string,
+        key: string,
+        kind: string,
+        id: RowId,
+      ) {
+        return yield* Effect.sync(() => throughOf(owner, name, key, kind, id))
       })
 
       const apply = Effect.fn("store.Stores.apply")(function* (
@@ -637,7 +680,7 @@ export class Stores extends Context.Service<
         name: string,
         key: string,
         batch: Batch,
-        options?: { readonly current?: () => boolean },
+        options?: { readonly current?: () => boolean; readonly rowsOnly?: boolean },
       ) {
         const scrub = yield* redactor.scrubber
         const now = yield* Clock.currentTimeMillis
@@ -661,7 +704,9 @@ export class Stores extends Context.Service<
             })
             if (plan._tag === "Refused") return plan
             for (const step of plan.steps) write(owner, name, key, step, now)
-            database.run(SQL.instanceRead, [now, batch.full ? now : null, owner, name, key])
+            if (options?.rowsOnly !== true) {
+              database.run(SQL.instanceRead, [now, batch.full ? now : null, owner, name, key])
+            }
             return {
               _tag: "Written",
               written: {
@@ -752,6 +797,7 @@ export class Stores extends Context.Service<
         instances,
         known,
         holds,
+        heldThrough,
         apply,
         failed,
         empty,
