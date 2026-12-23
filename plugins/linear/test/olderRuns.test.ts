@@ -13,6 +13,7 @@ import {
   LAUNCH_MANY_AT_MOST,
   type LaunchRequest,
   plan,
+  type Run,
   type RunSummary,
   subjectKey,
   type TargetLookup,
@@ -130,12 +131,12 @@ describe("a session whose run left the last 500 runs", () => {
             launched.push(...made.launched)
           }
           assert.strictEqual(launched.length, AFTER)
-          const done = new Set(launched)
-          yield* until(
-            core.WatchRuns({ limit: AFTER + 10 }),
-            (all: ReadonlyArray<RunSummary>) =>
-              all.filter((one) => done.has(one.id) && isEnded(one.status)).length === AFTER,
-            RUNS_WITHIN,
+          // Each followed on its own, to its end: a watch of the 510 has them all sent again, and
+          // read again here, at each of their two thousand changes.
+          yield* Effect.forEach(
+            launched,
+            (id) => until(core.WatchRun({ id }), (run: Run) => isEnded(run.status), RUNS_WITHIN),
+            { discard: true },
           )
 
           // The last run, on ENG-7: once the list shows it, it read the 500 before it.
