@@ -5,10 +5,26 @@ import { SlackMessages as M } from "../messages.ts"
 const fields = { from: field.optional(field.string()), private: field.boolean() }
 
 /**
- * What happens to a thread that concerns me, wherever I am but in a direct message
- * (`slack.thread.<name>`, about the row `thread`). References only.
+ * What happens in Slack, by references only: `slack.channel.message`, about the row `channel`, in
+ * the channels I follow alone; and `slack.thread.<name>`, about the row `thread`, for a thread that
+ * concerns me, wherever I am but in a direct message.
  */
 export const EVENTS = {
+  channel: {
+    message: event({
+      label: M.text("event.message"),
+      description:
+        "Someone wrote in a channel I follow, me included (`mine`). `channel` is its id in Slack, `thread` the thread the message is in (`<channel>:<ts>` of its first message, its own when it starts one), `from` who wrote it, `bot` whether an app did, `for_me` whether it mentions me or replies in a thread I wrote in.",
+      fields: {
+        channel: field.string(),
+        thread: field.string(),
+        from: field.optional(field.string()),
+        mine: field.boolean(),
+        bot: field.boolean(),
+        for_me: field.boolean(),
+      },
+    }),
+  },
   thread: {
     mentioned: event({
       label: M.text("event.mentioned"),

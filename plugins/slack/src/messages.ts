@@ -138,11 +138,37 @@ export const SlackMessages = defineMessages("slack", {
     "channel.lost": "The live connection to Slack was cut.",
     "channel.address": "Slack gave an address that is not one of its own.",
 
+    "event.message": "A message in a channel I follow",
     "event.mentioned": "Someone mentioned me",
     "event.replied": "Someone replied in a thread of mine",
     "event.answered": "I answered a thread that waited for me",
 
-    "cue.message": "Someone writes in a channel I am in: channel, from, text, thread, twice.",
+    "kind.channel": "Slack channel",
+    "kind.channels": "Slack channels",
+    "kind.notFollowed": "I do not follow this channel.",
+    "kind.noFolder": "The folder this channel is followed in is no longer a workspace.",
+    "field.brief": "Brief",
+    "field.readTo": "Read until",
+
+    "watch.unreadable": "The file of this channel cannot be read: it is left as it is.",
+    "watch.notWritten": "The file of this channel could not be written.",
+
+    "read.channel": "Read a channel I follow",
+    "read.channel.since": "Since",
+    "read.channel.sinceHelp": (p: { days: number }) =>
+      `What was written after it; the last ${p.days} days without it.`,
+    "read.channel.limit": "Messages at most",
+    "read.channel.limitRange": (p: { max: number }) => `Between 1 and ${p.max} messages.`,
+    "read.messages": "Messages",
+    "read.leftOut": "Messages left out",
+    "read.thread": "Read a thread",
+    "read.thread.thread": "Thread",
+    "read.thread.channel": "Channel",
+    "read.thread.refused":
+      "Claude reads the threads of the channels I follow, and those that wait for me.",
+
+    "cue.message":
+      "Someone writes in a channel I am in: channel, from, text, thread, twice, unheard (Slack does not say it).",
     "cue.burst": "Many messages at once in a channel, 20 in #incidents unless told otherwise.",
     "cue.mentioned": "Ana mentions me in #backend.",
     "cue.threadReplied": "Léo replies in a thread I wrote in.",

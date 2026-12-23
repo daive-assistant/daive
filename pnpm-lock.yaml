@@ -1079,6 +1079,9 @@ importers:
       '@effect/atom-react':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(react@19.3.1)(scheduler@0.28.0)
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(happy-dom@21.0.4)(vite@8.4.2(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))

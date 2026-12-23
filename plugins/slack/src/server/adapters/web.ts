@@ -5,17 +5,20 @@ import {
   type SecretHandle,
   sendRemote,
 } from "@daive/sdk/server"
-import { Effect, Schema } from "effect"
+import { Clock, Effect, Schema } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import type { CursorRow } from "../../shared/index.ts"
 import { AuthAnswer, Envelope, NextPage, scopesOfHeader } from "../domain/answers.ts"
 import { codeOf, reasonOfError } from "../domain/errors.ts"
+import { turnOf } from "../domain/pace.ts"
 
 /**
  * The one file that calls Slack's Web API, over the core's requests to an outside service
  * (`Remote.ts`), on the plugin's `HttpClient`, so that a 429 that says how long to wait is the
  * common gate's. Not `makeRemoteClient`: Slack pages by `cursor`, and answers 200 with
  * `ok: false`.
+ *
+ * Each method is asked at the pace Slack allows (`domain/pace.ts`): a request past it waits its turn.
  *
  * The token goes by its name: the vault puts it in place as the request leaves. An error names a
  * reason, a status and Slack's code, never the request, its headers nor what Slack answered.
@@ -80,6 +83,15 @@ const unexpected = (status: number) => new RemoteError({ reason: "unexpected", s
 export const makeWeb: Effect.Effect<SlackWeb, never, HttpClient.HttpClient> = Effect.gen(
   function* () {
     const client = yield* HttpClient.HttpClient
+    /** When the last requests of each method left, or will. */
+    const sent = new Map<SlackRead, ReadonlyArray<number>>()
+
+    const turn = (method: SlackRead) =>
+      Effect.flatMap(Clock.currentTimeMillis, (now) => {
+        const next = turnOf(sent.get(method) ?? [], now)
+        sent.set(method, next.sent)
+        return next.at > now ? Effect.sleep(next.at - now) : Effect.void
+      })
 
     /** Sends one read: its body once Slack said `ok`, and its headers. */
     const send = (connection: SlackConnection, method: SlackRead, params: SlackParams) => {
@@ -91,6 +103,7 @@ export const makeWeb: Effect.Effect<SlackWeb, never, HttpClient.HttpClient> = Ef
               HttpClientRequest.bodyJsonUnsafe(params),
             )
       return Effect.gen(function* () {
+        yield* turn(method)
         const response = yield* sendRemote(
           client,
           HttpClientRequest.bearerToken(request, connection.token.placeholder),

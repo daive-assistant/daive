@@ -5,14 +5,18 @@ import { makeSocket } from "./adapters/socket.ts"
 import { makeWeb } from "./adapters/web.ts"
 import { probe } from "./application/check.ts"
 import { makeFeed } from "./application/feed.ts"
+import { makeHistory } from "./application/history.ts"
+import { makeFollowed, registerKind } from "./application/kind.ts"
 import { makeLive } from "./application/live.ts"
+import { registerReads } from "./application/reads.ts"
 import { readConnection } from "./application/settings.ts"
 import { makeState } from "./application/state.ts"
+import { makeWatches } from "./application/Watches.ts"
 
 /**
  * The plugin's parts, built once: the client of Slack's Web API, the connection and its "Test
- * connection", what is heard in memory, the source `live` that writes it, the live connection that
- * tells it, and what the page reads.
+ * connection", the channels I follow, what is heard in memory, the source `live` that writes it, the
+ * live connection that tells it, the kind and the reads of the catalog, and what the page reads.
  */
 const Live = Layer.unwrap(
   Effect.gen(function* () {
@@ -24,8 +28,14 @@ const Live = Layer.unwrap(
       where: (slack) => new URL(slack.url).host,
       probe: probe(web),
     })
-    const feed = yield* makeFeed({ web, connection })
-    const live = yield* makeLive({ web, connection, feed })
+    const watches = yield* makeWatches
+    const feed = yield* makeFeed({
+      web,
+      connection,
+      followed: () => new Set(watches.now().watches.keys()),
+    })
+    const history = makeHistory(web)
+    const live = yield* makeLive({ web, connection, feed, history, watches })
     const socket = yield* makeSocket({
       web,
       connection,
@@ -36,6 +46,9 @@ const Live = Layer.unwrap(
       },
     })
     yield* store.channel(SOCKET, socket)
+    const followed = yield* makeFollowed(watches)
+    yield* registerKind({ followed, source: live.source })
+    yield* registerReads({ connection, feed, history, followed })
     const state = yield* makeState(connection)
     return SlackRpcs.toLayer(
       Effect.succeed({ WatchSlack: () => state, WatchFeed: () => feed.changes }),

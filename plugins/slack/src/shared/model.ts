@@ -18,6 +18,7 @@ export const ChannelRow = Schema.Struct({
   private: Schema.Boolean,
   /** Shared with another organization: what is written there comes from outside. */
   shared: Schema.Boolean,
+  /** I follow it: it has a watch, and Claude may read it. */
   followed: Schema.Boolean,
   /** The `ts` of its last message heard; `null` before one is. */
   lastTs: Schema.NullOr(Schema.String),
@@ -55,10 +56,22 @@ export const isWaiting = (thread: ThreadRow): boolean =>
 /** The id of the thread that starts at `ts` in `channel`: the row's, and a message's own too. */
 export const threadIdOf = (channel: string, ts: string): string => `${channel}:${ts}`
 
+/** The `ts` of the first message of a thread, from its id. */
+export const tsOfThreadId = (id: string): string => id.slice(id.indexOf(":") + 1)
+
 /** When a message was written, epoch ms: its `ts` is Slack's clock, in seconds. */
 export const msOfTs = (ts: string): number => Math.round(Number(ts) * 1000)
 
-/** The cursor's one row: where I am, who I am there, and until when Slack was heard. */
+/** The last moment of Slack's clock at `ms`, as the `ts` of a message is written. */
+export const tsOfMs = (ms: number): string => (Math.max(0, ms) / 1000).toFixed(6)
+
+/** The page of a channel I follow. */
+export const channelRoute = (channel: string): string => `/p/slack/channel/${channel}`
+
+/**
+ * The cursor's one row: where I am, who I am there, until when Slack was heard, and since when the
+ * channels I follow were read again.
+ */
 export const CursorRow = Schema.Struct({
   space: Space,
   me: Person,
@@ -69,6 +82,11 @@ export const CursorRow = Schema.Struct({
    * `null` before the first time.
    */
   heardAt: Schema.NullOr(Schema.Number),
+  /**
+   * When the channels I follow were last read again, epoch ms: nothing written there before it
+   * was missed. `null` before the first read.
+   */
+  caughtUpAt: Schema.NullOr(Schema.Number),
 })
 export type CursorRow = typeof CursorRow.Type
 
@@ -145,7 +163,8 @@ export const Feed = Schema.Struct({
   ),
   /**
    * When Slack may have been missed, the newest first, epoch ms: from the last time it was heard
-   * until the connection opened again. No message of the feed is in between.
+   * until the connection opened again. Only the channels I follow were read again: the feed holds
+   * no other message in between.
    */
   gaps: Schema.Array(Schema.Struct({ from: Schema.Number, to: Schema.Number })),
   /** The names known so far, by id: of who wrote, who is named, who waits. */

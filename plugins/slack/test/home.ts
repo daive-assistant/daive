@@ -1,7 +1,8 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect } from "effect"
+import type { Watch } from "../src/shared/index.ts"
 
 /** A home for a sandbox under test, which the test may look into: gone with its scope. */
 export const temporaryHome = Effect.acquireRelease(
@@ -23,4 +24,26 @@ export const filesOf = (home: string) =>
       ),
     )
     return read.flat()
+  })
+
+/** A watch of `channel`, as the form of a channel I follow would make it. */
+export const watchOf = (channel: string, more: Partial<Watch> = {}): Watch => ({
+  version: 1,
+  channel,
+  agent: "follow-a-channel",
+  workspace: "api",
+  quietMs: 60_000,
+  atMostMs: 300_000,
+  perDay: 40,
+  brief: null,
+  replies: [],
+  ...more,
+})
+
+/** Has the channel of `watch` followed by the Daive of `home`, by the file it keeps. */
+export const follow = (home: string, watch: Watch) =>
+  Effect.promise(async () => {
+    const folder = join(home, "data", "slack", "watches")
+    await mkdir(folder, { recursive: true })
+    await writeFile(join(folder, `${watch.channel}.json`), JSON.stringify(watch))
   })

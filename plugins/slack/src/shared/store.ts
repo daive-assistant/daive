@@ -10,7 +10,8 @@ import { SlackMessages as M } from "../messages.ts"
  *   and whether its channel is shared with another organization (`outside`). It leaves after 14 days
  *   without a message (`ThreadRow`).
  * - `person`: a member the rows name, by their id (`PersonRow`).
- * - `cursor`: one row, `CURSOR_ID`: the space, me, and until when Slack was heard (`CursorRow`).
+ * - `cursor`: one row, `CURSOR_ID`: the space, me, and until when Slack was heard and the channels I
+ *   follow read again (`CursorRow`).
  *
  * The source `live`, one instance (`LIVE_KEY`): what I am in and what happens there. The source
  * `opened`, one instance per thread I opened by its link. The channel `socket` says what happens as
@@ -51,6 +52,9 @@ export const SLACK_STORE = defineStore({
   },
   channels: { socket: { label: M.text("channel.socket"), sources: ["live"] } },
 })
+
+/** The kind of the channels, of the store and of the catalog (`slack.channel`). */
+export const CHANNEL = "channel"
 
 /** The one instance of the source `live`. */
 export const LIVE_KEY = "all"

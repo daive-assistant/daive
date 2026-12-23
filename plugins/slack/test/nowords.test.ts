@@ -10,7 +10,7 @@ import { dataSourceId } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { LIVE_KEY, SlackPlugin } from "../src/shared/index.ts"
-import { filesOf, temporaryHome } from "./home.ts"
+import { filesOf, follow, temporaryHome, watchOf } from "./home.ts"
 
 /**
  * No word of anybody in a file of Daive: after each thing that happens in Slack, every file of its
@@ -50,6 +50,7 @@ describe("the words of Slack", () => {
             return { paths: files.map((one) => one.path), found }
           })
 
+        yield* follow(home, watchOf("C0INCIDENTS"))
         yield* Effect.gen(function* () {
           const sandbox = yield* sandboxClient
           const core = yield* coreClient
@@ -78,10 +79,12 @@ describe("the words of Slack", () => {
             ["thread-replied", {}, 3],
             ["not-a-member", {}, 3],
             ["message-deleted", {}, 3],
-            ["burst", {}, 3],
-            ["mentioned", { text: "zanzibar again?" }, 4],
-            ["second-daive", {}, 4],
-            ["socket-drops", {}, 4],
+            // In a channel I follow: each message is told, by who wrote it and where.
+            ["burst", {}, 23],
+            ["mentioned", { text: "zanzibar again?" }, 24],
+            ["second-daive", {}, 24],
+            ["message", { channel: "C0INCIDENTS", text: "zanzibar, missed", unheard: true }, 24],
+            ["socket-drops", {}, 25],
           ] as const) {
             yield* sandbox.Happen({ cue: `slack/${cue}`, args })
             yield* events(told)

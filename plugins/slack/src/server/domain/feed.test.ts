@@ -111,6 +111,64 @@ describe("the feed", () => {
   })
 })
 
+describe("the channels I follow", () => {
+  const FOLLOWED = new Set(["C0BACKEND"])
+  const told = (...said: ReadonlyArray<Said>) =>
+    said
+      .reduce((held, one) => heard(held, one, FOLLOWED).state, START)
+      .intents.map((one) => one.message)
+
+  it("have each message told, mine and an app's too, and the others none", () => {
+    expect(
+      told(
+        wrote(1, { text: NAMED }),
+        wrote(2, { from: "U0ADA", thread: at(1) }),
+        wrote(3, { from: "B0CI", app: true }),
+        wrote(4, { channel: "G0OPS" }),
+      ),
+    ).toEqual([
+      {
+        thread: `C0BACKEND:${at(1)}`,
+        from: "U0LEO",
+        mine: false,
+        bot: false,
+        forMe: true,
+        key: `C0BACKEND:${at(1)}`,
+      },
+      {
+        thread: `C0BACKEND:${at(1)}`,
+        from: "U0ADA",
+        mine: true,
+        bot: false,
+        forMe: false,
+        key: `C0BACKEND:${at(2)}`,
+      },
+      {
+        thread: `C0BACKEND:${at(3)}`,
+        from: "B0CI",
+        mine: false,
+        bot: true,
+        forMe: false,
+        key: `C0BACKEND:${at(3)}`,
+      },
+      null,
+    ])
+  })
+
+  it("tell nothing of a message deleted before it was written, nor of a direct one", () => {
+    const gone = {
+      _tag: "Deleted",
+      channel: "C0BACKEND",
+      ts: at(1),
+      thread: null,
+      repliesStay: false,
+    } as const
+    expect(told(wrote(1), gone)).toEqual([null])
+    const direct = wrote(1, { channel: "D0ANA", direct: true })
+    expect(heard(START, direct, new Set(["D0ANA"])).intent).toBeNull()
+  })
+})
+
 describe("the threads that concern me", () => {
   it("wait from a mention until I write there, and wait again when someone replies", () => {
     const asked = after(START, wrote(1, { from: "U0ANA", text: NAMED }))
@@ -192,6 +250,24 @@ describe("the threads that concern me", () => {
     expect(withoutPastThreads(state, NOW + 15 * day).threads.size).toBe(0)
     const left = placed(state, { ...PLACE, channels: new Map() })
     expect(withoutPastThreads(left, NOW + day).threads.size).toBe(0)
+  })
+
+  it("stand as they were when a message is read again, or comes late", () => {
+    const talk = [
+      wrote(1),
+      wrote(2, { from: "U0ANA", thread: at(1) }),
+      wrote(3, { from: "U0ADA", thread: at(1) }),
+      wrote(4, { thread: at(1) }),
+      wrote(5, { from: "U0ANA", thread: at(1) }),
+    ]
+    const live = after(START, ...talk)
+    expect(eventsOf(live)).toEqual(["replied", "replied"])
+    // Daive starts again: the rows are there, no message is.
+    const again = after({ ...live, messages: [], intents: [] }, ...talk)
+    expect(feedOf(again).waiting).toEqual(feedOf(live).waiting)
+    // What Ana wrote before I did was never for me, and the last one still is.
+    expect(again.messages.map((one) => one.forMe)).toEqual(["replied", null, null, null, null])
+    expect(eventsOf(again)).toEqual(["replied"])
   })
 
   it("are to write until they are written, those heard meanwhile too", () => {

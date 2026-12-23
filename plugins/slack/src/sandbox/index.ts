@@ -49,16 +49,18 @@ const change = (f: (held: FakeSlack) => FakeSlack) =>
     yield* (yield* SandboxControl).refreshSources(SlackPlugin.id)
   })
 
-/** Someone writes, and Slack says it on the live connection, `twice` as it may: nothing else asks. */
-const write = (message: Omit<FakeMessage, "ts">, twice = false) =>
+/**
+ * Someone writes, and Slack says it on the live connection, `times` as it may say it twice, or not
+ * at all: nothing else asks.
+ */
+const write = (message: Omit<FakeMessage, "ts">, times = 1) =>
   Effect.gen(function* () {
     const held = yield* world
     const push = yield* FakePush
     const now = yield* Clock.currentTimeMillis
     const written = yield* SubscriptionRef.modify(held, (was) => withWritten(was, now, message))
     const frame = writtenFrame(yield* SubscriptionRef.get(held), written)
-    yield* push.push(frame)
-    if (twice) yield* push.push(frame)
+    for (let n = 0; n < times; n++) yield* push.push(frame)
   })
 
 /** What a call says, in its query or in its JSON body, as text. */
@@ -129,8 +131,9 @@ const cues = [
       text: optional,
       thread: optional,
       twice: Schema.optional(Schema.Boolean),
+      unheard: Schema.optional(Schema.Boolean),
     }),
-    run: ({ channel, from, text, thread, twice }) =>
+    run: ({ channel, from, text, thread, twice, unheard }) =>
       write(
         {
           channel: channel ?? "C0BACKEND",
@@ -138,7 +141,7 @@ const cues = [
           text: text ?? "The nightly import finished in four minutes.",
           thread: thread ?? null,
         },
-        twice,
+        unheard === true ? 0 : twice === true ? 2 : 1,
       ),
   }),
   defineCue({
