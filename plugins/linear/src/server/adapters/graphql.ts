@@ -3,9 +3,10 @@ import {
   RemoteError,
   remoteErrorOfStatus,
   retryRemote,
+  type SecretHandle,
   sendRemote,
 } from "@daive/sdk/server"
-import { Effect, Redacted, Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { type Headers, HttpClient, HttpClientRequest } from "effect/http"
 import { codeOfErrors, GraphQLErrors, reasonOfErrors } from "../domain/errors.ts"
 import type { LinearRequest } from "../domain/queries.ts"
@@ -15,8 +16,8 @@ import type { LinearRequest } from "../domain/queries.ts"
  * (`Remote.ts`), on the plugin's `HttpClient`, so that a 429 that says how long to wait is the
  * common gate's. A query is tried again after a network failure, a mutation is sent once.
  *
- * The key goes in `Authorization` as it is (no `Bearer`), read from the vault for every request
- * and never kept. Linear answers 200 with `errors`: they are read by `extensions.code`, never by
+ * The key goes in `Authorization` as it is (no `Bearer`), by its name: the vault puts it in place as
+ * the request leaves. Linear answers 200 with `errors`: they are read by `extensions.code`, never by
  * the message. An error names a reason, a status and a code, never the request, its headers or
  * what Linear answered. The trace `linear.GraphQL.run` keeps the operation, the error code and
  * the points Linear counted (`X-Complexity`).
@@ -25,7 +26,7 @@ import type { LinearRequest } from "../domain/queries.ts"
 /** Where Linear answers, and with what key. */
 export interface LinearConnection {
   readonly url: string
-  readonly key: Redacted.Redacted<string>
+  readonly key: SecretHandle
 }
 
 /** What Linear says of its limits after a request; `null` where it said nothing. */
@@ -98,7 +99,7 @@ export const makeGraphQL = (
     ): Effect.Effect<A, RemoteError> =>
       Effect.gen(function* () {
         const sent = HttpClientRequest.make("POST")(connection.url, { acceptJson: true }).pipe(
-          HttpClientRequest.setHeader("authorization", Redacted.value(connection.key)),
+          HttpClientRequest.setHeader("authorization", connection.key.placeholder),
           HttpClientRequest.bodyJsonUnsafe({
             query: request.query,
             variables: request.variables ?? {},

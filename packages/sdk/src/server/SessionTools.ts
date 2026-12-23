@@ -146,8 +146,8 @@ export interface ToolBehaviour<A> {
   readonly confirm?: ConfirmOf<A, SessionCall>
   /**
    * The call asks the person for the secret it names (`owner`, a plugin's id; `name`, a secret
-   * field of its settings) through a secret card: the person types it, the card writes it to the
-   * vault itself, then allows the call ("Later" denies it). The value never reaches the model,
+   * field of its settings) through a secret card: the person types it on the vault's own
+   * page, then allows the call ("Later" denies it). The value never reaches the model,
    * the tool's arguments, the answer or the transcript: the handler reads whether it is set now.
    * Failing gives the model its reason, as a preview does.
    */

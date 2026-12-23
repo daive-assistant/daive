@@ -1,11 +1,10 @@
-import { makeRemoteClient, type RemoteClient } from "@daive/sdk/server"
-import type { Redacted } from "effect"
+import { makeRemoteClient, type RemoteClient, type SecretHandle } from "@daive/sdk/server"
 
 /** Where to read and with what. */
 export interface Connection {
   /** The instance's address as the person wrote it (`https://gitlab.example.com`). */
   readonly url: string
-  readonly token: Redacted.Redacted<string>
+  readonly token: SecretHandle
 }
 
 /** The API root of an instance: its address (a path kept, for an instance under one), `/api/v4`. */

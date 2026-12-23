@@ -7,7 +7,8 @@ import { HttpClient, HttpClientResponse } from "effect/http"
  * The door of a plugin's `HttpClient` that closes when a service asks to wait. After an answer of
  * 429 that says for how long (`Retry-After`, read by `retryAfterOf`: at most an hour), it keeps in
  * memory until when, as an absolute time. Every request that follows to the same origin with the
- * same `Authorization` is answered at once by a 429 made here, whose `retry-after` is what is left
+ * same `Authorization` (a secret named by its placeholder, with `stamp`, which changes when the secret
+ * does) is answered at once by a 429 made here, whose `retry-after` is what is left
  * in seconds, rounded up: nothing leaves, and what reads the answer (`failOnStatus`) sees a limit
  * as it sees a real one. Another origin or another token is another budget: it goes. A 429 without
  * the header holds nothing. Requests already on their way end as they do.
@@ -16,15 +17,16 @@ import { HttpClient, HttpClientResponse } from "effect/http"
  * is answered 429, and closes the door again. Made once per plugin, so that a plugin that is
  * limited does not hold another.
  */
-export const heldRequests = (client: HttpClient.HttpClient): HttpClient.HttpClient => {
+export const heldRequests = (
+  client: HttpClient.HttpClient,
+  stamp: Effect.Effect<string> = Effect.succeed(""),
+): HttpClient.HttpClient => {
   /** Until when (epoch milliseconds) each origin and token waits. */
   const held = new Map<string, number>()
 
-  const keyOf = (url: string, authorization: string | undefined): string | null => {
+  const keyOf = (url: string, authorization: string): string | null => {
     try {
-      const fingerprint = createHash("sha256")
-        .update(authorization ?? "")
-        .digest("hex")
+      const fingerprint = createHash("sha256").update(authorization).digest("hex")
       return `${new URL(url).origin}\u0000${fingerprint}`
     } catch {
       return null
@@ -32,9 +34,10 @@ export const heldRequests = (client: HttpClient.HttpClient): HttpClient.HttpClie
   }
 
   return HttpClient.transform(client, (response, request) => {
-    const key = keyOf(request.url, request.headers.authorization)
-    if (key === null) return response
     return Effect.gen(function* () {
+      const named = `${request.headers.authorization ?? ""}\u0000${yield* stamp}`
+      const key = keyOf(request.url, named)
+      if (key === null) return yield* response
       const now = yield* Clock.currentTimeMillis
       const until = held.get(key)
       if (until !== undefined) {

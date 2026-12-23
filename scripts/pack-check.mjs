@@ -81,10 +81,16 @@ const OUTSIDE = {}
 
 /**
  * The files an installed package must hold besides what its manifest names, by package: the core's
- * web shell is published as its sources, which `daive build` hands to Vite as its root.
+ * web shell is published as its sources, which `daive build` hands to Vite as its root; its keeper is
+ * a process the command starts by its path.
  */
 const REQUIRED_FILES = {
-  "@daive/core": ["src/web/index.html", "src/web/index.css", "src/web/main.tsx"],
+  "@daive/core": [
+    "src/web/index.html",
+    "src/web/index.css",
+    "src/web/main.tsx",
+    "dist/keeper/main.js",
+  ],
   // The runtime a script's process loads by its path, found from the runner's own file (no
   // export names it): `daive:core`, what the functions of a `daive:<plugin>` call, and what both
   // import. Beside them, the declarations of the first two, which its editors read.

@@ -57,7 +57,8 @@ import {
  * Options: `--port <n>` (0, the default, takes a free one), `--home <folder>` (checked: never the
  * person's own folders, a project nor a real Daive's state), `--keep` (the home stays when it
  * stops), `--json`, `--web-dist <folder>` (serves the built interface too), `--web-port <n>` (the
- * port another server serves its interface on, whose pages may call it), `--seed <name>` (what a
+ * port another server serves its interface on, whose pages may call it), `--vault-port <n>` (the
+ * vault's own page, a free port without), `--seed <name>` (what a
  * new home is seeded with), `--pace <ms>` (of the scripted Claude Code), `--restart-file <file>`
  * (lets the Devtools start it again on another seed: see `RESTART_EXIT_CODE`).
  */
@@ -113,6 +114,7 @@ const serve = (options: SandboxOptions) =>
       seeds,
       port: options.port === 0 ? null : options.port,
       webPort: options.webPort,
+      vaultPort: options.vaultPort,
       access,
       // Its fakes stay as they were mounted (`loadSandboxPlugins`): only the app's plugins renew.
       reloading: devAdaptersOf(project, watched),

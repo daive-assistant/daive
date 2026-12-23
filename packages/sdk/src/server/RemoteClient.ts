@@ -1,11 +1,12 @@
-import { Effect, Redacted, type Schema } from "effect"
+import { Effect, type Schema } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
+import type { SecretHandle } from "./PluginSettings.ts"
 import { decodeRemote, failOnStatus, type RemoteError, retryRemote, sendRemote } from "./Remote.ts"
 
 /**
  * The client of a REST service (JSON over HTTP), on the core's requests to an outside service
  * (`Remote.ts`): every request has a time limit; a read is tried again after a network failure or a
- * 5xx, a write never is. The secret goes in a header and nowhere else: an error says what went
+ * 5xx, a write never is. The secret is named in a header, and the vault puts it in place: an error says what went
  * wrong (`reason`, `status`) and never carries the request, its address, its headers or its body.
  * What it sends goes through the plugin's `HttpClient`, so a service that asks to wait is listened
  * to without a line of the plugin's.
@@ -17,10 +18,10 @@ export interface RemoteClientSpec<C> {
   readonly root: (connection: C) => string
   /** How the secret goes: `Authorization: Bearer <secret>`, or a header of its own. */
   readonly auth:
-    | { readonly bearer: (connection: C) => Redacted.Redacted<string> }
+    | { readonly bearer: (connection: C) => SecretHandle }
     | {
         readonly header: string
-        readonly value: (connection: C) => Redacted.Redacted<string>
+        readonly value: (connection: C) => SecretHandle
       }
 }
 
@@ -88,9 +89,9 @@ export const makeRemoteClient = <C>(
     const auth = spec.auth
     const authorized =
       "bearer" in auth
-        ? (connection: C) => HttpClientRequest.bearerToken(auth.bearer(connection))
+        ? (connection: C) => HttpClientRequest.bearerToken(auth.bearer(connection).placeholder)
         : (connection: C) =>
-            HttpClientRequest.setHeader(auth.header, Redacted.value(auth.value(connection)))
+            HttpClientRequest.setHeader(auth.header, auth.value(connection).placeholder)
 
     const read = (connection: C, path: string, params: RemoteParams) =>
       retryRemote(

@@ -12,6 +12,7 @@ import { RadarHandlers } from "../radar/index.ts"
 import { ReviewHandlers } from "../reviews/index.ts"
 import { QueueHandlers, RunHandlers } from "../runs/index.ts"
 import { SchemaHandlers } from "../schemas/index.ts"
+import { SecretsHandlers } from "../secrets/index.ts"
 import { SessionHandlers } from "../sessions/index.ts"
 import { ClaudeSettingsHandlers, SettingsHandlers } from "../settings/index.ts"
 import { StoreHandlers } from "../store/index.ts"
@@ -28,6 +29,7 @@ export const CoreHandlers = Layer.mergeAll(
   WorkspaceHandlers,
   SettingsHandlers,
   ClaudeSettingsHandlers,
+  SecretsHandlers,
   StoreHandlers,
   EventHandlers,
   NotificationHandlers,

@@ -4,15 +4,15 @@ import {
   HeldSessions,
   Home,
   isolatedUserHome,
+  Keeper,
   PluginSettingsStore,
-  Secrets,
   Workspaces,
 } from "@daive/core/composition"
-import { ME_GRANT, type Refused, SessionSpec } from "@daive/sdk/contracts"
+import { ME_GRANT, MY_SECRETS, type Refused, SessionSpec } from "@daive/sdk/contracts"
 import { isLiteral } from "@daive/sdk/i18n"
 import type { RepoSpec, SeedContext } from "@daive/sdk/sandbox"
 import type { ChildEnv } from "@daive/sdk/server"
-import { Clock, Effect, type FileSystem, Layer, type Path, Redacted } from "effect"
+import { Clock, Effect, type FileSystem, Layer, type Path } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
 import { CORE_REPOS, READY_SESSIONS, READY_WORKSPACE } from "./coreSeeds.ts"
 import { createRepo } from "./repos.ts"
@@ -51,6 +51,9 @@ const orBroken =
       ),
     )
 
+/** A secret as it is before I widen anything: this machine's addresses, neither Claude nor a card. */
+const UNSHARED = { destinations: [], claude: false, ask: false } as const
+
 /**
  * Seeds a new home, once, through the real services: the core's repositories `api` and `web`
  * (with `ready` and `heavy`, the workspace `api` and two sessions in it; `heavy`'s long past was
@@ -69,7 +72,7 @@ export const Seeds = (
   | Workspaces
   | HeldSessions
   | PluginSettingsStore
-  | Secrets
+  | Keeper
   | ChildEnv
   | ChildProcessSpawner.ChildProcessSpawner
   | FileSystem.FileSystem
@@ -86,7 +89,10 @@ export const Seeds = (
       const workspaces = yield* Workspaces
       const sessions = yield* HeldSessions
       const settings = yield* PluginSettingsStore
-      const secrets = yield* Secrets
+      const { theatre } = yield* Keeper
+      if (theatre === null) {
+        return yield* Effect.die(new Error("A sandbox writes in a vault of fakes alone."))
+      }
       const gitContext = yield* Effect.context<
         ChildEnv | ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
       >()
@@ -200,9 +206,21 @@ export const Seeds = (
                 orBroken(`${id} could not save its settings`),
               ),
             secret: ({ name }, value) =>
-              Effect.asVoid(secrets.set(id, name, Redacted.make(value))).pipe(
-                orBroken(`${id} could not save its secret ${name}`),
-              ),
+              theatre.put({ owner: id, name, value, from: null, ...UNSHARED }),
+          },
+          secrets: {
+            put: ({ name, value, ...rest }) =>
+              theatre.put({
+                owner: MY_SECRETS,
+                name,
+                ...UNSHARED,
+                ...rest,
+                ...(typeof value === "string"
+                  ? { value, from: null }
+                  : { value: null, from: value }),
+              }),
+            bridge: ({ type, label, settings: given }) =>
+              theatre.addBridge(`${id}/${type}`, label, given),
           },
         }
         yield* entry.seed(context).pipe(

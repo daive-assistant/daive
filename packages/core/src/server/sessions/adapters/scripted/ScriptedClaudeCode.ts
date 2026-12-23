@@ -54,6 +54,7 @@ import {
   playTurn,
   redirectReasonOf,
   stepsOf,
+  withRemotes,
 } from "./engine.ts"
 import {
   keptOutput,
@@ -89,6 +90,8 @@ export class ScriptedHub {
   holdOpen: Deferred.Deferred<void> | null = null
   /** The ids of the conversations it can play: the layer says them once it is built. */
   conversations: ReadonlySet<string> = new Set()
+  /** The address of each plugin's fake remote, by its id (`{remote:<plugin>}`). */
+  remotes: Readonly<Record<string, string>> = {}
   /** What the next session opened plays (`PlayConversation`), until one takes it. */
   #next: string | null = null
   /**
@@ -778,7 +781,7 @@ export const ScriptedClaudeCode = {
                     ? { error: `Unknown conversation ${conversationId}.` }
                     : yield* playTurn(
                         host,
-                        stepsOf(conversation, turn, message),
+                        withRemotes(stepsOf(conversation, turn, message), hub.remotes),
                         cut === null ? undefined : { cursor: cut.cursor, answers: cut.answers },
                       )
               yield* ending(end.error, started, end.refusedInMs)

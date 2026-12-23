@@ -68,6 +68,7 @@ export {
   RunStore,
   runNoticeKey,
 } from "./runs/index.ts"
+export { Keeper } from "./secrets/index.ts"
 export {
   HANG_CUE,
   HeldSessions,
@@ -82,11 +83,8 @@ export {
   SessionsFile,
 } from "./sessions/index.ts"
 export {
-  FileVault,
-  MemoryVault,
   PluginSettingsStore,
   Preferences,
-  Secrets,
 } from "./settings/index.ts"
 export { DataSources } from "./store/index.ts"
 export { BY_ME, NodeGit, Workspaces } from "./workspaces/index.ts"

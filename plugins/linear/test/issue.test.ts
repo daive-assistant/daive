@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url"
 import {
   coreClient,
   pluginClient,
+  saveSecret,
   serveFake,
   TestApp,
   textKeyOf,
@@ -9,7 +10,7 @@ import {
 } from "@daive/sandbox/testing"
 import { Refused } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Redacted, SubscriptionRef } from "effect"
+import { Effect, SubscriptionRef } from "effect"
 import linear from "../src/sandbox/index.ts"
 import { down, FAKE_KEY, FakeLinear, initialWorld, up, WORLD_KEY } from "../src/sandbox/world.ts"
 import { LinearPlugin, type LinearState } from "../src/shared/index.ts"
@@ -28,11 +29,7 @@ const connect = (url: string) =>
   Effect.gen(function* () {
     const core = yield* coreClient
     yield* core.SetPluginSettings({ plugin: "linear", values: { url: `${url}/graphql` } })
-    yield* core.SetPluginSecret({
-      plugin: "linear",
-      name: "apiKey",
-      value: Redacted.make(FAKE_KEY),
-    })
+    yield* saveSecret({ owner: "linear", name: "apiKey", value: FAKE_KEY })
   })
 
 /** What a refusal says; nothing for another failure. */

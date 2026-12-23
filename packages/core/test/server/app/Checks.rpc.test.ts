@@ -22,7 +22,6 @@ import { Effect, FileSystem, Redacted, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Redactor } from "../../../src/server/platform/index.ts"
 import { Launcher } from "../../../src/server/runs/index.ts"
-import { Secrets } from "../../../src/server/settings/index.ts"
 import { coreClient, TestApp } from "../../../src/testing/index.ts"
 import { eventually, first, keyOf } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
@@ -558,7 +557,7 @@ describe("the checks of a run", () => {
     withApp(({ workspace, home }) =>
       Effect.gen(function* () {
         const secret = "s3cr3t-of-the-vault-1234"
-        yield* (yield* Secrets).set("core", "token", Redacted.make(secret))
+        yield* (yield* Redactor).add(Redacted.make(secret))
         const redactor = yield* Redactor
         yield* eventually(redactor.scrub(secret), (it) => it !== secret)
         yield* registerProbes({

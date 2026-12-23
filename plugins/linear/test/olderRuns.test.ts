@@ -1,5 +1,12 @@
 import { fileURLToPath } from "node:url"
-import { coreClient, pluginClient, serveFake, TestApp, until } from "@daive/sandbox/testing"
+import {
+  coreClient,
+  pluginClient,
+  saveSecret,
+  serveFake,
+  TestApp,
+  until,
+} from "@daive/sandbox/testing"
 import {
   type CatalogSnapshot,
   isEnded,
@@ -15,7 +22,7 @@ import {
 } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, FileSystem, Redacted } from "effect"
+import { Effect, FileSystem } from "effect"
 import linear from "../src/sandbox/index.ts"
 import { FAKE_KEY, FakeLinear, initialWorld, WORLD_KEY } from "../src/sandbox/world.ts"
 import { ISSUE_KIND, type IssuesPage, LinearPlugin, type LinearState } from "../src/shared/index.ts"
@@ -65,11 +72,7 @@ describe("a session whose run left the last 500 runs", () => {
             plugin: "linear",
             values: { url: `${fake.url}/graphql` },
           })
-          yield* core.SetPluginSecret({
-            plugin: "linear",
-            name: "apiKey",
-            value: Redacted.make(FAKE_KEY),
-          })
+          yield* saveSecret({ owner: "linear", name: "apiKey", value: FAKE_KEY })
           const plugin = yield* pluginClient(LinearPlugin)
           yield* until(plugin.WatchLinear(), (state) => {
             const ready = readyOf(state)

@@ -170,6 +170,7 @@ export const recordingScope = (run: Run, answers: ScopeAnswers = {}) => {
       calls.push({ _tag: "call", request })
       return answers.call?.(request) ?? unused("call")
     },
+    fetch: () => unused("fetch"),
     stores: {
       get: (kind, id) => {
         calls.push({ _tag: "store", read: "get", args: [kind, id] })

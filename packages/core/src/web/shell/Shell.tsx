@@ -3,6 +3,7 @@ import { Toaster } from "@daive/sdk/ui"
 import { useAtomValue } from "@effect/atom-react"
 import { DeskOverlay, DeskSignals } from "../features/desk/index.ts"
 import { NoticeEffects } from "../features/notifications/index.ts"
+import { VaultBand } from "../features/secrets/index.ts"
 import { PresenceReporter } from "../features/sync/index.ts"
 import { ShellMessages } from "../messages.ts"
 import { Palette } from "../palette/Palette.tsx"
@@ -25,7 +26,7 @@ import { useMediaQuery, WIDE } from "./useWide.ts"
 /**
  * The frame of the app: the sandbox line on top, the sidebar on the canvas, the header above the
  * page on the canvas, aligned right, the page in a card floating beside it (radius 16, a soft
- * shadow and a hairline ring), the connection banner over it, the toasts in its corner, the
+ * shadow and a hairline ring), the connection banner and the vault's band over it, the toasts in its corner, the
  * plugins' controls under it, the way back to the desk on the page it opened. Once for the app:
  * the palette, the core's shortcuts and their sheet, the plugins' overlays, what the plugins keep
  * up in the background, the toasts of the plugins reloaded and "Restart Daive?", the desk's hourglass in the tab's icon and the desk over the page, and in
@@ -55,6 +56,7 @@ export const Shell = () => {
           <div className="relative flex min-h-0 flex-1 flex-col">
             <div className="flex min-h-0 flex-1 flex-col overflow-clip rounded-2xl bg-surface shadow-sm ring-1 ring-default">
               <ReconnectBanner />
+              <VaultBand />
               <main id="main" tabIndex={-1} className="relative min-h-0 flex-1 outline-hidden">
                 <Router />
               </main>

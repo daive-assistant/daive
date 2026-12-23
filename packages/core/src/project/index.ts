@@ -23,6 +23,7 @@ export {
 } from "./devMessages.ts"
 export { isInstalled, ownPluginsOf } from "./localPlugins.ts"
 export {
+  bridgesOf,
   DuplicatePluginId,
   distinctSources,
   entriesOf,

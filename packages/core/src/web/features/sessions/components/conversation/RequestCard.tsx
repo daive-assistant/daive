@@ -10,9 +10,8 @@ import {
 import { TextView, useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import { Button, CodeBlock, Disclosure, Input, Kbd, Textarea, useNow } from "@daive/sdk/ui"
 import { Markdown } from "@daive/sdk/ui/content"
-import { failureTextOf } from "@daive/sdk/web"
+import { failureTextOf, useVault, VaultButton } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
-import { Exit, Redacted } from "effect"
 import {
   Ban,
   Check,
@@ -56,7 +55,6 @@ import {
   requestKey,
   requestStateAtom,
   sessionCommandRequestAtom,
-  setRequestedSecretAtom,
 } from "../../data/sessions.ts"
 import { SessionsWebMessages } from "../../messages.ts"
 import { answerSettling } from "../../model/answerPace.ts"
@@ -771,10 +769,8 @@ const ConfirmCard = ({
 }
 
 /**
- * A secret a tool asks me to type (`request.secret`): its field's label, the plugin it belongs to,
- * a password field. "Save" writes the value to the vault (`SetPluginSecret`), then
- * answers yes; "Later" answers no. The value lives in this card only: never in the answer,
- * the tool's input nor the conversation.
+ * A secret a tool asks for (`request.secret`): I type it on the vault's own page, never here. "Go
+ * on" answers yes once the vault holds it; "Later" answers no.
  */
 const SecretCard = ({
   request,
@@ -790,31 +786,14 @@ const SecretCard = ({
   const t = useT(SessionsWebMessages)
   const text = useText()
   const { pending, error, answer } = useAnswer(onAnswer)
-  const write = useAtomSet(setRequestedSecretAtom, { mode: "promiseExit" })
-  const [value, setValue] = useState("")
-  const [saving, setSaving] = useState(false)
-  const [saveError, setSaveError] = useState<Text | null>(null)
-  const field = useId()
-  const hint = useId()
+  const vault = useVault()
   const secret = request.secret
   const preview = request.preview
   const label = preview === null ? (secret?.name ?? "") : text(preview.label)
-  const busy = saving || pending !== null
-  const save = async () => {
-    if (secret === undefined || value === "" || busy) return
-    setSaving(true)
-    setSaveError(null)
-    const written = await write({
-      payload: { plugin: secret.owner, name: secret.name, value: Redacted.make(value) },
-    })
-    setSaving(false)
-    if (Exit.isFailure(written)) {
-      setSaveError(failureTextOf(written) ?? SessionsWebMessages.text("secretSaveFailed"))
-      return
-    }
-    setValue("")
-    await answer("save", new Allow())
-  }
+  const held =
+    secret !== undefined &&
+    vault.secrets.some((one) => one.owner === secret.owner && one.name === secret.name)
+  const goOn = () => answer("go-on", new Allow())
   return (
     <Frame
       id={id}
@@ -822,26 +801,33 @@ const SecretCard = ({
       title={label}
       label={label}
       meta={<Meta request={request} state={state} />}
-      error={saveError ?? error}
-      onPrimary={busy ? null : () => void save()}
+      error={error}
+      onPrimary={held && pending === null ? () => void goOn() : null}
       actions={
         <>
+          {secret === undefined || held ? null : (
+            <VaultButton
+              variant="primary"
+              size="sm"
+              about={{ owner: secret.owner, name: secret.name }}
+            >
+              {t("secretOpen")}
+            </VaultButton>
+          )}
           <Button
-            type="submit"
-            form={field}
-            variant="primary"
+            variant={held ? "primary" : "secondary"}
             size="sm"
             icon={Check}
             shortcut="Mod+Enter"
-            disabled={value === "" || secret === undefined}
-            pending={saving || pending === "save"}
+            disabledReason={held ? undefined : t("secretNotYet")}
+            pending={pending === "go-on"}
+            onClick={() => void goOn()}
           >
-            {t("secretSave")}
+            {t("secretGoOn")}
           </Button>
           <Button
             variant="secondary"
             size="sm"
-            disabled={saving}
             pending={pending === "later"}
             onClick={() => answer("later", new Deny({ reason: "" }))}
           >
@@ -852,32 +838,7 @@ const SecretCard = ({
     >
       {state === "parked" ? <ParkedNote /> : null}
       {preview === null ? null : <OperationPreviewView preview={preview} />}
-      <form
-        id={field}
-        onSubmit={(event) => {
-          event.preventDefault()
-          void save()
-        }}
-      >
-        {/* The field takes the focus as the card comes: what I paste goes to the vault, not to
-            the conversation's field. */}
-        <Input
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          autoFocus
-          value={value}
-          disabled={busy}
-          placeholder={t("secretPlaceholder")}
-          aria-label={t("secretField", { label })}
-          aria-describedby={hint}
-          leading={<KeyRound aria-hidden />}
-          onChange={(event) => setValue(event.target.value)}
-        />
-      </form>
-      <p id={hint} className="text-secondary">
-        {t("secretHint")}
-      </p>
+      <p className="text-secondary">{t("secretHint")}</p>
     </Frame>
   )
 }

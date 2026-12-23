@@ -55,11 +55,15 @@ describe("the spawn rules reject", () => {
         LAUNCHER,
         `import { spawn } from "node:child_process"\nspawn(node, [entry], { stdio: "inherit" })`,
       ),
-      ["the command starts a server with an `env` built by serverEnv or sandboxServerEnv"],
+      [
+        "the command starts a process with an `env` built by serverEnv, sandboxServerEnv or keeperEnv",
+      ],
     )
     assert.deepStrictEqual(
       check(LAUNCHER, `spawn(node, [entry], { env: { ...process.env, DAIVE_HOME: home } })`),
-      ["the command starts a server with an `env` built by serverEnv or sandboxServerEnv"],
+      [
+        "the command starts a process with an `env` built by serverEnv, sandboxServerEnv or keeperEnv",
+      ],
     )
     assert.deepStrictEqual(
       check(

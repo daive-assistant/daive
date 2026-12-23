@@ -4,8 +4,8 @@ import type { HttpClient } from "effect/http"
 import type { ChildProcessSpawner } from "effect/process"
 import type { AppInfo, DevChannel } from "../platform/index.ts"
 import type { PluginLoader } from "../plugins/index.ts"
+import type { Keeper } from "../secrets/index.ts"
 import type { ClaudeCode } from "../sessions/index.ts"
-import type { Vault } from "../settings/index.ts"
 import type { Cloner, GitRunner, PortProbe } from "../workspaces/index.ts"
 
 /**
@@ -21,7 +21,7 @@ export type CorePorts =
   | DevChannel
   | AppInfo
   | ClaudeCode
-  | Vault
+  | Keeper
   | GitRunner
   | Cloner
   | PortProbe

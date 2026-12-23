@@ -48,7 +48,6 @@ import { Events } from "../../../src/server/events/index.ts"
 import { Redactor } from "../../../src/server/platform/index.ts"
 import { PluginEnvFactory } from "../../../src/server/plugins/index.ts"
 import { Launcher, RunRetention, RunStore } from "../../../src/server/runs/index.ts"
-import { Secrets } from "../../../src/server/settings/index.ts"
 import { coreClient, HeldSessions, Scripted, TestApp } from "../../../src/testing/index.ts"
 import { eventually, first, keyOf, tasksWhen } from "../../helpers.ts"
 import { keptAlone } from "../../ruleKit.ts"
@@ -1438,7 +1437,7 @@ const failedOnDisk = (home: string, id: string) =>
 
 /** Saves `SECRET` in the vault, and waits until the redactor knows it. */
 const keepSecret = Effect.gen(function* () {
-  yield* (yield* Secrets).set("core", "token", Redacted.make(SECRET))
+  yield* (yield* Redactor).add(Redacted.make(SECRET))
   const redactor = yield* Redactor
   yield* eventually(redactor.scrub(SECRET), (it) => it !== SECRET)
 })

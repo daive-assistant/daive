@@ -17,7 +17,7 @@ export interface SettingDecl<A> {
   readonly "~value"?: A
 }
 
-/** A secret as a plugin declares it (`setting.secret(…)`): kept in the vault, never read as a value. */
+/** A secret as a plugin declares it (`setting.secret(…)`): kept in the vault, never read. */
 export interface SecretDecl {
   readonly _tag: "Secret"
   readonly field: Unnamed<FieldOf<"secret">>
@@ -36,7 +36,7 @@ export interface SettingRef<A> {
   readonly "~value"?: A
 }
 
-/** One secret of a plugin's handle (`Plugin.settings.token`): what `PluginSettings.secret` reads. */
+/** One secret of a plugin's handle (`Plugin.settings.token`): what `PluginSettings.secret` names. */
 export interface SecretRef {
   readonly _tag: "SecretRef"
   readonly plugin: string
@@ -122,8 +122,13 @@ export const setting = {
   /** An http(s) address, trimmed: anything else reads as its `default`, or `null`. */
   url: <const O extends UrlOptions>(options: O): SettingDecl<TextValue<O>> =>
     declared({ type: "text", format: "url", ...options }),
-  /** A secret, kept in the vault: read by itself (`PluginSettings.secret`), never with the others. */
-  secret: (options: Base & { readonly required?: boolean }): SecretDecl => ({
+  /**
+   * A secret, kept in the vault and never read: a request names it (`PluginSettings.secret`).
+   * `sentTo` says where it goes, an address or the name of the setting that holds it.
+   */
+  secret: (
+    options: Base & { readonly required?: boolean; readonly sentTo?: string },
+  ): SecretDecl => ({
     _tag: "Secret",
     field: { type: "secret", ...options },
   }),

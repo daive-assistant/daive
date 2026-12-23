@@ -3,6 +3,7 @@ import {
   coreClient,
   HeldSessions,
   pluginClient,
+  saveSecret,
   serveFake,
   TestApp,
   textKeyOf,
@@ -28,7 +29,7 @@ import {
 } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, FileSystem, Option, Redacted, Stream, SubscriptionRef } from "effect"
+import { Effect, FileSystem, Option, Stream, SubscriptionRef } from "effect"
 import linear from "../src/sandbox/index.ts"
 import {
   ASKED_KEY,
@@ -73,11 +74,7 @@ const connect = (url: string, allowWrites: boolean) =>
       plugin: "linear",
       values: { url: `${url}/graphql`, allowWrites },
     })
-    yield* core.SetPluginSecret({
-      plugin: "linear",
-      name: "apiKey",
-      value: Redacted.make(FAKE_KEY),
-    })
+    yield* saveSecret({ owner: "linear", name: "apiKey", value: FAKE_KEY })
     const plugin = yield* pluginClient(LinearPlugin)
     yield* until(plugin.WatchLinear(), (state) => {
       const ready = readyOf(state)

@@ -10,13 +10,13 @@ import {
   isDirty,
   isFixed,
   issuesByField,
-  pastedSecrets,
+  sentToOf,
   shownValues,
   tabOf,
   valueIssues,
 } from "./pluginForm.ts"
 
-const UNSET = { set: false, hint: null, updatedAt: null }
+const UNSET = { state: "unset", updatedAt: null, waiting: null, problem: null } as const
 
 const STATE: PluginSettingsState = {
   plugin: "tracker",
@@ -29,7 +29,13 @@ const STATE: PluginSettingsState = {
       required: true,
       section: literal("Connection"),
     },
-    { type: "secret", name: "token", label: literal("Token"), required: true },
+    {
+      type: "secret",
+      name: "token",
+      label: literal("Token"),
+      required: true,
+      sentTo: "url",
+    },
     { type: "number", name: "limit", label: literal("Limit"), min: 1, unit: literal("items") },
     { type: "toggle", name: "watch", label: literal("Watch"), default: false },
   ],
@@ -41,19 +47,17 @@ const STATE: PluginSettingsState = {
 }
 
 describe("the form of a plugin's tab", () => {
-  it("sends only what changed, and counts a pasted secret as unsaved", () => {
-    const draft = { values: { url: "https://tracker.test", limit: 20 }, secrets: { token: "  " } }
+  it("sends only what changed", () => {
+    const draft = { url: "https://tracker.test", limit: 20 }
     assert.deepStrictEqual(changedValues(STATE, draft), { limit: 20 })
     assert.deepStrictEqual(shownValues(STATE, draft).limit, 20)
-    assert.deepStrictEqual(pastedSecrets(draft), [])
     assert.isTrue(isDirty(STATE, draft))
-    assert.isFalse(isDirty(STATE, { values: { watch: false }, secrets: {} }))
-    assert.isTrue(isDirty(STATE, { values: {}, secrets: { token: "tok-x" } }))
+    assert.isFalse(isDirty(STATE, { watch: false }))
     assert.isFalse(isDirty(STATE, EMPTY_DRAFT))
   })
 
   it("says what is wrong by field, once touched", () => {
-    const draft = { values: { url: "ftp://nope", limit: 0 }, secrets: {} }
+    const draft = { url: "ftp://nope", limit: 0 }
     assert.deepStrictEqual(draftIssues(STATE, draft, new Set(["url"])), {
       url: { key: "core.settings.url" },
     })
@@ -63,16 +67,25 @@ describe("the form of a plugin's tab", () => {
     )
   })
 
-  it("names the fields that keep it from being tested: a required secret, until pasted", () => {
+  it("names the fields that keep it from being tested: a required secret, until the vault has it", () => {
     assert.deepStrictEqual(blockingFields(STATE, EMPTY_DRAFT), [literal("Token")])
-    assert.deepStrictEqual(blockingFields(STATE, { values: {}, secrets: { token: "tok-x" } }), [])
     assert.deepStrictEqual(
       blockingFields(
-        { ...STATE, secrets: { token: { set: true, hint: "4f2a", updatedAt: 1 } } },
+        { ...STATE, secrets: { token: { ...UNSET, state: "set", updatedAt: 1 } } },
         EMPTY_DRAFT,
       ),
       [],
     )
+  })
+
+  it("suggests where a secret goes: an address, or the setting that holds it, as typed", () => {
+    assert.strictEqual(sentToOf(STATE, EMPTY_DRAFT, "token"), "https://tracker.test")
+    assert.strictEqual(sentToOf(STATE, { url: "https://b.test" }, "token"), "https://b.test")
+    assert.isUndefined(sentToOf(STATE, { url: "" }, "token"))
+    const fields = [
+      { type: "secret", name: "key", label: literal("Key"), sentTo: "https://api.test" },
+    ] as const
+    assert.strictEqual(sentToOf({ ...STATE, fields }, EMPTY_DRAFT, "key"), "https://api.test")
   })
 
   it("keeps the first issue of each field", () => {
@@ -102,9 +115,9 @@ describe("a field the project fixes", () => {
   it("is never sent nor judged, whatever was typed over it", () => {
     assert.isTrue(isFixed(FIXED, "url"))
     assert.isFalse(isFixed(FIXED, "limit"))
-    const draft = { values: { url: "ftp://typed", limit: 3 }, secrets: {} }
+    const draft = { url: "ftp://typed", limit: 3 }
     assert.deepStrictEqual(changedValues(FIXED, draft), { limit: 3 })
-    assert.isFalse(isDirty(FIXED, { values: { url: "ftp://typed" }, secrets: {} }))
+    assert.isFalse(isDirty(FIXED, { url: "ftp://typed" }))
     assert.deepStrictEqual(valueIssues(FIXED, draft), {})
   })
 
@@ -131,7 +144,7 @@ describe("the values of the form", () => {
 
   it("are kept from saving by a plain field only, never by an unset secret", () => {
     assert.deepStrictEqual(valueIssues(STATE, EMPTY_DRAFT), {})
-    assert.deepStrictEqual(valueIssues(STATE, { values: { url: "" }, secrets: {} }), {
+    assert.deepStrictEqual(valueIssues(STATE, { url: "" }), {
       url: { key: "core.settings.required" },
     })
   })

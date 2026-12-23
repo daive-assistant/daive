@@ -9,6 +9,7 @@ export const SdkWebMessages = defineMessages("core.sdk", {
   en: {
     pluginFailed: (p: { plugin: string }) => `The plugin ${p.plugin} failed to render.`,
     retry: "Retry",
+    noVault: "The vault does not run.",
     seePlugins: "See plugins",
     insertedBy: (p: { plugin: string }) => `Inserted by ${p.plugin}`,
     /** A tree of work: the first `x` on a row, or the first click of its Stop. */

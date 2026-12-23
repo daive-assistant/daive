@@ -61,6 +61,7 @@ import {
   Runs,
   RunsLive,
 } from "../../../src/server/runs/index.ts"
+import { KeeperProcess } from "../../../src/server/secrets/index.ts"
 import {
   ScriptedClaudeCode,
   ScriptedHub,
@@ -68,7 +69,7 @@ import {
   SessionsLive,
   SilentWriteNotes,
 } from "../../../src/server/sessions/index.ts"
-import { MemoryVault, SecretsRedaction, SettingsLive } from "../../../src/server/settings/index.ts"
+import { SettingsLive } from "../../../src/server/settings/index.ts"
 import { WouldDos } from "../../../src/server/shadow/index.ts"
 import {
   type Cloner,
@@ -318,14 +319,13 @@ export const runsApp = (
     Layer.provideMerge(
       Layer.merge(WouldDos.layer, CoreEventKinds.pipe(Layer.provideMerge(EventsLive))),
     ),
-    Layer.provideMerge(SecretsRedaction),
     Layer.provideMerge(SettingsLive),
     Layer.provideMerge(
       Layer.mergeAll(Redactor.layer, ShellCommands.layer, PluginGate.layer(new Map())),
     ),
     Layer.provideMerge(
       Layer.mergeAll(
-        MemoryVault.layer,
+        KeeperProcess.none,
         ScriptedClaudeCode.layer({ hub: kept.claude, pace: 0 }),
         Layer.succeed(AppInfo, {
           mode: "test",

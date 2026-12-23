@@ -18,7 +18,7 @@ import type { CoreTool } from "./CoreTool.ts"
  * - a tool that `writes` asks at every call, its `when` aside: it declares `confirm`
  *   (`ToolRegistry.register` refuses one that does not), whatever the session's grant;
  * - a tool with `secret` always asks too, its request naming the secret (`PermissionRequest.
- *   secret`): the person's card writes the value to the vault itself, then allows the call; the
+ *   secret`): the person types it on the vault's own page, then their card allows the call; the
  *   value never comes here. Declined, the call fails with why;
  * - in a dry run (`Session.grant.shadow`), a tool that `writes` is held, before anything else: its
  *   preview is made (a failure is the same as in a live run), the call is kept (`hold`) and Claude

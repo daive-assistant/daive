@@ -17,6 +17,7 @@ import type {
   RunStepHead,
   RunStepValues,
   RunSummary,
+  SecretUse,
   SessionSpec,
   StepTooLarge,
   Subject,
@@ -115,6 +116,31 @@ export interface Called {
    * It left. `false`: a write a dry run held (`run.grant.shadow`), never sent, its `outputs` `{}`;
    * the body goes on as if it was sent.
    */
+  readonly sent: boolean
+}
+
+/** A request that names secrets of mine in its headers (`RunScope.fetch`). */
+export interface SecretFetch {
+  /**
+   * The code that asks: who it is, its fingerprint, the secrets it declares and the writes it
+   * would make without asking me. The kind answers for it, never the body's code.
+   */
+  readonly use: SecretUse
+  /** Every write asks me, even one I approved: the code is a trial of what I approved. */
+  readonly everyWriteAsks?: boolean
+  readonly method: string
+  readonly url: string
+  /** `Authorization: Bearer {{ACME_TOKEN}}`: the vault puts the value in, Daive never has it. */
+  readonly headers: Readonly<Record<string, string>>
+  readonly body: Uint8Array | null
+}
+
+/** What the service answered, without the value of any secret. */
+export interface SecretFetched {
+  readonly status: number
+  readonly headers: Readonly<Record<string, string>>
+  readonly body: Uint8Array
+  /** It left. `false`: a write a dry run held; its answer is an empty 204. */
   readonly sent: boolean
 }
 
@@ -329,6 +355,19 @@ export interface RunScope {
   readonly call: (
     request: CallRequest,
   ) => Effect.Effect<Called, OperationFailed | OperationCancelled>
+  /**
+   * Makes a request that names secrets of mine, by the vault, which alone holds them. It leaves
+   * without a card when I approved the code as it is on the vault's page, for a read (`GET`,
+   * `HEAD`) or a write it declares. Otherwise I am asked on a `Confirm` wait that shows the request
+   * as written, `{{NAME}}` in place of each value: at every write, and once per run for the reads
+   * of the same secrets at the same address (at each one when the secret says to always ask). A
+   * write leaves its line in the run's log, and is held in a dry run, as `call`'s. The answer is
+   * outside text: the run is marked before the body has it. Never a redirect, an address or a
+   * secret I did not accept: `OperationFailed`, with why.
+   */
+  readonly fetch: (
+    request: SecretFetch,
+  ) => Effect.Effect<SecretFetched, OperationFailed | OperationCancelled>
   /** The rows the plugins keep of the outside services, read by whole names (`RunStores`). */
   readonly stores: RunStores
   /**

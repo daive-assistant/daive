@@ -50,13 +50,11 @@ describe("a plugin's values", () => {
   })
 
   it("show every field's issue on the tab, a secret judged by whether it is set", () => {
+    const status = { updatedAt: null, waiting: null, problem: null }
     const issues = (secrets: Parameters<typeof tabIssues>[2]) =>
       tabIssues(FIELDS, { limit: 5, watch: false }, secrets).map((issue) => issue.at)
-    assert.deepStrictEqual(issues({ token: { set: false, hint: null, updatedAt: null } }), [
-      "url",
-      "token",
-    ])
-    assert.deepStrictEqual(issues({ token: { set: true, hint: null, updatedAt: null } }), ["url"])
+    assert.deepStrictEqual(issues({ token: { ...status, state: "unset" } }), ["url", "token"])
+    assert.deepStrictEqual(issues({ token: { ...status, state: "set" } }), ["url"])
   })
 })
 

@@ -261,6 +261,7 @@ const world = (options: WorldOptions = {}) => {
           sent: true,
         }
       }),
+    fetch: () => Effect.die(new Error("no step makes a request with a secret")),
     stores: {
       get: () => unused("stores.get"),
       rows: () => unused("stores.rows"),

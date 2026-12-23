@@ -42,6 +42,8 @@ export interface SandboxOptions {
   readonly webDist: string | null
   /** `--web-port`: the port another server serves the interface on, whose pages may call it. */
   readonly webPort: number | null
+  /** `--vault-port`: the port the vault's own page is served on; a free one without. */
+  readonly vaultPort: number
   /** `--seed`: what a new home is seeded with, a base or a seed of the project (`resolveSeed`). */
   readonly seed: string
   /** `--pace`: milliseconds before each scripted step. */
@@ -82,7 +84,7 @@ export class SandboxUsageError extends Schema.TaggedError<SandboxUsageError>()(
 
 const USAGE = `Usage:
   sandbox [--port <n>] [--home <folder>] [--keep] [--json] [--web-dist <folder>]
-          [--web-port <n>] [--seed <name>] [--pace <ms>] [--restart-file <file>]
+          [--web-port <n>] [--vault-port <n>] [--seed <name>] [--pace <ms>] [--restart-file <file>]
   sandbox happen <cue> [--args <json>] [--url <url> [--access-file <file>] | --state <file>]
 A seed is empty, ready, heavy, or a folder of the project's fixtures/seeds.`
 
@@ -118,6 +120,7 @@ const parse = (args: ReadonlyArray<string>) =>
       json: { type: "boolean" },
       "web-dist": { type: "string" },
       "web-port": { type: "string" },
+      "vault-port": { type: "string" },
       seed: { type: "string" },
       pace: { type: "string" },
       "restart-file": { type: "string" },
@@ -175,6 +178,8 @@ export const parseSandboxCommand = (args: ReadonlyArray<string>): SandboxCommand
       json: values.json ?? false,
       webDist: values["web-dist"] ?? null,
       webPort: values["web-port"] === undefined ? null : portOf("web-port", values["web-port"], 1),
+      vaultPort:
+        values["vault-port"] === undefined ? 0 : portOf("vault-port", values["vault-port"], 0),
       seed,
       pace: values.pace === undefined ? DEFAULT_PACE_MS : millisOf("pace", values.pace),
       restartFile: values["restart-file"] ?? null,

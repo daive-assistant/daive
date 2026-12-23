@@ -2,8 +2,8 @@ import { ME_GRANT, type SessionGlimpse } from "@daive/sdk/contracts"
 import { conversation, step } from "@daive/sdk/sandbox"
 import { assert, describe, layer } from "@effect/vitest"
 import { Effect, Fiber, Redacted, Stream } from "effect"
+import { Redactor } from "../../../src/server/platform/index.ts"
 import { GLIMPSE_EVERY_MS } from "../../../src/server/sessions/index.ts"
-import { Secrets } from "../../../src/server/settings/index.ts"
 import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
 import { first } from "../../helpers.ts"
 import { SESSION_FOLDER } from "../../sessionFolder.ts"
@@ -64,7 +64,7 @@ layer(TestApp({ conversations: [BUSY] }), { excludeTestServices: true })(
       it.effect("keeps the last eight things a session did, a secret masked", () =>
         Effect.gen(function* () {
           const client = yield* coreClient
-          yield* (yield* Secrets).set("core", "glimpsed", Redacted.make(LEAKED))
+          yield* (yield* Redactor).add(Redacted.make(LEAKED))
           const { id } = yield* (yield* HeldSessions).create({
             grant: ME_GRANT,
             cwd: SESSION_FOLDER,

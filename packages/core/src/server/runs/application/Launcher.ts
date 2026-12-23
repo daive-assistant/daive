@@ -40,6 +40,7 @@ import {
   LaunchRefused,
   type LaunchRequest,
   launchableIn,
+  MY_SECRETS,
   type Need,
   type OperationPreview,
   OUTPUT_LIMITS,
@@ -60,10 +61,13 @@ import {
   readTargets,
   reusedRunsOf,
   ruleKeyOf,
+  type SecretRefused,
+  SecretsMessages,
   type Session,
   SessionOrigin,
   SessionSpec,
   type Subject,
+  secretRefusedText,
   subjectKey,
   type TargetRef,
   type TargetSnapshot,
@@ -86,6 +90,8 @@ import {
   type RunScope,
   type RunStores,
   type RunWait,
+  type SecretFetch,
+  type SecretFetched,
   type TriggerLaunch,
 } from "@daive/sdk/server"
 import {
@@ -103,6 +109,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect"
+import { type BrokeredRequest, isRead, namesInHeaders } from "../../../keeper/index.ts"
 import {
   Catalog,
   isWrite,
@@ -121,6 +128,13 @@ import {
   Redactor,
   realPathOf,
 } from "../../platform/index.ts"
+import {
+  inEnglish,
+  Keeper,
+  refusedWords,
+  requestCardOf,
+  SECRET_REQUEST,
+} from "../../secrets/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import { WouldDos } from "../../shadow/index.ts"
 import { Workspaces } from "../../workspaces/index.ts"
@@ -479,6 +493,7 @@ export class Launcher extends Context.Service<
       const home = yield* Home
       const redactor = yield* Redactor
       const wouldDos = yield* WouldDos
+      const keeper = yield* Keeper
       const gate = yield* PluginGate
       const fs = yield* FileSystem.FileSystem
       const receipts = yield* RunReceipts
@@ -765,6 +780,111 @@ export class Launcher extends Context.Service<
           } satisfies Called
         })
 
+      /** The reads I said yes to, by run: the same secrets, at the same address, ask once a run. */
+      const readsAllowed = new Map<string, Set<string>>()
+
+      /**
+       * A request that names secrets of mine, made by the vault for the body of `id`
+       * (`RunScope.fetch`): the vault says whether it leaves by itself or is shown to me first; a
+       * write leaves its line in the log, and a dry run holds it.
+       */
+      const fetchWith = (id: string, asked: SecretFetch) =>
+        Effect.gen(function* () {
+          const { use, headers, body } = asked
+          const method = asked.method.toUpperCase()
+          const names = namesInHeaders(headers)
+          const refuse = (message: Text) =>
+            new OperationFailed({ message, reason: inEnglish(message) })
+          if (names.length === 0) return yield* refuse(SecretsMessages.text("unnamed"))
+          const undeclared = names.find((name) => !use.secrets.includes(name))
+          if (undeclared !== undefined) {
+            return yield* refuse(SecretsMessages.text("undeclared", { name: undeclared }))
+          }
+          const request = (confirmed: boolean): BrokeredRequest => ({
+            caller: { kind: "code", user: use.user, digest: use.digest, confirmed },
+            method,
+            url: asked.url,
+            headers,
+          })
+          const refused = (why: SecretRefused) =>
+            new OperationFailed({ message: secretRefusedText(why), reason: refusedWords(why) })
+          const run = yield* Effect.orDie(store.get(id))
+          const writes = !isRead(method)
+          const verdict = yield* keeper.judge(request(false)).pipe(Effect.mapError(refused))
+          const vault = yield* keeper.state
+          // Code I have not approved as it is: what it asks waits on the vault's page, for the
+          // next time, whatever I answer here. Not for a trial, whose code is no one's yet.
+          if (
+            asked.everyWriteAsks !== true &&
+            !vault.uses.some((one) => one.user === use.user && one.digest === use.digest)
+          ) {
+            yield* keeper.requestUse(use).pipe(Effect.mapError(refused))
+          }
+          const address = new URL(asked.url)
+          const card = Effect.map(redactor.scrubber, (scrub) => {
+            const made = requestCardOf({ method, url: asked.url, headers, body })
+            return {
+              ...made,
+              text: made.text === null ? null : scrub(made.text),
+              facts: made.facts.map((fact) => ({ ...fact, value: scrub(fact.value) })),
+            }
+          })
+          // Its address without what follows `?`, which may say more than a log should keep.
+          const line = `${method} ${address.origin}${address.pathname}`
+          const noted = (text: string) =>
+            Effect.flatMap(runLog.note(id, text), (kept) =>
+              kept
+                ? Effect.void
+                : Effect.fail(
+                    new OperationFailed({
+                      message: TargetsMessages.text("writeNotLogged"),
+                      reason: WRITE_NOT_LOGGED,
+                    }),
+                  ),
+            )
+          if (writes && run.grant.shadow) {
+            yield* wouldDos.hold({
+              run: id,
+              session: null,
+              door: "function",
+              name: SECRET_REQUEST,
+              preview: yield* card,
+              at: yield* Clock.currentTimeMillis,
+            })
+            yield* noted(writeHeldLineOf(line, null))
+            return {
+              status: 204,
+              headers: {},
+              body: new Uint8Array(),
+              sent: false,
+            } satisfies SecretFetched
+          }
+          const always = vault.secrets.some(
+            (one) => one.owner === MY_SECRETS && names.includes(one.name) && one.ask,
+          )
+          const reading = `${address.origin} ${[...names].sort().join(" ")}`
+          const allowed = readsAllowed.get(id) ?? new Set<string>()
+          const known = !writes && !always && allowed.has(reading)
+          const asks = (verdict === "ask" || (writes && asked.everyWriteAsks === true)) && !known
+          if (asks) {
+            if (!(yield* askConfirm(id, yield* card, {}))) {
+              return yield* new OperationCancelled({
+                message: TargetsMessages.text("operationCancelled"),
+              })
+            }
+            if (!writes) readsAllowed.set(id, allowed.add(reading))
+          }
+          if (writes) yield* noted(writeLineOf(line, null, !asks))
+          const answer = yield* keeper.send(request(asks || known), body).pipe(
+            Effect.tapError(() =>
+              writes ? runLog.note(id, writeFailedLineOf(line, null)) : Effect.void,
+            ),
+            Effect.mapError(refused),
+          )
+          yield* markOutside(id)
+          return { ...answer, sent: true } satisfies SecretFetched
+        })
+
       /**
        * The plugins' stores, for the body of `id`: people outside wrote what they hold, so a read
        * that answers marks the run before its body has the answer, whatever it found.
@@ -1034,6 +1154,7 @@ export class Launcher extends Context.Service<
             update(run.id, (current, now) => ({ ...current, now: text, updatedAt: now })),
           ),
         call: (request) => call(run.id, request),
+        fetch: (request) => fetchWith(run.id, request),
         stores: storesOf(run.id),
         confirm: ({ preview, allow, deny }) =>
           Effect.map(askConfirm(run.id, preview, { allow, deny }), (allowed) =>
@@ -1588,7 +1709,12 @@ export class Launcher extends Context.Service<
           yield* Effect.annotateCurrentSpan("run.status", done.status)
           yield* catalog.refresh([...targetRefsOf(done), ...done.produced])
         }).pipe(
-          Effect.ensuring(store.untrack(id)),
+          Effect.ensuring(
+            Effect.andThen(
+              store.untrack(id),
+              Effect.sync(() => readsAllowed.delete(id)),
+            ),
+          ),
           Effect.annotateLogs({ owner: "core.runs", run: id }),
           Effect.catchCause((cause) =>
             Cause.hasInterruptsOnly(cause)
@@ -1635,7 +1761,12 @@ export class Launcher extends Context.Service<
           const done = yield* store.get(id)
           yield* catalog.refresh([...targetRefsOf(done), ...done.produced])
         }).pipe(
-          Effect.ensuring(store.untrack(id)),
+          Effect.ensuring(
+            Effect.andThen(
+              store.untrack(id),
+              Effect.sync(() => readsAllowed.delete(id)),
+            ),
+          ),
           Effect.catchCause((cause) =>
             Cause.hasInterruptsOnly(cause)
               ? Effect.void

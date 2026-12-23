@@ -34,6 +34,8 @@ import { RunRpcs } from "./runs/RunRpcs.ts"
 import { SandboxMessages } from "./sandbox/messages.ts"
 import { SchemasMessages } from "./schemas/messages.ts"
 import { SchemaRpcs } from "./schemas/SchemaRpcs.ts"
+import { SecretsMessages } from "./secrets/messages.ts"
+import { SecretsRpcs } from "./secrets/SecretsRpcs.ts"
 import { SessionsMessages } from "./sessions/messages.ts"
 import { SessionRpcs } from "./sessions/SessionRpcs.ts"
 import { SettingsMessages } from "./settings/messages.ts"
@@ -152,6 +154,11 @@ export * from "./sandbox/SandboxRpcs.ts"
 export * from "./schemas/messages.ts"
 export * from "./schemas/SchemaDocument.ts"
 export * from "./schemas/SchemaRpcs.ts"
+export * from "./secrets/declaredWrites.ts"
+export * from "./secrets/messages.ts"
+export * from "./secrets/SecretsRpcs.ts"
+export * from "./secrets/tools.ts"
+export * from "./secrets/Vault.ts"
 export * from "./sessions/Command.ts"
 export * from "./sessions/EventLetter.ts"
 export * from "./sessions/Glimpse.ts"
@@ -240,6 +247,7 @@ export const CoreRpcs = PlatformRpcs.merge(
   SessionRpcs,
   WorkspaceRpcs,
   SettingsRpcs,
+  SecretsRpcs,
   StoreRpcs,
   EventRpcs,
   NotificationRpcs,
@@ -262,6 +270,7 @@ export const coreCatalogs: ReadonlyArray<AnyCatalog> = [
   SchemaMessages,
   WorkspacesMessages,
   SettingsMessages,
+  SecretsMessages,
   SessionsMessages,
   PluginsMessages,
   PlatformMessages,

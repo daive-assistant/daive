@@ -31,6 +31,7 @@ export {
   DaiveConfig,
   ProjectFolder,
   takeAccessToken,
+  takeHanded,
 } from "./Config.ts"
 export { Confinement } from "./Confinement.ts"
 export {

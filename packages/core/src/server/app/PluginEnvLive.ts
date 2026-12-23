@@ -19,7 +19,6 @@ import {
   Exit,
   FileSystem,
   Layer,
-  Option,
   Path,
   Ref,
   Scope,
@@ -56,8 +55,9 @@ import {
   runsFacetOf,
   ToolLaunches,
 } from "../runs/index.ts"
+import { brokered, Keeper, secretStatusOf, secretsStampOf } from "../secrets/index.ts"
 import { HeldSessions, ToolRegistry } from "../sessions/index.ts"
-import { PluginSettingsStore, Preferences, Secrets, SettingsChecks } from "../settings/index.ts"
+import { PluginSettingsStore, Preferences, SettingsChecks } from "../settings/index.ts"
 import { DataSources, fingerprintTextOf, isOwnWrite, Stores } from "../store/index.ts"
 import { Rules, rulesFacetOf, TriggerEngine, triggersFacetOf } from "../triggers/index.ts"
 import { Workspaces } from "../workspaces/index.ts"
@@ -134,7 +134,7 @@ export const PluginEnvLive = Layer.effect(
     const registry = yield* ToolRegistry
     const workspaces = yield* Workspaces
     const settingsStore = yield* PluginSettingsStore
-    const secrets = yield* Secrets
+    const keeper = yield* Keeper
     const checks = yield* SettingsChecks
     const redactor = yield* Redactor
     const gates = yield* LoopbackGates
@@ -211,18 +211,20 @@ export const PluginEnvLive = Layer.effect(
         Stream.mapEffect(() => settingsStore.values(id)),
         Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
       ),
-      // A name and when it last changed: what tells one key from the next, never the value.
-      secretsChanges: secrets.changes.pipe(
-        Stream.map((entries) =>
-          entries
-            .filter((entry) => entry.owner === id && entry.status.set)
-            .map((entry) => `${entry.name}@${entry.status.updatedAt ?? 0}`)
-            .sort(),
-        ),
-        Stream.changesWith((a, b) => a.join("\n") === b.join("\n")),
-        Stream.map((names) => names.map((name) => name.slice(0, name.lastIndexOf("@")))),
+      secretsChanges: keeper.changes.pipe(
+        Stream.map((state) => ({
+          names: state.secrets.filter(({ owner }) => owner === id).map(({ name }) => name),
+          stamp: secretsStampOf(state, id),
+        })),
+        Stream.changesWith((a, b) => a.stamp === b.stamp),
+        Stream.map(({ names }) => names),
       ),
-      secret: ({ name }) => Effect.map(secrets.get(id, name), Option.getOrNull),
+      secret: ({ name }) =>
+        Effect.map(keeper.state, (state) =>
+          secretStatusOf(state, id, name).state === "unset"
+            ? null
+            : { _tag: "SecretHandle", name, placeholder: `{{${name}}}` },
+        ),
       registerCheck: (check) => checks.register(id, check),
     })
 
@@ -483,7 +485,13 @@ export const PluginEnvLive = Layer.effect(
         })
         return shared.pipe(
           // A plugin's own door: one that is limited holds no other.
-          Context.add(HttpClient.HttpClient, heldRequests(http)),
+          Context.add(
+            HttpClient.HttpClient,
+            heldRequests(
+              brokered(http, keeper, id),
+              Effect.map(keeper.state, (state) => secretsStampOf(state, id)),
+            ),
+          ),
           Context.add(Sdk.PluginContext, {
             manifest: plugin.manifest,
             directory: plugin.directory,

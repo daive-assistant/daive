@@ -1,4 +1,4 @@
-import { type PluginSettingsState, pageField } from "@daive/sdk/contracts"
+import { pageField } from "@daive/sdk/contracts"
 import { useHasText, useT } from "@daive/sdk/i18n/react"
 import {
   AsyncContent,
@@ -23,13 +23,10 @@ import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { FileCode, Puzzle } from "lucide-react"
 import { useEffect } from "react"
-import { FileNote } from "../components/FileNote.tsx"
 import { PluginForm } from "../components/PluginForm.tsx"
 import { SettingsFrame } from "../components/SettingsFrame.tsx"
-import { appInfoAtom } from "../data/appInfo.ts"
 import { pluginSettingsAtom } from "../data/pluginSettings.ts"
 import { SettingsWebMessages } from "../messages.ts"
-import { secretsFileOf } from "../model/files.ts"
 import { tabOf } from "../model/pluginForm.ts"
 
 /** Where a plugin with nothing to set sends: its line on the plugins' page. */
@@ -51,25 +48,10 @@ const FormSkeleton = () => (
   </Card>
 )
 
-/** Where its secrets are kept; its values are where the header says, not said twice. */
-const Files = ({ tab }: { readonly tab: PluginSettingsState }) => {
-  const t = useT(SettingsWebMessages)
-  const info = useAtomValue(appInfoAtom)
-  if (!AsyncResult.isSuccess(info)) return null
-  if (!tab.fields.some((field) => field.type === "secret")) return null
-  return (
-    <FileNote
-      label={t("secretsFile")}
-      path={secretsFileOf(info.value.home)}
-      note={t("secretsNote")}
-    />
-  )
-}
-
 /**
  * `#/settings/plugins/:id`: a plugin's tab, generated from the fields it declares, under what it
  * reads of my sessions when its manifest declares it (`reads`): its values
- * with "Save", its secrets each with its own "Save" (stored in the vault, never shown back), the
+ * with "Save", its secrets by their status (typed on the vault's own page), the
  * values the project fixes read only, "Test connection"; then its own `settingsSection`, if it
  * brings one.
  */
@@ -155,11 +137,7 @@ const PluginSettingsTab = ({ params }: PageProps) => {
             (field) => hasText(field.label) && (field.help === undefined || hasText(field.help)),
           )
           if (!worded) return <FormSkeleton />
-          return (
-            <PluginForm key={tab.plugin} tab={tab}>
-              <Files tab={tab} />
-            </PluginForm>
-          )
+          return <PluginForm key={tab.plugin} tab={tab} />
         }}
       </AsyncContent>
       {Section === undefined ? null : (

@@ -4,6 +4,7 @@ import {
   pluginClient,
   SandboxTestApp,
   sandboxClient,
+  saveSecret,
   serveFake,
   TestApp,
   until,
@@ -25,7 +26,7 @@ import {
 } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Clock, Effect, FileSystem, Redacted, SubscriptionRef } from "effect"
+import { Clock, Effect, FileSystem, SubscriptionRef } from "effect"
 import linear from "../src/sandbox/index.ts"
 import {
   FAKE_KEY,
@@ -61,11 +62,7 @@ const connect = (url: string) =>
       plugin: "linear",
       values: { url: `${url}/graphql`, allowWrites: true },
     })
-    yield* core.SetPluginSecret({
-      plugin: "linear",
-      name: "apiKey",
-      value: Redacted.make(FAKE_KEY),
-    })
+    yield* saveSecret({ owner: "linear", name: "apiKey", value: FAKE_KEY })
   })
 
 const readyOf = (state: LinearState) => (state._tag === "Ready" ? state : null)

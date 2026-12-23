@@ -9,8 +9,9 @@
  * server's folder are the roots of composition: `main.ts`, the real entry, and `composition.ts`,
  * what `@daive/core/composition` hands the sandbox.
  *
- * The server leaves its folder for the reader of a project alone, through its index
- * (`packages/core/src/project/index.ts`): the command and the build read projects too.
+ * The server leaves its folder for the reader of a project, through its index
+ * (`packages/core/src/project/index.ts`): the command and the build read projects too; and for what
+ * it says to the keeper (`packages/core/src/keeper/index.ts`), which runs in a process of its own.
  */
 
 import type { Judged } from "./idle.ts"
@@ -19,14 +20,18 @@ import { codeOf, findCycle, importsOf, resolveRelative, type Source } from "./sc
 export const SRC = "packages/core/src/server"
 
 /** What the server may import of its package outside its folder, besides itself. */
-export const OUTSIDE: ReadonlyArray<string> = ["packages/core/src/project/index.ts"]
+export const OUTSIDE: ReadonlyArray<string> = [
+  "packages/core/src/project/index.ts",
+  "packages/core/src/keeper/index.ts",
+]
 
 /** The contexts and the contexts each may depend on. `app` is the one wiring of all. */
 export const CONTEXTS: Readonly<Record<string, ReadonlyArray<string>>> = {
   platform: [],
   plugins: ["platform"],
   workspaces: ["platform"],
-  settings: ["platform"],
+  secrets: ["platform"],
+  settings: ["platform", "secrets"],
   shadow: ["platform"],
   sessions: ["platform", "settings", "workspaces", "shadow"],
   events: ["platform"],
@@ -34,7 +39,7 @@ export const CONTEXTS: Readonly<Record<string, ReadonlyArray<string>>> = {
   notifications: ["platform", "settings"],
   store: ["platform"],
   catalog: ["workspaces", "sessions"],
-  runs: ["platform", "settings", "workspaces", "catalog", "events", "shadow"],
+  runs: ["platform", "secrets", "settings", "workspaces", "catalog", "events", "shadow"],
   triggers: ["platform", "settings", "events", "runs"],
   attention: ["platform", "clock"],
   work: ["platform", "sessions", "runs"],

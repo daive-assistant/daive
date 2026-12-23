@@ -12,8 +12,5 @@ export const pluginSettingsAtom = watchAtom(DaiveClient, "WatchPluginSettings", 
 
 export const setPluginSettingsAtom = DaiveClient.mutation("SetPluginSettings")
 
-/** Write-only: a status comes back, never the value. */
-export const setPluginSecretAtom = DaiveClient.mutation("SetPluginSecret")
-
 /** "Test connection", on the saved values. */
 export const checkPluginSettingsAtom = DaiveClient.mutation("CheckPluginSettings")

@@ -1,8 +1,15 @@
 import { fileURLToPath } from "node:url"
-import { coreClient, pluginClient, TestApp, textKeyOf, until } from "@daive/sandbox/testing"
+import {
+  coreClient,
+  pluginClient,
+  saveSecret,
+  TestApp,
+  textKeyOf,
+  until,
+} from "@daive/sandbox/testing"
 import { type DataSourceStatus, dataSourceId } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Redacted } from "effect"
+import { Effect } from "effect"
 import { down, up } from "../src/sandbox/cues.ts"
 import { FAKE_TOKEN } from "../src/sandbox/world.ts"
 import { type GitLabState, type MergeRequestItem, referenceOf } from "../src/shared/index.ts"
@@ -33,11 +40,7 @@ const connect = (url: string) =>
   Effect.gen(function* () {
     const core = yield* coreClient
     yield* core.SetPluginSettings({ plugin: "gitlab", values: { url } })
-    yield* core.SetPluginSecret({
-      plugin: "gitlab",
-      name: "token",
-      value: Redacted.make(FAKE_TOKEN),
-    })
+    yield* saveSecret({ owner: "gitlab", name: "token", value: FAKE_TOKEN })
     const gitlab = yield* pluginClient(GitLabPlugin)
     return yield* until(
       gitlab.WatchMergeRequestViews(),

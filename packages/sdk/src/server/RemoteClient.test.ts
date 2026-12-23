@@ -1,17 +1,19 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Redacted, Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/http"
+import type { SecretHandle } from "./PluginSettings.ts"
 import { makeRemoteClient, type RemoteClient, type RemoteClientSpec } from "./RemoteClient.ts"
 
-/** What must never be told: the secret, wherever a request carries it. */
-const SECRET = "s3cret-token-0123456789"
+/** What a request carries in place of the secret, which this side never has. */
+const TOKEN: SecretHandle = { _tag: "SecretHandle", name: "token", placeholder: "{{token}}" }
+const SECRET = TOKEN.placeholder
 
 interface Conn {
   readonly url: string
-  readonly token: Redacted.Redacted<string>
+  readonly token: SecretHandle
 }
 
-const CONN: Conn = { url: "https://forge.example.com/", token: Redacted.make(SECRET) }
+const CONN: Conn = { url: "https://forge.example.com/", token: TOKEN }
 
 const BEARER: RemoteClientSpec<Conn> = {
   root: (c) => `${c.url.replace(/\/+$/, "")}/api`,

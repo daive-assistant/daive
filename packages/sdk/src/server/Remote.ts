@@ -1,9 +1,17 @@
 import { Clock, Duration, Effect, PubSub, Schedule, Schema, type Scope, Stream } from "effect"
-import type { Headers, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
+import type {
+  Headers,
+  HttpClient,
+  HttpClientError,
+  HttpClientRequest,
+  HttpClientResponse,
+} from "effect/http"
 import {
   type CheckResult,
   ConnectionMessages,
   RemoteFailed,
+  SecretRefused,
+  secretRefusedText,
   type Text,
 } from "../contracts/index.ts"
 import { PluginSettings } from "./PluginSettings.ts"
@@ -15,8 +23,8 @@ import { SourceFailed } from "./Store.ts"
  * itself, whose reading of the settings and probe are the plugin's, and whose “Test connection”,
  * sentences and changes are the core's.
  *
- * The secret goes from the vault to the header of a request and nowhere else: an error here names
- * a reason and a status, never a header, an address or what the service answered.
+ * A request names its secret (`SecretHandle`), which the vault alone holds: an error here names a
+ * reason and a status, never a header, an address or what the service answered.
  */
 
 /**
@@ -33,11 +41,15 @@ export class RemoteError extends Schema.TaggedError<RemoteError>()("RemoteError"
     "limited",
     "failed",
     "unexpected",
+    // The vault did not send it: locked, or an address I have not accepted.
+    "secret",
   ]),
   status: Schema.NullOr(Schema.Number),
   code: Schema.NullOr(Schema.String),
   /** A 429 that says how long to wait (`Retry-After`), in milliseconds: `retryAfterOf`. */
   retryAfterMs: Schema.optionalKey(Schema.Number),
+  /** Why the vault did not send it, for the reason `secret`. */
+  refusal: Schema.optionalKey(SecretRefused),
 }) {}
 
 const remoteError = (reason: RemoteError["reason"], status: number | null = null) =>
@@ -83,19 +95,30 @@ export const remoteErrorOfStatus = (status: number, retryAfterMs?: number | null
         status,
       )
 
+/** What a request that got no answer fails with: the vault's refusal is told apart. */
+const unansweredOf = (error: HttpClientError.HttpClientError): RemoteError => {
+  if (error.reason._tag === "InvalidUrlError") return remoteError("failed")
+  const cause = "cause" in error.reason ? error.reason.cause : undefined
+  if (!(cause instanceof SecretRefused) || cause.code === "network") {
+    return remoteError("unreachable")
+  }
+  if (cause.code === "too-large" || cause.code === "too-many-redirects") {
+    return remoteError("unexpected")
+  }
+  return new RemoteError({ reason: "secret", status: null, code: null, refusal: cause })
+}
+
 /**
  * Sends `request` within `REMOTE_TIMEOUT`. A network failure, a gateway that cannot reach the
  * service (502, 503, 504) and the time running out are unreachable; an address that is not one is
- * failed. Any other answer comes back, whatever its status: `failOnStatus` fails on 400 and above.
+ * failed; a request the vault did not send says why (`secret`). Any other answer comes back, whatever its status: `failOnStatus` fails on 400 and above.
  */
 export const sendRemote = (
   client: HttpClient.HttpClient,
   request: HttpClientRequest.HttpClientRequest,
 ): Effect.Effect<HttpClientResponse.HttpClientResponse, RemoteError> =>
   client.execute(request).pipe(
-    Effect.mapError((error) =>
-      remoteError(error.reason._tag === "InvalidUrlError" ? "failed" : "unreachable"),
-    ),
+    Effect.mapError(unansweredOf),
     Effect.flatMap((response) =>
       response.status === 502 || response.status === 503 || response.status === 504
         ? Effect.fail(remoteError("unreachable", response.status))
@@ -171,7 +194,7 @@ export interface ConnectionSpec<C> {
   readonly service: string
   /**
    * The connection the settings say, or `null` while one of them is missing. Read each time it is
-   * needed: a secret is never kept.
+   * needed: a secret in it is a name (`SecretHandle`).
    */
   readonly read: Effect.Effect<C | null, never, PluginSettings>
   /** Where it reaches, as the check says it (`forge.example.com`): the service's name otherwise. */
@@ -188,7 +211,7 @@ export interface Connection<C> {
   readonly optional: Effect.Effect<C | null>
   /**
    * Once each time what the connection is made of may have changed: a setting saved, a secret set
-   * or cleared, or “Test connection” succeeding. What it read is worth reading again.
+   * or cleared, the vault unlocked, or “Test connection” succeeding. What it read is worth reading again.
    */
   readonly changes: Stream.Stream<void>
   /** A failure as the plugin's RPCs send it; `missing` its own sentence when given. */
@@ -211,6 +234,9 @@ export const makeConnection = <C>(
     const optional = spec.read.pipe(Effect.provideService(PluginSettings, settings))
     const say = ConnectionMessages.text
 
+    const refusalOf = (error: RemoteError): Text =>
+      secretRefusedText(error.refusal ?? new SecretRefused({ code: "locked" }))
+
     const failedOf = (error: RemoteError, missing?: Text): RemoteFailed => {
       switch (error.reason) {
         case "unreachable":
@@ -225,6 +251,11 @@ export const makeConnection = <C>(
           })
         case "refused":
           return new RemoteFailed({ message: say("read.refused", { service }), reason: "refused" })
+        case "secret":
+          return new RemoteFailed({
+            message: refusalOf(error),
+            reason: "refused",
+          })
         case "forbidden":
         case "missing":
           return new RemoteFailed({
@@ -284,13 +315,15 @@ export const makeConnection = <C>(
           return {
             ok: false,
             summary:
-              reason === "refused" || reason === "forbidden"
-                ? say("check.refused", { service })
-                : reason === "limited"
-                  ? say("check.limited", { service })
-                  : reason === "unreachable"
-                    ? say("check.unreachable", { where })
-                    : say("check.failed", { service }),
+              reason === "secret"
+                ? refusalOf(probed.failure)
+                : reason === "refused" || reason === "forbidden"
+                  ? say("check.refused", { service })
+                  : reason === "limited"
+                    ? say("check.limited", { service })
+                    : reason === "unreachable"
+                      ? say("check.unreachable", { where })
+                      : say("check.failed", { service }),
             facts: [],
             checkedAt,
           }

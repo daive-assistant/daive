@@ -5,7 +5,7 @@
  * person's Daive, their Claude Code or the network.
  */
 import { resolve } from "node:path"
-import { CORE_RPC_PATH, CoreRpcs, pluginRpcPath } from "@daive/sdk/contracts"
+import { CORE_RPC_PATH, CoreRpcs, pluginRpcPath, type SecretUse } from "@daive/sdk/contracts"
 import type { SandboxCli, ScriptedConversation } from "@daive/sdk/sandbox"
 import { NodeHttpServer, NodeServices, NodeSocket } from "@effect/platform-node"
 import { Context, Effect, FileSystem, Layer, Redacted, type Scope } from "effect"
@@ -26,6 +26,7 @@ import {
 import { type CoreServices, isolatedApp } from "../server/app/index.ts"
 import { AccessToken, DevChannel } from "../server/platform/index.ts"
 import { DynamicImportLoader, type PluginLoader } from "../server/plugins/index.ts"
+import { Keeper } from "../server/secrets/index.ts"
 import { type ConversationRequest, ScriptedHub } from "../server/sessions/index.ts"
 
 export { AccessToken, DevChannel } from "../server/platform/index.ts"
@@ -204,6 +205,43 @@ const clientAt = <R extends Rpc.Any>(path: string, group: RpcGroup.RpcGroup<R>) 
   Effect.gen(function* () {
     const protocol = yield* Layer.build(protocolAt(path))
     return yield* RpcClient.make(group).pipe(Effect.provide(protocol))
+  })
+
+/**
+ * Puts the fake secret `name` of `owner` (a plugin's id, or `mine`) in the vault of the app under
+ * test, as I would on its page; `value: null` takes it away. It may go to any address of this
+ * machine, and to the `destinations` given.
+ */
+export const saveSecret = (secret: {
+  readonly owner: string
+  readonly name: string
+  readonly value: string | null
+  readonly destinations?: ReadonlyArray<string>
+  readonly claude?: boolean
+  readonly ask?: boolean
+}): Effect.Effect<void, never, Keeper> =>
+  Effect.gen(function* () {
+    const { theatre } = yield* Keeper
+    if (theatre === null) return yield* Effect.die(new Error("This vault is not a test's."))
+    const { owner, name, value } = secret
+    if (value === null) return yield* theatre.drop(owner, name)
+    yield* theatre.put({
+      owner,
+      name,
+      value,
+      from: null,
+      destinations: secret.destinations ?? [],
+      claude: secret.claude ?? false,
+      ask: secret.ask ?? false,
+    })
+  })
+
+/** Approves what a script asks of my secrets, as I would on the vault's page. */
+export const approveSecretUse = (use: SecretUse): Effect.Effect<void, never, Keeper> =>
+  Effect.gen(function* () {
+    const { theatre } = yield* Keeper
+    if (theatre === null) return yield* Effect.die(new Error("This vault is not a test's."))
+    yield* theatre.approveUse(use)
   })
 
 /** A client of every core RPC, as the web interface holds it. */

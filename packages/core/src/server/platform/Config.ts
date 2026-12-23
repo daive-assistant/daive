@@ -72,32 +72,53 @@ export const ACCESS_PIPE_FLAG = "--access-pipe"
  */
 export const ACCESS_PIPE_FD = 3
 
+/** What the `daive` command hands a server of its run. */
+export interface Handed {
+  /** The run's access token (`AccessToken`). */
+  readonly access: Redacted.Redacted<string> | null
+  /** Where the keeper of my secrets listens, and what this server proves itself with. */
+  readonly keeper: { readonly port: number; readonly key: Redacted.Redacted<string> } | null
+}
+
+const NOTHING_HANDED: Handed = { access: null, keeper: null }
+
+/** The first line is the token; the second, when there is one, the keeper's port and key. */
+const handedOf = (text: string): Handed => {
+  const [access = "", port = "", key = ""] = text.trim().split(/\s+/)
+  return {
+    access: access === "" ? null : Redacted.make(access),
+    keeper: key === "" ? null : { port: Number(port), key: Redacted.make(key) },
+  }
+}
+
 /**
- * The access token the `daive` command made for its run (`AccessToken`), read once from
- * `ACCESS_PIPE_FD` when the process was started with `ACCESS_PIPE_FLAG`, and the descriptor closed.
- * `null` when it was given none, or the pipe held nothing: the server then makes its own, which only
- * the link it prints opens. Once per process, before anything else is started; the command writes
- * the same token to each server of its run, so that the page it opened stays in when the server
- * starts again.
+ * What the `daive` command made for its run, read once from `ACCESS_PIPE_FD` when the process was
+ * started with `ACCESS_PIPE_FLAG`, and the descriptor closed. Without a token, the server makes its
+ * own, which only the link it prints opens; without a keeper, it has no secret. Once per process,
+ * before anything else is started; the command writes the same to each server of its run, so that
+ * the page it opened stays in, and the vault stays open, when the server starts again.
  */
-export const takeAccessToken = (
-  args: ReadonlyArray<string> = process.argv,
-): Promise<Redacted.Redacted<string> | null> => {
-  if (!args.includes(ACCESS_PIPE_FLAG)) return Promise.resolve(null)
+export const takeHanded = (args: ReadonlyArray<string> = process.argv): Promise<Handed> => {
+  if (!args.includes(ACCESS_PIPE_FLAG)) return Promise.resolve(NOTHING_HANDED)
   return new Promise((done) => {
     let pipe: Socket
     try {
       pipe = new Socket({ fd: ACCESS_PIPE_FD, readable: true, writable: false })
     } catch {
-      return done(null)
+      return done(NOTHING_HANDED)
     }
     const chunks: Array<Buffer> = []
-    const end = (token: string | null) => {
+    const end = (handed: Handed) => {
       pipe.destroy()
-      done(token === null || token === "" ? null : Redacted.make(token))
+      done(handed)
     }
     pipe.on("data", (chunk: Buffer) => chunks.push(chunk))
-    pipe.on("end", () => end(Buffer.concat(chunks).toString("utf8").trim()))
-    pipe.on("error", () => end(null))
+    pipe.on("end", () => end(handedOf(Buffer.concat(chunks).toString("utf8"))))
+    pipe.on("error", () => end(NOTHING_HANDED))
   })
 }
+
+/** The access token alone: a sandbox has no keeper of its own. */
+export const takeAccessToken = (
+  args: ReadonlyArray<string> = process.argv,
+): Promise<Redacted.Redacted<string> | null> => takeHanded(args).then(({ access }) => access)

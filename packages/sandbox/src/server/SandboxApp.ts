@@ -47,6 +47,8 @@ export interface SandboxAppOptions {
   readonly webPort?: number | null
   /** Where its secrets are kept: the vault file of its home (the default), or memory (tests). */
   readonly vault?: "file" | "memory"
+  /** The port the vault's own page is served on (0 takes a free one); none without. */
+  readonly vaultPort?: number | null
   /**
    * Starts the sandbox again on a new home seeded with `seed` (`RestartSandbox`): the launcher's;
    * without, a restart is refused.
@@ -135,6 +137,7 @@ export const SandboxApp = (
           conversations: options.plugins.flatMap(({ entry }) => entry.conversations ?? []),
         },
         vault: options.vault ?? "file",
+        vaultPort: options.vaultPort ?? null,
         clis: options.plugins.flatMap(({ entry }) => entry.clis ?? []),
         ...(options.reloading === undefined ? {} : { reloading: options.reloading }),
         extraRoutes,

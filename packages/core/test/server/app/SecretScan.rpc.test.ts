@@ -5,12 +5,13 @@ import { assert, describe, layer } from "@effect/vitest"
 import { Effect, Layer, Redacted, Stream } from "effect"
 import { HttpServer } from "effect/http"
 import { RpcClient, RpcSchema, RpcSerialization } from "effect/rpc"
-import { Secrets } from "../../../src/server/settings/index.ts"
+import { Redactor } from "../../../src/server/platform/index.ts"
 import {
   accessHeaders,
   coreClient,
   HeldSessions,
   Scripted,
+  saveSecret,
   TestApp,
 } from "../../../src/testing/index.ts"
 import { eventually, first, GREETER, taskLabelled, tasksWhen } from "../../helpers.ts"
@@ -101,13 +102,8 @@ layer(TestApp({ plugins: [GREETER], conversations: [SECRET_TASKS] }), {
       Effect.gen(function* () {
         const frames: Array<string> = []
         const client = yield* recordingClient(frames)
-        const secrets = yield* Secrets
-        yield* secrets.set("core", "token", Redacted.make(CORE_SECRET))
-        yield* client.SetPluginSecret({
-          plugin: "greeter",
-          name: "apiKey",
-          value: Redacted.make(PLUGIN_SECRET),
-        })
+        yield* saveSecret({ owner: "mine", name: "DEPLOY_TOKEN", value: CORE_SECRET, claude: true })
+        yield* saveSecret({ owner: "greeter", name: "apiKey", value: PLUGIN_SECRET })
         yield* client.CheckPluginSettings({ plugin: "greeter" })
 
         // Every reading RPC, with what an empty payload gets: a list, the first state of a
@@ -141,7 +137,7 @@ layer(TestApp({ plugins: [GREETER], conversations: [SECRET_TASKS] }), {
         }
         const wire = frames.join("\n")
         // The status went out, the value did not.
-        assert.include(wire, '"hint":"e5b8"')
+        assert.include(wire, '"apiKey":{"state":"set"')
         assert.notInclude(wire, PLUGIN_SECRET)
         assert.notInclude(wire, CORE_SECRET)
       }),
@@ -154,7 +150,7 @@ layer(TestApp({ plugins: [GREETER], conversations: [SECRET_TASKS] }), {
         const frames: Array<string> = []
         const client = yield* recordingClient(frames)
         const hub = yield* Scripted
-        yield* (yield* Secrets).set("core", "deploy", Redacted.make(TASK_SECRET))
+        yield* (yield* Redactor).add(Redacted.make(TASK_SECRET))
         const { id } = yield* (yield* HeldSessions).create({
           grant: ME_GRANT,
           cwd: SESSION_FOLDER,

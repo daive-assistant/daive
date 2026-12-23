@@ -1,9 +1,9 @@
 import {
   type CheckResult,
   type Issue,
-  issueText,
   type PluginSettingsState,
   Refused,
+  type SecretStatus,
   type SettingsField,
   SettingsMessages,
   type Text,
@@ -23,14 +23,10 @@ import {
 } from "@daive/sdk/ui"
 import { failureTextOf } from "@daive/sdk/web"
 import { useAtomSet } from "@effect/atom-react"
-import { Cause, Exit, Redacted } from "effect"
+import { Cause, Exit } from "effect"
 import { Lock } from "lucide-react"
 import { type ReactNode, useState } from "react"
-import {
-  checkPluginSettingsAtom,
-  setPluginSecretAtom,
-  setPluginSettingsAtom,
-} from "../data/pluginSettings.ts"
+import { checkPluginSettingsAtom, setPluginSettingsAtom } from "../data/pluginSettings.ts"
 import { SettingsWebMessages } from "../messages.ts"
 import {
   blockingFields,
@@ -43,12 +39,12 @@ import {
   isFixed,
   issuesByField,
   type PluginDraft,
-  pastedSecrets,
+  sentToOf,
   shownValues,
   valueIssues,
 } from "../model/pluginForm.ts"
 import { descriptorOf } from "./descriptors.ts"
-import { SecretDraftField } from "./SecretDraftField.tsx"
+import { SecretStatusField } from "./SecretStatusField.tsx"
 
 /** The issues of a `Refused`, by field: what the server found wrong with a save. */
 const refusalIssues = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<Issue> => {
@@ -66,6 +62,8 @@ const Rows = ({ children }: { readonly children: ReactNode }) => (
     {children}
   </div>
 )
+
+const UNSET: SecretStatus = { state: "unset", updatedAt: null, waiting: null, problem: null }
 
 interface CheckState {
   readonly result: CheckResult | null
@@ -131,23 +129,15 @@ const FixedField = ({
 
 /**
  * A plugin's form, drawn from its fields: its values saved together with `FormActionBar`, each
- * secret with its own [Save], "Test connection" on the saved values, which reads "Save and test"
- * and saves first while something typed, a pasted secret included, is not saved. A field the
- * project fixes shows read only, with where to change it.
+ * secret by its status, "Test connection" on the saved values, which reads "Save and test" and
+ * saves first while something typed is not saved. A field the project fixes shows read only, with
+ * where to change it.
  */
-export const PluginForm = ({
-  tab,
-  children,
-}: {
-  readonly tab: PluginSettingsState
-  /** What follows the fields on the tab (its files), above the save bar. */
-  readonly children?: ReactNode
-}) => {
+export const PluginForm = ({ tab }: { readonly tab: PluginSettingsState }) => {
   const t = useT(SettingsWebMessages)
   const text = useText()
   const f = useFormatters()
   const saveValues = useAtomSet(setPluginSettingsAtom, { mode: "promiseExit" })
-  const saveSecret = useAtomSet(setPluginSecretAtom, { mode: "promiseExit" })
   const runCheck = useAtomSet(checkPluginSettingsAtom, { mode: "promiseExit" })
 
   const [draft, setDraft] = useState<PluginDraft>(EMPTY_DRAFT)
@@ -155,8 +145,6 @@ export const PluginForm = ({
   const [refused, setRefused] = useState<Readonly<Record<string, Text>>>({})
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<Text | null>(null)
-  const [secretSaving, setSecretSaving] = useState<string | null>(null)
-  const [secretErrors, setSecretErrors] = useState<Readonly<Record<string, Text>>>({})
   const [check, setCheck] = useState<CheckState>({ result: null, pending: false, error: null })
 
   const plugin = tab.plugin
@@ -164,10 +152,8 @@ export const PluginForm = ({
   const issues: Readonly<Record<string, Text>> = {
     ...draftIssues(tab, draft, touched),
     ...refused,
-    ...secretErrors,
   }
   const dirty = isDirty(tab, draft)
-  const valuesDirty = Object.keys(changedValues(tab, draft)).length > 0
 
   const touch = (names: Iterable<string>) => setTouched((before) => new Set([...before, ...names]))
 
@@ -178,40 +164,14 @@ export const PluginForm = ({
   const forgetCheck = () => setCheck((before) => ({ ...before, result: null, error: null }))
 
   const change = (name: string, raw: unknown) => {
-    setDraft((before) => ({ ...before, values: { ...before.values, [name]: controlValue(raw) } }))
+    setDraft((before) => ({ ...before, [name]: controlValue(raw) }))
     setRefused((before) => without(before, name))
     setSaveError(null)
     forgetCheck()
     touch([name])
   }
 
-  const paste = (name: string, value: string) => {
-    setDraft((before) => ({ ...before, secrets: { ...before.secrets, [name]: value } }))
-    setSecretErrors((before) => without(before, name))
-    forgetCheck()
-  }
-
-  /** Saves one pasted secret; false, with its reason under the field, when refused. */
-  const storeSecret = async (name: string): Promise<boolean> => {
-    const value = draft.secrets[name] ?? ""
-    setSecretSaving(name)
-    const exit = await saveSecret({ payload: { plugin, name, value: Redacted.make(value) } })
-    setSecretSaving(null)
-    if (Exit.isSuccess(exit)) {
-      setDraft((before) => ({ ...before, secrets: without(before.secrets, name) }))
-      setSecretErrors((before) => without(before, name))
-      return true
-    }
-    const [first] = refusalIssues(exit)
-    const reason = first === undefined ? failureTextOf(exit) : issueText(first)
-    setSecretErrors((before) => ({
-      ...before,
-      [name]: reason ?? SettingsWebMessages.text("secretSaveFailed"),
-    }))
-    return false
-  }
-
-  /** Saves the values typed, then each secret pasted; false when something was refused. */
+  /** Saves the values typed; false when something was refused. */
   const saveAll = async (): Promise<boolean> => {
     touch(tab.fields.map((field) => field.name))
     if (Object.keys(valueIssues(tab, draft)).length > 0) {
@@ -229,20 +189,17 @@ export const PluginForm = ({
         setSaving(false)
         return false
       }
-      setDraft((before) => ({ ...before, values: {} }))
+      setDraft(EMPTY_DRAFT)
       setRefused({})
     }
-    let stored = true
-    for (const [name] of pastedSecrets(draft)) stored = (await storeSecret(name)) && stored
     setSaving(false)
-    return stored
+    return true
   }
 
   const discard = () => {
     setDraft(EMPTY_DRAFT)
     setTouched(new Set())
     setRefused({})
-    setSecretErrors({})
     setSaveError(null)
   }
 
@@ -287,7 +244,7 @@ export const PluginForm = ({
         />
       )
     }
-    const status = tab.secrets[name] ?? { set: false, hint: null, updatedAt: null }
+    const status = tab.secrets[name] ?? UNSET
     const issue = issues[name]
     return (
       <Field
@@ -298,23 +255,13 @@ export const PluginForm = ({
         error={issue === undefined ? undefined : <TextView text={issue} />}
       >
         {(ids) => (
-          <SecretDraftField
+          <SecretStatusField
             id={ids.id}
             aria-describedby={ids.describedBy}
-            invalid={ids.invalid}
+            plugin={plugin}
+            name={name}
             status={status}
-            draft={draft.secrets[name] ?? ""}
-            onDraftChange={(value) => paste(name, value)}
-            pending={secretSaving === name}
-            onSave={async () => {
-              if (!(await storeSecret(name))) throw new Error("refused")
-            }}
-            onClear={async () => {
-              const exit = await saveSecret({ payload: { plugin, name, value: null } })
-              if (Exit.isFailure(exit)) throw new Error("refused")
-              forgetCheck()
-            }}
-            clearTitle={t("clearSecretTitle", { name: text(field.label) })}
+            to={sentToOf(tab, draft, name)}
           />
         )}
       </Field>
@@ -340,7 +287,7 @@ export const PluginForm = ({
     </div>
   ) : null
   return (
-    <div className={`flex flex-col gap-8 ${valuesDirty ? "pb-4" : ""}`}>
+    <div className={`flex flex-col gap-8 ${dirty ? "pb-4" : ""}`}>
       {/* Groups: an uppercase label ("Connection" for the fields of no section), a card. */}
       {groups.map((group, index) => {
         const id = `settings-${plugin}-${index}`
@@ -366,12 +313,11 @@ export const PluginForm = ({
           </section>
         )
       })}
-      {children}
-      {/* Only with unsaved changes: a secret keeps its own [Save]. Its room is kept below the
-          last field, so that it never covers it. */}
+      {/* Only with unsaved changes. Its room is kept below the last field, so that it never
+          covers it. */}
       <FormActionBar
         width="full"
-        dirty={valuesDirty}
+        dirty={dirty}
         onSave={() => void saveAll()}
         onDiscard={discard}
         pending={saving}

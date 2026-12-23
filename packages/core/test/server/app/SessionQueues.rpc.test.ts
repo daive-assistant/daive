@@ -3,8 +3,7 @@ import { conversation, step } from "@daive/sdk/sandbox"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, layer } from "@effect/vitest"
 import { Effect, FileSystem, Redacted } from "effect"
-import { Home } from "../../../src/server/platform/index.ts"
-import { Secrets } from "../../../src/server/settings/index.ts"
+import { Home, Redactor } from "../../../src/server/platform/index.ts"
 import {
   ClaudeCodeCalls,
   coreClient,
@@ -67,7 +66,7 @@ describe("the messages a session queued", () => {
 
       const id = yield* Effect.gen(function* () {
         const client = yield* coreClient
-        yield* (yield* Secrets).set("core", "queued", Redacted.make(SECRET))
+        yield* (yield* Redactor).add(Redacted.make(SECRET))
         const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: folder })
         yield* client.SendToSession({ id, text: "hang" })
         yield* client.SendToSession({ id, text: "first" })
