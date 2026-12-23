@@ -36,6 +36,7 @@ import {
   EVENTS_FOLDER,
   eventIdOf,
   eventKeyOf,
+  eventsAbout,
   eventsAfter,
   firstKeptDay,
   HELD_MAX,
@@ -107,6 +108,11 @@ export class Events extends Context.Service<
     readonly dispatch: (event: NewEvent) => Effect.Effect<Dispatched, Refused>
     /** The events that pass `filter`, newest first, and every name kept. */
     readonly view: (filter: EventFilter) => Effect.Effect<EventsView>
+    /**
+     * The events about `entity`, newest first, `limit` at most: as many as asked, since what reads
+     * them is no page (`EVENT_LIMITS.page`).
+     */
+    readonly about: (entity: EntityRef, limit: number) => Effect.Effect<ReadonlyArray<DaiveEvent>>
     /** `view`, then again on each new event. */
     readonly watch: (filter: EventFilter) => Stream.Stream<EventsView>
     /**
@@ -273,6 +279,10 @@ export class Events extends Context.Service<
         return viewOf(yield* SubscriptionRef.get(held), filter)
       })
 
+      const about = Effect.fn("events.Events.about")(function* (entity: EntityRef, limit: number) {
+        return eventsAbout(yield* SubscriptionRef.get(held), entity, limit)
+      })
+
       const watch = (filter: EventFilter) =>
         SubscriptionRef.changes(held).pipe(Stream.map((events) => viewOf(events, filter)))
 
@@ -320,7 +330,7 @@ export class Events extends Context.Service<
         return { events: found, keptFrom }
       })
 
-      return Events.of({ dispatch, view, watch, follow, get, since })
+      return Events.of({ dispatch, view, about, watch, follow, get, since })
     }),
   )
 }

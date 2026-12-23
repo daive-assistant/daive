@@ -23,7 +23,11 @@ export class TallyRpcs extends RpcGroup.make(
   }),
   /** What its journal holds about the row `id` of `kind` (a tick without it), the newest first. */
   Rpc.make("History", {
-    payload: { id: Schema.Number, kind: Schema.optionalKey(Schema.String) },
+    payload: {
+      id: Schema.Number,
+      kind: Schema.optionalKey(Schema.String),
+      limit: Schema.optionalKey(Schema.Number),
+    },
     success: Schema.Array(DaiveEvent),
   }),
   /**

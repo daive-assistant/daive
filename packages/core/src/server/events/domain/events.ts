@@ -138,6 +138,20 @@ export const withEvent = (
   return next.length > HELD_MAX ? next.slice(next.length - HELD_MAX) : next
 }
 
+/** The events of `held` (oldest first) about `entity`, the newest first, `limit` at most. */
+export const eventsAbout = (
+  held: ReadonlyArray<DaiveEvent>,
+  entity: EntityRef,
+  limit: number,
+): ReadonlyArray<DaiveEvent> => {
+  const found: Array<DaiveEvent> = []
+  for (let n = held.length - 1; n >= 0 && found.length < limit; n--) {
+    const event = held[n]
+    if (event?.entity?.id === entity.id && event.entity.kind === entity.kind) found.push(event)
+  }
+  return found
+}
+
 /**
  * Why `owner` may not record `name`, or `null`: each owner records the events of its own
  * namespace (`core.*` the core, `<plugin>.*` a plugin), and anyone the custom ones (`custom.*`).

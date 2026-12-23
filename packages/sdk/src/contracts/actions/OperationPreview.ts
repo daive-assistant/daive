@@ -14,6 +14,11 @@ export const OperationPreview = Schema.Struct({
   target: Schema.NullOr(LabelledRef),
   /** The text that will leave, as it will leave (a comment's Markdown, mentions escaped); `null` when there is none. */
   text: Schema.NullOr(Schema.String),
+  /**
+   * The text leaves as its characters are, for a service that reads no Markdown: it is shown so,
+   * where Markdown would hide a comment or the address behind a link.
+   */
+  plain: Schema.optionalKey(Schema.Boolean),
   /** Other effects in plain words: "Mentions @bob", "Moves to In progress". */
   facts: Schema.Array(Schema.Struct({ label: Text, value: Schema.String })),
 })

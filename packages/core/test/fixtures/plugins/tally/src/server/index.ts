@@ -32,7 +32,8 @@ const Handlers = TallyRpcs.toLayer(
                 .sort((a, b) => a.id - b.id),
             ),
           ),
-      History: ({ id, kind }) => journal.of(entityRefOf(ID, kind ?? "tick", id)),
+      History: ({ id, kind, ...options }) =>
+        journal.of(entityRefOf(ID, kind ?? "tick", id), options),
       // The names come as the tests give them, declared or not: a reference made by hand, past
       // what the handle types, so that the core's own checks are what answers.
       Record: ({ name, id, kind, data, key }) =>
