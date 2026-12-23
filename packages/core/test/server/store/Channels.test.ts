@@ -90,6 +90,8 @@ const serviceOf = (options: { readonly quietMs?: number } = {}) => {
     closed: () => closed,
     say: (signal: ChannelSignal) => Effect.andThen(Queue.offer(last(), signal), settle),
     end: Effect.suspend(() => Effect.andThen(Queue.end(last()), settle)),
+    interrupt: Effect.suspend(() => Effect.andThen(Queue.interrupt(last()), settle)),
+    shutdown: Effect.suspend(() => Effect.andThen(Queue.shutdown(last()), settle)),
     fail: (reason: ChannelFailed["reason"], retryAfterMs?: number) =>
       Effect.andThen(
         Queue.fail(
@@ -353,6 +355,32 @@ describe("Channels, opened again", () => {
         yield* settle
         assert.strictEqual(service.opened(), 3)
         assert.strictEqual(service.closed(), 2)
+      }),
+    ),
+  )
+
+  it.effect("after its own stream interrupts itself, as a queue shut down with its socket", () =>
+    run(
+      Effect.gen(function* () {
+        const channels = yield* Channels
+        const service = serviceOf()
+        yield* opening(service.reader)
+        for (const cut of [service.interrupt, service.shutdown]) {
+          const tries = service.opened()
+          yield* service.say(OPENED)
+          yield* TestClock.adjust(2 * MINUTE)
+          yield* cut
+          const status = yield* statusOf
+          assert.strictEqual(status.state, "lost")
+          assert.deepStrictEqual(status.message, { key: "core.platform.unexpected" })
+          yield* TestClock.adjust(SECOND)
+          assert.strictEqual(service.opened(), tries + 1)
+          yield* service.say(OPENED)
+          assert.strictEqual((yield* statusOf).state, "open")
+          yield* channels.reconnect("forge.socket")
+          yield* settle
+          assert.strictEqual(service.opened(), tries + 2)
+        }
       }),
     ),
   )

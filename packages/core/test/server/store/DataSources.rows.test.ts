@@ -506,6 +506,55 @@ describe("DataSources, what a service rings", () => {
     ),
   )
 
+  it.effect("reads in whole, once, when the read of the rows that rang gave nothing", () =>
+    run(
+      Effect.gen(function* () {
+        const sources = yield* DataSources
+        const failing = worldOf({ a: "opened" })
+        const mine = readerOf(failing)
+        const full = worldOf({ b: "opened" })
+        const view = readerOf(full, { readRows: "full" })
+        yield* opened({
+          ...mine.reader,
+          // Once: the whole read that follows is answered.
+          readRows: (params, rows, context) =>
+            (mine.reader.readRows?.(params, rows, context) ?? Effect.succeed(null)).pipe(
+              Effect.ensuring(
+                Effect.sync(() => {
+                  failing.fails = null
+                }),
+              ),
+            ),
+        })
+        yield* opened(view.reader, "view")
+        failing.fails = new SourceFailed({ message: literal("No answer"), transport: true })
+        failing.states = { a: "merged" }
+        full.states = { b: "merged" }
+        yield* sources.ring("forge", "mine", ringOf("a"))
+        yield* sources.ring("forge", "view", ringOf("b"))
+        yield* TestClock.adjust(9_999)
+        assert.deepStrictEqual(
+          [mine.reads, view.reads],
+          [
+            ["whole", "a"],
+            ["whole", "b"],
+          ],
+        )
+        yield* TestClock.adjust(1)
+        assert.deepStrictEqual(
+          [mine.reads, view.reads],
+          [
+            ["whole", "a", "whole"],
+            ["whole", "b", "whole"],
+          ],
+        )
+        assert.deepStrictEqual([yield* stateOf("a"), yield* stateOf("b")], ["merged", "merged"])
+        yield* TestClock.adjust(MINUTE)
+        assert.deepStrictEqual([mine.reads.length, view.reads.length], [3, 3])
+      }),
+    ),
+  )
+
   it.effect("leaves an instance that fails to its own backoff", () =>
     run(
       Effect.gen(function* () {
