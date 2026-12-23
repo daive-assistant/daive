@@ -146,9 +146,15 @@ export interface ToolCardSpec {
   readonly open?: boolean
   /**
    * The call's line in the reader's words ("Reads my notes"), instead of the tool's raw name
-   * ("Calls daive › notes_list").
+   * ("Calls daive › notes_list"). A function words it from the call ("Clicks “Add to cart”"); its
+   * input is Claude's and may still be arriving.
    */
-  readonly label?: Text
+  readonly label?: Text | ((use: ToolUse) => Text)
+  /**
+   * The id of a session side that shows what the call is about: the card that asks me about the
+   * call offers to open it ("Show it") while it is closed.
+   */
+  readonly side?: string
 }
 
 /** A card alone (folded under its line, like Claude Code's own tools), or with how it shows. */

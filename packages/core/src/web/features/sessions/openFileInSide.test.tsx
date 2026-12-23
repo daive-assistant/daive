@@ -24,6 +24,7 @@ const mount = async (tool: string, input: unknown) => {
       },
     ],
     open: null,
+    show: () => null,
     openFile: (side: string, open: SideOpen) => {
       opened.push([side, open])
     },

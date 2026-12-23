@@ -351,8 +351,9 @@ export const CallLine = ({
   const look = lookOf(item.use.tool, item.use.input, item.result, cwd)
   // A plugin's own words for its tool replace the raw name: its card's first, then the catalog's.
   const catalog = useAtomValue(catalogValueAtom)
+  const own = useSlots().toolCards.get(item.use.tool)?.value.label
   const label =
-    useSlots().toolCards.get(item.use.tool)?.value.label ??
+    (typeof own === "function" ? own(item.use) : own) ??
     daiveToolLabelOf(item.use.tool, catalog) ??
     undefined
   const state = callStateOf(item, ended)
