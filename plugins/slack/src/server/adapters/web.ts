@@ -29,6 +29,7 @@ export interface SlackConnection {
 
 /** The reads the plugin may make, a closed list, and how each is sent. */
 const READS = {
+  "apps.connections.open": "POST",
   "auth.test": "POST",
   "conversations.history": "GET",
   "conversations.replies": "GET",

@@ -24,13 +24,50 @@ export const ChannelRow = Schema.Struct({
 })
 export type ChannelRow = typeof ChannelRow.Type
 
+/** A row of the kind `person`: someone the threads name. */
+export const PersonRow = Schema.Struct({ name: Schema.String })
+export type PersonRow = typeof PersonRow.Type
+
+/**
+ * A row of the kind `thread`: a thread that asks me something, or that I wrote in. A message
+ * without a reply is a thread of one. Never a word of it.
+ */
+export const ThreadRow = Schema.Struct({
+  channel: Schema.String,
+  /** Who asked me something last; `null` while nobody did. */
+  from: Schema.NullOr(Schema.String),
+  /** The `ts` of the message that asked, and of the last I wrote since anyone asked. */
+  askedTs: Schema.NullOr(Schema.String),
+  answeredTs: Schema.NullOr(Schema.String),
+  /** The `ts` of its last message heard. */
+  lastTs: Schema.String,
+  /** I wrote in it: what is replied there is for me. */
+  wroteIn: Schema.Boolean,
+  /** Its channel is shared with another organization. */
+  outside: Schema.Boolean,
+})
+export type ThreadRow = typeof ThreadRow.Type
+
+/** Whether the thread waits for me: someone asked, and I wrote nothing there since. */
+export const isWaiting = (thread: ThreadRow): boolean =>
+  thread.askedTs !== null && (thread.answeredTs === null || thread.answeredTs < thread.askedTs)
+
+/** The id of the thread that starts at `ts` in `channel`: the row's, and a message's own too. */
+export const threadIdOf = (channel: string, ts: string): string => `${channel}:${ts}`
+
+/** When a message was written, epoch ms: its `ts` is Slack's clock, in seconds. */
+export const msOfTs = (ts: string): number => Math.round(Number(ts) * 1000)
+
 /** The cursor's one row: where I am, who I am there, and until when Slack was heard. */
 export const CursorRow = Schema.Struct({
   space: Space,
   me: Person,
   /** What the token may do, as Slack said it last. */
   scopes: Schema.Array(Schema.String),
-  /** Until when the messages were heard, epoch ms; `null` before the first one. */
+  /**
+   * When Slack was last heard on the live connection, epoch ms: nothing before it was missed.
+   * `null` before the first time.
+   */
   heardAt: Schema.NullOr(Schema.Number),
 })
 export type CursorRow = typeof CursorRow.Type
@@ -50,3 +87,69 @@ export const SlackState = Schema.Struct({
   missing: Schema.Array(Schema.String),
 })
 export type SlackState = typeof SlackState.Type
+
+/** Why a message is for me: it names me, or it replies in a thread I wrote in. */
+export const FOR_ME = ["mentioned", "replied"] as const
+export const ForMe = Schema.Literals(FOR_ME)
+export type ForMe = typeof ForMe.Type
+
+/** A message as it was heard: in memory only, never in a file. */
+export const FeedMessage = Schema.Struct({
+  /** `<channel>:<ts>`. */
+  id: Schema.String,
+  channel: Schema.String,
+  ts: Schema.String,
+  /** The thread it is in (`<channel>:<ts>` of its first message): its own id when it starts one. */
+  thread: Schema.String,
+  /** It replies in a thread, rather than being written in the channel. */
+  reply: Schema.Boolean,
+  /** Who wrote it, named by `Feed.people`; `null` when Slack does not say. */
+  from: Schema.NullOr(Schema.String),
+  /** The name an app wrote it under; `null` for a person's. */
+  as: Schema.NullOr(Schema.String),
+  mine: Schema.Boolean,
+  /** An app wrote it. One written as me through an app is mine, not a bot's. */
+  bot: Schema.Boolean,
+  /** A direct message: only I see it, Claude never does. */
+  direct: Schema.Boolean,
+  forMe: Schema.NullOr(ForMe),
+  /** As Slack writes it (its `mrkdwn`, its escapes kept). */
+  text: Schema.String,
+  /** The names of its files, which stay in Slack. */
+  files: Schema.Array(Schema.String),
+  edited: Schema.Boolean,
+})
+export type FeedMessage = typeof FeedMessage.Type
+
+/** What the page shows of a channel beside a message. */
+export const FeedChannel = Schema.Struct({
+  name: Schema.String,
+  private: Schema.Boolean,
+  shared: Schema.Boolean,
+})
+export type FeedChannel = typeof FeedChannel.Type
+
+/** What happens in Slack, as it happens. */
+export const Feed = Schema.Struct({
+  /** The newest first, by when they were written. */
+  messages: Schema.Array(FeedMessage),
+  /** The threads that wait for me, the last one asked first: also those of an earlier run. */
+  waiting: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      channel: Schema.String,
+      from: Schema.NullOr(Schema.String),
+      askedTs: Schema.String,
+    }),
+  ),
+  /**
+   * When Slack may have been missed, the newest first, epoch ms: from the last time it was heard
+   * until the connection opened again. No message of the feed is in between.
+   */
+  gaps: Schema.Array(Schema.Struct({ from: Schema.Number, to: Schema.Number })),
+  /** The names known so far, by id: of who wrote, who is named, who waits. */
+  people: Schema.Record(Schema.String, Schema.String),
+  /** The channels of `messages` and `waiting`, by id; a direct message has none. */
+  channels: Schema.Record(Schema.String, FeedChannel),
+})
+export type Feed = typeof Feed.Type

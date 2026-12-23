@@ -1,0 +1,271 @@
+import {
+  type CursorRow,
+  type Feed,
+  type FeedChannel,
+  type FeedMessage,
+  isWaiting,
+  msOfTs,
+  type ThreadEvent,
+  type ThreadRow,
+  threadIdOf,
+} from "../../shared/index.ts"
+import type { Deleted, Edited, Said, Written } from "./message.ts"
+import { reasonOf } from "./reason.ts"
+import { afterDeleted, afterWritten, KEPT_MS } from "./thread.ts"
+
+/**
+ * What the live connection told, in memory (pure): the last messages with their words, the threads
+ * that concern me, and what the store has not been told yet, which is references only.
+ */
+
+/** The messages kept in memory, at most. */
+export const MESSAGES_MAX = 500
+
+/** The gaps kept, at most, and the shortest one worth saying. */
+const GAPS_MAX = 20
+const GAP_MS = 30_000
+
+/** Where I am, who I am there, and the channels I am in. */
+export interface Place {
+  readonly space: CursorRow["space"]
+  readonly me: CursorRow["me"]
+  readonly channels: ReadonlyMap<string, FeedChannel>
+}
+
+/** What a message changed, that the store does not have yet. */
+export interface Intent {
+  readonly channel: string
+  /** The `ts` of the message written; `null` when one was deleted. */
+  readonly ts: string | null
+  /** The thread whose row it changed. */
+  readonly thread: string | null
+  readonly event: {
+    readonly name: ThreadEvent
+    readonly from: string | null
+    readonly private: boolean
+    /** `<channel>:<ts>` of the message: what names the occurrence. */
+    readonly key: string
+  } | null
+}
+
+export interface FeedState {
+  /** `null` until Slack said it: what is heard before is not known to be mine, and is dropped. */
+  readonly place: Place | null
+  readonly messages: ReadonlyArray<FeedMessage>
+  /** Every thread that concerns me, as the last message left it: ahead of the store's rows. */
+  readonly threads: ReadonlyMap<string, ThreadRow>
+  readonly people: ReadonlyMap<string, string>
+  readonly gaps: Feed["gaps"]
+  readonly heardAt: number | null
+  readonly intents: ReadonlyArray<Intent>
+}
+
+export const NOTHING: FeedState = {
+  place: null,
+  messages: [],
+  threads: new Map(),
+  people: new Map(),
+  gaps: [],
+  heardAt: null,
+  intents: [],
+}
+
+/** Slack said something: until now, nothing was missed. */
+export const alive = (state: FeedState, now: number): FeedState => ({ ...state, heardAt: now })
+
+/** The connection opened: what Slack said since it was last heard may be missed. */
+export const opened = (state: FeedState, now: number): FeedState => {
+  const { heardAt } = state
+  const gaps =
+    heardAt !== null && now - heardAt >= GAP_MS
+      ? [{ from: heardAt, to: now }, ...state.gaps].slice(0, GAPS_MAX)
+      : state.gaps
+  return { ...state, gaps, heardAt: now }
+}
+
+/** Slack said where I am. Another space, or someone else there, has nothing of what was held. */
+export const placed = (state: FeedState, place: Place): FeedState => {
+  const { place: before } = state
+  const same =
+    before === null || (before.space.id === place.space.id && before.me.id === place.me.id)
+  return { ...(same ? state : NOTHING), place }
+}
+
+/** Without the threads where nothing moved for 14 days, nor those of a channel I left. */
+export const withoutPastThreads = (state: FeedState, now: number): FeedState => {
+  const threads = new Map(
+    [...state.threads].filter(
+      ([, { channel, lastTs }]) =>
+        now - msOfTs(lastTs) < KEPT_MS && state.place?.channels.has(channel) === true,
+    ),
+  )
+  return threads.size === state.threads.size ? state : { ...state, threads }
+}
+
+/** What was written in the store is no longer to write. */
+export const withoutIntents = (state: FeedState, written: ReadonlySet<Intent>): FeedState =>
+  written.size === 0
+    ? state
+    : { ...state, intents: state.intents.filter((one) => !written.has(one)) }
+
+const withThread = (state: FeedState, id: string, row: ThreadRow | null): FeedState => {
+  if (row === null && !state.threads.has(id)) return state
+  const threads = new Map(state.threads)
+  if (row === null) threads.delete(id)
+  else threads.set(id, row)
+  return { ...state, threads }
+}
+
+/** The messages with one more, by when they were written. */
+const withMessage = (
+  messages: ReadonlyArray<FeedMessage>,
+  message: FeedMessage,
+): ReadonlyArray<FeedMessage> => {
+  const at = messages.findIndex((one) => one.ts <= message.ts)
+  const place = at === -1 ? messages.length : at
+  return [...messages.slice(0, place), message, ...messages.slice(place)].slice(0, MESSAGES_MAX)
+}
+
+/** What was said once heard: the state after it, and what of it the store is to be told. */
+export interface Heard {
+  readonly state: FeedState
+  /** `null` when the store has nothing to learn of it. */
+  readonly intent: Intent | null
+}
+
+const written = (state: FeedState, place: Place, said: Written): Heard => {
+  const { channel, ts, direct, from } = said
+  const id = threadIdOf(channel, ts)
+  const where = place.channels.get(channel)
+  // A channel I am not in, or a message Slack delivered twice.
+  if ((!direct && where === undefined) || state.messages.some((one) => one.id === id)) {
+    return { state, intent: null }
+  }
+  const thread = threadIdOf(channel, said.thread ?? ts)
+  const held = state.threads.get(thread)
+  const mine = from === place.me.id
+  const parentIsMe = said.thread !== null && said.parent === place.me.id
+  const forMe = direct
+    ? null
+    : reasonOf({
+        mine,
+        text: said.text,
+        inMyThread: said.thread !== null && (held?.wroteIn === true || parentIsMe),
+        me: place.me.id,
+      })
+  const messages = withMessage(state.messages, {
+    id,
+    channel,
+    ts,
+    thread,
+    reply: said.thread !== null,
+    from,
+    as: mine ? null : said.as,
+    mine,
+    bot: said.app && !mine,
+    direct,
+    forMe,
+    text: said.text,
+    files: said.files,
+    edited: false,
+  })
+  // A direct message is seen, and nothing of it is kept.
+  if (where === undefined) return { state: { ...state, messages }, intent: null }
+  const after = afterWritten(held, {
+    channel,
+    ts,
+    from,
+    mine,
+    forMe,
+    parentIsMe,
+    outside: where.shared,
+  })
+  const intent: Intent = {
+    channel,
+    ts,
+    thread: after.row === null ? null : thread,
+    event: after.event === null ? null : { ...after.event, private: where.private, key: id },
+  }
+  return {
+    state: {
+      ...withThread(state, thread, after.row),
+      messages,
+      intents: [...state.intents, intent],
+    },
+    intent,
+  }
+}
+
+const edited = (state: FeedState, { channel, ts, text, files }: Edited): Heard => {
+  const id = threadIdOf(channel, ts)
+  if (!state.messages.some((one) => one.id === id)) return { state, intent: null }
+  const messages = state.messages.map((one) =>
+    // Slack says so too when it adds the preview of a link, which edits nothing.
+    one.id === id ? { ...one, text, files, edited: one.edited || one.text !== text } : one,
+  )
+  return { state: { ...state, messages }, intent: null }
+}
+
+const deleted = (state: FeedState, { channel, ts, thread, repliesStay }: Deleted): Heard => {
+  const id = threadIdOf(channel, ts)
+  const messages = state.messages.filter((one) => one.id !== id)
+  // Not told yet, it is told no more.
+  const intents = state.intents.map((one) =>
+    one.event?.key === id ? { ...one, event: null } : one,
+  )
+  const next = messages.length === state.messages.length ? state : { ...state, messages, intents }
+  const threadId = threadIdOf(channel, thread ?? ts)
+  const held = state.threads.get(threadId)
+  if (held === undefined) return { state: next, intent: null }
+  const asked = messages.find(
+    (one) => one.thread === threadId && one.forMe !== null && one.ts > (held.answeredTs ?? ""),
+  )
+  const row = afterDeleted(held, { ts, startsIt: thread === null, repliesStay }, asked)
+  if (row === held) return { state: next, intent: null }
+  const intent: Intent = { channel, ts: null, thread: threadId, event: null }
+  return {
+    state: { ...withThread(next, threadId, row), intents: [...next.intents, intent] },
+    intent,
+  }
+}
+
+/** The state once `said` is heard. What comes before Slack said where I am is dropped. */
+export const heard = (state: FeedState, said: Said): Heard => {
+  const { place } = state
+  if (place === null) return { state, intent: null }
+  switch (said._tag) {
+    case "Written":
+      return written(state, place, said)
+    case "Edited":
+      return edited(state, said)
+    case "Deleted":
+      return deleted(state, said)
+  }
+}
+
+/** What the page is sent. */
+export const feedOf = ({ place, messages, threads, people, gaps }: FeedState): Feed => {
+  const waiting = [...threads]
+    .flatMap(([id, row]) =>
+      isWaiting(row) && row.askedTs !== null
+        ? [{ id, channel: row.channel, from: row.from, askedTs: row.askedTs }]
+        : [],
+    )
+    .toSorted((a, b) => (a.askedTs < b.askedTs ? 1 : -1))
+  const shown = new Set([...messages, ...waiting].map((one) => one.channel))
+  return {
+    messages,
+    waiting,
+    gaps,
+    people: Object.fromEntries(people),
+    channels: Object.fromEntries([...(place?.channels ?? [])].filter(([id]) => shown.has(id))),
+  }
+}
+
+/** Whether the page is sent the same thing. */
+export const isSameFeed = (a: FeedState, b: FeedState): boolean =>
+  a.messages === b.messages &&
+  a.threads === b.threads &&
+  a.gaps === b.gaps &&
+  a.people === b.people &&
+  a.place === b.place

@@ -1,21 +1,34 @@
-import { defineCue, defineSandboxPlugin, FakeStore, SandboxControl } from "@daive/sdk/sandbox"
+import {
+  defineCue,
+  defineSandboxPlugin,
+  FakePush,
+  FakeStore,
+  SandboxControl,
+} from "@daive/sdk/sandbox"
 import { Clock, Effect, Layer, Schema, SubscriptionRef } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { SlackMessages as M } from "../messages.ts"
 import { SlackPlugin } from "../shared/index.ts"
-import { answer } from "./fake.ts"
+import { answer, OPEN, openAnswer } from "./fake.ts"
+import { DISCONNECT, deletedFrame, helloOf, writtenFrame } from "./frames.ts"
 import {
   ASKED_KEY,
   Asked,
   FAKE_APP_TOKEN,
   FAKE_USER_TOKEN,
+  type FakeMessage,
   FakeSlack,
   initialWorld,
   inMany,
+  lastForMe,
+  ME,
   nowhere,
   revoked,
+  threadOfMine,
   WORLD_KEY,
+  withoutLast,
   withoutScope,
+  withWritten,
 } from "./world.ts"
 
 /** The fake's world, made on first use, kept by the sandbox across its restarts. */
@@ -36,6 +49,18 @@ const change = (f: (held: FakeSlack) => FakeSlack) =>
     yield* (yield* SandboxControl).refreshSources(SlackPlugin.id)
   })
 
+/** Someone writes, and Slack says it on the live connection, `twice` as it may: nothing else asks. */
+const write = (message: Omit<FakeMessage, "ts">, twice = false) =>
+  Effect.gen(function* () {
+    const held = yield* world
+    const push = yield* FakePush
+    const now = yield* Clock.currentTimeMillis
+    const written = yield* SubscriptionRef.modify(held, (was) => withWritten(was, now, message))
+    const frame = writtenFrame(yield* SubscriptionRef.get(held), written)
+    yield* push.push(frame)
+    if (twice) yield* push.push(frame)
+  })
+
 /** What a call says, in its query or in its JSON body, as text. */
 const paramsOf = (url: string, body: unknown): Readonly<Record<string, string>> => ({
   ...Object.fromEntries(new URL(url, "http://fake").searchParams),
@@ -44,12 +69,18 @@ const paramsOf = (url: string, body: unknown): Readonly<Record<string, string>> 
     : {}),
 })
 
-/** The fake Slack: `/api/<method>`, each answered from the world (`fake.ts`) and counted. */
+/** The fake Slack: `/api/<method>`, answered from the world (`fake.ts`) and counted; `/link`, live. */
 const routes = Layer.unwrap(
   Effect.gen(function* () {
     const held = yield* world
     const counts = yield* asked
-    return HttpRouter.add("*", "/api/:method", (request) =>
+    const push = yield* FakePush
+    const live = HttpRouter.add("GET", "/link", () =>
+      Effect.flatMap(SubscriptionRef.get(held), ({ others }) =>
+        push.accept({ hello: (open) => helloOf(open + others) }),
+      ),
+    )
+    const api = HttpRouter.add("*", "/api/:method", (request) =>
       Effect.gen(function* () {
         const method = new URL(request.url, "http://fake").pathname.split("/").at(-1) ?? ""
         const body =
@@ -60,6 +91,16 @@ const routes = Layer.unwrap(
           ...all,
           [method]: (all[method] ?? 0) + 1,
         }))
+        if (method === OPEN) {
+          const address = `ws://${request.headers.host}/link?ticket=${yield* push.ticket}`
+          return HttpServerResponse.jsonUnsafe(
+            openAnswer(
+              yield* SubscriptionRef.get(held),
+              request.headers.authorization ?? null,
+              address,
+            ),
+          )
+        }
         const found = answer(yield* SubscriptionRef.get(held), {
           method,
           authorization: request.headers.authorization ?? null,
@@ -68,13 +109,142 @@ const routes = Layer.unwrap(
         return HttpServerResponse.jsonUnsafe(found.body, { headers: found.headers })
       }),
     )
+    return Layer.mergeAll(api, live)
   }),
 )
 
 /** The pages the cues concern. */
 const ROUTES = ["/*"]
 
+const optional = Schema.optional(Schema.String)
+
 const cues = [
+  defineCue({
+    name: "message",
+    routes: ROUTES,
+    description: M.text("cue.message"),
+    args: Schema.Struct({
+      channel: optional,
+      from: optional,
+      text: optional,
+      thread: optional,
+      twice: Schema.optional(Schema.Boolean),
+    }),
+    run: ({ channel, from, text, thread, twice }) =>
+      write(
+        {
+          channel: channel ?? "C0BACKEND",
+          user: from ?? "U0LEO",
+          text: text ?? "The nightly import finished in four minutes.",
+          thread: thread ?? null,
+        },
+        twice,
+      ),
+  }),
+  defineCue({
+    name: "burst",
+    routes: ROUTES,
+    description: M.text("cue.burst"),
+    args: Schema.Struct({ channel: optional, count: Schema.optional(Schema.Int) }),
+    run: ({ channel, count }) =>
+      Effect.forEach(
+        Array.from({ length: count ?? 20 }, (_, n) => n + 1),
+        (n) =>
+          write({
+            channel: channel ?? "C0INCIDENTS",
+            user: n % 2 === 0 ? "U0LEO" : "U0ANA",
+            text: `Update ${n}: the checkout errors are still going down.`,
+            thread: null,
+          }),
+        { discard: true },
+      ),
+  }),
+  defineCue({
+    name: "mentioned",
+    routes: ROUTES,
+    description: M.text("cue.mentioned"),
+    args: Schema.Struct({ channel: optional, text: optional }),
+    run: ({ channel, text }) =>
+      write({
+        channel: channel ?? "C0BACKEND",
+        user: "U0ANA",
+        text: `<@${ME}> ${text ?? "you wrote the export job, right?"}`,
+        thread: null,
+      }),
+  }),
+  defineCue({
+    name: "thread-replied",
+    routes: ROUTES,
+    description: M.text("cue.threadReplied"),
+    run: () =>
+      Effect.gen(function* () {
+        const mine = threadOfMine(yield* SubscriptionRef.get(yield* world))
+        if (mine === undefined) return
+        yield* write({
+          channel: mine.channel,
+          user: "U0LEO",
+          text: "Does the lock hold when two of them start at once?",
+          thread: mine.ts,
+        })
+      }),
+  }),
+  defineCue({
+    name: "i-answer-elsewhere",
+    routes: ROUTES,
+    description: M.text("cue.iAnswerElsewhere"),
+    run: () =>
+      Effect.gen(function* () {
+        const asked = lastForMe(yield* SubscriptionRef.get(yield* world))
+        if (asked === undefined) return
+        yield* write({
+          channel: asked.channel,
+          user: ME,
+          text: "Yes, a second run stops at once.",
+          thread: asked.thread ?? asked.ts,
+        })
+      }),
+  }),
+  defineCue({
+    name: "message-deleted",
+    routes: ROUTES,
+    description: M.text("cue.messageDeleted"),
+    run: () =>
+      Effect.gen(function* () {
+        const held = yield* world
+        const before = yield* SubscriptionRef.get(held)
+        const last = yield* SubscriptionRef.modify(held, withoutLast)
+        if (last !== undefined) yield* (yield* FakePush).push(deletedFrame(before, last))
+      }),
+  }),
+  defineCue({
+    name: "not-a-member",
+    routes: ROUTES,
+    description: M.text("cue.notAMember"),
+    run: () =>
+      write({
+        channel: "C0RANDOM",
+        user: "U0LEO",
+        text: `<@${ME}> are you coming to lunch?`,
+        thread: null,
+      }),
+  }),
+  defineCue({
+    name: "socket-drops",
+    routes: ROUTES,
+    description: M.text("cue.socketDrops"),
+    run: () => Effect.flatMap(FakePush, (push) => push.drop),
+  }),
+  defineCue({
+    name: "second-daive",
+    routes: ROUTES,
+    description: M.text("cue.secondDaive"),
+    run: () =>
+      Effect.gen(function* () {
+        yield* SubscriptionRef.update(yield* world, (held) => ({ ...held, others: 1 }))
+        // How many there are is said to a connection that opens.
+        yield* (yield* FakePush).push(DISCONNECT)
+      }),
+  }),
   defineCue({
     name: "token-revoked",
     routes: ROUTES,

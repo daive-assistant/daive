@@ -1,18 +1,30 @@
 import {
+  type Batch,
   type Connection,
   type DataSourceHandle,
+  Journal,
+  type ReadContext,
   type RemoteError,
   SourceFailed,
   Store,
 } from "@daive/sdk/server"
-import { Effect, Option, Schema, type Scope, Stream } from "effect"
+import { Clock, Effect, Exit, Option, Schema, type Scope, Stream } from "effect"
 import { SlackMessages as M } from "../../messages.ts"
-import { ChannelRow, CURSOR_ID, CursorRow, LIVE_KEY, type LiveParams } from "../../shared/index.ts"
+import {
+  ChannelRow,
+  CURSOR_ID,
+  CursorRow,
+  LIVE_KEY,
+  type LiveParams,
+  SlackPlugin,
+} from "../../shared/index.ts"
 import type { SlackConnection, SlackWeb } from "../adapters/web.ts"
 import { ChannelsAnswer, channelRowOf, channelTypesOf } from "../domain/answers.ts"
 import { MISSING_SCOPE } from "../domain/errors.ts"
+import type { FeedState, Intent } from "../domain/feed.ts"
+import { feedChannelsOf, type SlackFeed } from "./feed.ts"
 
-/** How often the channels I am in are asked for again: what happens in them never is. */
+/** How often Slack is asked for the channels I am in: what happens in them never is. */
 const EVERY_MS = 10 * 60_000
 
 const decodeChannel = Schema.decodeUnknownOption(ChannelRow)
@@ -24,17 +36,50 @@ export const readCursor: Effect.Effect<CursorRow | null, never, Store> = Effect.
   return Option.getOrNull(Option.flatMap(row, ({ data }) => decodeCursor(data)))
 })
 
+/** `data`, with the last message heard in the channel. */
+const withLast = (id: string, data: ChannelRow, intents: ReadonlyArray<Intent>): ChannelRow => {
+  const lastTs = intents.reduce(
+    (last, { channel, ts }) =>
+      channel === id && ts !== null && (last === null || ts > last) ? ts : last,
+    data.lastTs,
+  )
+  return lastTs === data.lastTs ? data : { ...data, lastTs }
+}
+
+/** The people `state`'s threads name, by the names known so far. */
+const peopleOf = ({ threads, people }: FeedState) =>
+  [...new Set(Array.from(threads.values(), ({ from }) => from))].flatMap((id) => {
+    const name = id === null ? undefined : people.get(id)
+    return id === null || name === undefined ? [] : [{ id, data: { name } }]
+  })
+
+export interface Live {
+  readonly source: DataSourceHandle<LiveParams>
+  /** The connection opened: the next read asks Slack. */
+  readonly opened: Effect.Effect<void>
+}
+
 /**
- * The source `live`: where I am, who I am there and the channels I am in, read whole. Open while
- * the user token is set, read again when the connection may have changed.
+ * The source `live`: where I am, who I am there, the channels I am in, and what happens in them.
+ *
+ * Slack is asked at the opening of the source and of the live connection, then every 10 minutes, or
+ * when I ask. Every other read writes what the feed heard since, and asks Slack for nothing: a
+ * signal may bring one every few seconds. What was heard leaves the feed once its rows are
+ * written, and is told then, unless the read is the first.
  */
 export const makeLive = (parts: {
   readonly web: SlackWeb
   readonly connection: Connection<SlackConnection>
-}): Effect.Effect<DataSourceHandle<LiveParams>, never, Store | Scope.Scope> =>
+  readonly feed: SlackFeed
+}): Effect.Effect<Live, never, Store | Journal | Scope.Scope> =>
   Effect.gen(function* () {
-    const { web, connection } = parts
+    const { web, connection, feed } = parts
     const store = yield* Store
+    const journal = yield* Journal
+    /** When Slack was asked last, `null` when the next read is to ask it. */
+    let askedAt: number | null = null
+    /** What the read under way gave of the feed. */
+    let given: ReadonlySet<Intent> = new Set()
 
     /** `users.conversations` asks for `channels:read` whatever it lists. */
     const failedOf = (error: RemoteError) =>
@@ -45,51 +90,141 @@ export const makeLive = (parts: {
           })
         : connection.sourceFailedOf(error)
 
-    const source = yield* store.source<LiveParams>("live", {
-      read: (_, { known }) =>
-        Effect.gen(function* () {
-          const slack = yield* connection.current.pipe(
-            Effect.mapError(({ message }) => new SourceFailed({ message, transport: false })),
-          )
-          const held = new Map(
-            (yield* known("channel")).flatMap((row) =>
+    const heldChannels = (known: ReadContext["known"]) =>
+      Effect.map(
+        known("channel"),
+        (rows) =>
+          new Map(
+            rows.flatMap((row) =>
               Option.toArray(decodeChannel(row.data)).map(
                 (data) => [String(row.id), data] as const,
               ),
             ),
+          ),
+      )
+
+    const heldCursor = (known: ReadContext["known"]) =>
+      Effect.map(known("cursor"), ([row]) =>
+        row === undefined ? null : Option.getOrNull(decodeCursor(row.data)),
+      )
+
+    /** The threads the store holds and the feed no longer does. */
+    const goneOf = (state: FeedState, known: ReadContext["known"]) =>
+      Effect.map(known("thread"), (rows) =>
+        rows.map((row) => String(row.id)).filter((id) => !state.threads.has(id)),
+      )
+
+    /** What the feed heard since the last read, without a request. */
+    const heardSince = (cursor: CursorRow, known: ReadContext["known"]) =>
+      Effect.gen(function* () {
+        const state = yield* feed.now
+        const { intents } = state
+        const channels = yield* heldChannels(known)
+        given = new Set(intents)
+        const touched = new Set(intents.map((one) => one.channel))
+        const threads = new Set(intents.flatMap(({ thread }) => (thread === null ? [] : [thread])))
+        return {
+          full: false,
+          rows: {
+            channel: [...touched].flatMap((id) => {
+              const held = channels.get(id)
+              return held === undefined ? [] : [{ id, data: withLast(id, held, intents) }]
+            }),
+            thread: [...threads].flatMap((id) => {
+              const data = state.threads.get(id)
+              return data === undefined ? [] : [{ id, data }]
+            }),
+            person: peopleOf(state),
+            cursor: [{ id: CURSOR_ID, data: { ...cursor, heardAt: state.heardAt } }],
+          },
+          gone: { thread: yield* goneOf(state, known) },
+        } satisfies Batch
+      })
+
+    /** Where I am and the channels I am in, asked of Slack, with everything the feed holds. */
+    const whole = (known: ReadContext["known"]) =>
+      Effect.gen(function* () {
+        const slack = yield* connection.current.pipe(
+          Effect.mapError(({ message }) => new SourceFailed({ message, transport: false })),
+        )
+        const held = yield* heldChannels(known)
+        const { space, me, scopes } = yield* web.identity(slack).pipe(Effect.mapError(failedOf))
+        const { pages, truncated } = yield* web
+          .pages(
+            slack,
+            "users.conversations",
+            { types: channelTypesOf(scopes), exclude_archived: true },
+            ChannelsAnswer,
           )
-          const cursor = Option.getOrNull(
-            Option.flatMap(Option.fromUndefinedOr((yield* known("cursor"))[0]), ({ data }) =>
-              decodeCursor(data),
+          .pipe(Effect.mapError(failedOf))
+        const found = pages
+          .flatMap((page) => page.channels)
+          .map((one) => [one.id, channelRowOf(one, held.get(one.id))] as const)
+        // Cut short, the list does not say what I left.
+        const channels = truncated ? new Map([...held, ...found]) : new Map(found)
+        const state = yield* feed.placed({ space, me, channels: feedChannelsOf(channels) })
+        given = new Set(state.intents)
+        return {
+          full: !truncated,
+          rows: {
+            channel: found.map(([id, data]) => ({ id, data: withLast(id, data, state.intents) })),
+            thread: Array.from(state.threads, ([id, data]) => ({ id, data })),
+            person: peopleOf(state),
+            cursor: [{ id: CURSOR_ID, data: { space, me, scopes, heardAt: state.heardAt } }],
+          },
+          ...(truncated ? { gone: { thread: yield* goneOf(state, known) } } : {}),
+        } satisfies Batch
+      })
+
+    const source = yield* store.source<LiveParams>("live", {
+      read: (_, { known, first, asked }) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const cursor = yield* heldCursor(known)
+          const isDue = askedAt === null || now - askedAt >= EVERY_MS
+          if (cursor !== null && !first && !asked && !isDue) return yield* heardSince(cursor, known)
+          askedAt = now
+          return yield* whole(known).pipe(
+            Effect.onExit((exit) =>
+              Effect.sync(() => {
+                if (Exit.isFailure(exit)) askedAt = null
+              }),
             ),
           )
-          const identity = yield* web.identity(slack).pipe(Effect.mapError(failedOf))
-          const { pages, truncated } = yield* web
-            .pages(
-              slack,
-              "users.conversations",
-              { types: channelTypesOf(identity.scopes), exclude_archived: true },
-              ChannelsAnswer,
-            )
-            .pipe(Effect.mapError(failedOf))
-          const found = pages.flatMap((page) => page.channels)
-          return {
-            // Cut short, the list does not say what I left.
-            full: !truncated,
-            rows: {
-              channel: found.map((one) => ({
-                id: one.id,
-                data: channelRowOf(one, held.get(one.id)),
-              })),
-              cursor: [{ id: CURSOR_ID, data: { ...identity, heardAt: cursor?.heardAt ?? null } }],
-            },
+        }),
+      // What Slack says of a row it said on the connection: there is nothing more to ask it.
+      readRows: (_, _rows, { known }) =>
+        Effect.gen(function* () {
+          const cursor = yield* heldCursor(known)
+          return cursor === null ? null : yield* heardSince(cursor, known)
+        }),
+      applied: ({ first }) =>
+        Effect.gen(function* () {
+          const written = given
+          given = new Set()
+          yield* feed.written(written)
+          // What the first read finds is where things stand.
+          if (first) return
+          for (const { thread, event } of written) {
+            if (thread === null || event === null) continue
+            yield* journal.append(SlackPlugin.events.thread.byName(event.name), {
+              id: thread,
+              key: event.key,
+              data: {
+                private: event.private,
+                ...(event.from === null ? {} : { from: event.from }),
+              },
+            })
           }
         }),
     })
 
     const follow = Effect.gen(function* () {
       const slack = yield* connection.optional
-      if (slack === null) return yield* source.close(LIVE_KEY)
+      if (slack === null) {
+        yield* feed.forget
+        return yield* source.close(LIVE_KEY)
+      }
       yield* source.open(LIVE_KEY, { url: slack.url }, { everyMs: EVERY_MS })
     })
     yield* follow
@@ -97,5 +232,10 @@ export const makeLive = (parts: {
       Stream.runForEach(() => Effect.andThen(follow, source.refresh(LIVE_KEY))),
       Effect.forkScoped,
     )
-    return source
+    return {
+      source,
+      opened: Effect.sync(() => {
+        askedAt = null
+      }),
+    }
   })
