@@ -1,4 +1,9 @@
-import { FieldReadFailed, TargetMissing, TargetUnreachable } from "@daive/sdk/contracts"
+import {
+  FieldReadFailed,
+  type TargetGroup,
+  TargetMissing,
+  TargetUnreachable,
+} from "@daive/sdk/contracts"
 import {
   Catalog,
   type LinkDecl,
@@ -34,7 +39,7 @@ import { type Following, issueViewOf, MINE_VIEW, type Views, viewInfoOf } from "
  * of the copy (the core publishes them itself). Its stages are what Linear says (`stageOf`). Its
  * branch is the one Linear proposes; `Start` is the core's isolated session on it, from the
  * branch of the open issue that blocks it, in the folder its rules name. Its links: its parent,
- * its blockers and, when it is mine, its attachments (a merge request's address, which the kind
+ * its blockers and, when it is mine or in a project a space of mine follows, its attachments (a merge request's address, which the kind
  * that owns it recognizes), all certain; and the issues a branch names by their keys (`mentions`),
  * which the core links as guessed.
  */
@@ -47,11 +52,12 @@ export const RELATIONS = {
 } as const
 
 /**
- * What an issue links, all certain: its attachments by their address when it is mine (someone
- * else's attachments are not my work), its parent and its blockers by target. Pure.
+ * What an issue links, all certain: its attachments by their address when it is mine or `followed`
+ * by a space of mine (someone else's attachments are not my work otherwise), its parent and its
+ * blockers by target. Pure.
  */
-export const linksOf = (issue: Issue): ReadonlyArray<LinkDecl> => [
-  ...(issue.mine
+export const linksOf = (issue: Issue, followed = false): ReadonlyArray<LinkDecl> => [
+  ...(issue.mine || followed
     ? issue.attachments.map(
         (one): LinkDecl => ({
           relation: RELATIONS.attachment,
@@ -121,10 +127,17 @@ export const issueKind = (input: {
   readonly me: () => string | null
   /** Now, epoch ms. */
   readonly now: () => number
+  /** The projects of the copy, by name, at once and then on every change. */
+  readonly projects: Stream.Stream<ReadonlyArray<TargetGroup>>
 }): TargetKind<Issue> => {
   const { sync } = input
   const missing = (id: string) =>
     new TargetMissing({ ref: { kind: ISSUE_KIND, id }, message: M.text("kind.missing") })
+  /** What my spaces follow: whole projects, and issues. The copy holds them all already. */
+  let followed: { readonly projects: ReadonlySet<string>; readonly issues: ReadonlySet<string> } = {
+    projects: new Set(),
+    issues: new Set(),
+  }
   return targetKind<Issue>({
     kind: ISSUE,
     store: { query: { kind: ISSUE, where: { open: true } }, entityOf: issueOfRow },
@@ -263,7 +276,23 @@ export const issueKind = (input: {
     }),
     values: valuesOf,
     branchOf,
-    links: linksOf,
+    links: (issue) =>
+      linksOf(
+        issue,
+        followed.issues.has(issue.id) ||
+          (issue.project !== null && followed.projects.has(issue.project.id)),
+      ),
+    groups: {
+      label: M.text("field.project"),
+      plural: M.text("kind.projects"),
+      offered: input.projects,
+      of: (issue) => (issue.project === null ? [] : [issue.project.id]),
+    },
+    whoOf: (issue) => issue.assignee?.handle ?? null,
+    follow: ({ groups, targets }) =>
+      Effect.sync(() => {
+        followed = { projects: new Set(groups), issues: new Set(targets.map(({ id }) => id)) }
+      }),
     // Pure: the keys of the teams the copy knows, found in the branch, as the copy holds them.
     mentions: (branch) =>
       keysIn(branch, input.knownTeams()).flatMap((key) => {
@@ -385,6 +414,19 @@ export const registerKind = (input: {
       ),
       Effect.forkScoped,
     )
+    const projects = store
+      .watch({ kind: "project" })
+      .pipe(
+        Stream.map((rows) =>
+          rows
+            .flatMap((row) =>
+              typeof row.data.name === "string"
+                ? [{ id: String(row.id), label: row.data.name }]
+                : [],
+            )
+            .toSorted((a, b) => a.label.localeCompare(b.label)),
+        ),
+      )
     const clock = yield* Clock.Clock
     yield* catalog.registerTargetKind(
       issueKind({
@@ -398,6 +440,7 @@ export const registerKind = (input: {
         following: input.following,
         me: () => me,
         now: () => clock.currentTimeMillisUnsafe(),
+        projects,
       }),
     )
   })

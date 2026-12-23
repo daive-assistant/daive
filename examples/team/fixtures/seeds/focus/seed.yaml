@@ -1,0 +1,25 @@
+# The Focus mode with two spaces. « Exports » follows the project Exports of Linear, two issues
+# alone (one of Bob's, one nobody has), and looks for what is linked to them in `team/api`: the
+# merge requests of Alice and Bob whose branches name them, which no view of mine lists. « The API » follows the
+# repository `team/api` whole. Buddy is not opened yet.
+# `daive happen gitlab/opened` opens one more merge request, `gitlab/pipeline-fails` and
+# `linear/issue-commented` make news.
+# Tried with `daive sandbox --seed focus` in `examples/team`, then the switch « Focus ».
+version: 1
+base: ready
+cues:
+  - cue: gitlab/opened
+    args:
+      title: Write the exports page by page
+      author: alice
+      branch: feat/eng-35-paginate-exports
+  - cue: gitlab/opened
+    args:
+      title: Export as Excel
+      author: bob
+      branch: feat/eng-43-export-as-excel
+  - cue: gitlab/opened
+    args:
+      title: Share the CSV writer
+      author: bob
+      branch: feat/eng-31-csv-writer
