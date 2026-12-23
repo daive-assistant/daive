@@ -1,6 +1,6 @@
 import { Layer, type Redacted } from "effect"
 import { FetchHttpClient, type HttpRouter } from "effect/http"
-import type { ProjectDescriptor } from "../../project/index.ts"
+import { bridgesOf, type ProjectDescriptor } from "../../project/index.ts"
 import type { DevChannel } from "../platform/index.ts"
 import {
   AppInfo,
@@ -11,8 +11,8 @@ import {
   makeAccessToken,
 } from "../platform/index.ts"
 import type { PluginLoader } from "../plugins/index.ts"
+import { TheatreKeeper } from "../secrets/index.ts"
 import { ScriptedClaudeCode, ScriptedHub, type ScriptedOptions } from "../sessions/index.ts"
-import { FileVault, MemoryVault } from "../settings/index.ts"
 import { NodeCloner, NodeGit, NodePortProbe } from "../workspaces/index.ts"
 import { devAdaptersOf } from "./DevReloads.ts"
 import { type CoreServices, makeApp } from "./makeApp.ts"
@@ -41,10 +41,12 @@ export interface IsolatedAppOptions {
    */
   readonly scripted?: ScriptedOptions
   /**
-   * Where its secrets are kept: the vault file of its home (`file`, the default, as the sandbox
-   * keeps them), or memory only (`memory`, for tests).
+   * Where its fake secrets are kept: the vault file of its home (`file`, the default, as the
+   * sandbox keeps them), or memory only (`memory`, for tests).
    */
   readonly vault?: "file" | "memory"
+  /** The port the vault's own page is served on; none without. */
+  readonly vaultPort?: number | null
   /**
    * How its plugins are imported, and whether a `daive` command watches it (`DevChannel`), both
    * given by its caller: a sandbox under `--watch` composes `devAdaptersOf(project, true)`; a test
@@ -67,8 +69,8 @@ export interface IsolatedAppOptions {
 
 /**
  * The real app (`makeApp`) on adapters that know nothing of the person: a home of its own,
- * children with an isolated environment (`ChildEnvIsolated`, with its fake programs), a scripted Claude Code, git, its own
- * vault, plugins imported from their files, and the HTTP client of the platform (`fetch`): a
+ * children with an isolated environment (`ChildEnvIsolated`, with its fake programs), a scripted Claude Code, git, a vault of
+ * fakes in this process (`TheatreKeeper`), plugins imported from their files, and the HTTP client of the platform (`fetch`): a
  * plugin's remote service is whatever its settings point at, a fake of the sandbox here. What the
  * sandbox and the tests serve; never the real Claude Code, which only `RealAdapters` composes, for
  * `main.ts`.
@@ -80,7 +82,11 @@ export const isolatedApp = (
     home: options.exclusive === true ? Home.exclusive(options.home) : Home.layerAt(options.home),
     adapters: Layer.mergeAll(
       ScriptedClaudeCode.layer(options.scripted ?? { hub: new ScriptedHub(), pace: 0 }),
-      options.vault === "memory" ? MemoryVault.layer : FileVault.layer,
+      TheatreKeeper.layer({
+        home: options.vault === "memory" ? null : options.home,
+        bridges: bridgesOf(options.project.plugins),
+        port: options.vaultPort ?? null,
+      }),
       options.reloading ?? devAdaptersOf(options.project, false),
       FetchHttpClient.layer,
       AppInfo.layerFrom({

@@ -16,6 +16,9 @@ export const PORTS = {
   web: { base: 8100, limit: 8800 },
   sandboxServer: { base: 7300, limit: 8000 },
   sandboxWeb: { base: 9400, limit: 10100 },
+  /** The page of the vault. */
+  vault: { base: 10200, limit: 10900 },
+  sandboxVault: { base: 11000, limit: 11700 },
 } as const satisfies Record<string, PortRange>
 
 /**

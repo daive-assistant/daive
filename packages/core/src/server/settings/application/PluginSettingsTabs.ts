@@ -1,19 +1,19 @@
 import {
-  issueOf,
   type PluginSettingsState,
   Refused,
   type SecretStatus,
   SettingsMessages,
+  type VaultState,
 } from "@daive/sdk/contracts"
-import { Context, Effect, Layer, Redacted, Stream } from "effect"
+import { Context, Effect, Layer, Stream } from "effect"
+import { Keeper, secretStatusOf } from "../../secrets/index.ts"
 import { tabIssues } from "../domain/pluginValues.ts"
 import { PluginSettingsStore } from "./PluginSettingsStore.ts"
-import { type SecretEntry, Secrets } from "./Secrets.ts"
 import { SettingsChecks } from "./SettingsChecks.ts"
 
 /** What completes a tab beyond its values. */
 interface Facts {
-  readonly secrets: ReadonlyArray<SecretEntry>
+  readonly vault: VaultState
   readonly checks: ReadonlySet<string>
 }
 
@@ -22,9 +22,7 @@ const completed = (state: PluginSettingsState, facts: Facts): PluginSettingsStat
   const secrets: Record<string, SecretStatus> = {}
   for (const field of state.fields) {
     if (field.type !== "secret") continue
-    secrets[field.name] =
-      facts.secrets.find((it) => it.owner === state.plugin && it.name === field.name)?.status ??
-      Secrets.unset
+    secrets[field.name] = secretStatusOf(facts.vault, state.plugin, field.name)
   }
   return {
     ...state,
@@ -34,15 +32,13 @@ const completed = (state: PluginSettingsState, facts: Facts): PluginSettingsStat
   }
 }
 
-/** A secret as it is pasted: the spaces and line ends a copy brings around it are not part of it. */
-const trimmed = (value: Redacted.Redacted<string>) => Redacted.make(Redacted.value(value).trim())
-
 /**
  * Settings › Plugins as the web sees it (`SettingsRpcs`): one tab per loaded plugin that declares
  * settings, with its values (the ones its project fixes marked), its secrets' statuses, whether it
- * has a "Test connection", and what is wrong. Saving values and secrets goes through here, so that
- * a loaded plugin only receives what it declared; a plugin that is not loaded is refused (only a
- * sandbox's seed writes for one, straight through `PluginSettingsStore` and `Secrets`).
+ * has a "Test connection", and what is wrong. Saving values goes through here, so that a loaded
+ * plugin only receives what it declared; a plugin that is not loaded is refused (only a sandbox's
+ * seed writes for one, straight through `PluginSettingsStore`). A secret is typed on the vault's
+ * page, never here.
  */
 export class PluginSettingsTabs extends Context.Service<
   PluginSettingsTabs,
@@ -54,23 +50,17 @@ export class PluginSettingsTabs extends Context.Service<
       plugin: string,
       values: PluginSettingsState["values"],
     ) => Effect.Effect<PluginSettingsState, Refused>
-    /** Saves, or clears with `null`, one of its secrets: write-only, a status comes back. */
-    readonly setSecret: (
-      plugin: string,
-      name: string,
-      value: Redacted.Redacted<string> | null,
-    ) => Effect.Effect<SecretStatus, Refused>
   }
 >()("@daive/core/server/settings/PluginSettingsTabs") {
   static readonly layer = Layer.effect(
     PluginSettingsTabs,
     Effect.gen(function* () {
       const store = yield* PluginSettingsStore
-      const secrets = yield* Secrets
+      const keeper = yield* Keeper
       const checks = yield* SettingsChecks
 
-      const facts: Stream.Stream<Facts> = Stream.zipLatest(secrets.changes, checks.registered).pipe(
-        Stream.map(([secrets, checks]) => ({ secrets, checks })),
+      const facts: Stream.Stream<Facts> = Stream.zipLatest(keeper.changes, checks.registered).pipe(
+        Stream.map(([vault, checks]) => ({ vault, checks })),
       )
 
       const complete = (state: PluginSettingsState) =>
@@ -86,12 +76,6 @@ export class PluginSettingsTabs extends Context.Service<
             : Effect.succeed(fields),
         )
 
-      const refuseSecret = (name: string, code: "unknownSecret" | "emptySecret") =>
-        new Refused({
-          message: SettingsMessages.text("secretRefused"),
-          issues: [issueOf(SettingsMessages.text(code), name)],
-        })
-
       return PluginSettingsTabs.of({
         changes: Stream.zipLatest(store.changes, facts).pipe(
           Stream.map(([states, now]) =>
@@ -105,23 +89,6 @@ export class PluginSettingsTabs extends Context.Service<
         ) {
           yield* loaded(plugin)
           return yield* complete(yield* store.save(plugin, values))
-        }),
-        setSecret: Effect.fn("settings.PluginSettingsTabs.setSecret")(function* (
-          plugin: string,
-          name: string,
-          value: Redacted.Redacted<string> | null,
-        ) {
-          const fields = yield* loaded(plugin)
-          if (!fields.some((field) => field.type === "secret" && field.name === name)) {
-            return yield* refuseSecret(name, "unknownSecret")
-          }
-          if (value === null) {
-            yield* secrets.clear(plugin, name)
-            return Secrets.unset
-          }
-          const kept = trimmed(value)
-          if (Redacted.value(kept) === "") return yield* refuseSecret(name, "emptySecret")
-          return yield* secrets.set(plugin, name, kept)
         }),
       })
     }),

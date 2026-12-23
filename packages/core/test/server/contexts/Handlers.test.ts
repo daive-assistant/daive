@@ -1,7 +1,7 @@
 import { SessionRpcs, SettingsRpcs, WorkspaceRpcs } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, FileSystem, Layer, Redacted } from "effect"
+import { Effect, FileSystem, Layer } from "effect"
 import { RpcTest } from "effect/rpc"
 import {
   AppInfo,
@@ -10,6 +10,7 @@ import {
   Redactor,
   ShellCommands,
 } from "../../../src/server/platform/index.ts"
+import { KeeperProcess } from "../../../src/server/secrets/index.ts"
 import {
   NoSpend,
   NoSubagents,
@@ -21,12 +22,7 @@ import {
   SilentNotices,
   SilentWriteNotes,
 } from "../../../src/server/sessions/index.ts"
-import {
-  MemoryVault,
-  SecretsRedaction,
-  SettingsHandlers,
-  SettingsLive,
-} from "../../../src/server/settings/index.ts"
+import { SettingsHandlers, SettingsLive } from "../../../src/server/settings/index.ts"
 import { WouldDos } from "../../../src/server/shadow/index.ts"
 import { WorkspaceHandlers, WorkspacesLive } from "../../../src/server/workspaces/index.ts"
 import { first, keyOf } from "../../helpers.ts"
@@ -50,14 +46,14 @@ const contextsAt = (directory: string) => {
       ),
     ),
     Layer.provideMerge(WorkspacesLive),
-    Layer.provideMerge(Layer.merge(SecretsRedaction, WouldDos.layer)),
+    Layer.provideMerge(WouldDos.layer),
     Layer.provideMerge(SettingsLive),
     Layer.provideMerge(
       Layer.mergeAll(Redactor.layer, ShellCommands.layer, PluginGate.layer(new Map())),
     ),
     Layer.provideMerge(
       Layer.mergeAll(
-        MemoryVault.layer,
+        KeeperProcess.none,
         ScriptedClaudeCode.layer({ hub: new ScriptedHub(), pace: 0 }),
         Layer.succeed(AppInfo, {
           mode: "test",
@@ -92,16 +88,6 @@ describe("the contexts of sessions, workspaces and settings, over their RPC grou
         assert.strictEqual((yield* first(settings.WatchPreferences())).theme, "dark")
         const refused = yield* Effect.flip(settings.SetPreferences({ patch: { theme: "pink" } }))
         assert.strictEqual(keyOf(refused), "core.settings.preferencesRefused")
-
-        // No plugin is loaded here: a secret of one is refused, never kept unread.
-        const unloaded = yield* Effect.flip(
-          settings.SetPluginSecret({
-            plugin: "hello",
-            name: "apiKey",
-            value: Redacted.make("0123456789abcdef9a7c"),
-          }),
-        )
-        assert.strictEqual(keyOf(unloaded), "core.settings.unknownPlugin")
 
         const workspaces = yield* RpcTest.makeClient(WorkspaceRpcs)
         assert.deepStrictEqual(yield* first(workspaces.WatchWorkspaces()), [])

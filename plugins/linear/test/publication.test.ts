@@ -1,5 +1,12 @@
 import { fileURLToPath } from "node:url"
-import { coreClient, pluginClient, serveFake, TestApp, until } from "@daive/sandbox/testing"
+import {
+  coreClient,
+  pluginClient,
+  saveSecret,
+  serveFake,
+  TestApp,
+  until,
+} from "@daive/sandbox/testing"
 import {
   DEFAULT_RADAR_POLICY,
   DEFAULT_WORKTREE_POLICY,
@@ -11,7 +18,7 @@ import {
 } from "@daive/sdk/contracts"
 import type { Row } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Fiber, Redacted, Stream, SubscriptionRef } from "effect"
+import { Effect, Fiber, Stream, SubscriptionRef } from "effect"
 import linear from "../src/sandbox/index.ts"
 import {
   FAKE_KEY,
@@ -198,11 +205,7 @@ describe("the issue kind, published by the core", () => {
         yield* SubscriptionRef.update(world, (held) => grown(held, Date.now()))
         const core = yield* coreClient
         yield* core.SetPluginSettings({ plugin: "linear", values: { url: `${fake.url}/graphql` } })
-        yield* core.SetPluginSecret({
-          plugin: "linear",
-          name: "apiKey",
-          value: Redacted.make(FAKE_KEY),
-        })
+        yield* saveSecret({ owner: "linear", name: "apiKey", value: FAKE_KEY })
         const plugin = yield* pluginClient(LinearPlugin)
         yield* until(
           plugin.WatchLinear(),

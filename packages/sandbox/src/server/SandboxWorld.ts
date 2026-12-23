@@ -454,6 +454,7 @@ export class SandboxWorld extends Context.Service<
           })
           ports[id] = port
           remotes[id] = remoteAddressOf(port)
+          options.hub.remotes = remotes
           // Its port was taken: the plugin's settings follow the fake to its new address.
           if (before !== undefined && before !== port) {
             const moved = followedRemote(

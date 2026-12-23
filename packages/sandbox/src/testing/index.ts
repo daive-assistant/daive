@@ -39,9 +39,11 @@ import {
 export {
   AccessToken,
   accessHeaders,
+  approveSecretUse,
   coreClient,
   HeldSessions,
   pluginClient,
+  saveSecret,
   TestApp,
   type TestAppOptions,
 } from "@daive/core/testing"

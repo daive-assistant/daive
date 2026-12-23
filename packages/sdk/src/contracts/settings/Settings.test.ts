@@ -41,7 +41,7 @@ const codes = (
   tokenSet = true,
 ): ReadonlyArray<string> =>
   settingsIssues(fields, values, {
-    token: { set: tokenSet, hint: tokenSet ? "4f2a" : null, updatedAt: null },
+    token: { state: tokenSet ? "set" : "unset", updatedAt: null, waiting: null, problem: null },
   }).map((issue) => `${issue.at}:${issue.code}`)
 
 describe("settingsIssues", () => {
@@ -96,7 +96,7 @@ describe("settingsIssues", () => {
       fields,
       { host: "https://x.org", pageSize: 0 },
       {
-        token: { set: true, hint: null, updatedAt: null },
+        token: { state: "closed", updatedAt: null, waiting: null, problem: null },
       },
     )
     assert.deepStrictEqual(issue?.params, { min: 1, max: 100 })

@@ -307,6 +307,15 @@ export const RULES: ReadonlyArray<Rule> = [
     relative: ["src/server/**", "src/project/index.ts"],
   },
   {
+    // The keeper: the process that holds the person's secrets. Node alone, nothing of the server,
+    // the SDK nor npm: what it runs is what a reader of this folder sees. A plugin's bridge is
+    // loaded by its path (`code.ts`), once the vault is open.
+    name: "core/keeper",
+    files: "packages/core/src/keeper/**",
+    allow: [NODE],
+    relative: ["src/keeper/**"],
+  },
+  {
     // Started as a process (`main.ts`) or reached by `@daive/core/composition`: it imports none
     // of the web shell, nor the command, nor the build.
     name: "core/server",
@@ -323,7 +332,8 @@ export const RULES: ReadonlyArray<Rule> = [
       AGENT_SDK,
       ZOD,
     ],
-    relative: ["src/server/**", "src/project/index.ts"],
+    // The keeper's index: what the server says to its process, and the one a test runs in place.
+    relative: ["src/server/**", "src/project/index.ts", "src/keeper/index.ts"],
   },
   {
     // The shell: the server's code is another process, reached by RPC; the project's plugins come
@@ -373,7 +383,13 @@ export const RULES: ReadonlyArray<Rule> = [
     name: "core/cli",
     files: "packages/core/src/cli/**",
     allow: [NODE],
-    relative: ["src/cli/**", "src/vite/index.ts", "src/project/index.ts", "src/loadProject.ts"],
+    relative: [
+      "src/cli/**",
+      "src/vite/index.ts",
+      "src/project/index.ts",
+      "src/loadProject.ts",
+      "src/keeper/index.ts",
+    ],
   },
   {
     // The test harness (`@daive/core/testing`): the real app wired over a home of a test's own,

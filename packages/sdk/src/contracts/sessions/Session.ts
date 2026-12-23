@@ -254,7 +254,7 @@ export class PermissionRequest extends Schema.Class<PermissionRequest>("Permissi
   parkedAt: Schema.optionalKey(Schema.Number),
   /**
    * The secret it asks the person to type (a tool with `secret`): `owner` (a plugin's id) and
-   * `name` (a secret field of its settings). The card writes the value to the vault itself, then
+   * `name` (a secret field of its settings). I type it on the vault's own page, then the card
    * answers `Allow` (or `Deny`, "Later"): the value never reaches the answer, the tool or
    * the model.
    */
@@ -314,7 +314,7 @@ export const requestWaitOf = (request: { readonly tool: string }): RequestWait =
 
 /**
  * Which card answers a request: a question, a plan, the secret a tool asks me to type
- * (`request.secret`, whose card writes the value to the vault itself, never in the answer), a
+ * (`request.secret`, which I type on the vault's own page, never in the answer), a
  * write whose preview says exactly what a yes does, or a permission.
  */
 export type RequestKind = "permission" | "question" | "plan" | "confirm" | "secret"

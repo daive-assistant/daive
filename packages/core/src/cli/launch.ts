@@ -14,10 +14,12 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve, sep } from "node:path"
 import { Writable } from "node:stream"
 import { fileURLToPath } from "node:url"
+import type { BridgeEntry, KeeperOrders } from "../keeper/index.ts"
 import { loadProject } from "../loadProject.ts"
 import {
   type Batch,
   batchOf,
+  bridgesOf,
   type Change,
   changeOf,
   isInstalled,
@@ -40,6 +42,8 @@ import {
   type Asked,
   ENTRIES,
   entryUrlOf,
+  KEEPER_ENTRY,
+  keeperEnv,
   SANDBOX_DEVTOOLS,
   type ServerVariables,
   sandboxServerEnv,
@@ -166,6 +170,71 @@ const claimSandboxFile = (file: string, content: string) => {
 const finished = (child: ChildProcess): Promise<number> =>
   new Promise((done) => child.on("exit", (code) => done(code ?? 1)))
 
+/** Where the keeper of a run listens. */
+export interface KeeperAddress {
+  readonly port: number
+  readonly key: string
+}
+
+/** How long a keeper that stopped waits before it starts again. */
+const KEEPER_AGAIN_MS = 1_000
+
+/**
+ * Starts the keeper of a run, the one process that holds my secrets, and starts it again, locked,
+ * when it stops by itself: only I open it. Nothing opens its debugger while it runs
+ * (`--disable-sigusr1`), its orders go over a pipe, and it stops with this process, whose end of
+ * its standard input closes. Its own code is loaded once: a change of its sources waits for the
+ * next run. `null` when it does not start: Daive then runs without any secret, and says so.
+ */
+const keep = async (
+  orders: Omit<KeeperOrders, "key">,
+): Promise<(KeeperAddress & { readonly close: () => void }) | null> => {
+  const key = makeRunToken()
+  const file = fileURLToPath(entryUrlOf(KEEPER_ENTRY, import.meta.url))
+  let current: ChildProcess | null = null
+  let again: NodeJS.Timeout | null = null
+  let closed = false
+  const start = (): Promise<boolean> =>
+    new Promise((settled) => {
+      const child = spawn(process.execPath, ["--disable-sigusr1", file], {
+        stdio: ["pipe", "pipe", "inherit", "pipe"],
+        env: keeperEnv(process.env),
+      })
+      current = child
+      let ready = false
+      child.stdout?.on("data", (said: Buffer) => {
+        if (ready || !said.toString("utf8").includes("ready")) return
+        ready = true
+        settled(true)
+      })
+      child.stdin?.on("error", () => {})
+      const pipe = child.stdio[ACCESS_PIPE_FD]
+      if (pipe instanceof Writable) {
+        pipe.on("error", () => {})
+        pipe.end(JSON.stringify({ ...orders, key } satisfies KeeperOrders))
+      }
+      child.on("exit", () => {
+        if (closed) return settled(false)
+        if (!ready) {
+          console.error("\nThe vault could not start: nothing that needs a secret will work.\n")
+          return settled(false)
+        }
+        console.error("\nThe vault stopped by itself. It starts again, locked: unlock it.\n")
+        again = setTimeout(() => void start(), KEEPER_AGAIN_MS)
+      })
+    })
+  if (!(await start())) return null
+  return {
+    port: orders.port,
+    key,
+    close: () => {
+      closed = true
+      if (again !== null) clearTimeout(again)
+      current?.kill("SIGTERM")
+    },
+  }
+}
+
 /** How a server of a run is started. */
 export interface ServerStart {
   /** The module the server runs, then its arguments: `ACCESS_PIPE_FLAG` is added after them. */
@@ -178,6 +247,8 @@ export interface ServerStart {
   readonly said: ServerVariables
   /** The run's access token. */
   readonly token: string
+  /** Where the keeper of the run listens, and what the server proves itself with; none in a sandbox. */
+  readonly keeper: KeeperAddress | null
   /**
    * Whether the run watches the server's sources (`dev`, `sandbox --watch`): it opens Node's IPC
    * channel to it, the fifth of its stdio, over which it asks for a plugin to be reloaded. Never
@@ -187,7 +258,8 @@ export interface ServerStart {
 }
 
 /**
- * Starts a server of the run: its environment carries no token, which goes over a pipe of its own
+ * Starts a server of the run: its environment carries no token (nor the keeper's key), which goes
+ * over a pipe of its own
  * (the fourth of its stdio, `ACCESS_PIPE_FD`), written once, then closed. The environment a process
  * starts with stays readable by any process of the same user (`ps eww`), whatever the process
  * deletes from it later; a pipe is read once, by the server alone. Each server of a run (a restart,
@@ -209,7 +281,8 @@ export const startServer = (start: ServerStart): ChildProcess => {
   if (pipe instanceof Writable) {
     // A server that stopped at once closed its end: it got nothing, and the run sees it stop.
     pipe.on("error", () => {})
-    pipe.end(start.token)
+    const { keeper } = start
+    pipe.end(keeper === null ? start.token : `${start.token}\n${keeper.port} ${keeper.key}`)
   } else {
     // Without its pipe, the server would make a token of its own that the link printed cannot open.
     child.kill("SIGTERM")
@@ -340,6 +413,9 @@ const real = async (mode: "dev" | "start", root: string, launch: Launch): Promis
   if (mode === "start") await buildWeb(project, { outDir: launch.webDist })
   // One for the run: `dev` starts its server again as its sources change, the page stays in.
   const token = makeRunToken()
+  const vaultPort = await portOf(env.DAIVE_VAULT_PORT, PORTS.vault, launch.offset)
+  const bridges: ReadonlyArray<BridgeEntry> = bridgesOf(project.plugins)
+  const keeper = await keep({ home: launch.home, port: vaultPort, bridges })
   const variables: ServerVariables = {
     DAIVE_PROJECT: project.root,
     DAIVE_HOME: launch.home,
@@ -356,6 +432,7 @@ const real = async (mode: "dev" | "start", root: string, launch: Launch): Promis
       ambient: env,
       said: variables,
       token,
+      keeper,
       ipc: mode === "dev",
     })
     return serverOf(child, serve, undefined, channelOf(child))
@@ -368,6 +445,7 @@ const real = async (mode: "dev" | "start", root: string, launch: Launch): Promis
     named: `Daive (${mode})`,
   })
   if (watching !== null) run.closing(watching.close)
+  if (keeper !== null) run.closing(keeper.close)
   if (mode === "dev")
     run.closing(watchSources(devWatchedOf(project), ownPluginsOf(project), "dev", run.batch))
 
@@ -381,6 +459,7 @@ const real = async (mode: "dev" | "start", root: string, launch: Launch): Promis
   said(mode, [
     `open ${accessLinkOf(url, token)}`,
     `server 127.0.0.1:${serverPort}${built ? "" : `, web 127.0.0.1:${webPort}`}`,
+    ...(keeper === null ? [] : [`vault http://127.0.0.1:${vaultPort}`]),
     `data ${launch.home}`,
   ])
 
@@ -422,6 +501,7 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
     ? serverPort
     : await portOf(env.DAIVE_SANDBOX_WEB_PORT, PORTS.sandboxWeb, launch.offset)
 
+  const vaultPort = await portOf(env.DAIVE_SANDBOX_VAULT_PORT, PORTS.sandboxVault, launch.offset)
   const runFile = join(launch.runFiles, SANDBOX_FILE)
   const webUrl = `http://localhost:${webPort}`
   // Where a restart writes its seed, and the run's token is kept for `daive happen`: a folder of
@@ -470,6 +550,8 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
         "--port",
         String(serverPort),
         ...(webDist === null ? ["--web-port", String(webPort)] : ["--web-dist", webDist]),
+        "--vault-port",
+        String(vaultPort),
         "--restart-file",
         restartFile,
         ...startArgs(start),
@@ -478,6 +560,7 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
       ambient: env,
       said: { DAIVE_PROJECT: project.root },
       token,
+      keeper: null,
       ipc: watching,
     })
     return serverOf(

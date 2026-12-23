@@ -11,9 +11,9 @@ import { conversation, step } from "@daive/sdk/sandbox"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, layer } from "@effect/vitest"
 import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Redacted, Stream } from "effect"
-import { Home, isolatedUserHome } from "../../../src/server/platform/index.ts"
+import { Home, isolatedUserHome, Redactor } from "../../../src/server/platform/index.ts"
 import { DRAFT_EVERY_MS, PauseTiming, SLEEP_TEXTS } from "../../../src/server/sessions/index.ts"
-import { Preferences, Secrets } from "../../../src/server/settings/index.ts"
+import { Preferences } from "../../../src/server/settings/index.ts"
 import {
   ClaudeCodeCalls,
   coreClient,
@@ -189,7 +189,7 @@ layer(TestApp({ conversations: CONVERSATIONS }), { excludeTestServices: true })(
       it.effect("scrubs the error Claude Code ends a turn with before it is kept", () =>
         Effect.gen(function* () {
           const client = yield* coreClient
-          yield* (yield* Secrets).set("core", "leaky", Redacted.make(LEAKED))
+          yield* (yield* Redactor).add(Redacted.make(LEAKED))
           const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: FOLDER })
           yield* client.SendToSession({ id, text: "/conversation leaky" })
           const ended = yield* client.WatchSession({ id }).pipe(
@@ -831,9 +831,12 @@ layer(TestApp({ plugins: [GREETER], conversations: [GREETS, SUBAGENT_GREETS, WAK
       assert.deepStrictEqual(opened?.tools.map((tool) => tool.name).toSorted(), [
         "core_find_actions",
         "core_launch",
+        "core_list_secrets",
+        "core_read_with_secret",
         "core_runs",
         "core_sleep_until",
         "core_stop_run",
+        "core_write_with_secret",
         "greeter_greet",
       ])
       // Read again as each process opens: the folder of the current greeting.

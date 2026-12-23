@@ -193,6 +193,36 @@ export const serverEnv = (
   return { ...env, ...said }
 }
 
+/** The keeper of the vault: a process of its own, started and never imported. */
+export const KEEPER_ENTRY = "../keeper/main.ts"
+
+/** How a machine reaches the network, for the requests the keeper makes. */
+const KEEPER_ALLOW: ReadonlyArray<string> = [
+  "NODE_EXTRA_CA_CERTS",
+  "NODE_USE_SYSTEM_CA",
+  "NODE_USE_ENV_PROXY",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "no_proxy",
+]
+
+/**
+ * The environment of the keeper: next to nothing. Never `NODE_OPTIONS`, which would load code of
+ * someone else's, or open a debugger, beside my secrets.
+ */
+export const keeperEnv = (
+  ambient: Readonly<Record<string, string | undefined>>,
+): Record<string, string> =>
+  Object.fromEntries(
+    KEEPER_ALLOW.flatMap((name) => {
+      const value = ambient[name]
+      return value === undefined ? [] : [[name, value]]
+    }),
+  )
+
 /**
  * What a sandbox server keeps of the command's environment: where things are and who runs it,
  * never an account or a credential (`ANTHROPIC_*`, `CLAUDE_*`, a cloud's, a token). A sandbox

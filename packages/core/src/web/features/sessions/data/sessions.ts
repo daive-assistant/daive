@@ -327,11 +327,6 @@ export const closeSessionAtom = DaiveClient.mutation("CloseSession")
 export const resumeSessionAtom = DaiveClient.mutation("ResumeSession")
 export const listPastSessionsAtom = DaiveClient.mutation("ListPastSessions")
 export const runCommandAtom = DaiveClient.mutation("RunCommand")
-/**
- * The secret a tool asks me to type (`PermissionRequest.secret`), written to the vault from its
- * card, before the card answers: the value never goes through the answer nor the conversation.
- */
-export const setRequestedSecretAtom = DaiveClient.mutation("SetPluginSecret")
 export const stopCommandAtom = DaiveClient.mutation("StopCommand")
 export const stopSessionTaskAtom = DaiveClient.mutation("StopSessionTask")
 export const backgroundSessionTaskAtom = DaiveClient.mutation("BackgroundSessionTask")

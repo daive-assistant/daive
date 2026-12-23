@@ -3,7 +3,7 @@ import type { ReactNode } from "react"
 
 /**
  * Where Daive keeps something, under a Settings tab ("My secrets are in
- * <home>/secrets.json", with a copy button): the path in mono and copyable, an optional note under it.
+ * <home>/settings.json", with a copy button): the path in mono and copyable, an optional note under it.
  */
 export const FileNote = ({
   label,

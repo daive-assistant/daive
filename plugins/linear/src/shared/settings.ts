@@ -10,6 +10,7 @@ export const LINEAR_URL = "https://api.linear.app/graphql"
  */
 export const SETTINGS = {
   apiKey: setting.secret({
+    sentTo: "url",
     label: M.text("settings.apiKey"),
     help: M.text("settings.apiKey.help"),
     required: true,

@@ -11,7 +11,7 @@ import {
   Home,
   linkOf,
   makeAccessToken,
-  takeAccessToken,
+  takeHanded,
 } from "./platform/index.ts"
 
 /**
@@ -26,13 +26,14 @@ import {
  * so is a home a sandbox seeded, or one inside the project that git would commit (`StateRoot.ts`).
  *
  * Its access token (`AccessToken`) is the one the `daive` command made for its run, read from the
- * pipe the command handed it (`takeAccessToken`) before anything else is done; started without
- * one, it makes its own and prints the link that opens the interface with it.
+ * pipe the command handed it (`takeHanded`) before anything else is done; started without one, it
+ * makes its own and prints the link that opens the interface with it. The same pipe says where the
+ * keeper of my secrets listens: this process never holds one.
  *
  * Started as a process, never imported: it is the one root that composes the real Claude Code
  * (`RealAdapters`).
  */
-const given = await takeAccessToken()
+const { access: given, keeper } = await takeHanded()
 const access = given ?? makeAccessToken()
 /**
  * Whether a `daive` command watches this server (`dev`): it opened the IPC channel, over which it
@@ -55,7 +56,7 @@ const Main = Layer.unwrap(
         makeApp({
           // What the person writes with a plugin goes in the project, in git (`authoredOf`).
           home: Home.exclusive(config.home, { authored: project.root }),
-          adapters: RealAdapters(config, project, watched),
+          adapters: RealAdapters(config, project, watched, keeper),
           plugins: project.plugins,
           access,
           webPort: Option.getOrNull(config.webPort),

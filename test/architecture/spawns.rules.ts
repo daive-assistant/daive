@@ -10,7 +10,8 @@
  * Claude Code reads): the server is where that environment stops, each of its own children
  * getting what `ChildEnv` builds. The command holds no secret, and says what the server runs
  * through `serverEnv`, which every one of its starts must pass, or `sandboxServerEnv` for a
- * sandbox, which keeps even less of the person's environment.
+ * sandbox, which keeps even less of the person's environment. It also starts the keeper of the
+ * person's secrets, which gets next to nothing of it (`keeperEnv`).
  *
  * A plugin's runtime (`src/runtime/`) is the other one. It never runs in the server: it is what
  * runs in a process the plugin started, with the environment `ChildEnv` built for it (a person's
@@ -94,11 +95,11 @@ export const spawnViolations = (sources: ReadonlyArray<Source>): ReadonlyArray<S
       for (const call of callsOf(text, /(?<![.\w])spawn\b/)) {
         if (
           !/\benv\s*:/.test(call.args ?? "") ||
-          !/\b(?:serverEnv|sandboxServerEnv)\s*\(/.test(call.args ?? "")
+          !/\b(?:serverEnv|sandboxServerEnv|keeperEnv)\s*\(/.test(call.args ?? "")
         ) {
           fail(
             call.line,
-            "the command starts a server with an `env` built by serverEnv or sandboxServerEnv",
+            "the command starts a process with an `env` built by serverEnv, sandboxServerEnv or keeperEnv",
           )
         }
       }

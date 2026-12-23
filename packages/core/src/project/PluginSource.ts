@@ -9,11 +9,11 @@ import { Data, Effect, FileSystem, Result } from "effect"
 
 /**
  * The parts of a plugin that are code. Each is the subpath of that name in the `exports` of the
- * plugin's `package.json` (`./server`, `./web`, `./messages`): the one list that says where a
+ * plugin's `package.json` (`./server`, `./web`, `./messages`, `./keeper`): the one list that says where a
  * plugin's files are, its sources in a checkout and what was compiled once the package is
  * installed.
  */
-export const PLUGIN_ENTRY_NAMES = ["server", "web", "messages"] as const
+export const PLUGIN_ENTRY_NAMES = ["server", "web", "messages", "keeper"] as const
 
 export type PluginEntryName = (typeof PLUGIN_ENTRY_NAMES)[number]
 
@@ -161,6 +161,7 @@ const entriesIn = Effect.fnUntraced(function* (
       server: PLUGIN_ENTRIES.server,
       web: PLUGIN_ENTRIES.web,
       messages: PLUGIN_ENTRIES.messages,
+      keeper: PLUGIN_ENTRIES.keeper,
     })
   }
   const exported = exportedEntries(json.exports)
@@ -226,6 +227,17 @@ export const sourceAt = Effect.fn("project.PluginSource.sourceAt")(function* (
   }
   return source
 })
+
+/**
+ * The bridges the plugins of a project bring to the vault: the file of each one's `keeper` entry,
+ * which the keeper alone imports.
+ */
+export const bridgesOf = (
+  sources: ReadonlyArray<PluginSource>,
+): ReadonlyArray<{ readonly plugin: string; readonly file: string }> =>
+  sources.flatMap(({ id, entries }) =>
+    entries.keeper === undefined ? [] : [{ plugin: id, file: entries.keeper }],
+  )
 
 /** Two folders under one id: which one an id means cannot be told, so nothing starts on them. */
 export class DuplicatePluginId extends Data.TaggedError("DuplicatePluginId")<{

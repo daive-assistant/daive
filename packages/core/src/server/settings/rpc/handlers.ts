@@ -22,7 +22,6 @@ export const SettingsHandlers = SettingsRpcs.omit(...CLAUDE_SETTINGS_RPCS).toLay
       SetPreferences: ({ patch }) => preferences.set(patch),
       WatchPluginSettings: () => tabs.changes,
       SetPluginSettings: ({ plugin, values }) => tabs.save(plugin, values),
-      SetPluginSecret: ({ plugin, name, value }) => tabs.setSecret(plugin, name, value),
       CheckPluginSettings: ({ plugin }) => checks.run(plugin),
     }
   }),

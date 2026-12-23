@@ -36,6 +36,16 @@ describe("scrubPatterns", () => {
     assert.strictEqual(scrubPatterns("sent bearer abc.def"), `sent bearer ${REDACTED_MARK}`)
   })
 
+  it("leaves the name of a secret, which is what a request says in its place", () => {
+    for (const text of [
+      '{"authorization":"Bearer {{ACME_TOKEN}}"}',
+      "Authorization: Bearer {{ACME_TOKEN}}",
+      "Authorization: Basic me:{{ACME_TOKEN}}",
+    ]) {
+      assert.strictEqual(scrubPatterns(text), text)
+    }
+  })
+
   it("hides the known token prefixes up to a space or a quote", () => {
     assert.strictEqual(
       scrubPatterns(`token "glpat-AbC_123" and lin_api_42 and sk-ant-x1 then ghp_y2`),

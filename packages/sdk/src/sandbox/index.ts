@@ -22,6 +22,10 @@ import {
   type FindActionsParameters,
   LAUNCH_TOOL_NAME,
   type LaunchParameters,
+  LIST_SECRETS_TOOL_NAME,
+  type ListSecretsParameters,
+  READ_WITH_SECRET_TOOL_NAME,
+  type ReadWithSecretParameters,
   type Run,
   SLEEP_TOOL_NAME,
   type SleepUntilParameters,
@@ -29,6 +33,8 @@ import {
   type Text,
   type Value,
   type Workspace,
+  WRITE_WITH_SECRET_TOOL_NAME,
+  type WriteWithSecretParameters,
 } from "../contracts/index.ts"
 import type { AnyPluginHandle, SecretRef, SettingsOf, ToolRef } from "../plugin/index.ts"
 
@@ -264,6 +270,26 @@ export interface SeedContext<H = AnyPluginHandle> {
     /** Sets one of its secrets in the sandbox's vault (`Plugin.settings.token`). */
     readonly secret: (secret: SecretRef, value: string) => Effect.Effect<void>
   }
+  /** What the person would do on the vault's page, on fakes: the sandbox's vault asks no passphrase. */
+  readonly secrets: {
+    /** Adds one of the person's own secrets, or changes it: its value, or where a bridge reads it. */
+    readonly put: (secret: {
+      readonly name: string
+      readonly value: string | { readonly bridge: string; readonly reference: string }
+      /** Origins it may go to, besides this machine's own. */
+      readonly destinations?: ReadonlyArray<string>
+      /** Claude may use it in a session. */
+      readonly claude?: boolean
+      /** Every use asks. */
+      readonly ask?: boolean
+    }) => Effect.Effect<void>
+    /** Adds a bridge of one of this plugin's types (`infisical`), and gives its id. */
+    readonly bridge: (bridge: {
+      readonly type: string
+      readonly label: string
+      readonly settings: Readonly<Record<string, string>>
+    }) => Effect.Effect<string>
+  }
 }
 
 /**
@@ -331,7 +357,8 @@ export type Step =
     }
   /**
    * Calls a tool Daive gave the session, for real; `{answers}` in its input's strings is the
-   * person's answers so far.
+   * person's answers so far. In any step, `{remote:<plugin>}` is the address of that plugin's fake
+   * remote (`SeedContext.remoteUrl`).
    */
   | { readonly _tag: "CallDaive"; readonly tool: string; readonly input: unknown }
   | {
@@ -542,16 +569,23 @@ function background(background?: BackgroundStep): Step {
 /**
  * The core's own tools, as a scripted conversation calls them (`step.callDaive`): `sleepUntil`,
  * Claude's sleep (`core_sleep_until`); `findActions`, the list of my actions (`core_find_actions`);
- * `launch`, a launch drafted for my card (`core_launch`).
+ * `launch`, a launch drafted for my card (`core_launch`); `listSecrets`, `readWithSecret` and
+ * `writeWithSecret`, the requests that use a secret of mine by its name.
  */
 export const coreTools: {
   readonly sleepUntil: ToolRef<SleepUntilParameters>
   readonly findActions: ToolRef<FindActionsParameters>
   readonly launch: ToolRef<LaunchParameters>
+  readonly listSecrets: ToolRef<ListSecretsParameters>
+  readonly readWithSecret: ToolRef<ReadWithSecretParameters>
+  readonly writeWithSecret: ToolRef<WriteWithSecretParameters>
 } = {
   sleepUntil: { _tag: "ToolRef", fullName: SLEEP_TOOL_NAME },
   findActions: { _tag: "ToolRef", fullName: FIND_ACTIONS_TOOL_NAME },
   launch: { _tag: "ToolRef", fullName: LAUNCH_TOOL_NAME },
+  listSecrets: { _tag: "ToolRef", fullName: LIST_SECRETS_TOOL_NAME },
+  readWithSecret: { _tag: "ToolRef", fullName: READ_WITH_SECRET_TOOL_NAME },
+  writeWithSecret: { _tag: "ToolRef", fullName: WRITE_WITH_SECRET_TOOL_NAME },
 }
 
 /** Builds a step without its `_tag`: `step.say("Done.")`. */

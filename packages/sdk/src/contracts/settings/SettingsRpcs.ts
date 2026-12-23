@@ -3,9 +3,9 @@ import { Rpc, RpcGroup } from "effect/rpc"
 import { Refused } from "../values/Refused.ts"
 import { Value } from "../values/Value.ts"
 import { ClaudeSettingsChange, ClaudeSettingsView } from "./ClaudeSettings.ts"
-import { CheckResult, PluginSettingsState, Preferences, SecretStatus } from "./Settings.ts"
+import { CheckResult, PluginSettingsState, Preferences } from "./Settings.ts"
 
-/** Preferences, plugins' settings and secrets, Claude Code's user settings. */
+/** Preferences, plugins' settings, Claude Code's user settings. */
 export class SettingsRpcs extends RpcGroup.make(
   Rpc.make("WatchPreferences", { success: Preferences, stream: true }),
   /** A partial change of the preferences (top-level keys replaced). */
@@ -19,16 +19,6 @@ export class SettingsRpcs extends RpcGroup.make(
   Rpc.make("SetPluginSettings", {
     payload: { plugin: Schema.String, values: Schema.Record(Schema.String, Value) },
     success: PluginSettingsState,
-    error: Refused,
-  }),
-  /** Write-only. `null` clears it. Decoded as `Redacted` on the server from the start. */
-  Rpc.make("SetPluginSecret", {
-    payload: {
-      plugin: Schema.String,
-      name: Schema.String,
-      value: Schema.NullOr(Schema.RedactedFromValue(Schema.String)),
-    },
-    success: SecretStatus,
     error: Refused,
   }),
   /** Runs the plugin's "Test connection" on the saved values (the web saves first). */

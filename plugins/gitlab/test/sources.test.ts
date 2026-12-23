@@ -1,5 +1,12 @@
 import { fileURLToPath } from "node:url"
-import { coreClient, pluginClient, TestApp, textKeyOf, until } from "@daive/sandbox/testing"
+import {
+  coreClient,
+  pluginClient,
+  saveSecret,
+  TestApp,
+  textKeyOf,
+  until,
+} from "@daive/sandbox/testing"
 import {
   type DaiveEvent,
   type DataSourceStatus,
@@ -8,7 +15,7 @@ import {
   type Notification,
 } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Layer, Logger, Redacted } from "effect"
+import { Effect, Layer, Logger } from "effect"
 import { commitsPushed, down, merged, pipelineFails, threadReplied } from "../src/sandbox/cues.ts"
 import type { FakeMergeRequest, FakeWorld } from "../src/sandbox/state.ts"
 import { FAKE_TOKEN } from "../src/sandbox/world.ts"
@@ -65,11 +72,7 @@ const connect = (url: string) =>
   Effect.gen(function* () {
     const core = yield* coreClient
     yield* core.SetPluginSettings({ plugin: "gitlab", values: { url } })
-    yield* core.SetPluginSecret({
-      plugin: "gitlab",
-      name: "token",
-      value: Redacted.make(FAKE_TOKEN),
-    })
+    yield* saveSecret({ owner: "gitlab", name: "token", value: FAKE_TOKEN })
     // The settings and the token each had it read again: once they all ended, it settled.
     yield* statusWhen(SYNCED, (one) => one.state === "ok" && one.rows > 0)
     yield* core.RefreshDataSource({ id: SYNCED })
@@ -260,11 +263,7 @@ describe("the GitLab plugin's data sources, on the store", () => {
         // GitLab back, a token it refuses: said as refused, never written anywhere.
         const wrong = "made-up-wrong-token-7f3a"
         yield* fake.change((world) => ({ ...world, down: false }))
-        yield* core.SetPluginSecret({
-          plugin: "gitlab",
-          name: "token",
-          value: Redacted.make(wrong),
-        })
+        yield* saveSecret({ owner: "gitlab", name: "token", value: wrong })
         yield* core.RefreshDataSource({ id: SYNCED })
         const refused = yield* statusWhen(
           SYNCED,

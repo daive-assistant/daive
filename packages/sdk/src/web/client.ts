@@ -7,6 +7,7 @@ import {
   CORE_RPC_PATH,
   CoreRpcs,
   pluginRpcPath,
+  SecretsRpcs,
   SessionRpcs,
   SettingsRpcs,
   WorkspaceRpcs,
@@ -84,7 +85,7 @@ const socketProtocol = (path: string) =>
  * What the web calls on the core's WebSocket: `CoreRpcs` with the groups of sessions, workspaces
  * and settings. Merging a group `CoreRpcs` already holds changes nothing.
  */
-const DaiveClientRpcs = CoreRpcs.merge(SessionRpcs, WorkspaceRpcs, SettingsRpcs)
+const DaiveClientRpcs = CoreRpcs.merge(SessionRpcs, WorkspaceRpcs, SettingsRpcs, SecretsRpcs)
 
 /**
  * The typed client of the core's RPCs, as atoms for React: `DaiveClient.query("ListAppInfo",

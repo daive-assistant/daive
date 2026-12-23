@@ -1,9 +1,16 @@
 import { fileURLToPath } from "node:url"
-import { coreClient, pluginClient, serveFake, TestApp, until } from "@daive/sandbox/testing"
+import {
+  coreClient,
+  pluginClient,
+  saveSecret,
+  serveFake,
+  TestApp,
+  until,
+} from "@daive/sandbox/testing"
 import { type DataSourceStatus, dataSourceId } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, FileSystem, Redacted, SubscriptionRef } from "effect"
+import { Effect, FileSystem, SubscriptionRef } from "effect"
 import linear from "../src/sandbox/index.ts"
 import {
   ASKED_KEY,
@@ -36,11 +43,7 @@ const connect = (url: string) =>
   Effect.gen(function* () {
     const core = yield* coreClient
     yield* core.SetPluginSettings({ plugin: "linear", values: { url: `${url}/graphql` } })
-    yield* core.SetPluginSecret({
-      plugin: "linear",
-      name: "apiKey",
-      value: Redacted.make(FAKE_KEY),
-    })
+    yield* saveSecret({ owner: "linear", name: "apiKey", value: FAKE_KEY })
   })
 
 const syncOf = (state: LinearState) => (state._tag === "Ready" ? state.sync : null)
@@ -131,6 +134,7 @@ describe("the copy of Linear", () => {
       yield* Effect.gen(function* () {
         const core = yield* coreClient
         yield* connect(fake.url)
+        yield* statusWhen(() => true)
         yield* core.RefreshDataSource({ id: SYNCED })
         yield* copied(60 + MANY)
       }).pipe(Effect.scoped, Effect.provide(TestApp({ plugins: [PLUGIN], home: folder })))

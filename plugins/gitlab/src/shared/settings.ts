@@ -22,6 +22,7 @@ export const SETTINGS = {
     label: M.text("settings.token"),
     help: M.text("settings.token.help"),
     required: true,
+    sentTo: "url",
   }),
   pollEverySeconds: setting.number({
     label: M.text("settings.pollEverySeconds"),

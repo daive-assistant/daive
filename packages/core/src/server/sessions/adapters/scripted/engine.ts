@@ -181,6 +181,17 @@ export const DAIVE_TOOL_PREFIX = "mcp__daive__"
 export const withAnswers = (text: string, answers: string | null = null): string =>
   text.replaceAll("{answers}", answers ?? "")
 
+/** `steps` with the address of a plugin's fake remote where they say `{remote:<plugin>}`. */
+export const withRemotes = (
+  steps: ReadonlyArray<Step>,
+  remotes: Readonly<Record<string, string>>,
+): ReadonlyArray<Step> => {
+  // Steps are plain data, and an address (`http://127.0.0.1:<port>`) needs no escape in JSON.
+  const written = JSON.stringify(steps)
+  const filled = written.replace(/\{remote:([a-z0-9-]+)\}/g, (as, id) => remotes[id] ?? as)
+  return filled === written ? steps : JSON.parse(filled)
+}
+
 /** `/conversation <id> <rest>`: the conversation a message asks for, and what it says beyond. */
 export const conversationCommandOf = (
   message: string,

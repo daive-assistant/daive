@@ -7,8 +7,8 @@ import {
   AppInfo,
   AUTHORED_FOLDER,
   isolatedUserHome,
+  Keeper,
   PluginSettingsStore,
-  Secrets,
   Workspaces,
 } from "@daive/core/composition"
 import { isTextKey, ME_GRANT, SANDBOX_RPC_PATH, type Text } from "@daive/sdk/contracts"
@@ -23,7 +23,6 @@ import {
   FileSystem,
   Layer,
   Option,
-  Redacted,
   Schema,
   Stream,
 } from "effect"
@@ -222,11 +221,12 @@ describe("the sandbox", () => {
             (yield* (yield* PluginSettingsStore).values("greeter")).greeting,
             "Welcome",
           )
-          const key = yield* (yield* Secrets).get("greeter", "apiKey")
-          assert.strictEqual(
-            Option.map(key, Redacted.value).pipe(Option.getOrNull),
-            "sandbox-only-key",
+          const vault = yield* (yield* Keeper).state
+          assert.deepStrictEqual(
+            vault.secrets.map(({ owner, name }) => [owner, name]),
+            [["greeter", "apiKey"]],
           )
+          assert.notInclude(JSON.stringify(vault), "sandbox-only-key")
           const seeded = yield* readSeeded(home)
           assert.deepStrictEqual(
             [seeded.seed, seeded.profile, seeded.plugins, seeded.project],

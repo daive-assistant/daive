@@ -24,16 +24,13 @@ export const SettingsMessages = defineMessages("core.settings", {
     checkFailed: "The connection test stopped on an error.",
     pluginSettingsRefused: "Daive did not save these settings.",
     unknownField: "This plugin has no such setting.",
-    secretApart: "This setting is a secret: it is saved on its own.",
-    secretRefused: "Daive did not save this secret.",
-    unknownSecret: "This plugin has no such secret.",
-    emptySecret: "The secret is empty.",
+    secretApart: "This setting is a secret: it is kept in the vault.",
     unknownPlugin: "The project lists no such plugin.",
     fixedByProject: "The project sets this value: change it in its daive.config.ts.",
     fixedUnknownField: (p: { plugin: string; name: string }) =>
       `The project sets ${p.name} for the plugin ${p.plugin}, which has no such setting.`,
     fixedSecret: (p: { plugin: string; name: string }) =>
-      `The project sets ${p.name} for the plugin ${p.plugin}, but it is a secret: secrets are saved on their own, never in a project's files.`,
+      `The project sets ${p.name} for the plugin ${p.plugin}, but it is a secret: secrets are kept in the vault, never in a project's files.`,
     fixedInvalid: (p: { plugin: string; name: string }) =>
       `The project sets ${p.name} for the plugin ${p.plugin} to a value that setting refuses: change it in the project's daive.config.ts.`,
     claudeSettingsChanged: "The file changed since. I read it again: make the change again.",

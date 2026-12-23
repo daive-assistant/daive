@@ -2,11 +2,11 @@ import { PluginManifest, type PluginSettingsState } from "@daive/sdk/contracts"
 import * as Sdk from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, layer } from "@effect/vitest"
-import { Context, Effect, Exit, Fiber, Option, Redacted, Scope, Stream } from "effect"
+import { Context, Effect, Exit, Fiber, Option, Scope, Stream } from "effect"
 import { sourceAt } from "../../../src/project/index.ts"
-import { Redactor } from "../../../src/server/platform/index.ts"
 import { PluginEnvFactory } from "../../../src/server/plugins/index.ts"
-import { coreClient, pluginClient, TestApp } from "../../../src/testing/index.ts"
+import { Keeper } from "../../../src/server/secrets/index.ts"
+import { coreClient, pluginClient, saveSecret, TestApp } from "../../../src/testing/index.ts"
 import { Greeter } from "../../fixtures/plugins/greeter/src/shared/plugin.ts"
 import { FIXTURE_PLUGINS, first, GREETER, keyOf } from "../../helpers.ts"
 
@@ -33,7 +33,12 @@ layer(TestApp({ plugins: [GREETER] }), { excludeTestServices: true })(
             ],
           )
           assert.deepStrictEqual(tab?.values, { greeting: "Hello" })
-          assert.deepStrictEqual(tab?.secrets.apiKey, { set: false, hint: null, updatedAt: null })
+          assert.deepStrictEqual(tab?.secrets.apiKey, {
+            state: "unset",
+            updatedAt: null,
+            waiting: null,
+            problem: null,
+          })
           assert.isTrue(tab?.hasCheck)
           assert.deepStrictEqual(tab?.issues, [])
         }),
@@ -73,73 +78,53 @@ layer(TestApp({ plugins: [GREETER] }), { excludeTestServices: true })(
         }),
       )
 
-      it.effect("saves a secret apart: a status comes back, never its value", () =>
+      it.effect("says a secret is set once the vault holds it, never its value", () =>
         Effect.gen(function* () {
           const client = yield* coreClient
-          const unknown = yield* Effect.flip(
-            client.SetPluginSecret({
-              plugin: "greeter",
-              name: "greeting",
-              value: Redacted.make(SECRET),
-            }),
-          )
-          assert.strictEqual(keyOf(unknown), "core.settings.secretRefused")
-          const empty = yield* Effect.flip(
-            client.SetPluginSecret({
-              plugin: "greeter",
-              name: "apiKey",
-              value: Redacted.make(" \n"),
-            }),
-          )
-          assert.strictEqual(
-            empty._tag === "Refused" ? empty.issues?.[0]?.code : null,
-            "core.settings.emptySecret",
-          )
-
-          // Pasted with the line end a copy brings: kept without it.
-          const status = yield* client.SetPluginSecret({
-            plugin: "greeter",
-            name: "apiKey",
-            value: Redacted.make(`${SECRET}\n`),
-          })
-          assert.isTrue(status.set)
-          assert.strictEqual(status.hint, "6789")
-          assert.notInclude(JSON.stringify(status), SECRET)
-
+          yield* saveSecret({ owner: "greeter", name: "apiKey", value: SECRET })
           const tab = tabOf(
             yield* first(
               client.WatchPluginSettings(),
-              (all) => tabOf(all)?.secrets.apiKey?.set === true,
+              (all) => tabOf(all)?.secrets.apiKey?.state === "set",
             ),
           )
-          assert.strictEqual(tab?.secrets.apiKey?.hint, "6789")
+          assert.isNumber(tab?.secrets.apiKey?.updatedAt)
           assert.notInclude(JSON.stringify(tab), SECRET)
-
-          // From now on, the Redactor scrubs it from what Daive writes or sends.
-          const redactor = yield* Redactor
-          assert.notInclude(yield* redactor.scrub(`token=${SECRET}`), SECRET)
         }),
       )
 
-      it.effect("refuses values and secrets for a plugin that is not loaded", () =>
+      it.effect("says nothing of its secrets while the vault is locked", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          yield* client.LockVault()
+          const locked = yield* first(client.WatchVault(), (vault) => vault.lock === "locked")
+          assert.deepStrictEqual(locked.secrets, [])
+          const tab = tabOf(
+            yield* first(
+              client.WatchPluginSettings(),
+              (all) => tabOf(all)?.secrets.apiKey?.state === "closed",
+            ),
+          )
+          assert.deepStrictEqual(tab?.issues, [])
+          const { theatre } = yield* Keeper
+          yield* theatre?.unlock ?? Effect.void
+          yield* first(client.WatchVault(), (vault) => vault.lock === "open")
+        }),
+      )
+
+      it.effect("refuses values for a plugin that is not loaded", () =>
         Effect.gen(function* () {
           const client = yield* coreClient
           const values = yield* Effect.flip(
             client.SetPluginSettings({ plugin: "nowhere", values: { made: "up" } }),
           )
           assert.strictEqual(keyOf(values), "core.settings.unknownPlugin")
-          for (const plugin of ["nowhere", "core"]) {
-            const secret = yield* Effect.flip(
-              client.SetPluginSecret({ plugin, name: "apiKey", value: Redacted.make(SECRET) }),
-            )
-            assert.strictEqual(keyOf(secret), "core.settings.unknownPlugin")
-          }
         }),
       )
 
       it.effect("tells the plugin a secret changed, by its name, never its value", () =>
         Effect.gen(function* () {
-          const client = yield* coreClient
+          const _client = yield* coreClient
           const scope = yield* Scope.make()
           const factory = Option.getOrThrow(yield* Effect.serviceOption(PluginEnvFactory))
           // A plugin of its own, with a secret: Greeter's facets stay as they are.
@@ -166,11 +151,7 @@ layer(TestApp({ plugins: [GREETER] }), { excludeTestServices: true })(
             Effect.forkIn(scope),
           )
           yield* Effect.sleep("50 millis")
-          yield* client.SetPluginSecret({
-            plugin: "probe",
-            name: "apiKey",
-            value: Redacted.make(`${SECRET}-next`),
-          })
+          yield* saveSecret({ owner: "probe", name: "apiKey", value: `${SECRET}-next` })
           const both = yield* Fiber.join(told)
           assert.deepStrictEqual([...both].at(-1), ["apiKey"])
           assert.notInclude(JSON.stringify([...both]), SECRET)
@@ -181,16 +162,12 @@ layer(TestApp({ plugins: [GREETER] }), { excludeTestServices: true })(
       it.effect("tests the connection on the saved values", () =>
         Effect.gen(function* () {
           const client = yield* coreClient
-          yield* client.SetPluginSecret({ plugin: "greeter", name: "apiKey", value: null })
+          yield* saveSecret({ owner: "greeter", name: "apiKey", value: null })
           const missing = yield* client.CheckPluginSettings({ plugin: "greeter" })
           assert.isFalse(missing.ok)
 
           yield* client.SetPluginSettings({ plugin: "greeter", values: { greeting: "Good day" } })
-          yield* client.SetPluginSecret({
-            plugin: "greeter",
-            name: "apiKey",
-            value: Redacted.make(SECRET),
-          })
+          yield* saveSecret({ owner: "greeter", name: "apiKey", value: SECRET })
           const ready = yield* client.CheckPluginSettings({ plugin: "greeter" })
           assert.isTrue(ready.ok)
           assert.isTrue(ready.facts.some((fact) => fact.value === "Good day"))

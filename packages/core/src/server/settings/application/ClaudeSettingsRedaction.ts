@@ -5,7 +5,7 @@ import { ClaudeSettings } from "./ClaudeSettings.ts"
 /**
  * Feeds the `Redactor` the secret values of the `env` of Claude Code's user settings, as
  * `SecretsRedaction` does the vault's: Claude Code passes them to what it runs, so that a run's
- * log or a message could quote one. Wired by the app beside `SecretsRedaction`.
+ * log or a message could quote one. Wired by the app.
  */
 export const ClaudeSettingsRedaction = Layer.effectDiscard(
   Effect.gen(function* () {

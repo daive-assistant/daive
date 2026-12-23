@@ -102,6 +102,14 @@ export * from "./targetList.ts"
 export * from "./typeWords.ts"
 export * from "./unread.ts"
 export * from "./usePageContext.tsx"
+export {
+  requestSecretUseAtom,
+  testBridgeAtom,
+  useVault,
+  VaultButton,
+  type VaultButtonProps,
+  vaultAtom,
+} from "./vault.tsx"
 export * from "./WorkRow.tsx"
 export { WorkspacesField, type WorkspacesFieldProps } from "./WorkspacesField.tsx"
 export * from "./WorkTree.tsx"

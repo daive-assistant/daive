@@ -169,6 +169,7 @@ const probe = async (given: { sandbox: boolean; token: string; ipc?: boolean }):
     ambient: { PATH: process.env.PATH },
     said: { DAIVE_PROJECT: folder },
     token: given.token,
+    keeper: null,
     ipc: given.ipc ?? false,
   })
   const exited = new Promise<void>((done) => child.on("exit", () => done()))

@@ -18,12 +18,16 @@ export const scrubWith = (values: Iterable<string>, text: string): string => {
 
 /**
  * The shapes of secrets that need no vault: a URL's userinfo, what follows `Authorization:` or
- * `Bearer `, and the known token prefixes up to the next space or quote.
+ * `Bearer `, and the known token prefixes up to the next space or quote. Not `{{NAME}}`, which only
+ * names a secret of the vault: hidden, a card would no longer say what I say yes to.
  */
 const PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@'"]+@/gi, `$1${REDACTED_MARK}@`],
-  [/(authorization:\s*)(?:(?:basic|bearer|token)\s+)?[^\s'"]+/gi, `$1${REDACTED_MARK}`],
-  [/(\bbearer\s+)[^\s'"]+/gi, `$1${REDACTED_MARK}`],
+  [
+    /(authorization:\s*)(?!(?:(?:basic|bearer|token)\s+)?(?:[^\s'":{}]+:)?\{\{\s*[\w-]+\s*\}\})(?:(?:basic|bearer|token)\s+)?[^\s'"]+/gi,
+    `$1${REDACTED_MARK}`,
+  ],
+  [/(\bbearer\s+)(?!\{\{\s*[\w-]+\s*\}\})[^\s'"]+/gi, `$1${REDACTED_MARK}`],
   [/\b(?:glpat-|lin_api_|sk-ant-|ghp_|github_pat_)[^\s'"]+/g, REDACTED_MARK],
 ]
 
@@ -33,8 +37,8 @@ export const scrubPatterns = (text: string): string =>
 
 /**
  * Scrubs secret values out of text that leaves the server's hands: what a plugin keeps or shows,
- * external error messages before they become a `literal`. `Secrets` gives it every value at start
- * and on each change (`SecretsRedaction`).
+ * external error messages before they become a `literal`. The vault's values are not among them: they
+ * never reach the server. What it knows is what the server was given (`ClaudeSettingsRedaction`).
  */
 export class Redactor extends Context.Service<
   Redactor,

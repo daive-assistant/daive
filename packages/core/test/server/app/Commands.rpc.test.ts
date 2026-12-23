@@ -8,7 +8,7 @@ import {
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, layer } from "@effect/vitest"
 import { Effect, FileSystem, Redacted, Stream } from "effect"
-import { Secrets } from "../../../src/server/settings/index.ts"
+import { Redactor } from "../../../src/server/platform/index.ts"
 import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
 import { conversation, first, keyOf } from "../../helpers.ts"
 import { SESSION_FOLDER } from "../../sessionFolder.ts"
@@ -85,7 +85,7 @@ layer(TestApp(), { excludeTestServices: true })("commands I run myself", (it) =>
     it.effect("tells Claude how a failed command ended, its secrets scrubbed", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        yield* (yield* Secrets).set("core", "printed", Redacted.make(SECRET))
+        yield* (yield* Redactor).add(Redacted.make(SECRET))
         const { id } = yield* (yield* HeldSessions).create({
           grant: ME_GRANT,
           cwd: SESSION_FOLDER,

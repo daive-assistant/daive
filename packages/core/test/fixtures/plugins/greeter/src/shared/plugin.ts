@@ -16,6 +16,7 @@ export const Greeter = definePlugin("greeter", {
     apiKey: setting.secret({
       label: GreeterMessages.text("apiKeyLabel"),
       help: GreeterMessages.text("apiKeyHelp"),
+      sentTo: "https://greetings.example.com",
     }),
   },
   tools: {

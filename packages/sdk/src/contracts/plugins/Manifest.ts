@@ -5,10 +5,11 @@ export const MANIFEST_FILE = "daive-plugin.json"
 
 /**
  * Where the parts of a plugin are by convention, relative to its folder: each is optional.
- * `messages` exports its catalogs (`export default [<Id>Messages, …]`).
+ * `messages` exports its catalogs (`export default [<Id>Messages, …]`), `keeper` the types of
+ * bridge it brings to the vault: plain Node code, imported by the keeper's process alone.
  *
  * The server reads the parts from the `exports` of the plugin's `package.json` (`./server`,
- * `./web`, `./messages`), which name these files in a checkout and what was compiled from them in
+ * `./web`, `./messages`, `./keeper`), which name these files in a checkout and what was compiled from them in
  * an installed package; it comes back to these paths for a folder with no `package.json` or no
  * `exports`.
  */
@@ -16,6 +17,7 @@ export const PLUGIN_ENTRIES = {
   server: "src/server/index.ts",
   web: "src/web/index.tsx",
   messages: "src/messages.ts",
+  keeper: "src/runtime/keeper.ts",
 } as const
 
 /**

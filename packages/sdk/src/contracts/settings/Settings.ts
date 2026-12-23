@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect"
 import { type ConditionType, parseFilter } from "../filters/filter.ts"
 import { CheckKind } from "../receipts/Receipt.ts"
+import { BridgeProblem } from "../secrets/Vault.ts"
 import { PermissionMode } from "../sessions/PermissionMode.ts"
 import { Effort } from "../sessions/Session.ts"
 import { Issue, issueOf } from "../values/Issue.ts"
@@ -56,6 +57,11 @@ export const SettingsField = Schema.Union([
     type: Schema.Literal("secret"),
     ...FieldBase,
     required: Schema.optionalKey(Schema.Boolean),
+    /**
+     * Where the plugin sends it: an address, or the name of its setting that holds one. Suggested
+     * to me when I add the secret; what I accept is kept in the vault, whatever this says later.
+     */
+    sentTo: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({
     type: Schema.Literal("select"),
@@ -93,11 +99,17 @@ export const SettingsField = Schema.Union([
 ]).pipe(Schema.toTaggedUnion("type"))
 export type SettingsField = typeof SettingsField.Type
 
-/** Write-only from the web: whether it is set, and its last 4 characters ("set · ends with 4f2a"). */
+/**
+ * One secret of a plugin, as far as the vault says: never its value nor a part of it. `closed`: the
+ * vault is locked, so nobody knows whether it is set.
+ */
 export const SecretStatus = Schema.Struct({
-  set: Schema.Boolean,
-  hint: Schema.NullOr(Schema.String),
+  state: Schema.Literals(["set", "unset", "closed"]),
   updatedAt: Schema.NullOr(Schema.Number),
+  /** An address the plugin asked to send it to, which I have not accepted. */
+  waiting: Schema.NullOr(Schema.String),
+  /** Why its bridge gives no value. */
+  problem: Schema.NullOr(BridgeProblem),
 })
 export type SecretStatus = typeof SecretStatus.Type
 
@@ -403,8 +415,9 @@ export const settingsIssues = (
 ): ReadonlyArray<Issue> =>
   fields.flatMap((field) => {
     if (field.type === "secret") {
-      const set = secrets[field.name]?.set === true
-      return field.required === true && !set
+      // A locked vault says nothing of it: not that it is missing.
+      const unset = (secrets[field.name]?.state ?? "unset") === "unset"
+      return field.required === true && unset
         ? [issueOf(SettingsMessages.text("required"), field.name)]
         : []
     }

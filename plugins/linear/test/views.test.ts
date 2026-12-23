@@ -1,8 +1,15 @@
 import { fileURLToPath } from "node:url"
-import { coreClient, pluginClient, serveFake, TestApp, until } from "@daive/sandbox/testing"
+import {
+  coreClient,
+  pluginClient,
+  saveSecret,
+  serveFake,
+  TestApp,
+  until,
+} from "@daive/sandbox/testing"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, FileSystem, Path, Redacted } from "effect"
+import { Effect, FileSystem, Path } from "effect"
 import linear from "../src/sandbox/index.ts"
 import { FAKE_KEY, FakeLinear, initialWorld, WORLD_KEY } from "../src/sandbox/world.ts"
 import { LinearPlugin, type LinearState } from "../src/shared/index.ts"
@@ -21,11 +28,7 @@ const connect = (url: string) =>
   Effect.gen(function* () {
     const core = yield* coreClient
     yield* core.SetPluginSettings({ plugin: "linear", values: { url: `${url}/graphql` } })
-    yield* core.SetPluginSecret({
-      plugin: "linear",
-      name: "apiKey",
-      value: Redacted.make(FAKE_KEY),
-    })
+    yield* saveSecret({ owner: "linear", name: "apiKey", value: FAKE_KEY })
   })
 
 const readyOf = (state: LinearState) => (state._tag === "Ready" ? state : null)

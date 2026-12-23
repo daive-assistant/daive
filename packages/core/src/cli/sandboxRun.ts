@@ -47,7 +47,9 @@ export interface SandboxStart {
  * would contradict, or how it hands its server the run's access token. `null` when none does.
  */
 export const launcherOwnedRefusal = (given: ReadonlyArray<string>): string | null => {
-  const owned = given.find((arg) => /^--(?:port|web-port|web-dist|access-pipe)(?:=|$)/.test(arg))
+  const owned = given.find((arg) =>
+    /^--(?:port|web-port|vault-port|web-dist|access-pipe)(?:=|$)/.test(arg),
+  )
   if (owned === undefined) return null
   const name = owned.split("=")[0] ?? owned
   if (name === "--access-pipe") {

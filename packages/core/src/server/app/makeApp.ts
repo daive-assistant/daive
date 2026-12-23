@@ -71,8 +71,6 @@ import {
   type PluginSettingsStore,
   type PluginSettingsTabs,
   type Preferences,
-  type Secrets,
-  SecretsRedaction,
   type SettingsChecks,
   SettingsLive,
 } from "../settings/index.ts"
@@ -121,6 +119,7 @@ import { RunStoreReadsLive } from "./RunStoreReadsLive.ts"
 import { ScheduleAlarmsLive } from "./ScheduleAlarmsLive.ts"
 import { SchemaSessionsLive } from "./SchemaSessionsLive.ts"
 import { SchemasNowLive } from "./SchemasNowLive.ts"
+import { SecretTools } from "./SecretTools.ts"
 import { SessionEventsOfCore } from "./SessionEventsOfCore.ts"
 import { SessionListensLive } from "./SessionListensLive.ts"
 import { SessionNoticesLive } from "./SessionNoticesLive.ts"
@@ -168,7 +167,6 @@ export type CoreServices =
   | Preferences
   | PluginSettingsStore
   | PluginSettingsTabs
-  | Secrets
   | SettingsChecks
   | ClaudeSettings
   | Workspaces
@@ -237,7 +235,7 @@ export interface MakeAppOptions<E1, E2> {
 /**
  * Every core service and every HTTP route but the web interface: the one wiring, used by
  * `main.ts`, the sandbox and the tests. Each context comes from its `index.ts`, built after those
- * it depends on: the redactor, the vault's secrets that feed it, the settings, then the store,
+ * it depends on: the redactor, the settings, then the store,
  * the events (with the core's own kinds and the clock) and the notifications, the workspaces, the sessions, the
  * catalog, the runs, and the plugins last, when every facet exists; the clock starts after them. The core's RPCs at `/rpc`, each plugin's at `pluginRpcPath(id)`, every route
  * behind `LocalOnly`, which asks every RPC for the run's access token (`AccessToken`).
@@ -295,6 +293,7 @@ export const makeApp = <E1, E2>(
         QuotaSpendLive,
         SessionEventsOfCore,
         SessionSleepTool,
+        SecretTools,
         SchemaEditingLive.pipe(Layer.provide(SchemaSessionsLive)),
       ),
     ),
@@ -366,8 +365,9 @@ export const makeApp = <E1, E2>(
         NotificationsLive,
       ),
     ),
-    // The redactor knows every secret before anything is served.
-    Layer.provideMerge(Layer.merge(SecretsRedaction, ClaudeSettingsRedaction)),
+    // The redactor knows Claude Code's own secrets before anything is served; the vault's never
+    // reach this process.
+    Layer.provideMerge(ClaudeSettingsRedaction),
     Layer.provideMerge(SettingsLive),
     // The long processes of the plugins: those a Daive that died left behind are stopped first.
     Layer.provideMerge(ServedProcesses.layer),

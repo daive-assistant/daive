@@ -2,11 +2,11 @@ import { ME_GRANT, type Session, type TaskEnded } from "@daive/sdk/contracts"
 import { conversation, step } from "@daive/sdk/sandbox"
 import { assert, describe, layer } from "@effect/vitest"
 import { Effect, Fiber, Redacted, Stream } from "effect"
+import { Redactor } from "../../../src/server/platform/index.ts"
 import {
   WORK_CHECKS_END,
   WORK_TESTS_END,
 } from "../../../src/server/sessions/adapters/scripted/conversations/workUnderWay.ts"
-import { Secrets } from "../../../src/server/settings/index.ts"
 import { coreClient, HeldSessions, Scripted, TestApp } from "../../../src/testing/index.ts"
 import {
   conversation as conversationOf,
@@ -479,7 +479,7 @@ layer(TestApp({ conversations: [WAITS, NESTS, MANY, REPORTS, THREADED, PRINTS] }
         Effect.gen(function* () {
           const client = yield* coreClient
           const hub = yield* Scripted
-          yield* (yield* Secrets).set("core", "printed", Redacted.make(PRINTED_SECRET))
+          yield* (yield* Redactor).add(Redacted.make(PRINTED_SECRET))
           const { id } = yield* (yield* HeldSessions).create({
             grant: ME_GRANT,
             cwd: SESSION_FOLDER,
