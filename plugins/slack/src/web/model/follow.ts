@@ -1,5 +1,5 @@
 import { type Launchable, NEW_GATHER, type Workspace, worksIn } from "@daive/sdk/contracts"
-import { canFollow, WatchSettings } from "../../shared/index.ts"
+import { followProblemOf, WatchSettings } from "../../shared/index.ts"
 
 /** How I follow a channel, as the form holds it (pure). */
 
@@ -32,7 +32,7 @@ export const draftOf = (settings: WatchSettings): Draft => ({
 
 /** The agents that can follow a channel. */
 export const agentsOf = (launchables: ReadonlyArray<Launchable>): ReadonlyArray<Launchable> =>
-  launchables.filter((one) => one.subject.kind === "agent" && canFollow(one))
+  launchables.filter((one) => one.subject.kind === "agent" && followProblemOf(one) === null)
 
 /** The folders `agent` works in, those that are there. */
 export const foldersOf = (

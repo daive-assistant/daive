@@ -12,7 +12,10 @@ export interface ReplyTo {
   readonly where: FeedChannel
 }
 
-/** `r`: my reply in a thread, sent as I wrote it. It holds still while the feed moves behind it. */
+/**
+ * `r`: my reply in a thread, sent as I wrote it. It holds still while the feed moves behind it, and
+ * stays open while the reply leaves: closing would not stop it, and how it ended is said here.
+ */
 export const ReplyDialog = ({
   to,
   onClose,
@@ -31,16 +34,16 @@ export const ReplyDialog = ({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose()
+        if (!open && !reply.sending) onClose()
       }}
       returnFocus={returnFocus}
       initialFocus={field}
       title={t("reply.title")}
       description={channel}
-      dirty={body.trim() !== ""}
+      dirty={body.trim() !== "" && !reply.sending}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" disabled={reply.sending} onClick={onClose}>
             {t("reply.cancel")}
           </Button>
           <Button

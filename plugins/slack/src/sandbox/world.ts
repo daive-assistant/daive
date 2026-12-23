@@ -192,6 +192,16 @@ export const lastForMe = (world: FakeSlack): FakeMessage | undefined => {
     .at(-1)
 }
 
+/** The emoji of the fake Slack, by the name it writes each under. */
+const EMOJI = { "\u{1F44D}": ":+1:", "\u{1F389}": ":tada:" } as const
+
+/** `text` as Slack keeps it: an emoji by its name. */
+export const keptText = (text: string): string =>
+  Object.entries(EMOJI).reduce((kept, [emoji, name]) => kept.replaceAll(emoji, name), text)
+
+/** The token is now that of `me`, in the same workspace. */
+export const tokenOf = (world: FakeSlack, me: string): FakeSlack => ({ ...world, me })
+
 /** What is posted is answered no more, or again. */
 export const answering = (
   { unanswered: _, ...world }: FakeSlack,

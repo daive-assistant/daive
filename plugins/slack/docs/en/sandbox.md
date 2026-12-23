@@ -28,6 +28,7 @@ A cue has something happen in the fake Slack. Run one from the Devtools, or with
 | `socket-drops` | The live connection is cut. It opens again by itself. | none |
 | `second-daive` | Another connection of the same app shares what Slack sends. | none |
 | `token-revoked` | Slack refuses the token from then on. | none |
+| `other-account` | The token becomes someone else's, in the same workspace. | `user` (`U0LEO`), `unread` (`true`: Daive does not read Slack again) |
 | `scope-missing` | The app loses a scope. | `scope` (`groups:read`) |
 | `unanswered` | Slack stops answering what is posted. | `how`: `lost` (it did not take it, the default), `kept` (it did), `no` (it answers again) |
 | `empty` | I leave every channel. | none |

@@ -1,3 +1,5 @@
+import { readFile, writeFile } from "node:fs/promises"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
   coreClient,
@@ -248,8 +250,22 @@ describe("a channel I follow", () => {
   it.live(
     "is followed from its page: what cannot be is refused with why, a pause keeps my yes",
     () =>
-      inSandbox(({ slack, letAlone, rule, watch }) =>
+      inSandbox(({ core, slack, letAlone, rule, watch }, home) =>
         Effect.gen(function* () {
+          // The agent of the template, but that it may post replies too.
+          const agents = join(home, "authored", "agents")
+          yield* Effect.promise(async () => {
+            const agent = JSON.parse(await readFile(join(agents, "follow-channel.json"), "utf8"))
+            const answers = {
+              ...agent,
+              name: "answers",
+              tools: [...agent.tools, "slack.post_reply"],
+            }
+            await writeFile(join(agents, "answers.json"), JSON.stringify(answers))
+          })
+          yield* until(core.WatchCatalog(), (it: CatalogSnapshot) =>
+            it.launchables.some(({ subject }) => subject.name === "answers"),
+          )
           const settings = {
             channel: "C0BACKEND",
             agent: "follow-channel",
@@ -262,6 +278,7 @@ describe("a channel I follow", () => {
             [{ channel: "C0RANDOM" }, "slack.watch.notMember"],
             [{ agent: "nobody" }, "slack.watch.noAgent"],
             [{ agent: "fix-the-pipeline" }, "slack.watch.agentUnfit"],
+            [{ agent: "answers" }, "slack.watch.agentReplies"],
             [{ quietMs: 600_000 }, "slack.watch.rhythm"],
           ] as const) {
             const refused = yield* Effect.flip(slack.SaveWatch({ ...settings, ...wrong }))

@@ -11,6 +11,7 @@ import { SlackPlugin, THREAD, threadIdOf, tsOfThreadId } from "../../shared/inde
 import type { SlackConnection, SlackWeb } from "../adapters/web.ts"
 import { PostedAnswer } from "../domain/answers.ts"
 import { MISSING_SCOPE } from "../domain/errors.ts"
+import type { Place } from "../domain/feed.ts"
 import { inertOf } from "../domain/inert.ts"
 import { saidIn } from "../domain/message.ts"
 import { plainOf } from "../domain/plain.ts"
@@ -27,10 +28,12 @@ import type { ReadThread } from "./opened.ts"
  *
  * 1. writing is allowed (`allowWrites`), and Slack is connected;
  * 2. the thread is read: it is there, and what I already wrote in it is known;
- * 3. whoever asks says it may still leave (`ready`), and writing is still allowed;
- * 4. the reply is sent, once, marked as Daive's own;
- * 5. no answer: the thread is read again. The reply is there, it left; else nobody knows, and it is
- *    said so. It is never sent again.
+ * 3. Slack says whose the token is, now: the account Daive shows, and the one the reply was shown to
+ *    leave as, else nothing leaves;
+ * 4. whoever asks says it may still leave (`ready`), and writing is still allowed;
+ * 5. the reply is sent, once, marked as Daive's own;
+ * 6. no answer: the thread is read again. The reply is there, it left; else nobody knows, and it is
+ *    said so, with what I may have written there meanwhile. It is never sent again.
  *
  * It goes on to its end once begun, even when who asked for it is gone: what left is known.
  */
@@ -42,11 +45,16 @@ export class WriteFailed extends Data.TaggedError("WriteFailed")<{
   readonly outcome: "refused" | "unknown"
 }> {}
 
+/** Who writes, and in which workspace. */
+export type Account = Pick<Place, "space" | "me">
+
 export interface Reply {
   /** The thread it goes in: `<channel>:<ts>` of its first message. */
   readonly thread: string
   /** Its text, which leaves as it reads. */
   readonly body: string
+  /** The account it was shown to leave as, when a card named it before now. */
+  readonly as?: Account | undefined
   /** What must still hold just before it leaves. */
   readonly ready?: Effect.Effect<void, WriteFailed>
   /** What to do once it left, before anything else leaves in the thread. */
@@ -147,7 +155,31 @@ export const makeWriter = (parts: {
       }
     }
 
-    const send = ({ thread, body, ready, left }: Reply) =>
+    /**
+     * The token is still that of each of `accounts`: what Daive knows of who I am is as old as its
+     * last whole read of Slack, and a token may be changed at any time.
+     */
+    const checkAccount = (slack: SlackConnection, accounts: ReadonlyArray<Account>) =>
+      Effect.gen(function* () {
+        const { space, me } = yield* web
+          .identity(slack)
+          .pipe(
+            Effect.mapError((error) =>
+              refusal(
+                connection.failedOf(error).message,
+                `Slack did not say whose account this is (${error.code ?? error.reason}).`,
+              ),
+            ),
+          )
+        const other = accounts.find((one) => one.space.id !== space.id || one.me.id !== me.id)
+        if (other === undefined) return
+        yield* refusal(
+          M.text("write.otherAccount", { name: other.me.name }),
+          "The Slack token is no longer that of the account the reply was to leave as.",
+        )
+      })
+
+    const send = ({ thread, body, as, ready, left }: Reply) =>
       Effect.gen(function* () {
         yield* checkBody(body)
         const channel = channelIn(thread)
@@ -172,23 +204,24 @@ export const makeWriter = (parts: {
         const ts = tsOfThreadId(id)
         const parent = before.messages.find((one) => one.id === id)?.from ?? null
 
-        /** It left, as the message `as` of Slack: heard at once, then told. */
-        const wasSent = (as: Readonly<Record<string, unknown>> & { readonly ts: string }) =>
+        /** It left, as the message `sent` of Slack: heard at once, then told. */
+        const wasSent = (sent: Readonly<Record<string, unknown>> & { readonly ts: string }) =>
           Effect.gen(function* () {
             yield* left ?? Effect.void
             const said = saidIn({
               user: place.me.id,
               text: inertOf(body),
               parent_user_id: parent,
-              ...as,
+              ...sent,
               type: "message",
               channel,
               thread_ts: ts,
             })
             if (said?._tag === "Written") yield* live.wrote(said)
-            return threadIdOf(channel, as.ts)
+            return threadIdOf(channel, sent.ts)
           })
 
+        yield* checkAccount(yield* gate, as === undefined ? [place] : [place, as])
         yield* ready ?? Effect.void
         const slack = yield* gate
         const sent = yield* Effect.result(
@@ -207,15 +240,19 @@ export const makeWriter = (parts: {
         const known = new Set(before.messages.map((one) => one.id))
         // The live connection may have said it too.
         const now = messagesIn(yield* feed.now, id, after._tag === "Success" ? after.success : null)
-        const found = now.find(
-          (one) =>
-            one.mine && !known.has(one.id) && plainOf(one.text, new Map()).trim() === body.trim(),
-        )
+        const mine = now.filter((one) => one.mine && !known.has(one.id))
+        const found = mine.find((one) => plainOf(one.text, new Map()).trim() === body.trim())
         if (found !== undefined) return yield* wasSent({ ts: found.ts, text: found.text })
         return yield* new WriteFailed({
-          message: M.text(after._tag === "Success" ? "write.unknown" : "write.unread"),
-          reason:
-            "Slack did not answer: the reply may have left. Read the thread before calling again. Do not retry.",
+          message: M.text(
+            // Slack rewrites some texts as it keeps them (an emoji, an address): it may be this one.
+            mine.length > 0
+              ? "write.meanwhile"
+              : after._tag === "Success"
+                ? "write.unknown"
+                : "write.unread",
+          ),
+          reason: `Slack did not answer: the reply may have left${mine.length > 0 ? ", and a message of the person that reads otherwise is in the thread since" : ""}. Read the thread before calling again. Do not retry.`,
           outcome: "unknown",
         })
       })

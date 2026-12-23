@@ -1,4 +1,4 @@
-import { type Launchable, WorkspaceId } from "@daive/sdk/contracts"
+import { type Launchable, operationToolName, WorkspaceId } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 import { CHANNEL_KIND } from "./store.ts"
 
@@ -63,10 +63,25 @@ export type WatchSettings = typeof WatchSettings.Type
 export const isRhythm = ({ quietMs, atMostMs }: Pick<WatchSettings, "quietMs" | "atMostMs">) =>
   quietMs <= atMostMs
 
-/** Whether `agent` can follow a channel: it takes one, and gives its brief back. */
-export const canFollow = (agent: Pick<Launchable, "bindings" | "outputs">): boolean =>
-  agent.bindings.some(({ kind }) => kind === CHANNEL_KIND) &&
-  agent.outputs.some(({ name }) => name === "summary")
+/** The tool that replies in Slack, as a session has it. */
+const REPLY_TOOL = operationToolName("slack.post_reply")
+
+/**
+ * Why `agent` cannot follow a channel, `null` when it can: it takes one, gives its brief back, and
+ * never replies. It reads what anybody writes, and once I let one of its runs go I am behind it: the
+ * core would put its replies in front of me, on a card, as those of a session of mine.
+ */
+export const followProblemOf = (
+  agent: Pick<Launchable, "bindings" | "outputs" | "tools">,
+): "agentUnfit" | "agentReplies" | null => {
+  const isFit =
+    agent.bindings.some(({ kind }) => kind === CHANNEL_KIND) &&
+    agent.outputs.some(({ name }) => name === "summary")
+  if (!isFit) return "agentUnfit"
+  return agent.tools?.some((one) => operationToolName(one) === REPLY_TOOL) === true
+    ? "agentReplies"
+    : null
+}
 
 export const Watch = Schema.Struct({
   version: Schema.Literal(1),
