@@ -21,11 +21,12 @@ const API = folderOf("api")
 const DOCS = folderOf("docs")
 
 describe("following a channel", () => {
-  it("offers the agents that take a channel and give a summary back", () => {
+  it("offers the agents that take a channel, give a summary back and never reply", () => {
     const all = [
       AGENT,
       named("review", { bindings: [] }),
       named("silent", { outputs: [] }),
+      named("answers", { tools: ["slack.read_thread", "slack.post_reply"] }),
       { ...AGENT, subject: { kind: "script", name: "reads" } },
     ]
     expect(agentsOf(all)).toEqual([AGENT])

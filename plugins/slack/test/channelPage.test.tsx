@@ -561,7 +561,7 @@ describe("how I follow a channel", () => {
 
   it("says the agent or the folder that is gone", async () => {
     await openSettings({ watches: [watching({ agent: "gone", workspace: "nowhere" })] })
-    expect(text()).toContain("This agent is gone, or follows no channel any more")
+    expect(text()).toContain("This agent is gone, follows no channel any more")
     expect(text()).toContain("This agent does not work in this folder")
   })
 

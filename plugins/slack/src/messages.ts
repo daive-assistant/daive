@@ -258,7 +258,8 @@ export const SlackMessages = defineMessages("slack", {
     "follow.hint": "A channel, an agent and a folder are enough.",
     "follow.problem.channel": "Pick a channel.",
     "follow.problem.agent": "Pick an agent.",
-    "follow.problem.agentGone": "This agent is gone, or follows no channel any more: pick another.",
+    "follow.problem.agentGone":
+      "This agent is gone, follows no channel any more, or may post replies in Slack: pick another.",
     "follow.problem.workspace": "Pick a folder.",
     "follow.problem.workspaceGone": "This agent does not work in this folder: pick another.",
     "follow.problem.perDay": "Between 1 and 100 times a day.",
@@ -394,6 +395,8 @@ export const SlackMessages = defineMessages("slack", {
     "watch.noAgent": "This agent is gone: pick another one.",
     "watch.agentUnfit":
       "This agent cannot follow a channel: it must work on a Slack channel and give a summary back.",
+    "watch.agentReplies":
+      "This agent cannot follow a channel: it may post replies in Slack, and it would read what anybody writes. Take slack.post_reply out of its tools.",
     "watch.rhythm": "The wait at most cannot be shorter than the wait for quiet.",
 
     "write.off": "Daive may not post to Slack.",
@@ -403,8 +406,12 @@ export const SlackMessages = defineMessages("slack", {
     "write.refused": "Slack did not take the reply: nothing was sent.",
     "write.unknown":
       "Slack did not answer. The reply is not in the thread yet, but it may have left: look in Slack before sending it again.",
+    "write.meanwhile":
+      "Slack did not answer, but a message of mine is in the thread since, and it reads otherwise: it may be this reply. Look in Slack before sending it again.",
     "write.unread":
       "Slack did not answer, and the thread could not be read again: the reply may have left. Look in Slack before sending it again.",
+    "write.otherAccount": (p: { name: string }) =>
+      `The Slack token is no longer the one of ${p.name}: nothing was sent.`,
     "write.done":
       "This reply is no longer proposed: I answered, sent it or dismissed it. Nothing more was sent.",
     "write.seenBy": "Seen by everyone in",
@@ -443,6 +450,8 @@ export const SlackMessages = defineMessages("slack", {
     "cue.notAMember": "Someone writes in a public channel I am not in.",
     "cue.socketDrops": "The live connection is cut, without a word.",
     "cue.secondDaive": "Another connection of the same app opens, and shares what Slack sends.",
+    "cue.otherAccount":
+      "The token becomes the one of someone else, in the same workspace: Daive reads it again at once, or not yet.",
     "cue.tokenRevoked": "Slack revokes the token of the app: every request is refused.",
     "cue.scopeMissing": "The app loses a scope, groups:read unless another is named.",
     "cue.unanswered":

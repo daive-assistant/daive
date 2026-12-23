@@ -7,6 +7,7 @@ import {
   dataSourceId,
   literal,
   NO_VAULT,
+  Refused,
   type RunSummary,
   type VaultState,
 } from "@daive/sdk/contracts"
@@ -23,7 +24,7 @@ import {
 } from "@daive/sdk/web"
 import { RegistryProvider } from "@effect/atom-react"
 import { afterEach, describe, expect, it } from "@effect/vitest"
-import { Effect, Layer, Queue, Stream } from "effect"
+import { Deferred, Effect, Layer, Queue, Stream } from "effect"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { SlackMessages } from "../src/messages.ts"
@@ -147,6 +148,8 @@ const open = async (
     readonly channel?: Partial<ChannelStatus>
     readonly watches?: WatchesView
     readonly runs?: ReadonlyArray<RunSummary>
+    /** How a reply ends; at once and well when left out. */
+    readonly sending?: Effect.Effect<void, Refused>
   } = {},
 ) => {
   const feeds = Effect.runSync(Queue.unbounded<Feed>())
@@ -167,7 +170,7 @@ const open = async (
   const plugin = (tag: string, payload: { readonly link: string }) => {
     if (tag === "SendReply") {
       sent.push(payload)
-      return Effect.void
+      return given.sending ?? Effect.void
     }
     if (tag === "WatchSlack") return live({ ...READY, ...given.slack })
     if (tag === "OpenThread") {
@@ -288,6 +291,32 @@ describe("my reply, from what happens in Slack", () => {
     // Sent, it closes, and I am back where I was.
     expect(field()).toBeNull()
     expect(document.activeElement).toBe(row)
+  })
+
+  it("stays open while it leaves: closing would stop nothing, nor say how it ended", async () => {
+    const answer = Deferred.makeUnsafe<void, Refused>()
+    const page = await open({ feed: feedOf([wrote(1)]), sending: Deferred.await(answer) })
+    await reply(page, idOf(1))
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        field(),
+        "On it.",
+      )
+      field()?.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await press(named("Send as me"))
+    expect(page.sent).toHaveLength(1)
+    expect(named("Cancel")?.hasAttribute("disabled")).toBe(true)
+    await press(named("Close"))
+    await key("Escape")
+    expect(text()).not.toContain("Discard")
+    expect(field()?.value).toBe("On it.")
+
+    const message = SlackMessages.text("write.unread")
+    Deferred.doneUnsafe(answer, Effect.fail(new Refused({ message })))
+    await settle()
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("may have left")
+    expect(named("Cancel")?.hasAttribute("disabled")).toBe(false)
   })
 
   it("has no way into a direct message, nor a channel I left", async () => {

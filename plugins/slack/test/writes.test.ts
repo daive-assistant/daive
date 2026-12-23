@@ -204,9 +204,12 @@ describe("the plugin's write to Slack", () => {
     expect(helper).toMatch(
       /run: \(target, input\) => Effect\.andThen\(allowed, spec\.run\(target, input\)\)/,
     )
-    // The door itself looks twice too, whoever comes: before the thread is read, and just before
-    // the reply leaves.
-    expect(occurrences(SOURCES, /\byield\* gate\b/)).toEqual({ "application/writer.ts": 2 })
+    // The door itself looks too, whoever comes: before the thread is read, before Slack says whose
+    // the token is, and just before the reply leaves.
+    expect(occurrences(SOURCES, /\byield\* gate\b/)).toEqual({ "application/writer.ts": 3 })
+    expect(codeAt("application/writer.ts")).toMatch(
+      /yield\* checkAccount\(yield\* gate, [^\n]+\)\s*yield\* ready \?\? Effect\.void\s*const slack = yield\* gate/,
+    )
     expect(codeAt("application/writer.ts")).toMatch(
       /const slack = yield\* gate\s*const sent = yield\* Effect\.result\(\s*live\.source\.writing\(/,
     )

@@ -24,11 +24,13 @@ import {
   FakeSlack,
   initialWorld,
   inMany,
+  keptText,
   lastForMe,
   ME,
   nowhere,
   revoked,
   threadOfMine,
+  tokenOf,
   WORLD_KEY,
   withoutLast,
   withoutScope,
@@ -128,7 +130,7 @@ const routes = Layer.unwrap(
             {
               channel: params.channel ?? "",
               user: now.me,
-              text: params.text ?? "",
+              text: keptText(params.text ?? ""),
               thread: params.thread_ts ?? null,
             },
             unanswered === "kept" ? 0 : 1,
@@ -313,6 +315,18 @@ const cues = [
     routes: ROUTES,
     description: M.text("cue.tokenRevoked"),
     run: () => change(revoked),
+  }),
+  defineCue({
+    name: "other-account",
+    routes: ROUTES,
+    description: M.text("cue.otherAccount"),
+    args: Schema.Struct({ user: optional, unread: Schema.optional(Schema.Boolean) }),
+    run: ({ user, unread }) => {
+      const taken = (held: FakeSlack) => tokenOf(held, user ?? "U0LEO")
+      return unread === true
+        ? Effect.flatMap(world, (held) => SubscriptionRef.update(held, taken))
+        : change(taken)
+    },
   }),
   defineCue({
     name: "scope-missing",

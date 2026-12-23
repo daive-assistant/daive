@@ -7,7 +7,7 @@ import { addressOf, channelIn, channelOfThreadId } from "../domain/threads.ts"
 import { REPLY_MAX } from "../domain/writes.ts"
 import type { SlackFeed } from "./feed.ts"
 import type { Threads } from "./threads.ts"
-import { checkBody, refusal, type WriteFailed, type Writer } from "./writer.ts"
+import { type Account, checkBody, refusal, type WriteFailed, type Writer } from "./writer.ts"
 
 /**
  * What every write of the plugin to Slack holds, whoever calls it (a session's operation, the code
@@ -85,14 +85,18 @@ export const writeFunction = (
   }
 }
 
+/** The cards remembered, at most: a declined one never runs. */
+const CARDS_MAX = 200
+
 /** A write that did not leave, or whose end is not known, as an operation's failure. */
 export const operationFailedOf = ({ message, reason }: WriteFailed): OperationFailed =>
   new OperationFailed({ message, reason })
 
 /**
  * `post_reply`: Claude's reply, or a script's, in a thread it may read. A card at every call; one in
- * a session nobody is behind, such as the agent that follows a channel, is refused by the core
- * before any card.
+ * a session nobody is behind is refused by the core before any card. The agent that follows a
+ * channel may have me behind it, once I let one of its runs go: `followProblemOf` keeps an agent
+ * that names this tool from following any.
  */
 export const makePostReply = (parts: {
   readonly writer: Writer
@@ -100,6 +104,8 @@ export const makePostReply = (parts: {
   readonly threads: Pick<Threads, "isOpen">
 }): OperationSpec<null> => {
   const { writer, feed, threads } = parts
+  /** Whom the last card of a reply named, until that reply runs: the oldest go first. */
+  const named = new Map<string, Account>()
 
   /** Claude writes where it may read, nowhere else. */
   const checkOpen = (thread: string) =>
@@ -110,6 +116,9 @@ export const makePostReply = (parts: {
         "No reply may be posted in this thread: only in those of the channels I follow, those that wait for me and those I opened, by their id.",
       )
     })
+
+  const keyOf = ({ thread, text }: { readonly thread: string; readonly text: string }) =>
+    JSON.stringify([thread, text])
 
   const askedOf = (input: Readonly<Record<string, Value>>) => ({
     thread: String(input.thread).trim(),
@@ -143,6 +152,10 @@ export const makePostReply = (parts: {
           const channel = channelOfThreadId(thread)
           const where = place?.channels.get(channel)
           const url = place && addressOf(place.space.url, channel, tsOfThreadId(thread))
+          const key = keyOf({ thread, text })
+          named.delete(key)
+          if (place) named.set(key, { space: place.space, me: place.me })
+          for (const old of [...named.keys()].slice(0, -CARDS_MAX)) named.delete(old)
           return {
             // What Slack shows of it, its escapes undone: the very characters it was given.
             text,
@@ -164,7 +177,10 @@ export const makePostReply = (parts: {
       run: (_, input) =>
         Effect.gen(function* () {
           const { thread, text } = askedOf(input)
-          const id = yield* writer.reply({ thread, body: text, ready: checkOpen(thread) })
+          const key = keyOf({ thread, text })
+          const as = named.get(key)
+          named.delete(key)
+          const id = yield* writer.reply({ thread, body: text, as, ready: checkOpen(thread) })
           const { place } = yield* feed.now
           const url = place && addressOf(place.space.url, channelOfThreadId(id), tsOfThreadId(id))
           return url ? { url } : {}

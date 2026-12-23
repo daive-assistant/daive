@@ -183,6 +183,43 @@ describe("a reply I send from Daive", () => {
   )
 
   it.live(
+    "is not said to be missing when Slack kept it otherwise than I typed it",
+    () =>
+      inSandbox(
+        ({ happen, taken, refused, reply }) =>
+          Effect.gen(function* () {
+            yield* reply((one) => one.state === "proposed")
+            yield* happen("unanswered", { how: "kept" })
+            const mine = { thread: THREAD, body: "Done \u{1F44D}", proposal: "r1" }
+            assert.strictEqual(yield* refused(mine), "slack.write.meanwhile")
+            assert.lengthOf(yield* taken, 1)
+          }),
+        [proposed("r1")],
+      ),
+    60_000,
+  )
+
+  it.live(
+    "leaves from the account Daive shows, or not at all",
+    () =>
+      inSandbox(({ slack, happen, taken, refused }) =>
+        Effect.gen(function* () {
+          const mine = { thread: THREAD, body: "Not at all." }
+          yield* until(slack.WatchSlack(), (one) => one.who?.me.name === "ada")
+          yield* happen("other-account", { unread: true })
+          assert.strictEqual(yield* refused(mine), "slack.write.otherAccount")
+          assert.deepStrictEqual(yield* taken, [])
+          // Read again, Daive shows the other one: it is theirs that leaves.
+          yield* happen("other-account")
+          yield* until(slack.WatchSlack(), (one) => one.who?.me.name === "leo")
+          yield* slack.SendReply(mine)
+          assert.lengthOf(yield* taken, 1)
+        }),
+      ),
+    60_000,
+  )
+
+  it.live(
     "does not leave when it may not, and says why",
     () =>
       inSandbox(({ asked, happen, taken, refused, forbid }) =>
@@ -212,7 +249,7 @@ describe("a reply Claude posts in a session of mine", () => {
   it.live(
     "waits on a card that shows its very text, then leaves once",
     () =>
-      inSandbox(({ core, sandbox, sessions, asked, taken, forbid }) =>
+      inSandbox(({ core, sandbox, slack, sessions, asked, happen, taken, forbid }) =>
         Effect.gen(function* () {
           const thread = yield* asked
           const { home } = yield* sandbox.ListSandboxInfo()
@@ -278,13 +315,25 @@ describe("a reply Claude posts in a session of mine", () => {
           assert.include(yield* turns(3), "No reply may be posted in this thread")
           assert.deepStrictEqual(yield* taken, [left])
 
+          // The card names ada, and the token becomes leo's while it waits.
+          const followed = { thread: THREAD, text }
+          yield* call(followed)
+          yield* waiting
+          yield* happen("other-account")
+          yield* until(slack.WatchSlack(), (one) => one.who?.me.name === "leo")
+          yield* answer(new Allow({ always: false }))
+          assert.include(yield* turns(4), "no longer that of the account")
+          assert.deepStrictEqual(yield* taken, [left])
+          yield* happen("other-account", { user: "U0ADA" })
+          yield* until(slack.WatchSlack(), (one) => one.who?.me.name === "ada")
+
           // Forbidden while the card waits: my yes comes too late.
           const other = yield* asked
           yield* call({ thread: other, text })
           yield* waiting
           yield* forbid
           yield* answer(new Allow({ always: false }))
-          assert.include(yield* turns(4), "the person did not allow it")
+          assert.include(yield* turns(5), "the person did not allow it")
           assert.deepStrictEqual(yield* taken, [left])
         }),
       ),

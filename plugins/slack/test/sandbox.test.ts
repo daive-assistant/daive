@@ -71,6 +71,7 @@ describe("the sandbox of the Slack plugin", () => {
               "message-deleted",
               "message-during-a-run",
               "not-a-member",
+              "other-account",
               "scope-missing",
               "second-daive",
               "socket-drops",

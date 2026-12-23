@@ -7,7 +7,7 @@ An agent of mine reads what is written in a channel each time it is quiet again,
 **Follow a channel** (`f` on the page **Slack**) asks for:
 
 - **Channel**: one I am in. A direct message cannot be followed.
-- **Agent**: one of mine that works on a Slack channel and gives a `summary` back. When I have none, **Make one from the template** opens the template **Follow a channel** of the agents: I can change its text, its model and its tools, as for any agent of mine.
+- **Agent**: one of mine that works on a Slack channel, gives a `summary` back and does not have `slack.post_reply` among its tools. When I have none, **Make one from the template** opens the template **Follow a channel** of the agents: I can change its text, its model and its tools, as for any agent of mine.
 - **Folder**: a workspace, which the agent may read to answer a question.
 - **When it is read**: once the channel is quiet for 1 minute, and at the latest 5 minutes after the first message. Twenty messages in two minutes make one reading, not twenty.
 - **At most**: 40 readings a day. Past it, a reading waits for my go-ahead.
