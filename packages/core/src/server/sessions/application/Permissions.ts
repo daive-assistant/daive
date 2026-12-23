@@ -14,7 +14,10 @@ import type { CoreTool } from "./CoreTool.ts"
  * Confirmation and outside text. A call to a tool Daive gave the
  * session goes through here, whatever the session's mode says:
  *
- * - a tool with `confirm` asks the person first, with its preview (each call its `when` keeps);
+ * - a tool with `confirm` asks the person first, with its preview (each call its `when` keeps,
+ *   judged on the call as it is made); its handler reads `asked` for a call they said yes to;
+ * - a call a confirmation that `acts` outside keeps is a write: held in a dry run, refused when
+ *   nobody is behind the session;
  * - a tool that `writes` asks at every call, its `when` aside: it declares `confirm`
  *   (`ToolRegistry.register` refuses one that does not), whatever the session's grant;
  * - a tool with `secret` always asks too, its request naming the secret (`PermissionRequest.
@@ -23,7 +26,7 @@ import type { CoreTool } from "./CoreTool.ts"
  * - in a dry run (`Session.grant.shadow`), a tool that `writes` is held, before anything else: its
  *   preview is made (a failure is the same as in a live run), the call is kept (`hold`) and Claude
  *   reads that it was not sent. Neither a card nor its handler: nothing leaves. A tool that asks a
- *   secret, or confirms without writing, keeps its card;
+ *   secret, or confirms without writing nor acting outside, keeps its card;
  * - a tool that `writes` is refused, before any preview, in a session nobody is behind
  *   (`refusedForSession`, read on the session's own grant: right even once its run is purged);
  * - none can be "always allowed": their request says it would allow nothing more;
@@ -45,22 +48,29 @@ type AnyTool = SessionTool<any>
 const secretOf = (tool: AnyTool) => tool.secret
 
 /**
- * Whether a call of `tool` waits for the person's yes, whatever the mode and the session's grant:
- * every call of a tool that writes, and every call its own confirmation or secret asks for.
+ * Whether every call of `tool` waits for the person's yes, whatever the mode and the session's
+ * grant, without looking at the call: a tool that writes, one that asks a secret, and one whose
+ * confirmation has no `when`.
  */
-export const mustConfirm = (tool: AnyTool, args?: unknown): boolean =>
-  asksToConfirm(tool, args) || secretOf(tool) !== undefined
+export const mustConfirm = (tool: AnyTool): boolean =>
+  tool.writes === true ||
+  secretOf(tool) !== undefined ||
+  (tool.confirm !== undefined && tool.confirm.when === undefined)
 
-/**
- * Whether `tool`'s own confirmation asks for a call with `args`: every call of a tool that writes,
- * and of one without `when`.
- */
-const asksToConfirm = (tool: AnyTool, args: unknown): boolean => {
+/** Whether `tool`'s own confirmation asks for this call. */
+const asksToConfirm = (
+  tool: AnyTool,
+  args: unknown,
+  call: SessionCall,
+): Effect.Effect<boolean, { readonly message: string }> => {
   const confirm = tool.confirm
-  if (tool.writes === true) return true
-  if (confirm === undefined) return false
-  if (confirm.when === undefined || args === undefined) return true
-  return confirm.when(args as never)
+  if (tool.writes === true) return Effect.succeed(true)
+  if (confirm === undefined) return Effect.succeed(false)
+  if (confirm.when === undefined) return Effect.succeed(true)
+  // `reason` is the plugin's English sentence for a model.
+  return confirm
+    .when(args as never, call)
+    .pipe(Effect.mapError((error) => ({ message: error.reason })))
 }
 
 /**
@@ -147,21 +157,21 @@ export const heldInDryRun = (tool: AnyTool, session: Pick<Session, "grant">): bo
 export const guarded = (guard: GuardedCall): Effect.Effect<unknown, { readonly message: string }> =>
   Effect.gen(function* () {
     const { tool, call } = guard
-    // A dry run shows what it would have written, whoever is behind it: nothing leaves.
-    if (heldInDryRun(tool, call.session)) {
+    const previewed = tool.confirm
+      ?.preview(guard.args, call)
+      .pipe(
+        Effect.mapError((error) => ({ message: SESSION_MODEL_TEXTS.previewFailed(error.reason) })),
+      )
+    /** What a dry run does with a write: it shows what it would have written. Nothing leaves. */
+    const held = Effect.gen(function* () {
       const hold = guard.hold
       if (hold === undefined) return yield* Effect.fail({ message: SESSION_MODEL_TEXTS.notHeld })
-      const preview =
-        tool.confirm === undefined
-          ? null
-          : yield* tool.confirm.preview(guard.args, call).pipe(
-              Effect.mapError((error) => ({
-                message: SESSION_MODEL_TEXTS.previewFailed(error.reason),
-              })),
-            )
+      const preview = previewed === undefined ? null : yield* previewed
       yield* hold({ preview, input: guard.args })
       return SESSION_MODEL_TEXTS.heldTool
-    }
+    })
+    // Whoever is behind it, before the refusal of nobody.
+    if (heldInDryRun(tool, call.session)) return yield* held
     if (tool.writes === true && refusedForSession(call.session)) {
       return yield* Effect.fail({ message: SESSION_MODEL_TEXTS.nobodyBehindWrite })
     }
@@ -200,7 +210,16 @@ export const guarded = (guard: GuardedCall): Effect.Effect<unknown, { readonly m
           })
       }
     }
-    if (mustConfirm(tool, guard.args)) {
+    const confirms = yield* asksToConfirm(tool, guard.args, call)
+    // A call that acts outside, of a tool that does not always: the rules of a write, now.
+    if (confirms && tool.writes !== true && tool.confirm?.acts === true) {
+      if (call.session.grant.shadow) return yield* held
+      if (refusedForSession(call.session)) {
+        return yield* Effect.fail({ message: SESSION_MODEL_TEXTS.nobodyBehindWrite })
+      }
+    }
+    const asks = confirms || secretOf(tool) !== undefined
+    if (asks) {
       const asksSecret = secretOf(tool)
       const secret =
         asksSecret === undefined
@@ -211,15 +230,7 @@ export const guarded = (guard: GuardedCall): Effect.Effect<unknown, { readonly m
                 message: SESSION_MODEL_TEXTS.previewFailed(error.reason),
               })),
             )
-      const preview =
-        tool.confirm === undefined || !asksToConfirm(tool, guard.args)
-          ? null
-          : yield* tool.confirm.preview(guard.args, call).pipe(
-              // `reason` is the plugin's English sentence for a model.
-              Effect.mapError((error) => ({
-                message: SESSION_MODEL_TEXTS.previewFailed(error.reason),
-              })),
-            )
+      const preview = previewed === undefined || !confirms ? null : yield* previewed
       const outcome = yield* guard.ask(
         confirmRequestOf({
           id: guard.requestId,
@@ -244,7 +255,11 @@ export const guarded = (guard: GuardedCall): Effect.Effect<unknown, { readonly m
           break
       }
     }
-    const result = yield* tool.handler(guard.args, { ...call, markOutside: guard.markOutside })
+    const result = yield* tool.handler(guard.args, {
+      ...call,
+      markOutside: guard.markOutside,
+      ...(asks ? { asked: true } : {}),
+    })
     if (marksOutside(tool)) yield* guard.markOutside
     return result
   })

@@ -103,6 +103,8 @@ export interface SessionCall {
   readonly launch?: (launch: ToolLaunch) => Effect.Effect<ToolRun, { readonly message: string }>
   /** Claude Code's id for this call; absent for a nested one. */
   readonly toolUse?: string
+  /** The person said yes to this very call on its card: what its handler reads before it acts. */
+  readonly asked?: boolean
 }
 
 /** What a tool's handler knows of its call. */
@@ -168,11 +170,18 @@ export interface ToolBehaviour<A> {
 /** Its confirmation, given the input `A` and the call `C` it can read. */
 export interface ConfirmOf<A, C> {
   /**
-   * Whether this call asks (default: every call). A tool that reads a database may ask before it
-   * executes a plan or reads more than one batch, and not for a plain read. A tool that `writes`
-   * asks at every call: its `when` is not read.
+   * Whether this call asks (default: every call), judged when it is made. A tool that reads a
+   * database may ask before it executes a plan or reads more than one batch, and not for a plain
+   * read. A tool that `writes` asks at every call: its `when` is not read. Failing turns the call
+   * down with its reason, which the model reads.
    */
-  readonly when?: (args: A) => boolean
+  readonly when?: (args: A, call: C) => Effect.Effect<boolean, OperationFailed>
+  /**
+   * What a yes here allows acts outside, for a tool that does not `write` because most of its
+   * calls stay on this machine: a call `when` keeps is held in a dry run and refused in a session
+   * nobody is behind, as a write is.
+   */
+  readonly acts?: boolean
   readonly preview: (args: A, call: C) => Effect.Effect<OperationPreview, OperationFailed>
   readonly allow?: Text
   readonly deny?: Text
