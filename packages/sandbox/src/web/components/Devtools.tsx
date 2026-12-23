@@ -1,6 +1,6 @@
 import type { DevtoolsHost } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
-import { IconButton, StaysInteractive, TabPanel, Tabs } from "@daive/sdk/ui"
+import { IconButton, StaysInteractive, TabPanel, Tabs, Tooltip } from "@daive/sdk/ui"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { FlaskConical, Maximize2, Minimize2, TriangleAlert, Wrench, X } from "lucide-react"
@@ -16,17 +16,18 @@ import { usePanel } from "./usePanel.ts"
 import { WorldTab } from "./WorldTab.tsx"
 
 /**
- * The Devtools of the sandbox: a button in the bottom right corner, above the footer bar, that
- * carries a badge while a fault holds (its count and a triangle, not a color alone); and the panel
- * it opens, non-modal (the page stays usable beside it, and a modal dialog of the page leaves both
- * usable: `StaysInteractive`), in two sizes, its tabs "World", "Page context", "Faults",
- * "Sandbox" and "Speed". Open or not, its tab and its size are remembered in the browser. Its default export
- * is the lazy chunk the web shell loads, with what it hands it (`DevtoolsHost`).
+ * The Devtools of the sandbox: a round button left of the mode's mark, made like it and at its
+ * height (`--corner-top`, the shell's), that carries a badge while a fault holds (its count and a
+ * triangle, not a color alone); and the panel it opens, non-modal (the page stays usable beside
+ * it, and a modal dialog of the page leaves both usable: `StaysInteractive`), in two sizes, its
+ * tabs "World", "Page context", "Faults", "Sandbox" and "Speed". Open or not, its tab and its size
+ * are remembered in the browser. Its default export is the lazy chunk the web shell loads, with
+ * what it hands it (`DevtoolsHost`).
  */
 const Devtools = (host: DevtoolsHost) => {
   const t = useT(DevtoolsWebMessages)
   const [panel, change] = usePanel()
-  const button = useRef<HTMLButtonElement & HTMLAnchorElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
   const faults = useAtomValue(faultsAtom)
   const active = AsyncResult.isSuccess(faults) ? faults.value.length : 0
   const close = () => {
@@ -40,20 +41,24 @@ const Devtools = (host: DevtoolsHost) => {
     sandbox: t("tabSandbox"),
     speed: t("tabSpeed"),
   }
+  const label = active > 0 ? t("openWithFaults", { count: active }) : t("open")
   const large = panel.size === "large"
   return (
     <>
-      <StaysInteractive className="fixed right-4 bottom-14 z-[55] rounded-lg bg-raised shadow-md">
-        <IconButton
-          ref={button}
-          icon={Wrench}
-          label={active > 0 ? t("openWithFaults", { count: active }) : t("open")}
-          variant="secondary"
-          size="lg"
-          aria-expanded={panel.open}
-          aria-controls={panel.open ? "daive-devtools" : undefined}
-          onClick={() => change({ open: !panel.open })}
-        />
+      <StaysInteractive data-devtools="" className="absolute top-(--corner-top) right-16.5 z-[55]">
+        <Tooltip side="bottom" content={label}>
+          <button
+            ref={button}
+            type="button"
+            aria-label={label}
+            aria-expanded={panel.open}
+            aria-controls={panel.open ? "daive-devtools" : undefined}
+            onClick={() => change({ open: !panel.open })}
+            className="flex size-11 items-center justify-center rounded-full bg-linear-to-br from-brand-from to-brand-to text-primary-fg shadow-lg ring-2 ring-canvas transition-transform duration-base ease-out hover:scale-110 focus-visible:outline-2 focus-visible:outline-focus active:scale-90"
+          >
+            <Wrench aria-hidden className="size-5" />
+          </button>
+        </Tooltip>
         {active > 0 ? (
           <span
             aria-hidden
@@ -73,10 +78,10 @@ const Devtools = (host: DevtoolsHost) => {
             if (event.key === "Escape" && !event.defaultPrevented) close()
           }}
           className={[
-            "fixed right-4 bottom-28 z-[55] flex flex-col overflow-hidden rounded-2xl border border-default bg-raised shadow-lg",
+            "absolute top-[calc(var(--corner-top)+3.5rem)] right-4 bottom-4 z-[55] flex flex-col overflow-hidden rounded-2xl border border-default bg-raised shadow-lg",
             large
-              ? "top-4 w-[min(44rem,calc(100%-2rem))]"
-              : "h-[min(36rem,calc(100%-9rem))] w-[min(28rem,calc(100%-2rem))]",
+              ? "w-[min(44rem,calc(100%-2rem))]"
+              : "max-h-[36rem] w-[min(28rem,calc(100%-2rem))]",
           ].join(" ")}
         >
           <header className="flex shrink-0 items-center gap-3 border-subtle border-b px-4 py-3">

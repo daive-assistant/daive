@@ -847,6 +847,12 @@
   --daive-shadow-lg: 0 25px 50px -12px rgb(0 0 0 / 0.6);
 }
 
+/* The right padding of a bar at the top of a page (`page-corner-4` in place of `pr-4`): its own, or
+   the room of what the app floats in that corner (`--page-corner`) when that is wider. */
+@utility page-corner-* {
+  padding-right: max(var(--page-corner, 0px), --spacing(--value(integer)));
+}
+
 @layer base {
   /* One stroke for every lucide icon: lucide's own, as v0. */
   .lucide {

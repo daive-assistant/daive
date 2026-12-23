@@ -1579,7 +1579,7 @@ const EditorBar = ({
   readonly status: ReactNode
   readonly actions: ReactNode
 }) => (
-  <header className="flex min-h-[52px] shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-subtle bg-surface px-4 py-2">
+  <header className="flex min-h-[52px] shrink-0 flex-wrap items-center gap-x-3 gap-y-2 page-corner-4 border-b border-subtle bg-surface py-2 pl-4">
     <Breadcrumb steps={useBreadcrumb()} />
     <span aria-hidden className="text-disabled">
       /

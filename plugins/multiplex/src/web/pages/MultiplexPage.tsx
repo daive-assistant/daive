@@ -692,7 +692,7 @@ export const MultiplexPage = () => {
 
   return (
     <div ref={container} className="flex h-full min-h-0 flex-col gap-3 p-3">
-      <header className="flex shrink-0 items-center gap-3">
+      <header className="page-corner-0 flex shrink-0 items-center gap-3">
         <h1 className="text-title font-semibold text-primary">{t("title")}</h1>
         <p className="min-w-0 flex-1 truncate text-small text-secondary">
           {header.map((one) => text(one)).join(" · ")}

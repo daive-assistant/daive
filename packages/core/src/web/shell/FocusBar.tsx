@@ -17,7 +17,7 @@ import { paletteAtom } from "./state.ts"
 
 /**
  * The one bar of the Focus mode, in place of the sidebar: my spaces as tabs, then what concerns
- * them all, the same as in Build.
+ * them all, the same as in Build, and the corner left to the mode's mark.
  */
 export const FocusBar = () => {
   const t = useT(SpacesWebMessages)
@@ -25,7 +25,7 @@ export const FocusBar = () => {
   const openPalette = useAtomSet(paletteAtom)
   const reached = useQuotaReached()
   return (
-    <header className="@container flex h-12 shrink-0 items-center gap-3 px-3">
+    <header className="@container flex h-14 shrink-0 items-center gap-3 pr-(--corner-room) pl-3">
       <a
         href={hrefOf(FOCUS)}
         aria-label={t("allSpaces")}

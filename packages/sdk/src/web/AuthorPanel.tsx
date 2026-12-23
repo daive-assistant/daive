@@ -132,7 +132,7 @@ export const AuthorPanel = (props: AuthorPanelProps) => {
             // where it starts under the header, so the page never scrolls for it. Wide, it
             // is 36rem, but never more than 2/5 of the row: the list keeps its room at 1280 px.
             className:
-              "fixed inset-y-3 right-3 z-30 flex w-[min(42rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-default bg-raised shadow-lg outline-hidden xl:sticky xl:inset-auto xl:top-[calc(var(--page-header-height,0px)+2rem)] xl:z-auto xl:h-[calc(var(--page-frame-height,100dvh)-var(--page-header-height,0px)-5rem-1px)] xl:min-h-[28rem] xl:w-[clamp(24rem,40%,36rem)] xl:shrink-0 xl:shadow-xs",
+              "fixed inset-y-3 right-3 z-40 flex w-[min(42rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-default bg-raised shadow-lg outline-hidden xl:sticky xl:inset-auto xl:top-[calc(var(--page-header-height,0px)+2rem)] xl:z-auto xl:h-[calc(var(--page-frame-height,100dvh)-var(--page-header-height,0px)-5rem-1px)] xl:min-h-[28rem] xl:w-[clamp(24rem,40%,36rem)] xl:shrink-0 xl:shadow-xs",
           }
         : {
             className:

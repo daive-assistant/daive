@@ -514,7 +514,7 @@ const Editor = ({
   return (
     <Page width="fill">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex min-h-[52px] shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-subtle bg-surface px-4 py-2">
+        <header className="flex min-h-[52px] shrink-0 flex-wrap items-center gap-x-3 gap-y-2 page-corner-4 border-b border-subtle bg-surface py-2 pl-4">
           <Breadcrumb steps={[{ label: t("page.title"), href: hrefOf(listRoute()) }]} />
           <span aria-hidden className="text-disabled">
             /
