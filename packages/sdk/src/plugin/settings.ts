@@ -1,4 +1,4 @@
-import type { SettingsField, Text } from "../contracts/index.ts"
+import { isWebOrigin, type SettingsField, type Text } from "../contracts/index.ts"
 
 /** A field of `SettingsField` of the type `T`. */
 type FieldOf<T extends SettingsField["type"]> = Extract<SettingsField, { readonly type: T }>
@@ -146,6 +146,13 @@ export const setting = {
   /** Lines of text, each trimmed, the empty ones and the repeated ones left out. */
   list: (options: ListOptions): SettingDecl<ReadonlyArray<string>> =>
     declared({ type: "list", ...options }),
+  /**
+   * Web origins I trust; none by default, and what is not exactly an origin is left
+   * out. Mine alone: a project cannot fix it, and each one I add is confirmed.
+   */
+  origins: (
+    options: Base & { readonly placeholder?: string },
+  ): SettingDecl<ReadonlyArray<string>> => declared({ type: "origins", ...options }),
   /** A path on this machine, trimmed; empty, its `default`, or `null`. */
   path: <const O extends PathOptions>(options: O): SettingDecl<TextValue<O>> =>
     declared({ type: "path", ...options }),
@@ -223,6 +230,10 @@ const fieldValueOf = (field: SettingsField, raw: unknown): unknown => {
       }
       return [...new Set(raw.map((item) => item.trim()).filter((item) => item !== ""))]
     }
+    case "origins":
+      return Array.isArray(raw)
+        ? [...new Set(raw.filter((item) => typeof item === "string" && isWebOrigin(item)))]
+        : []
   }
 }
 

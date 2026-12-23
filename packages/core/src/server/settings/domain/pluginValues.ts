@@ -46,6 +46,8 @@ export const fixedIssues = (
       named.push(issueOf(SettingsMessages.text("fixedUnknownField", { plugin, name }), name))
     } else if (field.type === "secret") {
       named.push(issueOf(SettingsMessages.text("fixedSecret", { plugin, name }), name))
+    } else if (field.type === "origins") {
+      named.push(issueOf(SettingsMessages.text("fixedMineAlone", { plugin, name }), name))
     } else if (!isValue(value)) {
       wrongType.push(issueOf(SettingsMessages.text("invalid"), name))
     } else {

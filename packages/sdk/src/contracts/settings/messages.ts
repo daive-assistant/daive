@@ -16,6 +16,7 @@ export const SettingsMessages = defineMessages("core.settings", {
     max: (p: { max: number }, f: Formatters) =>
       `A value of at most ${f.number(p.max)} is expected.`,
     option: "This value is not one of the offered choices.",
+    origin: "Each one is an origin, with nothing after it: https://example.com",
     invalid: "This value does not have the expected type.",
     unknownPreference: "This preference does not exist.",
     preferencesRefused: "Daive did not save these preferences.",
@@ -29,6 +30,8 @@ export const SettingsMessages = defineMessages("core.settings", {
     fixedByProject: "The project sets this value: change it in its daive.config.ts.",
     fixedUnknownField: (p: { plugin: string; name: string }) =>
       `The project sets ${p.name} for the plugin ${p.plugin}, which has no such setting.`,
+    fixedMineAlone: (p: { plugin: string; name: string }) =>
+      `The plugin ${p.plugin} lets the person alone set ${p.name}: a project cannot fix it.`,
     fixedSecret: (p: { plugin: string; name: string }) =>
       `The project sets ${p.name} for the plugin ${p.plugin}, but it is a secret: secrets are kept in the vault, never in a project's files.`,
     fixedInvalid: (p: { plugin: string; name: string }) =>

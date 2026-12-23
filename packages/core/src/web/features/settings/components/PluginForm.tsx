@@ -11,6 +11,7 @@ import {
 } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import {
+  ConfirmDialog,
   ConnectionTest,
   Field,
   type FieldDescriptor,
@@ -29,6 +30,7 @@ import { type ReactNode, useState } from "react"
 import { checkPluginSettingsAtom, setPluginSettingsAtom } from "../data/pluginSettings.ts"
 import { SettingsWebMessages } from "../messages.ts"
 import {
+  addedOrigins,
   blockingFields,
   changedValues,
   controlValue,
@@ -146,6 +148,8 @@ export const PluginForm = ({ tab }: { readonly tab: PluginSettingsState }) => {
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<Text | null>(null)
   const [check, setCheck] = useState<CheckState>({ result: null, pending: false, error: null })
+  /** The origins a save waits my confirmation to trust. */
+  const [trusting, setTrusting] = useState<ReadonlyArray<string>>([])
 
   const plugin = tab.plugin
   const values = shownValues(tab, draft)
@@ -172,15 +176,20 @@ export const PluginForm = ({ tab }: { readonly tab: PluginSettingsState }) => {
   }
 
   /** Saves the values typed; false when something was refused. */
-  const saveAll = async (): Promise<boolean> => {
+  const saveAll = async (confirmed = false): Promise<boolean> => {
     touch(tab.fields.map((field) => field.name))
     if (Object.keys(valueIssues(tab, draft)).length > 0) {
       setSaveError(SettingsWebMessages.text("fixFirst"))
       return false
     }
+    const patch = changedValues(tab, draft)
+    const added = confirmed ? [] : addedOrigins(tab, patch)
+    if (added.length > 0) {
+      setTrusting(added)
+      return false
+    }
     setSaving(true)
     setSaveError(null)
-    const patch = changedValues(tab, draft)
     if (Object.keys(patch).length > 0) {
       const exit = await saveValues({ payload: { plugin, values: patch } })
       if (Exit.isFailure(exit)) {
@@ -315,6 +324,19 @@ export const PluginForm = ({ tab }: { readonly tab: PluginSettingsState }) => {
       })}
       {/* Only with unsaved changes. Its room is kept below the last field, so that it never
           covers it. */}
+      <ConfirmDialog
+        open={trusting.length > 0}
+        onOpenChange={(open) => {
+          if (!open) setTrusting([])
+        }}
+        title={t("trust.title", { count: trusting.length })}
+        body={t("trust.body", { origins: f.list(trusting) })}
+        confirmLabel={t("trust.confirm")}
+        onConfirm={async () => {
+          await saveAll(true)
+          setTrusting([])
+        }}
+      />
       <FormActionBar
         width="full"
         dirty={dirty}

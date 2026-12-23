@@ -138,3 +138,19 @@ export const fixedValueOf = (value: Value | undefined): string | boolean | null 
   }
   return JSON.stringify(value)
 }
+
+/**
+ * The origins `patch` adds to those the tab holds: each is trust I give, so it is confirmed before
+ * it is saved. One I take away is not.
+ */
+export const addedOrigins = (
+  tab: PluginSettingsState,
+  patch: Readonly<Record<string, Value>>,
+): ReadonlyArray<string> =>
+  tab.fields.flatMap((field) => {
+    const next = patch[field.name]
+    if (field.type !== "origins" || !Array.isArray(next)) return []
+    const held = tab.values[field.name]
+    const before = new Set(Array.isArray(held) ? held : [])
+    return next.filter((item): item is string => typeof item === "string" && !before.has(item))
+  })

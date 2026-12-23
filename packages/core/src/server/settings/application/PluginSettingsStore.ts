@@ -48,6 +48,7 @@ const stateOf = (plugin: string, declared: Declared, saved: Values): PluginSetti
 const NAMING_CODES: ReadonlySet<string> = new Set([
   `${SettingsMessages.namespace}.fixedUnknownField`,
   `${SettingsMessages.namespace}.fixedSecret`,
+  `${SettingsMessages.namespace}.fixedMineAlone`,
 ])
 
 const NOTHING_DECLARED: Declared = { fields: [], fixed: {} }
