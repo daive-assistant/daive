@@ -27,18 +27,20 @@ export const makeState = (input: {
     const { connection, follows, shown, sources, drifts, notes } = input
     const settings = yield* PluginSettings
 
-    const opened = Effect.forEach(shown.opened(), ({ page: id, at }) =>
-      Effect.map(sources.held(id), (held): OpenedPage => {
-        const why = shown.why(id)
-        return {
-          id,
-          title: held?.page.title ?? null,
-          icon: held?.page.icon ?? null,
-          key: held?.page.key ?? null,
-          at,
-          until: why?._tag === "Opened" ? why.until : at + SHOWN_FOR_MS,
-        }
-      }),
+    const opened = Effect.suspend(() =>
+      Effect.forEach(shown.opened(), ({ page: id, at }) =>
+        Effect.map(sources.held(id), (held): OpenedPage => {
+          const why = shown.why(id)
+          return {
+            id,
+            title: held?.page.title ?? null,
+            icon: held?.page.icon ?? null,
+            key: held?.page.key ?? null,
+            at,
+            until: why?._tag === "Opened" ? why.until : at + SHOWN_FOR_MS,
+          }
+        }),
+      ),
     )
 
     const now = Effect.gen(function* () {

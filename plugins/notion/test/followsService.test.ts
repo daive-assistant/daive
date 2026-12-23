@@ -1,7 +1,7 @@
 import { literal, type Refused, RemoteFailed, type Text } from "@daive/sdk/contracts"
 import { type Connection, PluginFiles, RemoteError, remoteErrorOfStatus } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, FileSystem } from "effect"
 import { NotionMessages as M } from "../src/messages.ts"
 import type { NotionApi, NotionConnection } from "../src/server/adapters/rest.ts"
 import { FOLLOWS_FILE, itemsWith, makeFollows } from "../src/server/application/follows.ts"
@@ -111,6 +111,7 @@ const world = (change: Partial<NotionApi> = {}) =>
     const files = memoryFiles()
     const start = makeFollows({ api, connection }).pipe(
       Effect.provideService(PluginFiles, files.service),
+      Effect.provide(FileSystem.layerNoop({})),
     )
     return { asked, files, start, follows: yield* start }
   })

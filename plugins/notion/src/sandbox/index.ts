@@ -155,8 +155,6 @@ export default defineSandboxPlugin(NotionPlugin, {
     Effect.gen(function* () {
       const held = yield* SubscriptionRef.get(yield* world)
       if (seed.profile !== "ready" || seed.remoteUrl === null) return
-      yield* seed.settings.save({ url: seed.remoteUrl, allowWrites: true })
-      yield* seed.settings.secret(NotionPlugin.settings.token, FAKE_TOKEN)
       const folder = yield* seed.repos.create({
         name: "dashboard",
         group: "acme",
@@ -190,6 +188,9 @@ export default defineSandboxPlugin(NotionPlugin, {
         toRun: false,
         drift: null,
       })
+      // Connected last: nothing is read before what I follow is there.
+      yield* seed.settings.save({ url: seed.remoteUrl, allowWrites: true })
+      yield* seed.settings.secret(NotionPlugin.settings.token, FAKE_TOKEN)
     }),
   cues: [
     edited,

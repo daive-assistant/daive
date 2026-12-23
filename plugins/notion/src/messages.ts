@@ -238,6 +238,7 @@ export const NotionMessages = defineMessages("notion", {
     "shown.notShown": "Open this page in Daive, or follow it, to show it to Claude.",
     "read.title": "Read a Notion page",
     "read.notShown": "You have not shown this page to Claude. It will read its text and comments.",
+    "read.transcript": "And the whole transcript of its meeting.",
     "read.allow": "Let it read",
     "read.deny": "Not this one",
     "read.nobody": "Nobody is here to show this page to Claude.",
@@ -245,6 +246,7 @@ export const NotionMessages = defineMessages("notion", {
     "search.asks": (p: { words: string }) =>
       `Claude wants to search all your Notion for “${p.words}”.`,
     "search.reads": "It will read the titles of the pages found, not their text.",
+    "search.badWords": "Nothing that can be searched was given.",
     "search.allow": "Let it search",
     "search.deny": "Not now",
     "tool.read": "Reads a Notion page",
@@ -283,6 +285,7 @@ export const NotionMessages = defineMessages("notion", {
     "write.where.thread": "In answer to a comment",
     "write.where.page": "On the page",
     "write.note": "Note",
+    "write.removes": "The text is removed.",
     "write.change": (p: { from: string; to: string }) => `${p.from} → ${p.to}`,
     "write.nothing": "Nothing to write.",
     "write.oldMissing": "The text to replace is not in the page any more. Nothing was written.",
@@ -291,6 +294,9 @@ export const NotionMessages = defineMessages("notion", {
       "This would turn a text of the page into a live mention or image. Nothing was written.",
     "write.headingMissing": (p: { heading: string }) =>
       `The page has no heading “${p.heading}”. Nothing was written.`,
+    "write.headingTwice": (p: { heading: string }) =>
+      `“${p.heading}” names more than one place of the page. Nothing was written.`,
+    "write.threadMissing": "The page has no such open thread. Nothing was written.",
     "write.moved": (p: { property: string }) =>
       `${p.property} changed in Notion meanwhile. Nothing was written.`,
     "write.partialList": (p: { property: string }) =>
@@ -302,6 +308,12 @@ export const NotionMessages = defineMessages("notion", {
       `${p.property} has no option ${p.value}. It has: ${p.options}.`,
     "write.unknownPerson": (p: { name: string }) => `Notion knows nobody named ${p.name} here.`,
     "write.badValue": (p: { property: string }) => `This is not a value of ${p.property}.`,
+    "write.notMentioned": (p: { name: string }) =>
+      `${p.name} is not mentioned: nobody would be notified.`,
+    "write.tellsOthers": (p: { names: string }) =>
+      `Notion would notify ${p.names} too. Nothing was written.`,
+    "write.noTitle": "A page needs a title.",
+    "write.cardGone": "Daive no longer has what this card showed. Nothing was written.",
     "write.badPlace": "You do not follow this database, and have not shown this page.",
     "write.noNotes": "Choose where your notes go first.",
     "write.unknown": "Notion did not answer. The change may be there already.",
@@ -316,12 +328,17 @@ export const NotionMessages = defineMessages("notion", {
     "operation.add": "Add to a Notion page",
     "operation.add.text": "Text",
     "operation.add.after": "After the heading",
+    "operation.add.after.help": "The title of a heading of the page. Without it, at the end.",
     "operation.create": "Create a Notion page",
     "operation.create.in": "In",
+    "operation.create.in.help":
+      "A followed database, by its name in Daive, or a page shown to Claude, by its key or address. Without it, a note.",
     "operation.create.title": "Title",
     "operation.create.properties": "Properties",
+    "operation.create.properties.help": "Of a row of a database, but for its title.",
     "operation.create.text": "Text",
     "operation.create.about": "About",
+    "operation.create.about.help": "What the page is about, linked at its end.",
     "operation.create.page": "Page",
     "operation.create.address": "Address",
     "operation.create.note": "A note, in my notes database",
@@ -330,7 +347,11 @@ export const NotionMessages = defineMessages("notion", {
     "operation.comment": "Comment on a Notion page",
     "operation.comment.body": "Comment",
     "operation.comment.discussion": "In the thread",
+    "operation.comment.discussion.help":
+      "The thread to answer. Without it, a new comment on the page.",
     "operation.notify": "People to notify",
+    "operation.notify.help":
+      "The people whose mention stays, by name. Without any, nobody is notified.",
 
     // ——— My notes ———
     "note.title": "New note",
@@ -347,6 +368,7 @@ export const NotionMessages = defineMessages("notion", {
     "note.look": "Look in Notion",
     "note.again": "Send again",
     "note.drop": "Delete the draft",
+    "note.drop.confirm": "Delete it?",
     "note.drafts": "Drafts",
     "note.drafts.count": (p: { count: number }, f: Formatters) =>
       f.plural(p.count, { one: "1 draft", other: `${f.number(p.count)} drafts` }),

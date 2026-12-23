@@ -1,7 +1,17 @@
 import { randomUUID } from "node:crypto"
+import { isDeepStrictEqual } from "node:util"
 import { Refused, type Text } from "@daive/sdk/contracts"
 import { type Connection, type FileTooNew, PluginFiles, type RemoteError } from "@daive/sdk/server"
-import { Effect, Schema, type Scope, Semaphore, Stream, SubscriptionRef } from "effect"
+import {
+  Effect,
+  FileSystem,
+  Option,
+  Schema,
+  type Scope,
+  Semaphore,
+  Stream,
+  SubscriptionRef,
+} from "effect"
 import { NotionMessages as M } from "../../messages.ts"
 import {
   Follow,
@@ -20,7 +30,8 @@ import { filterOfView } from "../domain/viewFilter.ts"
 /**
  * What I follow, kept in `follows.json` of the plugin's data: on this machine alone, never in git.
  * It knows what I chose; whether it can still be read is `sources.ts`'s to say. Everything but
- * `look` and `save` answers from memory.
+ * `look` and `save` answers from memory. The file written by another hand (a sandbox's seed, once
+ * the plugin runs; a copy put back) is taken as it is, a second later at most.
  */
 
 export const FOLLOWS_FILE = "follows.json"
@@ -35,6 +46,11 @@ export const FollowsFile = Schema.Struct({
   items: Schema.Array(Follow),
 })
 export type FollowsFile = typeof FollowsFile.Type
+
+const decodeFollows = Schema.decodeUnknownEffect(Schema.fromJsonString(FollowsFile))
+
+/** How often the file is looked at for a write by another hand. */
+const LOOK_EVERY = "1 second"
 
 export const NO_FOLLOWS: FollowsFile = { version: 1, account: null, items: [] }
 
@@ -131,9 +147,10 @@ export const makeFollows = ({
 }: {
   readonly api: NotionApi
   readonly connection: Connection<NotionConnection>
-}): Effect.Effect<Follows, FileTooNew, PluginFiles | Scope.Scope> =>
+}): Effect.Effect<Follows, FileTooNew, PluginFiles | FileSystem.FileSystem | Scope.Scope> =>
   Effect.gen(function* () {
     const files = yield* PluginFiles
+    const fs = yield* FileSystem.FileSystem
     const file = yield* files.file(FOLLOWS_FILE, {
       schema: FollowsFile,
       version: 1,
@@ -145,11 +162,36 @@ export const makeFollows = ({
     const all = () => SubscriptionRef.getUnsafe(held).items
     const byId = (id: string) => all().find((one) => one.id === id) ?? null
 
-    /** One change of the file at a time, whole: in memory first, so that what left is out at once. */
+    /** The time and the size of the file when it was last looked at. */
+    let seen: string | null = null
+    /**
+     * Takes the file when it moved since: a watcher would miss one written before it starts. One
+     * that does not read, half written for instance, is left until it moves again.
+     */
+    const lookAgain = Effect.gen(function* () {
+      const info = yield* fs.stat(file.path)
+      const at = Option.match(info.mtime, { onNone: () => 0, onSome: (time) => time.getTime() })
+      const mark = `${at}:${info.size}`
+      if (mark === seen) return
+      seen = mark
+      const read = yield* Effect.flatMap(fs.readFileString(file.path), decodeFollows)
+      if (!isDeepStrictEqual(read, SubscriptionRef.getUnsafe(held))) {
+        yield* SubscriptionRef.set(held, read)
+      }
+    }).pipe(Effect.ignore)
+    yield* lock
+      .withPermits(1)(lookAgain)
+      .pipe(Effect.andThen(Effect.sleep(LOOK_EVERY)), Effect.forever, Effect.forkScoped)
+
+    /**
+     * One change of the file at a time, whole: in memory first, so that what left is out at once.
+     * From what the file holds now, or another hand's write would be lost under it.
+     */
     const change = <E>(f: (now: FollowsFile) => Effect.Effect<FollowsFile, E>) =>
       lock
         .withPermits(1)(
           Effect.gen(function* () {
+            yield* lookAgain
             const before = yield* SubscriptionRef.get(held)
             const after = yield* f(before)
             if (after === before) return
