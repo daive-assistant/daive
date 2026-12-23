@@ -32,7 +32,7 @@ export type RemoteIssue = typeof RemoteIssue.Type
 A plugin reaches a remote service through the `HttpClient` its layer receives, whose requests
 carry no trace header. The helpers of `@daive/sdk/server` turn what goes wrong into a `RemoteError`,
 which names a reason and a status, never the address, a header or what the service answered:
-`sendRemote` sends within 20 seconds, `failOnStatus` fails on a status of 400 and above,
+`sendRemote` sends within 20 seconds (a gateway's 502, 503 or 504 fails, unless its `answers` names it), `failOnStatus` fails on a status of 400 and above,
 `decodeRemote` checks the body against a schema, and `retryRemote` tries a read twice more after a
 failure that may pass. The token goes from the vault to the request's header and nowhere else. The settings are read
 typed, through the handle: `url` is `null` until an http(s) address is saved, and a value that

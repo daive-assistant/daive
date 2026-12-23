@@ -177,8 +177,8 @@ export default [IncidentsMessages]
 `makeRemoteClient` is the client of a REST service: a read is tried again after a network failure
 or a 5xx, a write is sent once, the token goes in a header and nowhere else, and an error names a
 reason, never the address or what the service answered. `pages` reads a list page by page. Its
-requests go through the `HttpClient` the core gives the plugin: when the service answers 429 with
-`Retry-After`, the core waits until then, and its sync line says `Rate limited · next read in 2
+requests go through the `HttpClient` the core gives the plugin: when the service answers 429 or
+529 with `Retry-After`, the core waits until then, and its sync line says `Rate limited · next read in 2
 min`, without a line of the plugin's.
 
 `makeConnection` ties the settings to the reads (`current`, `changes`) and is what **Test

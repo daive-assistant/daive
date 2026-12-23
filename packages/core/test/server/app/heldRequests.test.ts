@@ -11,10 +11,10 @@ const asking = (url: string, token = "one") =>
   HttpClientRequest.get(url).pipe(HttpClientRequest.bearerToken(token))
 
 /**
- * A service that counts what reaches it and answers 429 with `retryAfter` (no header when `null`),
- * as long as `limiting` is on, else 200.
+ * A service that counts what reaches it and answers `status` with `retryAfter` (no header when
+ * `null`), as long as `limiting` is on, else 200.
  */
-const service = (retryAfter: string | null) =>
+const service = (retryAfter: string | null, status = 429) =>
   Effect.gen(function* () {
     const reached = yield* Ref.make<ReadonlyArray<string>>([])
     const limiting = yield* Ref.make(true)
@@ -26,7 +26,7 @@ const service = (retryAfter: string | null) =>
           request,
           limited
             ? new Response(null, {
-                status: 429,
+                status,
                 headers: retryAfter === null ? {} : { "retry-after": retryAfter },
               })
             : new Response("{}", { status: 200 }),
@@ -76,6 +76,27 @@ describe("heldRequests", () => {
       assert.strictEqual(later.reason, "limited")
       // What is left, rounded up to the second.
       assert.strictEqual(later.retryAfterMs, 90_000)
+    }),
+  )
+
+  it.effect("holds after a 529 as after a 429, and only when it says for how long", () =>
+    Effect.gen(function* () {
+      const { client, reached } = yield* service("120", 529)
+      // The service's own answer comes back as it is; those made here are 429s.
+      assert.deepStrictEqual(yield* statusOf(client, `${SERVICE}/a`), {
+        status: 529,
+        retryAfter: "120",
+      })
+      assert.deepStrictEqual(yield* statusOf(client, `${SERVICE}/b`), {
+        status: 429,
+        retryAfter: "120",
+      })
+      assert.deepStrictEqual(yield* reached, [`${SERVICE}/a`])
+
+      const bare = yield* service(null, 529)
+      yield* statusOf(bare.client, `${SERVICE}/a`)
+      yield* statusOf(bare.client, `${SERVICE}/b`)
+      assert.strictEqual((yield* bare.reached).length, 2)
     }),
   )
 
