@@ -720,6 +720,7 @@ export const Editor = ({
   const stepNotes = (step: Step, total: number | null): ReactNode => {
     const fate = trying ? undefined : fates[step.id]
     const lines = [
+      ...(step.kind === "event" ? [t("bench.eventForReal")] : []),
       ...(fate === undefined
         ? []
         : [t(fate.fate === "kept" ? "bench.fateKept" : `bench.why.${fate.why}`)]),

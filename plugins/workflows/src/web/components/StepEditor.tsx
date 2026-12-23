@@ -364,7 +364,7 @@ export const StepEditor = ({
             </a>
           </p>
         ) : (
-          <Field label={t("bench.event")}>
+          <Field label={t("bench.event")} help={t("bench.eventForReal")}>
             {(ids) => (
               <Select
                 id={ids.id}
