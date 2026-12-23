@@ -157,7 +157,7 @@ My own changes leave at once: a toast says how they ended and offers `Undo` for 
 
 Every write goes through one door, one issue at a time. Before sending, Daive reads the issue again: if Linear says something else than what I had in front of me (someone moved it meanwhile), nothing is sent, and the toast says what it is now ("Changed in Linear meanwhile: now In Review"). A write is sent once and never again: when Linear does not answer, Daive reads the issue again, and says "Not known: Linear did not answer" when the change is not there. While writing is off, a gesture says "Writing to Linear is off." with the way to the settings. When Linear refuses the key in a team, Daive remembers it ("This key cannot write in ENG.") until the key changes, and sends nothing more there.
 
-What Daive may send is a closed list: `issueUpdate` (state, assignee, priority, labels, description), `commentCreate`, `issueCreate` (team, title, description, parent) and `attachmentLinkURL`. Nothing deletes, archives or moves an issue to another team. My text leaves as I wrote it; Claude's is made inert first: no `@mention`, and no address of someone's profile left a link.
+What Daive may send is a closed list: `issueUpdate` (title, state, assignee, priority, estimate, labels, description), `commentCreate`, `issueCreate` (team, title, description, parent) and `attachmentLinkURL`. Nothing deletes, archives or moves an issue to another team. My text leaves as I wrote it; Claude's is made inert first: no `@mention`, and no address of someone's profile left a link.
 
 ## For Claude and for scripts
 

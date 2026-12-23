@@ -285,11 +285,13 @@ export const makeOperations = (input: {
       {
         id: "update_issue",
         label: M.text("operation.update"),
-        description: `Change an issue of Linear, after the person confirms it, at every call, unless the script was approved with this write. Each input is optional, give at least one: \`state\` (the name of a state of its team), \`assignee\` (a member's handle or name, \`me\`, or \`${NOBODY}\` to unassign), \`priority\` (urgent, high, medium, low, none), \`add_labels\` and \`remove_labels\` (names of labels of its team), \`description\` (the whole new description, written over the one Daive read: mentions on new or changed lines are made inert). A value Linear does not know is refused with the possible ones. When Linear changed what it changes since Daive read it, nothing is sent. Refused while the person has not allowed writes to Linear. Never retried.`,
+        description: `Change an issue of Linear, after the person confirms it, at every call, unless the script was approved with this write. Each input is optional, give at least one: \`title\` (the whole new title), \`state\` (the name of a state of its team), \`assignee\` (a member's handle or name, \`me\`, or \`${NOBODY}\` to unassign), \`priority\` (urgent, high, medium, low, none), \`estimate\` (a whole number of points, on the scale of its team), \`add_labels\` and \`remove_labels\` (names of labels of its team), \`description\` (the whole new description, written over the one Daive read: mentions on new or changed lines are made inert). A value Linear does not know is refused with the possible ones. When Linear changed what it changes since Daive read it, nothing is sent. Refused while the person has not allowed writes to Linear. Never retried.`,
         inputs: [
+          { name: "title", type: "string", label: M.text("create.titleField"), required: false },
           { name: "state", type: "string", label: M.text("field.state"), required: false },
           { name: "assignee", type: "string", label: M.text("field.assignee"), required: false },
           { name: "priority", type: "string", label: M.text("field.priority"), required: false },
+          { name: "estimate", type: "number", label: M.text("field.estimate"), required: false },
           {
             name: "add_labels",
             type: { list: "string" },

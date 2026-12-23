@@ -261,6 +261,10 @@ export const LinearMessages = defineMessages("linear", {
       p.now === ""
         ? "Changed in Linear meanwhile: now without labels"
         : `Changed in Linear meanwhile: now ${p.now}`,
+    "write.moved.title": "Changed in Linear meanwhile: the title was edited",
+    "write.moved.estimate": (p: { now: number }, f: Formatters) =>
+      `Changed in Linear meanwhile: now estimated at ${f.number(p.now)}`,
+    "write.moved.unestimated": "Changed in Linear meanwhile: no estimate now",
     "write.moved.description": "Changed in Linear meanwhile: the description was edited",
     "write.unknown": "Not known: Linear did not answer",
     "write.limited": "Linear asks to slow down. Nothing was sent.",
@@ -345,6 +349,7 @@ export const LinearMessages = defineMessages("linear", {
     "operation.update.addLabels": "Labels to add",
     "operation.update.removeLabels": "Labels to remove",
     "operation.update.allow": "Update",
+    "operation.update.badEstimate": "An estimate is a whole number of points, 0 or more.",
     "operation.update.nothing": "Nothing to change.",
     "operation.update.htmlBlock":
       "The new description adds a line inside an HTML block. Nothing was sent.",

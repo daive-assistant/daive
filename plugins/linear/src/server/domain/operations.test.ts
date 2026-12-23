@@ -105,6 +105,35 @@ describe("the change update_issue asks", () => {
     }
   })
 
+  it("sets the title and the estimate, and refuses each once Linear's moved", () => {
+    const plan = planOf({ title: " Round the totals ", estimate: 3 })
+    if (plan._tag !== "Plan") throw new Error(plan.reason)
+    expect(plan.facts.map((one) => [textKeyOf(one.label), one.value])).toEqual([
+      ["linear.create.titleField", `${issue.title} → Round the totals`],
+      ["linear.field.estimate", "none → 3"],
+    ])
+    expect(plan.change.expect).toEqual({ title: issue.title, estimate: null })
+    expect(writesOf(plan.change, issue)).toEqual([
+      { _tag: "UpdateIssue", id: "i-7", input: { title: "Round the totals", estimate: 3 } },
+    ])
+    const movedKey = (now: Partial<typeof issue>) =>
+      textKeyOf(movedOf(plan.change, { ...issue, ...now }) ?? { literal: "" })
+    expect(movedKey({ title: "Another" })).toBe("linear.write.moved.title")
+    expect(movedKey({ estimate: 5 })).toBe("linear.write.moved.estimate")
+    expect(movedKey({})).toBeNull()
+  })
+
+  it("refuses an estimate that is not a whole number of points", () => {
+    for (const estimate of [-1, 1.5]) {
+      const plan = planOf({ estimate })
+      expect(plan._tag === "Invalid" && textKeyOf(plan.message)).toBe(
+        "linear.operation.update.badEstimate",
+      )
+    }
+    const zero = planOf({ estimate: 0 })
+    expect(zero._tag === "Plan" && zero.change.set).toEqual({ estimate: 0 })
+  })
+
   it("refuses a change that changes nothing", () => {
     const plan = planOf({ state: "Todo", add_labels: ["ui"] })
     expect(plan._tag === "Invalid" && textKeyOf(plan.message)).toBe(

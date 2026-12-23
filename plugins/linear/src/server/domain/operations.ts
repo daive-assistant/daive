@@ -84,6 +84,13 @@ export const updateOf = (
   const facts: Array<Fact> = []
   let text: string | null = null
 
+  const title = textOf(input.title)
+  if (title !== null && title !== issue.title) {
+    expect.title = issue.title
+    set.title = title
+    facts.push({ label: M.text("create.titleField"), value: `${issue.title} → ${title}` })
+  }
+
   const state = textOf(input.state)
   if (state !== null) {
     const found = values.states.find((one) => same(one.name, state) || one.id === state)
@@ -147,6 +154,24 @@ export const updateOf = (
     }
   }
 
+  const estimate = input.estimate
+  if (typeof estimate === "number") {
+    if (!Number.isInteger(estimate) || estimate < 0) {
+      return invalid(
+        M.text("operation.update.badEstimate"),
+        `${estimate} is not an estimate: Linear takes a whole number of points, 0 or more. Nothing was sent. Do not retry with this value.`,
+      )
+    }
+    if (estimate !== issue.estimate) {
+      expect.estimate = issue.estimate
+      set.estimate = estimate
+      facts.push({
+        label: M.text("field.estimate"),
+        value: `${issue.estimate ?? "none"} → ${estimate}`,
+      })
+    }
+  }
+
   const labelsOf = (names: ReadonlyArray<string>) => {
     const found: Array<{ readonly id: string; readonly name: string }> = []
     for (const name of names) {
@@ -206,7 +231,7 @@ export const updateOf = (
   if (Object.keys(set).length === 0) {
     return invalid(
       M.text("operation.update.nothing"),
-      `${issue.key} already says what was asked, or nothing was asked: give at least one of state, assignee, priority, add_labels, remove_labels, description. Nothing was sent. Do not retry as it is.`,
+      `${issue.key} already says what was asked, or nothing was asked: give at least one of title, state, assignee, priority, estimate, add_labels, remove_labels, description. Nothing was sent. Do not retry as it is.`,
     )
   }
   return { _tag: "Plan", change: { id: issue.id, expect, set }, facts, text }
