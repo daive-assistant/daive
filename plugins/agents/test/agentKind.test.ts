@@ -661,6 +661,38 @@ describe("a run of an agent", () => {
     }),
   )
 
+  it.live("goes on in the session of an ended run with a message, its outputs asked again", () =>
+    Effect.gen(function* () {
+      const fake = yield* fakeSessions({
+        history: [new UserMessage({ text: "go" }), declared("failed"), finished(0.1)],
+        costUsd: 0.1,
+        answers: [[declared("ok"), finished(0.4)]],
+      })
+      const kind = yield* kindWith(fake.service)
+      const { scope, calls } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs, fake.own)
+      assert.isDefined(kind.continue)
+      yield* Effect.scoped(kind.continue?.(scope, "Shorter, please.") ?? Effect.void)
+      // The message alone: Claude read the instructions already.
+      assert.deepStrictEqual(fake.sent, ["Shorter, please."])
+      const [opened, ...after] = calls
+      assert.deepStrictEqual(opened?._tag === "open" ? opened.spec.result : null, {
+        verdict: true,
+        outputs: [],
+      })
+      // What it costs is its own answer's, and its result never the one declared before.
+      assert.deepStrictEqual(
+        after.map((call) =>
+          call._tag === "usage"
+            ? Number(call.costUsd.toFixed(2))
+            : call._tag === "result"
+              ? call.result.verdict
+              : call._tag,
+        ),
+        [0.3, "ok"],
+      )
+    }),
+  )
+
   // `renderTemplate` fences the team's text: the prompt reads it as data.
   it.live("fences the team's text in the prompt", () =>
     Effect.gen(function* () {

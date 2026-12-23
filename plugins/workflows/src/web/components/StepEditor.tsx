@@ -15,6 +15,7 @@ import {
   printFilter,
   subjectKey,
   type TrustedValue,
+  textOf,
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import {
@@ -41,7 +42,7 @@ import {
 } from "lucide-react"
 import { type ReactNode, useMemo, useRef, useState } from "react"
 import { WorkflowsMessages } from "../../messages.ts"
-import type { Step, WorkflowDocument } from "../../shared/document.ts"
+import type { ActionStep, Step, WorkflowDocument } from "../../shared/document.ts"
 import { inputSpecsOf } from "../../shared/keep.ts"
 import {
   conditionSubject,
@@ -51,6 +52,7 @@ import {
   knownInside,
   type Ref,
   refText,
+  sessionsBefore,
   type Trusted,
   targetKindOf,
   waitGrammarOf,
@@ -194,6 +196,65 @@ const Part = ({
   </FormSection>
 )
 
+/** The choice that opens a session of its own: no step has this id. */
+const NEW_SESSION = "$new"
+
+/**
+ * Whether an action opens a session of its own or goes on in the one of an agent before it, which
+ * gives it its action, its target and its inputs. Nothing to choose before any agent.
+ */
+const SessionField = ({
+  document,
+  step,
+  catalog,
+  onChange,
+}: {
+  readonly document: WorkflowDocument
+  readonly step: ActionStep
+  readonly catalog: CatalogSnapshot
+  readonly onChange: (step: Step) => void
+}) => {
+  const t = useT(WorkflowsMessages)
+  const openers = sessionsBefore(document, step.id, catalog)
+  if (openers.length === 0 && step.session === undefined) return null
+  const session = step.session
+  const known = openers.some((one) => one.id === session)
+  const labelled = openers.map((one) => ({ value: one.id, label: one.label ?? one.id }))
+  // One that is gone or cannot be taken stays shown: its problem says why.
+  const all =
+    session === undefined || known ? labelled : [...labelled, { value: session, label: session }]
+  const shown = all.find((one) => one.value === session)
+  return (
+    <Field
+      label={t("bench.session")}
+      help={shown === undefined ? undefined : t("bench.sessionHelp", { step: shown.label })}
+    >
+      {(ids) => (
+        <Select
+          id={ids.id}
+          aria-describedby={ids.describedBy}
+          value={session ?? NEW_SESSION}
+          options={[
+            { value: NEW_SESSION, label: t("bench.sessionNew") },
+            ...all.map((one) => ({
+              value: one.value,
+              label: t("bench.sessionOf", { step: one.label }),
+            })),
+          ]}
+          onChange={(value: string) => {
+            const { session: _session, message = "", ...own } = step
+            if (value === NEW_SESSION) return onChange(own)
+            const opener = openers.find((one) => one.id === value)
+            if (opener === undefined) return
+            const { target: _target, inputs: _inputs, ...rest } = own
+            onChange({ ...rest, action: opener.action, session: value, message })
+          }}
+        />
+      )}
+    </Field>
+  )
+}
+
 /**
  * The settings of a step, in the editor's panel: what it is and does, what it gets (each input, a
  * reference or a value, the last try's value underneath), and what the workflow does if it fails.
@@ -232,7 +293,8 @@ export const StepEditor = ({
   const lookOf = useCardLook()
   const set = (change: Partial<Step>) => onChange({ ...step, ...change } as Step)
 
-  const specs = inputSpecsOf(step, catalog) ?? []
+  const goesOn = step.kind === "action" && step.session !== undefined
+  const specs = goesOn ? [] : (inputSpecsOf(step, catalog) ?? [])
   const takes = useMemo(
     () => targetGivenOf(document, step, known, catalog),
     [document, step, known, catalog],
@@ -251,21 +313,26 @@ export const StepEditor = ({
       case "action": {
         const all = actionsOf(catalog)
         return (
-          <Field label={t("bench.action")}>
-            {(ids) => (
-              <Select
-                id={ids.id}
-                aria-describedby={ids.describedBy}
-                value={step.action}
-                placeholder={t("bench.pickAction")}
-                options={all.map((one) => ({
-                  value: subjectKey(one.subject),
-                  label: text(one.label),
-                }))}
-                onChange={(value: string) => set({ action: value })}
-              />
+          <>
+            {step.session !== undefined ? null : (
+              <Field label={t("bench.action")}>
+                {(ids) => (
+                  <Select
+                    id={ids.id}
+                    aria-describedby={ids.describedBy}
+                    value={step.action}
+                    placeholder={t("bench.pickAction")}
+                    options={all.map((one) => ({
+                      value: subjectKey(one.subject),
+                      label: text(one.label),
+                    }))}
+                    onChange={(value: string) => set({ action: value })}
+                  />
+                )}
+              </Field>
             )}
-          </Field>
+            <SessionField document={document} step={step} catalog={catalog} onChange={onChange} />
+          </>
         )
       }
       case "function": {
@@ -568,6 +635,20 @@ export const StepEditor = ({
       ) : null}
       {calls ? (
         <Part id="step-gets" icon={ArrowDownToLine} step={2} title={t("editor.gets")}>
+          {step.kind === "action" && step.session !== undefined ? (
+            <TextWithValues
+              label={t("bench.message")}
+              value={step.message ?? ""}
+              multiline
+              known={known}
+              onChange={(message) => set({ message })}
+            />
+          ) : null}
+          {goesOn && last?.message !== undefined ? (
+            <p className="whitespace-pre-wrap text-small text-secondary">
+              {t("bench.messageLast", { message: textOf(last.message.value) })}
+            </p>
+          ) : null}
           {takes.kind === null ? null : (
             <GivenField
               spec={{
@@ -585,7 +666,7 @@ export const StepEditor = ({
               }}
             />
           )}
-          {specs.length === 0 && takes.kind === null ? (
+          {goesOn ? null : specs.length === 0 && takes.kind === null ? (
             <p className="text-small text-secondary">{t("editor.getsNothing")}</p>
           ) : (
             specs

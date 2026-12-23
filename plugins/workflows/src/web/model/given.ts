@@ -34,7 +34,8 @@ export const targetGivenOf = (
     const fn = catalog.functions.find((one) => one.id === step.function)
     return fn === undefined || fn.targetless === true ? NOTHING : { ...NOTHING, kind: fn.kind }
   }
-  if (step.kind !== "action") return NOTHING
+  // One that goes on in a session keeps what the step that opened it was given.
+  if (step.kind !== "action" || step.session !== undefined) return NOTHING
   const subject = parseSubjectKey(step.action)
   const action = subject === null ? null : launchableIn(catalog, subject)
   if (action === null) return NOTHING

@@ -165,6 +165,19 @@ export interface ChildLaunch {
    * `instructions` appended to its instructions.
    */
   readonly sessions?: { readonly tools: ReadonlyArray<string>; readonly instructions: string }
+  /**
+   * Takes up the session of the run `run` with `message` (written by the kind, what others wrote
+   * already fenced in it; `outside`: it holds text of the outside) instead of opening one: a run
+   * of its own, with its cost and its outputs, of the same action, whose kind can
+   * (`ActionKind.continue`). `inputs`, `targets` and `place` are then those of `run`, whatever is
+   * given. Refused when `run` did not succeed, opened no session, is neither a child of the same
+   * parent nor a run I am behind, or when another run under way holds its session.
+   */
+  readonly continues?: {
+    readonly run: string
+    readonly message: string
+    readonly outside?: boolean
+  }
 }
 
 /** The children of a run: launched by its body, followed, stopped and resumed by it. */

@@ -28,7 +28,7 @@ import { keyOfStep } from "../../shared/bench.ts"
 import { adviceOf, issuesOf } from "../../shared/check.ts"
 import { allSteps, followDocument, LIMITS, type WorkflowDocument } from "../../shared/document.ts"
 import { WorkflowsPlugin } from "../../shared/plugin.ts"
-import { knownAt } from "../../shared/refs.ts"
+import { canContinue, knownAt, sessionsBefore } from "../../shared/refs.ts"
 import { benchRoute } from "./Bench.ts"
 import { Traces } from "./Traces.ts"
 import { AUTHOR_KIND, DRAFT_FILE, draftActionName, WorkflowDrafts } from "./WorkflowDrafts.ts"
@@ -64,8 +64,9 @@ The document (version 1):
 - outputs: { "<name>": "{{ <reference> }}" }: what a run gives, optional.
 - steps: the steps, in order (${LIMITS.steps} at most, ${LIMITS.nesting} blocks inside each other at most).
 
-Every step has id (lower case letters, digits and dashes, unique in the file, never input, target, item, turn or vars), kind, and optional label and ifFails ("stop", the default, or "continue"). The nine kinds:
+A key no step of its kind has is a problem, never ignored. Every step has id (lower case letters, digits and dashes, unique in the file, never input, target, item, turn or vars), kind, and optional label and ifFails ("stop", the default, or "continue"). The nine kinds:
 - action: { action: "<kind>:<name>" (e.g. "agent:review"), target?: "{{ <reference> }}", inputs?: { "<input>": <value> } }. Launches an agent, a script or another workflow; without target, the workflow's own when the action takes its kind.
+  An action step can instead go on in the session an earlier agent step opened: { action: "<the same agent>", session: "<id of that step>", message: "<text, with references>" }, without target nor inputs (it keeps those of that step). Claude reads the message with everything it knows already, in the same session and folder, and gives the agent's outputs again. From then on {{ <that step>.<output> }} is what the last such step that ended well gave (so the next turn of a repeat reads the revised value), while {{ <this step>.<output> }} is what this one gave. session names the step that opened the session, never another that goes on in it, and not a step inside an each read from outside. ${toolOf("find_references")} lists the sessions a step may name.
 - function: { function: "<plugin>.<name>", target?, inputs?, retries?: 1 to 3 }. Calls a plugin's function. A write asks the person every time unless they allowed it, and is never tried again.
 - code: { code: ["<line>", …], inputs?: { "<name>": <value> }, outputs?: [{ name, type, label: { literal }, description }], timeout?: seconds (120, 3600 at most) }. A small program for this step alone: parse a text, build a message, call an address. code: the lines of a TypeScript module Node runs as is, whose default export is \`async (input) => ({ <output>: … })\`; it may import \`daive:core\`, \`daive:<plugin>\` and, by their names, the variables of the project (\`daive:variables\`) as a script does. References are never read inside its code: pass each value by inputs, read as input.<name>. Prefer an action or a function when one does it; each write it makes through Daive asks the person.
 - ask: { question, show?: Markdown, choices?: [{ name, label }], fields?: [inputs] }. Asks the person, and waits.
@@ -201,6 +202,7 @@ export const AuthorTools = Layer.effectDiscard(
                 })),
                 targets: [...new Set(one.bindings.map((binding) => binding.kind))],
                 effects: one.effects,
+                ...(canContinue(snapshot, action) ? { goesOn: true } : {}),
                 ...(one.workspaces === undefined ? {} : { onlyIn: one.workspaces }),
                 problems: one.issues.length,
               },
@@ -236,7 +238,7 @@ export const AuthorTools = Layer.effectDiscard(
           const { document } = yield* documentOf(call)
           yield* stepIn(document, step)
           const snapshot = yield* snapshotOf(catalog)
-          if (snapshot === undefined) return { step, references: [] }
+          if (snapshot === undefined) return { step, references: [], sessions: [] }
           return {
             step,
             references: knownAt(
@@ -249,6 +251,10 @@ export const AuthorTools = Layer.effectDiscard(
               type: known.type,
               sure: known.sure,
               trust: known.trust,
+            })),
+            sessions: sessionsBefore(document, step, snapshot).map((one) => ({
+              session: one.id,
+              action: one.action,
             })),
           }
         }),

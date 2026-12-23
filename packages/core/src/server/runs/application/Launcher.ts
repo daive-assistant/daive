@@ -287,6 +287,8 @@ interface Made {
   readonly inputs: ReadonlyArray<ResolvedInput>
   readonly parent: Run | undefined
   readonly fromParent: Run["fromParent"]
+  /** The session of an ended run it takes up (`Run.continues`); absent: it opens its own. */
+  readonly continues?: Run["continues"]
   /** What it may do (`grantOf`): written once, never widened. */
   readonly grant: Grant
   /** It starts from what someone else wrote: an event of the outside a rule fired on. */
@@ -914,6 +916,14 @@ export class Launcher extends Context.Service<
           return slept
         })
 
+      /** What the session `id` cost in the runs that held it. */
+      const costOfSession = (id: string) =>
+        Effect.map(SubscriptionRef.get(store.runs), (runs) =>
+          [...runs.values()]
+            .filter((run) => run.sessions.includes(id))
+            .reduce((sum, run) => sum + (run.usage?.costUsd ?? 0), 0),
+        )
+
       const scopeOf = (
         run: Run,
         specs: ReadonlyArray<OutputSpec>,
@@ -942,35 +952,38 @@ export class Launcher extends Context.Service<
             const instructions = [spec.instructions, given?.instructions]
               .filter((it): it is string => it !== undefined && it.trim() !== "")
               .join("\n\n")
-            const session = yield* sessions.create(
-              new SessionSpec({
-                ...spec,
-                ...(permissionMode === undefined ? {} : { permissionMode }),
-                ...(tools.length === 0 ? {} : { tools }),
-                ...(instructions === "" ? {} : { instructions }),
-                cwd: run.placement.path,
-                run: run.id,
-                action: subjectKey(run.subject),
-                ...(mine
-                  ? {}
-                  : {
-                      origin: new SessionOrigin({
-                        plugin: CORE_SOURCE,
-                        kind: "run",
-                        href: `/runs/${run.id}`,
-                      }),
+            const whole = new SessionSpec({
+              ...spec,
+              ...(permissionMode === undefined ? {} : { permissionMode }),
+              ...(tools.length === 0 ? {} : { tools }),
+              ...(instructions === "" ? {} : { instructions }),
+              cwd: run.placement.path,
+              run: run.id,
+              action: subjectKey(run.subject),
+              ...(mine
+                ? {}
+                : {
+                    origin: new SessionOrigin({
+                      plugin: CORE_SOURCE,
+                      kind: "run",
+                      href: `/runs/${run.id}`,
                     }),
-                workspace: run.placement.workspace,
-                ...(worktree === undefined ? {} : { worktree }),
-                ...(marked ? { readOutside: true } : {}),
-                grant,
-                // A child's sessions say nothing on their own: its parent's line covers them.
-                ...(run.parent === null ? {} : { silent: true }),
-                // A rule that starts at a time launched it alone: a turn that ends well says
-                // nothing, its summary waits in the session; a failure or a wait still tells me.
-                ...(startedAloneAtATime(run) ? { quiet: true } : {}),
-              }),
-            )
+                  }),
+              workspace: run.placement.workspace,
+              ...(worktree === undefined ? {} : { worktree }),
+              ...(marked ? { readOutside: true } : {}),
+              grant,
+              // A child's sessions say nothing on their own: its parent's line covers them.
+              ...(run.parent === null ? {} : { silent: true }),
+              // A rule that starts at a time launched it alone: a turn that ends well says
+              // nothing, its summary waits in the session; a failure or a wait still tells me.
+              ...(startedAloneAtATime(run) ? { quiet: true } : {}),
+            })
+            const continued = run.continues?.session
+            const session =
+              continued === undefined
+                ? yield* sessions.create(whole)
+                : yield* sessions.take(continued, whole, yield* costOfSession(continued))
             yield* update(run.id, (current, now) => ({
               ...current,
               sessions: [...current.sessions, session.id],
@@ -1124,6 +1137,8 @@ export class Launcher extends Context.Service<
             .kindOf(run.subject)
             .pipe(Effect.mapError(() => new RunFailed({ message: RunMessages.text("kindGone") })))
           const repair = kind.repair
+          const takeUp = kind.continue
+          const continued = run.continues
           const enter =
             entry === "resume"
               ? kind.resume
@@ -1135,7 +1150,11 @@ export class Launcher extends Context.Service<
                     ? repair === undefined
                       ? undefined
                       : (scope: RunScope) => repair(scope, message)
-                    : kind.start
+                    : continued === undefined
+                      ? kind.start
+                      : takeUp === undefined
+                        ? undefined
+                        : (scope: RunScope) => takeUp(scope, continued.message)
           if (enter === undefined) {
             return yield* new RunFailed({ message: RunMessages.text("notResumable") })
           }
@@ -1965,6 +1984,7 @@ export class Launcher extends Context.Service<
             inputs: made.inputs,
             outputs: {},
             fromParent: made.fromParent,
+            ...(made.continues === undefined ? {} : { continues: made.continues }),
             page: null,
             outputForm: null,
             receipt: null,
@@ -2481,6 +2501,68 @@ export class Launcher extends Context.Service<
           ),
         )
 
+      /** Refused while a run under way holds the session `id`, or is about to take it up. */
+      const sessionFree = (id: string) =>
+        Effect.flatMap(SubscriptionRef.get(store.runs), (runs) =>
+          [...runs.values()].some(
+            (run) =>
+              isRunUnderWay(run.status) &&
+              (run.sessions.includes(id) || run.continues?.session === id),
+          )
+            ? Effect.fail(refusedLaunch([], LaunchMessages.text("continueBusy")))
+            : Effect.void,
+        )
+
+      /**
+       * What a child of `parent` takes up (`ChildLaunch.continues`): the run `from` and its first
+       * session. Refused when `from` is not kept, is of another action, did not succeed or opened
+       * no session, or is neither a child of `parent`, nor behind me as `parent` is, nor what I
+       * reuse by launching `parent` again (`Reuse`). Marked `readOutside` when that run is or when the message holds text of the outside.
+       */
+      const continuedBy = (
+        parent: Run,
+        subject: ChildLaunch["subject"],
+        asked: NonNullable<ChildLaunch["continues"]>,
+      ) =>
+        Effect.gen(function* () {
+          const from = yield* store
+            .get(asked.run)
+            .pipe(Effect.mapError(() => refusedLaunch([], LaunchMessages.text("continueGone"))))
+          const mine = parent.grant.behind === "me" && from.grant.behind === "me"
+          // Started again by me from another run (`reusedFor`): what a rule's run opened is reused.
+          const again = parent.launchedBy._tag === "Me" && (parent.request.reuse ?? null) !== null
+          const allowed = from.parent === parent.id || mine || again
+          const action = subjectKey(subject)
+          if (action !== subjectKey(from.subject) || !allowed) {
+            return yield* refusedLaunch([], LaunchMessages.text("continueNotMine"))
+          }
+          if (from.status !== "succeeded") {
+            return yield* refusedLaunch([], LaunchMessages.text("continueNotOver", { action }))
+          }
+          const [session] = from.sessions
+          const kind = yield* Effect.option(catalog.kindOf(subject))
+          if (session === undefined || Option.isNone(kind) || kind.value.continue === undefined) {
+            return yield* refusedLaunch([], LaunchMessages.text("continueNoSession", { action }))
+          }
+          return {
+            from,
+            continues: { run: from.id, session, message: asked.message },
+            readOutside: from.readOutside || asked.outside === true,
+          }
+        })
+
+      /** The targets and the inputs of `run`, for the run that takes up its session. */
+      const givenAgain = (run: Run): Pick<ChildLaunch, "targets" | "inputs"> => ({
+        targets: Object.values(run.targets)
+          .flat()
+          .map(({ kind, id }) => ({ kind, id })),
+        inputs: Object.fromEntries(
+          run.inputs.flatMap(({ name, value, trust }) =>
+            value === null ? [] : [[name, { value, trust }]],
+          ),
+        ),
+      })
+
       /**
        * A child of `parentId`, planned without a dialog and launched with `LaunchedBy.Run`. The
        * workspace is the parent's; its inputs keep the trust their parent gave them; its grant is
@@ -2492,18 +2574,23 @@ export class Launcher extends Context.Service<
        */
       const launchChild = Effect.fn("runs.Launcher.launchChild")(function* (
         parentId: string,
-        child: ChildLaunch,
+        asked: ChildLaunch,
       ) {
         const parent = yield* store
           .get(parentId)
           .pipe(Effect.mapError((refused) => refusedLaunch([], refused.message)))
         // Given back before any plan: a body replayed after a restart finds its child as it is
         // (ended, cut or waiting), whatever it would be planned as now.
-        if (child.once === true) {
-          const there = yield* stepOf(parentId, child.step)
+        if (asked.once === true) {
+          const there = yield* stepOf(parentId, asked.step)
           if (there !== undefined) return there
         }
-        const workspace = parent.placement.workspace
+        const continued =
+          asked.continues === undefined
+            ? undefined
+            : yield* continuedBy(parent, asked.subject, asked.continues)
+        const child = continued === undefined ? asked : { ...asked, ...givenAgain(continued.from) }
+        const workspace = (continued?.from ?? parent).placement.workspace
         const request: LaunchRequest = {
           subject: child.subject,
           targets: {
@@ -2523,7 +2610,12 @@ export class Launcher extends Context.Service<
           "Run",
           yield* chainOf(parent.id),
         )
-        const placement = child.place === "parent" ? inParentOf(parent) : own.placement
+        const placement =
+          continued !== undefined
+            ? inParentOf(continued.from)
+            : child.place === "parent"
+              ? inParentOf(parent)
+              : own.placement
         // Never in a plugin's data, so that a child's session can never work on what a plugin
         // keeps. Daive's home may hold repositories (a sandbox's), so only its data folder is
         // refused.
@@ -2540,8 +2632,13 @@ export class Launcher extends Context.Service<
               if (there !== undefined) return there
             }
             yield* withinBounds(ancestorsOf(yield* SubscriptionRef.get(store.runs), parent.id))
+            // Under the lock too: two runs never take up the same session at once.
+            if (continued !== undefined) yield* sessionFree(continued.continues.session)
             return yield* create({
               grant: grantOf({ _tag: "Step", parent: parent.grant }),
+              ...(continued === undefined
+                ? {}
+                : { continues: continued.continues, readOutside: continued.readOutside }),
               request: { ...request, seen: plan.seen ?? "" },
               by: { _tag: "Run", run: parent.id, step: child.step },
               launchable,
@@ -2756,6 +2853,15 @@ export class Launcher extends Context.Service<
         }
         // A repair cut: its kind's Resume goes on with it, then its checks decide.
         if (kind.resume === undefined) return yield* notResumable
+        // Its session went on in a later run (`Run.continues`): it is that run's now.
+        const runs = [...(yield* SubscriptionRef.get(store.runs)).values()]
+        const session = run.sessions[0]
+        if (
+          session !== undefined &&
+          runs.some((it) => it.createdAt > run.createdAt && it.sessions.includes(session))
+        ) {
+          return yield* new Refused({ message: RunMessages.text("sessionWentOn") })
+        }
         yield* update(id, (current, now) => moved(current, "running", now, { error: null }))
         yield* fork(id, "resume", byPlugin)
         return summaryOf(yield* store.get(id))

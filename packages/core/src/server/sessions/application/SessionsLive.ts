@@ -2954,6 +2954,99 @@ export const SessionsService = Layer.effectContext(
         return one.session
       }),
 
+      take: Effect.fn("sessions.HeldSessions.take")(function* (id, given, costUsd) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        const isFolder = yield* fs.stat(given.cwd).pipe(
+          Effect.map((info) => info.type === "Directory"),
+          Effect.orElseSucceed(() => false),
+        )
+        if (!isFolder) {
+          return yield* refused(SessionsMessages.text("folderMissing", { cwd: given.cwd }))
+        }
+        yield* confinement.check(given.cwd)
+        const asked = given.permissionMode ?? (yield* defaultMode)
+        const opening = given.grant.shadow ? dryRunModeOf(asked) : asked
+        const now = yield* Clock.currentTimeMillis
+        const one = held.get(id)
+        if (one === undefined) {
+          const past = yield* claude
+            .pastSession(id)
+            .pipe(Effect.catch((error) => Effect.flip(refusedAs(error.message))))
+          if (past === null) return yield* refused(SessionsMessages.text("takeGone"))
+          const again = yield* hold(
+            new Session({
+              id,
+              title: given.title ?? basename(given.cwd),
+              cwd: given.cwd,
+              status: "idle",
+              model: given.model ?? null,
+              permissionMode: opening,
+              origin: given.origin ?? null,
+              ...SESSION_DEFAULTS,
+              effort: given.effort ?? null,
+              run: given.run ?? null,
+              workspace: given.workspace ?? null,
+              worktree: given.worktree ?? null,
+              readOutside: given.readOutside ?? false,
+              grant: given.grant,
+              ...(given.result?.form === undefined
+                ? {}
+                : {
+                    outputForm: {
+                      form: given.result.form,
+                      specs: given.result.outputs,
+                      version: null,
+                    },
+                  }),
+              createdAt: now,
+              updatedAt: now,
+              started: true,
+              live: false,
+              pending: [],
+              costUsd,
+            }),
+            given,
+            false,
+          )
+          yield* publish
+          return again.session
+        }
+        const was = one.session
+        // The same authority: the mode it is in stays, one I changed by hand too.
+        const same =
+          was.grant.shadow === given.grant.shadow && was.grant.behind === given.grant.behind
+        const permissionMode = same ? was.permissionMode : opening
+        if (
+          one.turn ||
+          closeRefusal({ ...was, background: 0 }) !== null ||
+          pendingOf(one).length > 0 ||
+          isSleeping(was.sleep) ||
+          one.queue.length + one.later.length > 0 ||
+          // Closing its process would end them, and it may not go on under another authority.
+          (worksInBackground(was) && !same)
+        ) {
+          return yield* refused(SessionsMessages.text("takeWhileWorking"))
+        }
+        // The next message opens a process with what the new run gives it.
+        if (!worksInBackground(was)) yield* closeProcess(one)
+        const { model: _model, effort: _effort, ...rest } = given
+        one.spec = new SessionSpec({
+          ...rest,
+          ...(was.model === null ? {} : { model: was.model }),
+          ...(was.effort === null ? {} : { effort: was.effort }),
+          permissionMode,
+        })
+        yield* update(one, {
+          run: given.run ?? null,
+          origin: given.origin ?? null,
+          grant: given.grant,
+          permissionMode,
+          readOutside: was.readOutside || (given.readOutside ?? false),
+          updatedAt: now,
+        })
+        return one.session
+      }),
+
       send: Effect.fn("sessions.HeldSessions.send")(function* (id, text, options) {
         yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
         const one = yield* find(id)

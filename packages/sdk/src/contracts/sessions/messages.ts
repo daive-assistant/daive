@@ -33,6 +33,9 @@ export const SessionsMessages = defineMessages("core.sessions", {
       `${p.max} sessions are already working at the same time: wait for one of them to finish.`,
     notAsked: "This request no longer waits for an answer.",
     answerOnCard: "This launch is answered on its card.",
+    takeWhileWorking:
+      "This session is still at work, asleep or has messages waiting: nothing is sent to it before its end.",
+    takeGone: "The session to take up is gone: Claude Code keeps no conversation of it any more.",
     pastUnknown: (p: { id: string }) => `Claude Code does not know the session ${p.id}.`,
     pastHasNoFolder: "Claude Code no longer knows which folder this session worked in.",
     /** `reason`: what Claude Code said, scrubbed, as a literal. */

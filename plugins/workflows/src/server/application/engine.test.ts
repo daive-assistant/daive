@@ -4,6 +4,7 @@ import {
   type CatalogSnapshot,
   isEnded,
   type Launchable,
+  LaunchRefused,
   literal,
   ME_GRANT,
   Refused,
@@ -1271,6 +1272,227 @@ describe("the engine, started again from a try", () => {
       )
       expect(Exit.isSuccess(exit)).toBe(true)
       expect(w.children.map((one) => one.step)).toEqual(["each[0].say"])
+    }),
+  )
+})
+
+// ——— A message in the session of an earlier step ———
+
+describe("the engine, going on in a session", () => {
+  const opens = echo("grill", { from: "start" })
+  const revise = (message: string, more: Partial<Step> = {}): Step =>
+    ({
+      id: "revise",
+      kind: "action",
+      action: "agent:echo",
+      session: "grill",
+      message,
+      ...more,
+    }) as Step
+
+  /** A child that says which version it gives: the message it got, else `first`. */
+  const versions = (id: string, launch: ChildLaunch): ReadonlyArray<Run> => [
+    runOf(id, launch.subject, {
+      status: "succeeded",
+      outputs: { out: launch.continues === undefined ? "first" : `(${launch.continues.message})` },
+      usage: { costUsd: 1, durationMs: 1, turns: 1 },
+      launchedBy: { _tag: "Run", run: "wf", step: launch.step },
+    }),
+  ]
+
+  it.effect("sends the message to the run that opened it, and shows what it was given", () =>
+    Effect.gen(function* () {
+      const w = world({ timeline: versions })
+      const exit = yield* run(
+        w,
+        doc([opens, revise("Again: {{ grill.out }}"), echo("reads", { it: "{{ grill.out }}" })], {
+          outputs: { out: "{{ grill.out }}", own: "{{ revise.out }}" },
+        }),
+      )
+      expect(Exit.isSuccess(exit)).toBe(true)
+      expect(w.children[1]?.launch).toMatchObject({
+        subject: { kind: "agent", name: "echo" },
+        targets: [],
+        inputs: {},
+        continues: { run: "child-1", message: "Again: first", outside: false },
+      })
+      expect(w.valuesOf("revise").inputs).toEqual({
+        message: { value: "Again: first", trust: "own" },
+      })
+      // From then on, the first step's outputs are those of the last that went on in its session.
+      expect(w.children[2]?.launch.inputs.it?.value).toBe("(Again: first)")
+      expect(w.outputs).toEqual({ out: "(Again: first)", own: "(Again: first)" })
+      expect(w.valuesOf("grill").outputs?.out?.value).toBe("first")
+    }),
+  )
+
+  const turns = doc(
+    [
+      opens,
+      {
+        id: "turns",
+        kind: "repeat",
+        until: "review.choice:ok",
+        upTo: 5,
+        steps: [
+          {
+            id: "review",
+            kind: "ask",
+            question: "{{ grill.out }}",
+            choices: [
+              { name: "ok", label: "Ok" },
+              { name: "no", label: "No" },
+            ],
+          },
+          {
+            id: "commented",
+            kind: "if",
+            cases: [{ when: "review.choice:no", steps: [revise("{{ turn }}{{ grill.out }}")] }],
+          },
+        ],
+      },
+    ],
+    { outputs: { out: "{{ grill.out }}" } },
+  )
+  const EXPECTED = ["first", "(1first)", "(2(1first))"]
+  const answers = (shown: Array<string>) => (_: string, form: AskForm) => {
+    shown.push("literal" in form.title ? form.title.literal : "")
+    return { choice: shown.length < 3 ? "no" : "ok", values: {} }
+  }
+
+  it.effect("each turn of a repeat reads what the last one revised", () =>
+    Effect.gen(function* () {
+      const shown: Array<string> = []
+      const w = world({ timeline: versions, answer: answers(shown) })
+      expect(Exit.isSuccess(yield* run(w, turns))).toBe(true)
+      expect(shown).toEqual(EXPECTED)
+      expect(w.outputs).toEqual({ out: "(2(1first))" })
+      // Always the session of the first: the run that opened it.
+      expect(w.children.slice(1).map((one) => one.launch.continues?.run)).toEqual([
+        "child-1",
+        "child-1",
+      ])
+    }),
+  )
+
+  it.effect("cut anywhere, a replay reads the same last version", () =>
+    Effect.gen(function* () {
+      const whole = world({ timeline: versions, answer: answers([]) })
+      yield* run(whole, turns)
+      for (let cutAt = 1; cutAt < whole.lines.length; cutAt++) {
+        const answer = (id: string) => ({
+          choice: id.startsWith("turns[3]") ? "ok" : "no",
+          values: {},
+        })
+        const cut = world({ timeline: versions, answer, cutAt })
+        yield* run(cut, turns)
+        const again = world({
+          timeline: versions,
+          answer,
+          lines: cut.lines,
+          children: cut.children,
+        })
+        yield* run(again, turns)
+        expect([cutAt, again.outputs]).toEqual([cutAt, { out: "(2(1first))" }])
+      }
+    }),
+  )
+
+  it.effect("fails, or goes on as `ifFails` says, when the session cannot be taken up", () =>
+    Effect.gen(function* () {
+      const gone = literal("The session is gone")
+      const refusing = (w: World): World => ({
+        ...w,
+        scope: {
+          ...w.scope,
+          children: {
+            ...w.scope.children,
+            launch: (launch) =>
+              launch.continues === undefined
+                ? w.scope.children.launch(launch)
+                : Effect.fail(new LaunchRefused({ needs: [], message: gone })),
+          },
+        },
+      })
+      const stops = refusing(world({ timeline: versions }))
+      expect(Exit.isFailure(yield* run(stops, doc([opens, revise("Again"), echo("after")])))).toBe(
+        true,
+      )
+      expect(stops.heads().get("revise")).toMatchObject({ state: "failed", error: gone })
+      expect(stops.heads().has("after")).toBe(false)
+
+      const goes = refusing(world({ timeline: versions }))
+      const document = doc([opens, revise("Again", { ifFails: "continue" }), echo("after")], {
+        outputs: { out: "{{ grill.out }}" },
+      })
+      expect(Exit.isSuccess(yield* run(goes, document))).toBe(true)
+      expect(goes.heads().get("after")?.state).toBe("done")
+      // Nothing was revised: the first version stays the last.
+      expect(goes.outputs).toEqual({ out: "first" })
+    }),
+  )
+
+  it.effect("fails when the step that opens the session did not end well", () =>
+    Effect.gen(function* () {
+      const w = world({
+        timeline: (id, launch) => [
+          runOf(id, launch.subject, { status: "failed", error: literal("No") }),
+        ],
+      })
+      yield* run(w, doc([{ ...opens, ifFails: "continue" }, revise("Again")]))
+      expect(w.heads().get("revise")).toMatchObject({
+        state: "failed",
+        error: { key: "workflows.step.sessionNotOpen", params: { step: "grill" } },
+      })
+      expect(w.children).toHaveLength(1)
+    }),
+  )
+
+  it.effect("counts what it costs in the budget", () =>
+    Effect.gen(function* () {
+      const w = world({ timeline: versions, answer: () => ({ choice: "stop", values: {} }) })
+      const document = doc([opens, revise("Again"), echo("after")], { budget: 2 })
+      expect(Exit.isFailure(yield* run(w, document))).toBe(true)
+      expect(w.asked).toEqual([`${BUDGET_KEY}:2`])
+      expect(w.children).toHaveLength(2)
+    }),
+  )
+
+  it.effect("fences in the message what others wrote", () =>
+    Effect.gen(function* () {
+      const w = world({ timeline: versions })
+      yield* run(
+        w,
+        doc([
+          opens,
+          { id: "ci", kind: "function", function: "gitlab.get_pipeline" },
+          revise("The pipeline: {{ ci.status }}"),
+        ]),
+      )
+      expect(w.children[1]?.launch.continues?.message).toContain(
+        "The following was written by others",
+      )
+    }),
+  )
+
+  it.effect("run again from a try, goes on in the session of that try", () =>
+    Effect.gen(function* () {
+      const first = world({ timeline: versions })
+      yield* run(first, doc([opens, revise("Again")]))
+      const same = after(first, { until: "revise" }, { timeline: versions })
+      yield* run(same, doc([opens, revise("Again")]))
+      expect(same.children).toEqual([])
+      expect(same.heads().get("revise")).toMatchObject({ state: "done", keptFrom: FIRST })
+
+      const second = after(first, { until: "revise" }, { timeline: versions })
+      yield* run(second, doc([opens, revise("Otherwise")]))
+      expect(second.children.map((one) => one.launch.continues)).toEqual([
+        { run: "child-1", message: "Otherwise", outside: false },
+      ])
+      expect(second.valuesOf("revise")).toMatchObject({
+        inputs: { message: { value: "Otherwise" } },
+        outputs: { out: { value: "(Otherwise)" } },
+      })
     }),
   )
 })

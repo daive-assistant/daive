@@ -81,6 +81,18 @@ export class HeldSessions extends Context.Service<
     /** Holds a new session; it starts with its first message. */
     readonly create: (spec: SessionSpec) => Effect.Effect<Session, Refused>
     /**
+     * The session `id` handed over to another run, which `spec` names (`run`, `origin`, `grant`,
+     * what it may do): the same conversation, folder, model and effort; its next message goes on
+     * with it. One no longer held is held again from what Claude Code keeps of it, `costUsd` being
+     * what it had cost. Refused while it works, sleeps, waits for me or has messages waiting, and
+     * when Claude Code keeps nothing of it any more.
+     */
+    readonly take: (
+      id: string,
+      spec: SessionSpec,
+      costUsd: number,
+    ) => Effect.Effect<Session, Refused>
+    /**
      * Sends `text` to the session `id`, which starts a turn, or waits for the one under way, or for
      * a place when as many processes work as `Preferences.sessions.atOnce` (unless `now`).
      */

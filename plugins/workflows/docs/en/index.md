@@ -6,7 +6,7 @@ A workflow is a tree of steps, never a free graph: what is drawn is what runs. I
 
 | Step | What it does |
 |---|---|
-| Action | Launches one of my actions (an agent, a script, a form, a page or a Markdown text of Templates, another workflow) and waits for its end. |
+| Action | Launches one of my actions (an agent, a script, a form, a page or a Markdown text of Templates, another workflow) and waits for its end. It can also [go on in the session](sessions.md) of an agent before it. |
 | Function | Calls a plugin's function: a read, or a write, which asks me unless I [allowed it](runs.md#writes). |
 | Code | Runs a few lines I write in the step, for it alone: [code in a step](code.md). |
 | Ask me | Asks me a question, and waits days if it must. |
@@ -22,7 +22,7 @@ What a step gave flows to the next ones by a **reference**: `{{ review.findings 
 
 ## Where workflows live
 
-Each workflow is a JSON file of the project, `workflows/<name>.json`, kept in git with the code. The file is the source of truth: I can edit it by hand, and Daive reads it again at once. A file that does not read as a workflow, or that calls an action the project does not have, is listed with its problem and never launched. Positions on the canvas are computed, never stored: a diff shows only what the workflow does.
+Each workflow is a JSON file of the project, `workflows/<name>.json`, kept in git with the code. The file is the source of truth: I can edit it by hand, and Daive reads it again at once. A step that holds a key its kind does not have is a problem, shown at its place. A file that does not read as a workflow, or that calls an action the project does not have, is listed with its problem and never launched. Positions on the canvas are computed, never stored: a diff shows only what the workflow does.
 
 In a sandbox, workflows are kept under the sandbox's home instead: it never writes in a project.
 
@@ -53,6 +53,7 @@ They call the agents `review-for-correctness` (a review that gives its findings 
 
 - [The editor](bench.md): the canvas, trying each step for real, `Then`, Claude, and the keyboard.
 - [Code in a step](code.md): parse a text, build a message, follow a pipeline, without a script of its own.
+- [Going on in a session](sessions.md): send a message to an agent of an earlier step, which gives its outputs again.
 - [A run of a workflow](runs.md): the questions it asks, its budget, what happens when Daive restarts.
 - [Limits](limits.md): what the decisions behind workflows leave out.
 - [The sandbox](sandbox.md): trying it with `pnpm sandbox:team`.

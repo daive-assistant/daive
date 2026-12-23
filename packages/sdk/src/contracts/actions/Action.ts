@@ -300,6 +300,11 @@ export const ActionKindInfo = Schema.Struct({
   /** Its runs can be launched as dry runs (`ActionKind.dryRuns`): "Dry run" is offered. */
   dryRuns: Schema.optionalKey(Schema.Boolean),
   /**
+   * A run can take up the session of an ended run of the same action, with a message
+   * (`ActionKind.continue`, `ChildLaunch.continues`).
+   */
+  continues: Schema.optionalKey(Schema.Boolean),
+  /**
    * What a dry run of it does not hold, said where a person decides and where they read: `before`
    * under "Dry run" in the launch dialog, `after` on the run's banner (`ActionKind.dryRunNotice`).
    */

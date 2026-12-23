@@ -227,6 +227,20 @@ export const makeAgentKind = Effect.gen(function* () {
       : sessions.own(id).pipe(Effect.mapError(() => failed(AgentMessages.text("run.sessionLost"))))
   }
 
+  /** The session a run of `document` opens, with what it listens to: read now, from my agents. */
+  const openFor = (scope: RunScope, document: AgentDocument) =>
+    Effect.gen(function* () {
+      const agents = (yield* store.current).flatMap((entry) =>
+        entry.document === null ? [] : [entry.document],
+      )
+      const kinds = Option.getOrElse(yield* Stream.runHead(events.kinds), () => [])
+      const session = yield* scope
+        .openSession(sessionSpecOf(document, scope.run, listensOf(document, agents, kinds)))
+        .pipe(Effect.mapError((refused) => failed(refused.message)))
+      yield* scope.log(`session ${session.id}`)
+      return session
+    })
+
   const documentOrNull = (scope: RunScope) =>
     agentOf(scope).pipe(Effect.orElseSucceed((): AgentDocument | null => null))
 
@@ -254,15 +268,7 @@ export const makeAgentKind = Effect.gen(function* () {
           yield* variablesFor(catalog, document),
         ).text
         const since = yield* Clock.currentTimeMillis
-        // What it listens to is read now, from my agents and the kinds of event of now.
-        const agents = (yield* store.current).flatMap((entry) =>
-          entry.document === null ? [] : [entry.document],
-        )
-        const kinds = Option.getOrElse(yield* Stream.runHead(events.kinds), () => [])
-        const session = yield* scope
-          .openSession(sessionSpecOf(document, scope.run, listensOf(document, agents, kinds)))
-          .pipe(Effect.mapError((refused) => failed(refused.message)))
-        yield* scope.log(`session ${session.id}`)
+        const session = yield* openFor(scope, document)
         yield* session.send(prompt).pipe(Effect.mapError((refused) => failed(refused.message)))
         yield* follow(scope, session, document, followFrom(since - 1, 0))
       }),
@@ -278,6 +284,16 @@ export const makeAgentKind = Effect.gen(function* () {
         const document = yield* documentOrNull(scope)
         const from = yield* resumeFrom(scope, session)
         yield* session.send(CONTINUE).pipe(Effect.mapError((refused) => failed(refused.message)))
+        yield* follow(scope, session, document, from)
+      }),
+    // The session of an ended run of this agent, given back by `openSession`: `message` in place of
+    // the instructions, which Claude read already, then the same outputs, asked again.
+    continue: (scope, message) =>
+      Effect.gen(function* () {
+        const document = yield* agentOf(scope)
+        const session = yield* openFor(scope, document)
+        const from = yield* resumeFrom(scope, session)
+        yield* session.send(message).pipe(Effect.mapError((refused) => failed(refused.message)))
         yield* follow(scope, session, document, from)
       }),
     // The one repair after its checks failed: as Resume, with the core's message in its place.

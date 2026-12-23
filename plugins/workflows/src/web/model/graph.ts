@@ -558,7 +558,9 @@ const written = (value: string | undefined): Text | null =>
 export const summaryOf = (step: Step): Text | null => {
   switch (step.kind) {
     case "action":
-      return written(step.action)
+      return step.session === undefined
+        ? written(step.action)
+        : text("step.goesOnIn", { step: step.session })
     case "function":
       return written(step.function)
     case "code":

@@ -25,6 +25,7 @@ import {
 } from "@daive/sdk/contracts"
 import { WorkflowsMessages } from "../messages.ts"
 import {
+  type ActionStep,
   allSteps,
   childrenOf,
   DEFAULT_AT_ONCE,
@@ -34,9 +35,11 @@ import {
   type Placed,
   RESERVED_IDS,
   type Step,
+  unknownKeysOf,
   type WorkflowDocument,
 } from "./document.ts"
 import {
+  canContinue,
   grammarOf,
   type Known,
   knownAt,
@@ -48,6 +51,7 @@ import {
   type Ref,
   readsVariables,
   refsIn,
+  stepsBefore,
   targetKindOf,
   waitGrammarOf,
 } from "./refs.ts"
@@ -221,6 +225,47 @@ export const issuesOf = (
     return kind
   }
 
+  /** Why the step `id` cannot take up the session of `step.session`; `null` when it can. */
+  const sessionIssue = (step: ActionStep, session: string): Text | null => {
+    const opener = placed.find((one) => one.step.id === session)?.step
+    if (opener === undefined) return text("issue.sessionGone", { step: session })
+    if (opener.kind !== "action" || !canContinue(catalog, opener.action)) {
+      return text("issue.sessionNotAgent", { step: session })
+    }
+    const before = stepsBefore(document, step.id).find((one) => one.step.id === session)
+    if (before === undefined) return text("issue.sessionLater", { step: session })
+    if (before.inEach) return text("issue.sessionInEach", { step: session })
+    if (opener.session !== undefined) {
+      return text("issue.sessionOfAnother", { step: session, first: opener.session })
+    }
+    return null
+  }
+
+  /** A step that takes up a session: which one, for the same action, with a message alone. */
+  const checkSession = (known: ReadonlyArray<Known>, step: ActionStep, at: string) => {
+    if (step.session === undefined) {
+      if (step.message !== undefined) add(text("issue.messageAlone"), `${at}.message`)
+      return
+    }
+    const wrong = sessionIssue(step, step.session)
+    if (wrong !== null) add(wrong, `${at}.session`)
+    else {
+      const opener = placed.find((one) => one.step.id === step.session)?.step
+      if (opener?.kind === "action" && opener.action !== step.action) {
+        add(
+          text("issue.sessionAction", { step: step.session, action: opener.action }),
+          `${at}.action`,
+        )
+      }
+    }
+    if ((step.message ?? "").trim() === "") add(text("issue.messageMissing"), `${at}.message`)
+    else checkGiven(known, step.message ?? "", `${at}.message`)
+    for (const key of ["target", "inputs"] as const) {
+      if (step[key] === undefined) continue
+      add(text("issue.sessionGiven", { key, step: step.session }), `${at}.${key}`)
+    }
+  }
+
   /** A condition with no words would hold at once, in silence: it is a problem to fix. */
   const checkCondition = (grammar: ReturnType<typeof grammarOf>, condition: string, at: string) => {
     if (condition.trim() === "") {
@@ -258,6 +303,9 @@ export const issuesOf = (
     } else if (ids.get(step.id) !== at) {
       add(text("issue.idTaken", { id: step.id }), `${at}.id`)
     }
+    for (const key of unknownKeysOf(step)) {
+      add(text("issue.unknownKey", { key, kind: step.kind }), `${at}.${key}`)
+    }
     if (isBlock(step) && within.length >= LIMITS.nesting) {
       add(text("issue.tooDeep", { max: LIMITS.nesting }), at)
     }
@@ -284,6 +332,9 @@ export const issuesOf = (
           )
           break
         }
+        checkSession(known, step, at)
+        // Its target and its inputs are those of the step whose session it takes up.
+        if (step.session !== undefined) break
         const kind = checkTarget(known, step.target, at)
         const bindings = effectiveBindings(found.action.bindings)
         const binding =
@@ -403,7 +454,8 @@ const writesHere = (catalog: CatalogSnapshot, step: Step): boolean => {
 /**
  * What is worth a word about a workflow, by step; it blocks nothing. Several steps writing in the
  * same folder at once; a write that asks inside `each` (once per item), or right after a question
- * (twice); an exclusive workflow called for each item on the same target; a
+ * (twice); an exclusive workflow called for each item on the same target; a session taken up by
+ * several steps at once, where all but one are refused; a
  * required input, or a target, read from a field its object may leave out.
  */
 export const adviceOf = (
@@ -418,6 +470,7 @@ export const adviceOf = (
   /** The fields an object may leave out that `step` reads where it needs a value. */
   const optionalsOf = (step: Step) => {
     if (step.kind !== "action" && step.kind !== "function") return
+    if (step.kind === "action" && step.session !== undefined) return
     const specs =
       (step.kind === "action"
         ? actionOf(catalog, step.action)?.action.inputs
@@ -462,6 +515,30 @@ export const adviceOf = (
           const action = actionOf(catalog, one.action)?.action
           if (action?.subject.kind === "workflow" && action.exclusive === true) {
             advice.push({ step: one.id, text: text("advice.exclusive") })
+          }
+        }
+      }
+      // What takes up, inside this block, a session opened before it: one message at a time.
+      if (step.kind === "parallel" || step.kind === "each") {
+        const inside = childrenOf(step).map((child) => flat(child.steps))
+        const here = new Set(inside.flat().map((one) => one.id))
+        const taken = inside.map((steps) =>
+          steps.filter((one) => one.kind === "action" && !here.has(one.session ?? one.id)),
+        )
+        const several = step.kind === "each" && (step.atOnce ?? DEFAULT_AT_ONCE) > 1
+        for (const [index, steps] of taken.entries()) {
+          for (const one of steps) {
+            const session = (one as ActionStep).session
+            const elsewhere = taken.some(
+              (others, at) =>
+                at !== index && others.some((it) => (it as ActionStep).session === session),
+            )
+            if (several || elsewhere) {
+              advice.push({
+                step: one.id,
+                text: text("advice.sessionAtOnce", { step: session ?? "" }),
+              })
+            }
           }
         }
       }

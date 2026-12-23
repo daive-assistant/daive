@@ -279,6 +279,14 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "bench.action": "Action",
     "bench.function": "Function",
     "bench.pickAction": "Pick an action",
+    "bench.session": "Session",
+    "bench.sessionNew": "A new one",
+    "bench.sessionOf": (p: { step: string }) => `The one of “${p.step}”`,
+    "bench.sessionHelp": (p: { step: string }) =>
+      `Claude goes on with all it knows from “${p.step}”, on the same target and inputs, and gives its outputs again: what reads “${p.step}” after this step reads the new ones.`,
+    "bench.message": "Message",
+    "bench.messageLast": (p: { message: string }) => `Last sent: ${p.message}`,
+    "step.goesOnIn": (p: { step: string }) => `Goes on in ${p.step}`,
     "bench.pickFunction": "Pick a function",
     "bench.code": "Its code",
     "bench.codeHelp":
@@ -446,6 +454,9 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "step.noTarget": (p: { ref: string }) => `${p.ref} is not a target.`,
     "step.functionGone": (p: { function: string }) =>
       `The function ${p.function} is not here any more.`,
+    "step.sessionNotOpen": (p: { step: string }) =>
+      `${p.step} did not end well in this run: there is no session to go on in.`,
+    "step.messageEmpty": "Its message is empty: nothing was sent.",
     "step.childLost": "Its run cannot be followed any more.",
     "step.childEnded": (p: { status: string }) => `Its run ended ${p.status}.`,
     "step.treatedAsFailed": "Treated as failed.",
@@ -537,6 +548,24 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "issue.retryWrite": "A write is never tried again.",
     "issue.tooMany": (p: { max: number }) => `More than ${p.max} steps.`,
     "issue.tooDeep": (p: { max: number }) => `More than ${p.max} blocks inside each other.`,
+    "issue.unknownKey": (p: { key: string; kind: string }) =>
+      `“${p.key}” is not a key of a step of kind ${p.kind}: remove it, or fix its name.`,
+    "issue.sessionGone": (p: { step: string }) =>
+      `No step is called ${p.step}: name the step whose session goes on.`,
+    "issue.sessionNotAgent": (p: { step: string }) =>
+      `${p.step} is not an agent: it opens no session a message can go to.`,
+    "issue.sessionLater": (p: { step: string }) =>
+      `${p.step} does not come before this step: its session is not open yet.`,
+    "issue.sessionInEach": (p: { step: string }) =>
+      `${p.step} is inside For each: it opens one session for each item, and only a step beside it can take one up.`,
+    "issue.sessionOfAnother": (p: { step: string; first: string }) =>
+      `${p.step} goes on in the session of ${p.first}: name ${p.first}, which opened it.`,
+    "issue.sessionAction": (p: { step: string; action: string }) =>
+      `The session of ${p.step} is one of ${p.action}: this step calls the same agent.`,
+    "issue.sessionGiven": (p: { key: string; step: string }) =>
+      `A step that goes on in a session keeps the target and the inputs of ${p.step}: remove ${p.key}.`,
+    "issue.messageMissing": "This step goes on in a session: write the message it sends.",
+    "issue.messageAlone": "A message goes to a session: name the step that opened it.",
     "issue.cycle": (p: { action: string }) =>
       `${p.action} comes back to this workflow: a workflow never calls itself.`,
 
@@ -563,6 +592,8 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "advice.refOptional": (p: { ref: string; input: string }) =>
       `${p.ref} may be left out, and ${p.input} needs a value.`,
     "advice.askedTwice": "The write after this question asks too: you would be asked twice.",
+    "advice.sessionAtOnce": (p: { step: string }) =>
+      `Several steps may write to the session of ${p.step} at once: it takes one message at a time, the others fail.`,
     "advice.exclusive":
       "This workflow is exclusive: inside For each on the same target, its runs go one at a time. Mark it shared.",
   },
