@@ -87,6 +87,7 @@ describe("the calls a script makes, as text", () => {
       "core.store_rows",
       "core.store_count",
       "core.store_refresh",
+      "core.secret_fetch",
       "@function",
     ])
   })
@@ -400,6 +401,7 @@ const withCalls = <A, E>(
       const answer = yield* calls.open(scope.scope, {
         script: name,
         writes: world.writes ?? [],
+        secrets: null,
         state: world.state ?? "own",
       })
       return yield* body({
@@ -743,7 +745,12 @@ describe("what answers a script's calls", () => {
       })
       return Effect.gen(function* () {
         const calls = yield* ScriptCalls
-        const answer = yield* calls.open(scope.scope, { script: "ready", writes: [], state: "own" })
+        const answer = yield* calls.open(scope.scope, {
+          script: "ready",
+          writes: [],
+          secrets: null,
+          state: "own",
+        })
         const waited = (yield* answer({
           tool: CALLS.runWait,
           args: { id: "c-1", timeout: 30 },
@@ -1258,6 +1265,7 @@ describe("what answers a script's calls", () => {
             [CALLS.storeRows, { kind: "probe.note" }],
             [CALLS.storeCount, { kind: "probe.note" }],
             [CALLS.storeRefresh, { source: "probe.synced" }],
+            [CALLS.secretFetch, { method: "GET", url: "https://a.com", headers: {}, body: null }],
             [CALLS.function, { id: "probe.post_note", target: "note#1", input: {} }],
           ]
           assert.deepStrictEqual(

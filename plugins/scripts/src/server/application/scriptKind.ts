@@ -9,6 +9,8 @@ import {
   SCRIPT_KIND,
   SCRIPT_LIMITS,
   type ScriptFile,
+  secretsOf,
+  secretUseOf,
   timeoutOf,
   writesOf,
 } from "../../shared/script.ts"
@@ -127,6 +129,7 @@ export const makeScriptKind = Effect.gen(function* () {
             variables: changedVariables,
             editor: scriptEditorRoute(name),
             writes: now.declared,
+            secrets: secretsOf(now.script.file),
             launchedBy: (chain.runs.at(-1) ?? scope.run).launchedBy,
           }),
           allow: ScriptMessages.text("guard.run"),
@@ -195,6 +198,7 @@ export const makeScriptKind = Effect.gen(function* () {
         call: yield* calls.open(scope, {
           script: script.name,
           writes,
+          secrets: secretUseOf(script.name, script.file, digestOfFingerprints(fingerprints)),
           state: dry ? "copy" : "own",
         }),
       })
@@ -220,7 +224,13 @@ export const makeScriptKind = Effect.gen(function* () {
         fingerprints: test.fingerprints,
         variables: yield* variablesFor(catalog, test.variables),
         packagesFrom: path.join(scripts.folder, owner),
-        call: yield* calls.open(scope, { script: owner, writes: [], state: "copy" }),
+        call: yield* calls.open(scope, {
+          script: owner,
+          writes: [],
+          secrets: secretUseOf(owner, test.file, digestOfFingerprints(test.fingerprints)),
+          trial: true,
+          state: "copy",
+        }),
       })
     })
 

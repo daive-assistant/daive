@@ -209,6 +209,8 @@ export interface StartCard {
   readonly editor: string
   /** The writes it declares: after my yes, each leaves without asking me. */
   readonly writes: ReadonlyArray<DeclaredWrite>
+  /** The secrets it declares: my yes here gives none, the vault's page does. */
+  readonly secrets: ReadonlyArray<string>
   /** Who launched the tree of its run. */
   readonly launchedBy: LaunchedBy
 }
@@ -249,6 +251,9 @@ export const startPreview = (card: StartCard): OperationPreview => {
         label: ScriptMessages.text("guard.write", { label: write.label }),
         value: write.function,
       })),
+      ...(card.secrets.length === 0
+        ? []
+        : [{ label: ScriptMessages.text("guard.secrets"), value: card.secrets.join(", ") }]),
     ],
   }
 }

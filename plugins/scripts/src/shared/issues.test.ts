@@ -1,7 +1,7 @@
 import { literal } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { scriptFileIssues, writesIssues } from "./issues.ts"
-import type { ScriptFile } from "./script.ts"
+import { emptyScriptFile, type ScriptFile } from "./script.ts"
 
 const file: ScriptFile = {
   version: 1,
@@ -94,5 +94,21 @@ describe("writesIssues", () => {
         },
       ],
     )
+  })
+
+  it("leaves a request with a secret to the vault, and says how one is written", () => {
+    const request = "POST https://api.acme.com/deploys"
+    assert.deepStrictEqual(writesIssues({ writes: [request] }, functions), [])
+    const file = { ...emptyScriptFile(), description: "Deploys." }
+    const codes = (more: Partial<typeof file>) =>
+      scriptFileIssues("deploy", { ...file, ...more }).map((one) => [one.code, one.at])
+    assert.deepStrictEqual(codes({ secrets: ["ACME_TOKEN"], writes: [request] }), [])
+    assert.deepStrictEqual(codes({ writes: [request] }), [
+      ["scripts.issue.writeNoSecret", "writes.0"],
+    ])
+    assert.deepStrictEqual(codes({ secrets: ["acme"], writes: ["POST /deploys"] }), [
+      ["scripts.issue.secretName", "secrets.0"],
+      ["scripts.issue.writeCall", "writes.0"],
+    ])
   })
 })

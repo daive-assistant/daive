@@ -2,8 +2,11 @@ import {
   type Issue,
   isFileType,
   issueOf,
+  looksLikeSecretWrite,
+  MY_SECRET_NAME_PATTERN,
   type OperationInfo,
   type OutputSpec,
+  secretWriteOf,
   someType,
 } from "@daive/sdk/contracts"
 import { ScriptMessages } from "../messages.ts"
@@ -33,6 +36,23 @@ export const scriptFileIssues = (name: string, file: ScriptFile): ReadonlyArray<
       issues.push(issueOf(ScriptMessages.text("issue.outputFile"), `outputs.${index}.type`))
     }
   })
+  file.secrets?.forEach((name, index) => {
+    if (!MY_SECRET_NAME_PATTERN.test(name)) {
+      issues.push(issueOf(ScriptMessages.text("issue.secretName", { name }), `secrets.${index}`))
+    }
+  })
+  file.writes?.forEach((write, index) => {
+    if (!looksLikeSecretWrite(write)) return
+    const key =
+      secretWriteOf(write) === null
+        ? "issue.writeCall"
+        : (file.secrets ?? []).length === 0
+          ? "issue.writeNoSecret"
+          : null
+    if (key !== null) {
+      issues.push(issueOf(ScriptMessages.text(key, { write }), `writes.${index}`))
+    }
+  })
   return issues
 }
 
@@ -47,6 +67,8 @@ export const writesIssues = (
   functions: ReadonlyArray<Pick<OperationInfo, "id" | "effect">>,
 ): ReadonlyArray<Issue> =>
   (file.writes ?? []).flatMap((id, index) => {
+    // A request with a secret: no plugin offers it (`scriptFileIssues`).
+    if (looksLikeSecretWrite(id)) return []
     const found = functions.find((one) => one.id === id)
     if (found?.effect === "write") return []
     const key = found === undefined ? "issue.writeUnknown" : "issue.writeReads"

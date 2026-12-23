@@ -51,6 +51,8 @@ export const CALLS = {
   storeRows: "core.store_rows",
   storeCount: "core.store_count",
   storeRefresh: "core.store_refresh",
+  /** `secrets.fetch`: a request that names secrets of mine, made by the vault. */
+  secretFetch: "core.secret_fetch",
   /** Every function of a generated `daive:<plugin>` (`src/runtime/functions.ts`). */
   function: "@function",
 } as const
@@ -122,6 +124,15 @@ export const StoreQueryArgs = Schema.Struct({
   source: Schema.optionalKey(Schema.String),
   limit: Schema.optionalKey(Schema.Number),
 })
+
+export const SecretFetchArgs = Schema.Struct({
+  method: Schema.String,
+  url: Schema.String,
+  headers: Schema.Record(Schema.String, Schema.String),
+  /** In base64: a request's body is bytes. */
+  body: Schema.NullOr(Schema.String),
+})
+export type SecretFetchArgs = typeof SecretFetchArgs.Type
 
 export const StoreRefreshArgs = Schema.Struct({ source: Schema.String })
 

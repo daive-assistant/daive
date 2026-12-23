@@ -35,6 +35,7 @@
  * | `core.store_rows` | `{ kind, where?, source?, limit? }` | `StoreRow[]` |
  * | `core.store_count` | the same | how many |
  * | `core.store_refresh` | `{ source }` | nothing, once it was read |
+ * | `core.secret_fetch` | `{ method, url, headers, body }` (`body` in base64, or `null`) | `{ status, headers, body }` |
  * | `@function` | `{ id, target, input }` (`target` a reference, or `null` for the run's own) | the function's outputs |
  *
  * `targets` are references (`team/api!42`), never objects. The generated modules (`daive:actions`,

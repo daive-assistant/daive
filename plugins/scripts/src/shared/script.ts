@@ -9,6 +9,8 @@ import {
   literal,
   OutputSpec,
   PlacementRule,
+  type SecretUse,
+  secretWriteOf,
   WorkspaceHint,
 } from "@daive/sdk/contracts"
 import { Schema } from "effect"
@@ -137,9 +139,15 @@ export const ScriptFile = Schema.Struct({
   /**
    * The functions that write it may call without asking me, once I approved its folder as it is:
    * `["gitlab.add_labels"]`. None without it: every write asks. What I approved counts, never what
-   * the file says while the script runs.
+   * the file says while the script runs. A request that uses a secret is named by its method and
+   * its address, `"POST https://api.acme.com/deploys"`: the vault approves that one, on its page.
    */
   writes: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * The secrets of mine its requests may name (`secrets.fetch`), as my vault calls them:
+   * `["ACME_TOKEN"]`. Never a value: whoever runs the script has their own in their vault.
+   */
+  secrets: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Seconds, 1 to 3,600; `SCRIPT_LIMITS.defaultTimeoutSeconds` without one. */
   timeout: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: SCRIPT_LIMITS.maxTimeoutSeconds })),
@@ -156,6 +164,28 @@ export type ScriptFile = typeof ScriptFile.Type
 export const writesOf = (file: Pick<ScriptFile, "writes">): ReadonlyArray<string> => [
   ...new Set(file.writes ?? []),
 ]
+
+/** The secrets `file` declares, once each. */
+export const secretsOf = (file: Pick<ScriptFile, "secrets">): ReadonlyArray<string> => [
+  ...new Set(file.secrets ?? []),
+]
+
+/** Those of its writes that are requests with a secret, `<METHOD> <address>`. */
+export const secretWritesOf = (file: Pick<ScriptFile, "writes">): ReadonlyArray<string> =>
+  writesOf(file).filter((write) => secretWriteOf(write) !== null)
+
+/** Who the vault knows the script `name` as. */
+export const vaultUserOf = (name: string): string => `${SCRIPT_KIND}:${name}`
+
+/** What the script asks of my vault, as its folder is at `digest`; `null`: it names no secret. */
+export const secretUseOf = (
+  name: string,
+  file: Pick<ScriptFile, "secrets" | "writes">,
+  digest: string,
+): SecretUse | null =>
+  secretsOf(file).length === 0
+    ? null
+    : { user: vaultUserOf(name), digest, secrets: secretsOf(file), writes: secretWritesOf(file) }
 
 /** The timeout of a run of `file`, in seconds. */
 export const timeoutOf = (file: Pick<ScriptFile, "timeout">): number =>

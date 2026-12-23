@@ -729,6 +729,55 @@ export const state = {
     core("state_all") as Promise<Record<string, unknown>>,
 }
 
+// --- Secrets ------------------------------------------------------------------------------------
+
+/** The statuses whose answer has no body: a `Response` refuses one. */
+const BODILESS = new Set([204, 205, 304])
+
+/** The secrets of the person's vault, which a script uses and never reads. */
+export const secrets = {
+  /**
+   * `fetch`, for a request that needs a secret: name it in a header as `{{NAME}}`, and the vault
+   * makes the request with the value in its place. The script never has it, and the answer comes
+   * back without it. `script.json` declares the names (`"secrets": ["ACME_TOKEN"]`), and the vault
+   * sends one only to the addresses the person accepted.
+   *
+   * Once the person approved the script on the vault's page, its reads (`GET`, `HEAD`) and the
+   * writes it declares (`"writes": ["POST https://api.acme.com/deploys"]`) leave alone; any other
+   * request asks them first, and rejects when they say no. A dry run sends no write and resolves
+   * an empty 204. It rejects when nothing was sent (the vault is locked, an address not accepted),
+   * with why; a refusal of the service itself is a `Response`, as with `fetch`.
+   *
+   * ```ts
+   * const answer = await secrets.fetch("https://api.acme.com/deploys", {
+   *   headers: { Authorization: "Bearer {{ACME_TOKEN}}" },
+   * })
+   * const deploys = await answer.json()
+   * ```
+   *
+   * Basic authentication is written in clear, the vault encodes it: `Basic me:{{ACME_TOKEN}}`.
+   */
+  fetch: async (url: string | URL, init: RequestInit = {}): Promise<Response> => {
+    const request = new Request(url, init)
+    const body =
+      request.body === null ? null : Buffer.from(await request.arrayBuffer()).toString("base64")
+    const answer = (await core("secret_fetch", {
+      method: request.method,
+      url: request.url,
+      headers: Object.fromEntries(request.headers),
+      body,
+    })) as {
+      readonly status: number
+      readonly headers: Readonly<Record<string, string>>
+      readonly body: string
+    }
+    return new Response(BODILESS.has(answer.status) ? null : Buffer.from(answer.body, "base64"), {
+      status: answer.status,
+      headers: answer.headers,
+    })
+  },
+}
+
 // --- Claude -------------------------------------------------------------------------------------
 
 /**
@@ -808,6 +857,7 @@ export interface Daive {
   readonly targets: typeof targets
   readonly stores: typeof stores
   readonly state: typeof state
+  readonly secrets: typeof secrets
   readonly ask: Ask
 }
 
@@ -828,6 +878,7 @@ export const daive: Daive = Object.freeze({
   targets,
   stores,
   state,
+  secrets,
   ask,
 })
 

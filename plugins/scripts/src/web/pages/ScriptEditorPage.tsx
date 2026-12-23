@@ -2,6 +2,7 @@ import {
   DraftMessages,
   type Issue,
   isTextKey,
+  looksLikeSecretWrite,
   pageField,
   Refused,
   type Text,
@@ -57,6 +58,7 @@ import {
   FileQuestion,
   FlaskConical,
   History,
+  KeyRound,
   Play,
   RotateCcw,
   Save,
@@ -95,6 +97,7 @@ import { IoPane } from "../components/editor/IoPane.tsx"
 import { LaunchPane } from "../components/editor/LaunchPane.tsx"
 import { NameDialog } from "../components/editor/NameDialog.tsx"
 import { SaveApprovalNote, useSaveApproval } from "../components/editor/SaveApprovalNote.tsx"
+import { SecretsPane } from "../components/editor/SecretsPane.tsx"
 import { IssueLines, type PaneProps } from "../components/editor/shared.tsx"
 import { WritesPane } from "../components/editor/WritesPane.tsx"
 import {
@@ -229,6 +232,7 @@ const EditorSkeleton = ({ title }: { readonly title: string }) => {
             t("editor.inputsAndOutputs"),
             t("editor.launchSection"),
             t("editor.writes"),
+            t("editor.secrets"),
           ].map((label) => (
             <span key={label} className="text-body text-disabled">
               {label}
@@ -1057,7 +1061,10 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
       declaredWrites: declaredWritesOf(buffer.file, known),
       notWrites: new Set(
         writesOf(buffer.file).filter(
-          (id) => known.length > 0 && !known.some((one) => one.id === id && one.effect === "write"),
+          (id) =>
+            known.length > 0 &&
+            !looksLikeSecretWrite(id) &&
+            !known.some((one) => one.id === id && one.effect === "write"),
         ),
       ),
     }
@@ -1314,6 +1321,11 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
         description: t("editor.writesDescription"),
         icon: ShieldCheck,
       },
+      secrets: {
+        title: t("editor.secrets"),
+        description: t("editor.secretsDescription"),
+        icon: KeyRound,
+      },
     }
     const { title: sectionTitle, description, icon } = heading[one]
     return (
@@ -1351,6 +1363,15 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
             <IoPane {...panes} />
           ) : one === "writes" ? (
             <WritesPane {...panes} />
+          ) : one === "secrets" ? (
+            <SecretsPane
+              {...panes}
+              saved={
+                isNew || dirty || info === undefined
+                  ? null
+                  : { name: info.name, file: info.file, digest: info.digest }
+              }
+            />
           ) : (
             <LaunchPane {...panes} />
           )}
@@ -1375,6 +1396,7 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
     { value: "io", label: t("editor.inputsAndOutputs"), icon: ArrowLeftRight },
     { value: "launch", label: t("editor.launchSection"), icon: Zap },
     { value: "writes", label: t("editor.writes"), icon: ShieldCheck },
+    { value: "secrets", label: t("editor.secrets"), icon: KeyRound },
   ].map((one) => {
     // Narrow (Claude beside it, a small window), the other tabs keep their icon and badge only.
     const item = {
