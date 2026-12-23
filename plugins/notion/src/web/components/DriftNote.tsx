@@ -105,9 +105,12 @@ export const useTellSession = (): ((page: string) => void) => {
 export const DriftNote = ({
   page,
   drift,
+  keys = false,
 }: {
   readonly page: NotionPage
   readonly drift: Drift
+  /** Whether the page it is on binds `t`. */
+  readonly keys?: boolean
 }) => {
   const t = useT(NotionMessages)
   const formatters = useFormatters()
@@ -124,7 +127,7 @@ export const DriftNote = ({
             <Button
               size="sm"
               variant="secondary"
-              shortcut="t"
+              shortcut={keys ? "t" : undefined}
               disabled={drift.sessions.length === 0}
               onClick={() => tell(page.id)}
             >

@@ -62,6 +62,7 @@ export const readsFile = (id: string): string => `reads/${id}.json`
 const Snapshot = {
   title: Schema.String,
   status: Schema.NullOr(Schema.String),
+  statusOf: Schema.optionalKey(Schema.NullOr(Schema.String)),
   text: Schema.String,
 }
 
@@ -127,9 +128,10 @@ interface Given {
   readonly patch: string
 }
 
-const snapshotOf = ({ title, status, text }: PageSnapshot): PageSnapshot => ({
+const snapshotOf = ({ title, status, statusOf, text }: PageSnapshot): PageSnapshot => ({
   title,
   status,
+  ...(statusOf === undefined ? {} : { statusOf }),
   text,
 })
 
@@ -139,6 +141,21 @@ const startingFrom = (value: GivenFile, start: PageSnapshot): GivenFile => ({
   ...snapshotOf(start),
   drift: value.drift === null ? null : { ...value.drift, fields: driftOf(start, value.drift.now) },
 })
+
+/**
+ * `value` with its status read from the same property as in `now`. When what I follow makes it
+ * another one, two values of two properties say nothing of a change: the status of now is the
+ * start, in silence.
+ */
+const readAs = (value: GivenFile, now: PageSnapshot): GivenFile => {
+  const { statusOf } = now
+  if (value.statusOf === undefined || statusOf === undefined || value.statusOf === statusOf) {
+    return value
+  }
+  const same = <A extends PageSnapshot>(one: A): A => ({ ...one, status: now.status, statusOf })
+  const drift = value.drift === null ? null : { ...value.drift, now: same(value.drift.now) }
+  return startingFrom({ ...value, drift }, same(snapshotOf(value)))
+}
 
 export interface Drifts {
   /**
@@ -332,7 +349,7 @@ export const makeDrifts = (input: {
           const before = held.get(page)
           const file = before?.file ?? (yield* fileOf(page))
           if (file === null) return
-          const was = before?.value ?? NOT_GIVEN
+          const was = readAs(before?.value ?? NOT_GIVEN, snapshot)
           const others = sessionsOf(was).filter((id) => id !== session)
           // A run that was given it has no session to say it by yet; a text given to a run again
           // is most often the same one's, launched from a dialog opened twice.
@@ -392,7 +409,8 @@ export const makeDrifts = (input: {
         Effect.gen(function* () {
           const before = held.get(id)
           if (before === undefined) return
-          const { file, value } = before
+          const { file } = before
+          const value = readAs(before.value, snapshot)
           if (!isRead(value)) return
           const fields = driftOf(value, snapshot)
           if (
@@ -400,7 +418,9 @@ export const makeDrifts = (input: {
               ? fields.length === 0
               : driftOf(value.drift.now, snapshot).length === 0
           ) {
-            return
+            if (value === before.value) return
+            yield* put(file, value)
+            return yield* tell
           }
           const at = yield* Clock.currentTimeMillis
           yield* put(file, { ...value, drift: { fields, at, now: snapshotOf(snapshot) } })

@@ -1,5 +1,5 @@
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
-import { IconButton, RelativeTime, Row, StatusBadge } from "@daive/sdk/ui"
+import { IconButton, RelativeTime, Row } from "@daive/sdk/ui"
 import { ActionsMenu, ActivityBadge, NextStepButton } from "@daive/sdk/web"
 import { ExternalLink, TriangleAlert, UserRound } from "lucide-react"
 import { NotionMessages } from "../../messages.ts"
@@ -43,20 +43,20 @@ export const PageRow = ({
       leading={<PageIcon icon={page.icon} />}
       title={title}
       titleHint={title}
-      badges={
-        <>
-          <ActivityBadge target={target} />
-          {item.drifted ? (
-            <StatusBadge tone="warning" icon={TriangleAlert} label={t("drift.chip")} />
-          ) : null}
-        </>
-      }
+      badges={<ActivityBadge target={target} />}
       meta={[
         page.key === null ? null : (
           <span key="key" data-keep className="shrink-0 font-mono text-mono-sm">
             {page.key}
           </span>
         ),
+        // Among what is cut when the list is narrow: beside the title, it would cover it.
+        item.drifted ? (
+          <span key="drifted" className="inline-flex min-w-0 items-center gap-1 text-warning">
+            <TriangleAlert aria-hidden className="size-3 shrink-0" />
+            <span className="truncate">{t("drift.chip")}</span>
+          </span>
+        ) : null,
         page.status === null ? null : <StatusLabel key="status" page={page} />,
         page.person === null ? null : (
           <span key="person" className="inline-flex min-w-0 items-center gap-1">

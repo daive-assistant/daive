@@ -273,6 +273,88 @@ describe("a followed database", () => {
     }).pipe(Effect.provide(app)),
   )
 
+  it.live("takes a row that enters its view as it is now, though it was opened before", () =>
+    Effect.gen(function* () {
+      const { fake, follow } = yield* onBoard
+      const notion = yield* pluginClient(NotionPlugin)
+      yield* notion.OpenPage({ id: taskId(37) })
+      yield* fake.change((world, now) => ({
+        ...world,
+        pages: world.pages.map((page) =>
+          page.id === taskId(37)
+            ? {
+                ...page,
+                title: "Queue, renamed",
+                editedAt: now,
+                properties: { ...page.properties, [TASKS.team]: ["Web"] },
+              }
+            : page,
+        ),
+      }))
+      // The list alone: the page itself is not due.
+      yield* readNow(follow)
+      const list = yield* pagesWhen(follow, ({ items }) =>
+        items.some(({ page }) => page.title === "Queue, renamed"),
+      )
+      assert.strictEqual(list.total, BOARD_ROWS + 1)
+    }).pipe(Effect.provide(app)),
+  )
+
+  it.live("has the properties of now, though a page of its database was opened before", () =>
+    Effect.gen(function* () {
+      const fake = yield* fakeNotion
+      yield* connect(fake.url)
+      yield* readyWhen(({ me }) => me !== null)
+      const notion = yield* pluginClient(NotionPlugin)
+      // A row its view leaves out: only the shape of the database is held twice.
+      yield* notion.OpenPage({ id: taskId(37) })
+      yield* fake.change(propertyRenamed)
+      yield* followBoard
+      yield* followedWhen(
+        ({ database }) =>
+          database?.properties.find(({ id }) => id === TASKS.status)?.name === "Progress",
+      )
+    }).pipe(Effect.provide(app)),
+  )
+
+  it.live("stops when its view grows past what Daive carries, until I accept it", () =>
+    Effect.gen(function* () {
+      const { fake, follow } = yield* onBoard
+      const notion = yield* pluginClient(NotionPlugin)
+      const deep = {
+        or: [
+          { and: [{ property: "title", title: { contains: "x" } }] },
+          { property: "title", title: { contains: "y" } },
+        ],
+      }
+      yield* fake.change((world) => ({
+        ...world,
+        databases: world.databases.map((database) => ({
+          ...database,
+          views: database.views.map((view) =>
+            view.id === TASKS.board
+              ? { ...view, filter: { or: [deep, { property: "title", title: { contains: "z" } }] } }
+              : view,
+          ),
+        })),
+      }))
+      yield* readNow(follow)
+      const stopped = yield* followedWhen(({ failure }) => failure !== null)
+      assert.strictEqual(textKeyOf(stopped.failure?.message), "notion.state.filterGrew")
+      assert.strictEqual(stopped.rows, BOARD_ROWS)
+
+      // What the dialog does: it looks at the view, says so, and I save.
+      const looked = yield* notion.LookAtAddress({ address: BOARD_ADDRESS })
+      assert.strictEqual(looked._tag === "Database" && looked.filter, "part")
+      const { reading: _, ...state } = yield* followedWhen(() => true)
+      yield* notion.SaveFollow(state.follow)
+      const taken = yield* followedWhen(({ failure, reading }) => failure === null && !reading)
+      assert.strictEqual(taken.follow.what._tag === "Database" && taken.follow.what.partly, true)
+      yield* readNow(follow)
+      yield* followedWhen(({ failure }) => failure === null)
+    }).pipe(Effect.provide(app)),
+  )
+
   it.live("keeps the 2,000 rows edited last, and says that there are more", () =>
     Effect.gen(function* () {
       const fake = yield* fakeNotion

@@ -13,7 +13,7 @@ import { replacedOnce } from "./drift.ts"
 
 export interface InertInput {
   readonly text: string
-  /** The names of the people I asked to notify: their mentions alone stay. Never a group nor an agent. */
+  /** The ids of the people I asked to notify: their mentions alone stay. Never a group nor an agent. */
   readonly notify: ReadonlyArray<string>
   /**
    * The people Notion knows here. A mention says whom it notifies by an id, and beside it any name
@@ -29,9 +29,9 @@ export interface InertInput {
 /** What leaves, and what was changed in it, for the card to say. */
 export interface InertText {
   readonly text: string
-  /** The people it does notify, by name, once each. */
-  readonly notifies: ReadonlyArray<string>
-  /** Whoever was made plain text, by name, once each. */
+  /** The people it does notify, once each. */
+  readonly notifies: ReadonlyArray<Person>
+  /** Whoever was made plain text, once each, by name (`tellApart`). */
   readonly plain: ReadonlyArray<string>
   /** How many tags were escaped, a tag and the one that closes it counted once. */
   readonly escaped: number
@@ -399,8 +399,15 @@ const linkTo = (address: string): string | null => {
   return `[${asText(safe)}](${safe})`
 }
 
-const sameName = (one: string, other: string): boolean =>
+/** Whether two names are the same, but for their capitals. */
+export const sameName = (one: string, other: string): boolean =>
   one.normalize("NFC").trim().toLowerCase() === other.normalize("NFC").trim().toLowerCase()
+
+/** The name of `person`, with their id when another of `people` has the same. */
+export const tellApart = (person: Person, people: ReadonlyArray<Person>): string =>
+  people.some((one) => one.id !== person.id && sameName(one.name, person.name))
+    ? `${person.name} (${person.id})`
+    : person.name
 
 /** The person an address names; `null` for a group, an agent, a page, or someone nobody knows. */
 const personAt = (address: string, people: ReadonlyArray<Person>): Person | null => {
@@ -436,7 +443,8 @@ const withLineFeeds = (text: string): string => text.replace(/\r\n?/g, "\n")
 export const inertOf = (input: InertInput): InertText => {
   const blocks = input.comment !== true
   const held = countsOf(tokensOf(withLineFeeds(input.old ?? ""), blocks))
-  const notifies = new Set<string>()
+  /** By id. */
+  const notifies = new Map<string, Person>()
   const plain = new Set<string>()
   let escaped = 0
   let images = 0
@@ -479,12 +487,12 @@ export const inertOf = (input: InertInput): InertText => {
       escaped++
       return putNew(nameAsText(token.label) || " ")
     }
-    if (person !== null && token.plain && input.notify.some((one) => sameName(one, person.name))) {
-      notifies.add(person.name)
+    if (person !== null && token.plain && input.notify.includes(person.id)) {
+      notifies.set(person.id, person)
       return put(token.raw)
     }
     const name = (person?.name ?? token.label).replace(/\s+/g, " ").trim() || "someone"
-    plain.add(name)
+    plain.add(person === null ? name : tellApart({ ...person, name }, input.people))
     putNew(nameAsText(name))
   }
 
@@ -562,7 +570,7 @@ export const inertOf = (input: InertInput): InertText => {
         break
     }
   }
-  return { text: sent, notifies: [...notifies], plain: [...plain], escaped, images }
+  return { text: sent, notifies: [...notifies.values()], plain: [...plain], escaped, images }
 }
 
 /** Whether `token` tells someone, or reads an address, once it is no longer only text. */

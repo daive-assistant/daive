@@ -20,6 +20,7 @@ import {
   BOB,
   EVERY_COLUMN,
   LOGIN_NEED,
+  ME,
   NOTES,
   SALARY,
   TASKS,
@@ -29,7 +30,7 @@ import {
 import { NEVER_SENT } from "../src/server/domain/writes.ts"
 import { addressOf, PAGE_KIND } from "../src/shared/index.ts"
 import { app, connected, PLUGIN } from "./fixtures/connected.ts"
-import { keyOf, refusalOf, refusedAs, TASK, writing } from "./fixtures/writing.ts"
+import { keyOf, refusalOf, refusedAs, refusedByVault, TASK, writing } from "./fixtures/writing.ts"
 
 /**
  * One door to write to Notion: the adapter's `write`, called once in the plugin, by the writer,
@@ -304,6 +305,56 @@ describe("edit_page and add_to_page", () => {
     }).pipe(Effect.scoped),
   )
 
+  it.live("ask which one of several people of one name, by their id, and tell them apart", () =>
+    Effect.gen(function* () {
+      const it = yield* writing
+      const other = { id: BOB.id, name: "ana" }
+      it.state.people = [ME, ANA, other]
+      const text = `${userMention(ANA)} and ${userMention(other)} asked for it.`
+      const which = yield* refusalOf(it.card("add_to_page", TASK, { text, notify: ["Ana"] }))
+      assert.strictEqual(which.key, "write.namesakes")
+      assert.include(which.reason, `${ANA.id}, ${other.id}`)
+      const input = { text, notify: [other.id] }
+      const card = yield* it.card("add_to_page", TASK, input)
+      const said = JSON.stringify(card.facts)
+      assert.include(said, `{"names":"ana (${other.id})"}`)
+      assert.include(said, `{"names":"Ana (${ANA.id})","count":1}`)
+      yield* it.run("add_to_page", TASK, input)
+      const set = { properties: [{ name: "Assignee", values: [ME.id, other.id] }] }
+      const both = yield* refusalOf(it.card("set_properties", TASK, { ...set, notify: [other.id] }))
+      assert.strictEqual(both.key, "write.tellsOthers")
+      const alone = { properties: [{ name: "Assignee", values: [other.id] }] }
+      const assigned = yield* it.card("set_properties", TASK, alone)
+      assert.strictEqual(facts(assigned)["literal:Assignee"], `Ana (${ANA.id}) → ana (${other.id})`)
+      assert.deepStrictEqual(
+        (yield* worldOf(it)).notified.map(({ who }) => who),
+        [`user://${other.id}`],
+      )
+    }).pipe(Effect.scoped),
+  )
+
+  it.live("say that a page was locked since it was copied, wherever the text goes", () =>
+    Effect.gen(function* () {
+      const it = yield* writing
+      const every = [
+        ["add_to_page", { text: "Hello" }],
+        ["comment_page", { body: "Hello" }],
+        ["edit_page", EDIT],
+        ["set_properties", { properties: [{ name: "Status", value: "Done" }] }],
+      ] as const
+      for (const [id, input] of every) {
+        assert.notInclude(factKeys(yield* it.card(id, TASK, input)), "write.locked", id)
+      }
+      yield* it.fake.change((held) => ({
+        ...held,
+        pages: held.pages.map((page) => (page.id === TASK ? { ...page, locked: true } : page)),
+      }))
+      for (const [id, input] of every) {
+        assert.include(factKeys(yield* it.card(id, TASK, input)), "write.locked", id)
+      }
+    }).pipe(Effect.scoped),
+  )
+
   it.live("say that a page is locked, and write it all the same", () =>
     Effect.gen(function* () {
       const it = yield* writing
@@ -368,6 +419,45 @@ describe("a write Notion does not answer", () => {
       yield* done(it, "add_to_page", TASK, { text: "Next." })
       assert.strictEqual(it.state.wrote.length, 2)
       assert.deepStrictEqual(it.kept(), ["page.text", "page.text"])
+    }).pipe(Effect.scoped),
+  )
+
+  it.live("never leaves once whoever asked is gone before it could", () =>
+    Effect.gen(function* () {
+      const it = yield* writing
+      const reading = yield* Deferred.make<void>()
+      yield* it.card("add_to_page", TASK, ADD)
+      it.state.reading = Effect.andThen(Deferred.succeed(reading, undefined), Effect.sleep(50))
+      const first = yield* Effect.forkChild(it.run("add_to_page", TASK, ADD))
+      yield* Deferred.await(reading)
+      // This one waits for the first: neither leaves.
+      const second = yield* Effect.forkChild(it.run("add_to_page", TASK, ADD))
+      yield* Effect.sleep(10)
+      yield* Fiber.interrupt(second)
+      yield* Fiber.interrupt(first)
+      it.state.reading = Effect.void
+      yield* done(it, "add_to_page", TASK, { text: "Next." })
+      assert.strictEqual(it.state.sent, 1)
+      assert.strictEqual(it.state.wrote.length, 1)
+    }).pipe(Effect.scoped),
+  )
+
+  it.live("is in doubt when the vault was cut once it had left, never when it was locked", () =>
+    Effect.gen(function* () {
+      const it = yield* writing
+      const note = { title: "A note", text: "" }
+      yield* it.card("add_to_page", TASK, ADD)
+      yield* it.card("create_page", null, note)
+      const every = [
+        ["add_to_page", TASK, ADD],
+        ["create_page", null, note],
+      ] as const
+      for (const [id, page, input] of every) {
+        it.state.fails = refusedByVault(true)
+        assert.strictEqual((yield* refusalOf(it.run(id, page, input))).key, "write.unknown", id)
+        it.state.fails = refusedByVault(false)
+        assert.strictEqual((yield* refusalOf(it.run(id, page, input))).key, "write.failed", id)
+      }
     }).pipe(Effect.scoped),
   )
 
@@ -472,14 +562,17 @@ describe("set_properties", () => {
           yield* key(taskId(34), set({ name: "Related", values: [TASK] })),
           "write.partialList",
         )
-        assert.strictEqual(
-          yield* key(TASK, set({ name: "Mood", value: "Good" })),
-          "write.unknownProperty",
+        const mood = yield* refusalOf(
+          it.card("set_properties", TASK, set({ name: "Mood", value: "Good" })),
         )
-        assert.strictEqual(
-          yield* key(TASK, set({ name: "Status", value: "Someday" })),
-          "write.unknownOption",
+        assert.strictEqual(mood.key, "write.unknownProperty")
+        // Names the team wrote: data for Claude, in a fence of their own.
+        assert.match(mood.reason, /written by others[^\n]*\n(`{3,})\n[\s\S]*Status\n[\s\S]*\n\1\n/)
+        const someday = yield* refusalOf(
+          it.card("set_properties", TASK, set({ name: "Status", value: "Someday" })),
         )
+        assert.strictEqual(someday.key, "write.unknownOption")
+        assert.match(someday.reason, /\n(`{3,})\n[\s\S]*Done\n[\s\S]*\1\n Nothing was written/)
         assert.strictEqual(
           yield* key(TASK, set({ name: "ID", value: "4" })),
           "write.readOnlyProperty",

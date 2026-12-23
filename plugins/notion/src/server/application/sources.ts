@@ -65,7 +65,7 @@ import {
 } from "../domain/rows.ts"
 import { filterOfView } from "../domain/viewFilter.ts"
 import type { Drifts } from "./drift.ts"
-import { type DatabaseFollow, type Follows, isDatabase, useOfPage } from "./follows.ts"
+import { type DatabaseFollow, type Follows, isDatabase, statusOf, useOfPage } from "./follows.ts"
 import { connectionTokenError, readSettings, sayFailure } from "./settings.ts"
 import type { Shown } from "./shown.ts"
 import type { Work } from "./work.ts"
@@ -81,8 +81,8 @@ import type { Work } from "./work.ts"
  *   database read again with it, one database at a time), else what changed since the last read
  *   minus two minutes; `ROWS_AT_MOST` rows, latest edit first.
  * - `opened`: the page, its text and its comments, each time: every minute while it is on screen
- *   or watched, every hour otherwise; `OPENED_AT_MOST` at most, those followed or watched kept
- *   first, then the latest opened.
+ *   or watched, every hour otherwise; `OPENED_AT_MOST` at most, those on screen or watched first,
+ *   then those followed, then the latest opened.
  * - another account's token empties the store, never what I follow.
  *
  * The key of a `followed` instance is `Follow.id`, and it is opened again as soon as
@@ -141,7 +141,7 @@ export interface Sources {
   readonly changed: (source: string) => Effect.Effect<void>
   /** The page is on screen until the scope closes: read every minute meanwhile. */
   readonly onScreen: (id: string) => Effect.Effect<void, never, Scope.Scope>
-  /** The pages a space follows: kept read for as long as it does, and never shown by it. */
+  /** The pages a space follows: kept read while it does and they are shown, never shown by it. */
   readonly keep: (ids: ReadonlyArray<string>) => Effect.Effect<void>
   /** Runs `write`, Daive's own write to the page `id`: what it changes is not news. */
   readonly writing: <A, E, R>(id: string, write: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
@@ -196,7 +196,7 @@ const kindOf = (error: RemoteError): ReadFailure["kind"] => {
   }
 }
 
-/** Notion does not take the filter of the view. */
+/** Notion does not take the filter of the view, or Daive a part only of it, which I did not accept. */
 class FilterRefused extends Data.TaggedError("FilterRefused")<{ readonly message: Text }> {}
 
 /** An instance of one of the two sources, among all of them. */
@@ -330,8 +330,19 @@ export const makeSources = ({
     /** What the read under way of each instance found, until it is written. */
     const found = new Map<
       string,
-      { readonly rows: ReadonlyMap<string, PageRow>; readonly text: string; readonly step: number }
+      {
+        readonly rows: ReadonlyMap<string, PageRow>
+        /** The shape of its source, when it was read too. */
+        readonly database: DatabaseInfo | null
+        readonly text: string
+        readonly step: number
+      }
     >()
+    /**
+     * The instances whose last read joined a row another one holds, as it was then: what they gave
+     * is written by the read asked since, and who waits for them waits for that one.
+     */
+    const joining = new Set<string>()
     /** How many reads of each instance ended, failed ones included. */
     const ends = new Map<string, number>()
     /** The rows so far, during the first read of a database. */
@@ -384,6 +395,7 @@ export const makeSources = ({
                 : { kind: "failed", message: error.message }
             failures.set(name, why)
             soFar.delete(name)
+            joining.delete(name)
             ended(name)
             if (error._tag === "RemoteError") yield* noteTrouble(why, error)
             yield* tell
@@ -496,10 +508,14 @@ export const makeSources = ({
           const now = yield* Clock.currentTimeMillis
           const source = yield* api.source(notion, params.source)
           shapes.set(source.id, { info: source, at: now })
-          const { filter } =
+          const { filter, carried } =
             params.view === null
-              ? { filter: null }
+              ? { filter: null, carried: "none" }
               : filterOfView(yield* api.view(notion, params.view))
+          // More rows than the view shows would be shown to Claude, and I was never told.
+          if (carried === "part" && !params.partly) {
+            return yield* new FilterRefused({ message: M.text("state.filterGrew") })
+          }
           const question = questionOf(params, source, filter)
           const list = yield* listed(notion, question, null, (count) =>
             context.first
@@ -523,7 +539,7 @@ export const makeSources = ({
               : new Map<string, PageRow>()
           const rows = new Map([...list.rows, ...moved])
           for (const id of pastTheMost([...rows.values()], [])) rows.delete(id)
-          found.set(name, { rows, text: "", step: 0 })
+          found.set(name, { rows, database: source, text: "", step: 0 })
           return {
             full: true,
             rows: {
@@ -574,7 +590,7 @@ export const makeSources = ({
           )
         if (list === null || list.cut) return null
         const name = nameOf(FOLLOWED, context.key)
-        found.set(name, { rows: list.rows, text: "", step: 0 })
+        found.set(name, { rows: list.rows, database: null, text: "", step: 0 })
         const held = (yield* context.known(PAGE)).map(pageRowOf).filter((row) => row !== null)
         const left = list.whole
           ? held.filter(({ id }) => !list.rows.has(id)).map(({ id }) => id)
@@ -642,7 +658,12 @@ export const makeSources = ({
               }
               const step = ++steps
               const { row, text, database } = yield* pageNow(notion, params.page)
-              found.set(name, { rows: new Map([[row.id, row]]), text: text.markdown, step })
+              found.set(name, {
+                rows: new Map([[row.id, row]]),
+                database,
+                text: text.markdown,
+                step,
+              })
               return {
                 full: true,
                 rows: {
@@ -667,14 +688,25 @@ export const makeSources = ({
           readHere.add(name)
           failures.delete(name)
           trouble = null
-          ended(name)
-          // On its first read, an instance joins a row another one holds as it is: one that Notion
-          // gave otherwise is read once more, and written then.
-          const old = (applied.kinds.page?.added ?? []).some((row) => {
-            const given = read.rows.get(String(row.id))
-            return given !== undefined && !isDeepStrictEqual(pageRowOf(row), given)
-          })
-          if (applied.first && old) yield* readSoon(applied.source, applied.key, "whole")
+          // An instance joins a row another one holds as it is: one that Notion gave otherwise is
+          // read once more, and written then. Whole: what changed last may not have it.
+          const old =
+            (applied.kinds.page?.added ?? []).some((row) => {
+              const given = read.rows.get(String(row.id))
+              return given !== undefined && !isDeepStrictEqual(pageRowOf(row), given)
+            }) ||
+            (applied.kinds.database?.added ?? []).some(
+              (row) =>
+                read.database?.id === row.id &&
+                !isDeepStrictEqual(databaseRowOf(row), read.database),
+            )
+          if (old) {
+            joining.add(name)
+            yield* readSoon(applied.source, applied.key, "whole")
+          } else {
+            joining.delete(name)
+            ended(name)
+          }
         }
         yield* copyChanged
         return read ?? null
@@ -698,11 +730,14 @@ export const makeSources = ({
             writes.delete(applied.key)
           }
           // By the same properties as what a session was given, or its status would seem to move.
-          const { title, status } = pageOf(
-            row,
-            useOfPage(follows.all(), row.source, shownBy(row.id)),
-          )
-          yield* drifts.seen(applied.key, { title, status, text: read.text })
+          const by = [follows.all(), row.source, shownBy(row.id)] as const
+          const { title, status } = pageOf(row, useOfPage(...by))
+          yield* drifts.seen(applied.key, {
+            title,
+            status,
+            statusOf: statusOf(...by),
+            text: read.text,
+          })
         }),
     })
 
@@ -727,6 +762,7 @@ export const makeSources = ({
       account: follows.account(),
       source: what.source,
       view: what.view,
+      partly: what.partly === true,
       properties: propertiesOf(
         what.source,
         databases().map((one) => one.what),
@@ -744,14 +780,15 @@ export const makeSources = ({
           open: followed.open(follow.id, params, { everyMs: pollEveryMs }),
         })
       }
-      const watched = drifts.watched()
+      // What I took back, or whose day is over, is read for nobody but me, on screen.
+      const watched = new Set([...drifts.watched()].filter(shown.has))
       const pages = pagesToRead({
         onScreen: [...pinned.keys()].toReversed(),
         followed: follows.all().flatMap(({ what }) => (what._tag === "Page" ? [what.page] : [])),
         watched,
         opened: shown.opened().map(({ page }) => page),
         // The list of its database reads it already.
-        kept: kept.filter((id) => shown.why(id)?._tag !== "Followed"),
+        kept: kept.filter((id) => shown.has(id) && shown.why(id)?._tag !== "Followed"),
       })
       for (const page of pages) {
         const params: OpenedParams = { account: follows.account(), page }
@@ -782,7 +819,7 @@ export const makeSources = ({
           if (next.get(name)?.params === params) continue
           changed = true
           instances.delete(name)
-          for (const held of [failures, found, soFar, wants, readHere]) held.delete(name)
+          for (const held of [failures, found, soFar, wants, readHere, joining]) held.delete(name)
           const at = name.indexOf(":")
           const key = name.slice(at + 1)
           yield* name.slice(0, at) === FOLLOWED ? followed.close(key) : opened.close(key)
@@ -1042,14 +1079,15 @@ export const makeSources = ({
       const wasOpen = instances.has(name)
       const before = ends.get(name) ?? 0
       yield* pin(id)
-      const readAgain = wasOpen
-        ? opened.refresh(id)
-        : // Opened just now, it is read at once.
-          SubscriptionRef.changes(version).pipe(
-            Stream.filter(() => (ends.get(name) ?? 0) > before),
-            Stream.take(1),
-            Stream.runDrain,
-          )
+      const readAgain = Effect.andThen(
+        // Opened just now, it is read at once.
+        wasOpen ? opened.refresh(id) : Effect.void,
+        SubscriptionRef.changes(version).pipe(
+          Stream.filter(() => !joining.has(name) && (wasOpen || (ends.get(name) ?? 0) > before)),
+          Stream.take(1),
+          Stream.runDrain,
+        ),
+      )
       yield* readAgain.pipe(
         Effect.timeoutOrElse({
           duration: FIRST_READ,

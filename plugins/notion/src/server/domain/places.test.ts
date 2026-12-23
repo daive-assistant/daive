@@ -35,6 +35,26 @@ describe("what is there already", () => {
     assert.isFalse(of("Z\n\nB"))
   })
 
+  it("is not a change of form alone, unless it is seen: an image signed anew looks the same", () => {
+    const image = (signature: string) =>
+      `![](https://files.example.com/a.png?X-Amz-Signature=${signature})`
+    for (const [old, added] of [
+      ["- a\n- b", "- a\n\t- b"],
+      ["```js\nx()\n```", "```ts\nx()\n```"],
+      ["```py\nif a:\nb()\n```", "```py\nif a:\n    b()\n```"],
+    ] as const) {
+      const of = (text: string, signature: string) =>
+        isTextThere({
+          before: `${old}\n\n${image("1")}`,
+          expected: `${added}\n\n${image("1")}`,
+          added,
+          now: `${text}\n\n${image(signature)}`,
+        })
+      assert.isFalse(of(old, "2"), added)
+      assert.isTrue(of(added, "2"), added)
+    }
+  })
+
   it("tells values by what they mean: ids, not names; empty and absent alike", () => {
     const people = (name: string) =>
       ({ _tag: "People", people: [{ id: "1", name }], more: false }) as const

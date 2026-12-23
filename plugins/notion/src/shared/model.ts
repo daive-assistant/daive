@@ -117,6 +117,11 @@ export const FollowedDatabase = Schema.TaggedStruct("Database", {
   source: Schema.String,
   /** The view whose own filter it keeps; `null`: every row. */
   view: Schema.NullOr(Schema.String),
+  /**
+   * I followed it told that Daive carries a part only of the view's filter (`FilterCarried`), and
+   * so more rows than the view shows. Set by Daive when it saves it, never read from the web.
+   */
+  partly: Schema.optionalKey(Schema.Boolean),
   use: FollowUse,
   /** What else it shows: ids, since a name may change. */
   show: Schema.Array(Schema.String),
@@ -404,7 +409,7 @@ export const NotionState = Schema.Union([
     failure: Schema.NullOr(ReadFailure),
     /** In the order I followed them. */
     followed: Schema.Array(FollowState),
-    /** Latest opening first. */
+    /** Those shown only because I opened them, latest opening first. */
     opened: Schema.Array(OpenedPage),
     notes: Schema.Struct({
       /** The followed database my notes go to (`Follow.id`); `null`: none chosen. */

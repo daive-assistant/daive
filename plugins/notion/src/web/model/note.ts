@@ -1,5 +1,5 @@
 import { decodeSegment, routeOf } from "@daive/sdk/web"
-import { addressOf, idOf, PLUGIN_ID } from "../../shared/index.ts"
+import { addressOf, idOf, type NoteDraft, PLUGIN_ID } from "../../shared/index.ts"
 
 /** What a note is about, found from the address shown, and how a draft is named. Pure. */
 
@@ -44,3 +44,15 @@ export const draftTitleOf = (text: string): string | null =>
     .split("\n")
     .map((line) => line.trim())
     .find((line) => line !== "") ?? null
+
+/** My drafts with what I typed that is not kept yet: a text over its own, one never kept first. */
+export const withUnkept = (
+  drafts: ReadonlyArray<NoteDraft>,
+  unkept: ReadonlyArray<NoteDraft>,
+): ReadonlyArray<NoteDraft> => [
+  ...unkept.filter(({ id, text }) => text.trim() !== "" && !drafts.some((one) => one.id === id)),
+  ...drafts.map((draft) => {
+    const typed = unkept.find(({ id }) => id === draft.id)
+    return typed === undefined ? draft : { ...draft, text: typed.text, link: typed.link }
+  }),
+]

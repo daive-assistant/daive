@@ -27,8 +27,12 @@ export const makeState = (input: {
     const { connection, follows, shown, sources, drifts, notes } = input
     const settings = yield* PluginSettings
 
+    /** What is shown because I opened it: a page I follow is shown by that, for good. */
+    const mineAlone = () =>
+      shown.opened().filter(({ page }) => shown.why(page)?._tag !== "Followed")
+
     const opened = Effect.suspend(() =>
-      Effect.forEach(shown.opened(), ({ page: id, at }) =>
+      Effect.forEach(mineAlone(), ({ page: id, at }) =>
         Effect.map(sources.held(id), (held): OpenedPage => {
           const why = shown.why(id)
           return {

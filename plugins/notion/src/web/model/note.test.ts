@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
-import { draftTitleOf, isShownAt, referencesOf } from "./note.ts"
+import type { NoteDraft } from "../../shared/index.ts"
+import { draftTitleOf, isShownAt, referencesOf, withUnkept } from "./note.ts"
 
 const ID = "22222222-2222-4222-8222-222222222222"
 
@@ -33,5 +34,31 @@ describe("the title of a draft", () => {
   it("is its first line that says something", () => {
     assert.strictEqual(draftTitleOf("\n  An idea \nmore"), "An idea")
     assert.isNull(draftTitleOf(" \n"))
+  })
+})
+
+describe("what I typed that is not kept", () => {
+  const draft = (id: string, text: string, state: NoteDraft["state"] = "kept"): NoteDraft => ({
+    id,
+    text,
+    about: null,
+    link: true,
+    state,
+    savedAt: 1,
+  })
+
+  it("is among my drafts, over what they held, where they stand unchanged", () => {
+    const drafts = withUnkept(
+      [draft("a", "old", "uncertain"), draft("b", "other")],
+      [draft("a", "new"), draft("c", "never kept"), draft("d", " ")],
+    )
+    assert.deepStrictEqual(
+      drafts.map(({ id, text, state }) => [id, text, state]),
+      [
+        ["c", "never kept", "kept"],
+        ["a", "new", "uncertain"],
+        ["b", "other", "kept"],
+      ],
+    )
   })
 })

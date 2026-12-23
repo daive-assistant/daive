@@ -1,4 +1,4 @@
-import type { Text, Value } from "@daive/sdk/contracts"
+import { fenceUntrusted, type Text, type Value } from "@daive/sdk/contracts"
 import { NotionMessages as M } from "../../messages.ts"
 import {
   type DatabaseInfo,
@@ -241,6 +241,21 @@ const PIECE = 2000
 const ITEMS = 100
 const EMAIL = 200
 
+/** The most characters of a name in a list for a model. */
+const NAME_FOR_MODEL = 100
+
+/**
+ * Names someone wrote in Notion (properties, options, people), one per line, for a model: data to
+ * pick from, never a sentence of Daive's. On lines of its own.
+ */
+export const namesForModel = (names: ReadonlyArray<string>): string => {
+  const lines = names.map((name) => {
+    const line = name.replace(/\s+/g, " ").trim()
+    return line.length > NAME_FOR_MODEL ? `${line.slice(0, NAME_FOR_MODEL)}…` : line
+  })
+  return `\n${fenceUntrusted(lines.join("\n") || "(none)", "team")}\n`
+}
+
 const writes = (value: PropertyValue, sent: unknown): Writable => ({ _tag: "Value", value, sent })
 
 const refused = (message: Text, reason: string): Writable => ({
@@ -317,10 +332,10 @@ export const writableOf = (
       `The value given is not one of ${property}: it takes ${expected}.`,
     )
   const unknownOption = (value: string) => {
-    const list = options.map((option) => option.name).join(", ")
+    const names = options.map((option) => option.name)
     return refused(
-      M.text("write.unknownOption", { property, value, options: list }),
-      `${property} has no option "${value}", and Daive creates none. Its options: ${list}.`,
+      M.text("write.unknownOption", { property, value, options: names.join(", ") }),
+      `${property} has no option "${value}", and Daive creates none. Its options:${namesForModel(names)}`,
     )
   }
 

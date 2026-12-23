@@ -14,6 +14,8 @@ export interface PageSnapshot {
   readonly title: string
   /** The name of its status; `null` without one. */
   readonly status: string | null
+  /** The id of the property its status is read from, `null` for none; left out: not known. */
+  readonly statusOf?: string | null
   /** Its text as Notion writes it. */
   readonly text: string
 }

@@ -53,6 +53,8 @@ export const NotionMessages = defineMessages("notion", {
       `Showing ${f.number(p.shown)} of ${f.number(p.total)}. Narrow the filter to see the rest.`,
     "state.gone": (p: { name: string }) =>
       `${p.name} cannot be read any more. Can you still open it in Notion?`,
+    "state.filterGrew":
+      "This view's filter is now more than Daive can carry: it would read more rows than the view shows, so it stopped. Save what you follow again to accept that, or pick another view.",
     "state.propertyGone": (p: { use: "status" | "person" | "due" | "key" }) =>
       `The property used as ${{ status: "status", person: "person", due: "due date", key: "key" }[p.use]} is gone. Pick another.`,
     "state.pickProperty": "Pick another",
@@ -126,6 +128,9 @@ export const NotionMessages = defineMessages("notion", {
     "follow.removed": (p: { name: string }) => `${p.name} is not followed any more`,
     "follow.saved": (p: { name: string }) => `Following ${p.name}`,
     "follow.followIt": "Follow it",
+    "follow.notRead": "Not read yet",
+    "follow.notRead.help":
+      "Daive has not read the properties of this database yet: what I chose is kept.",
     "follow.refused.address": "This is not the address of a Notion page or database.",
     "follow.refused.notFound": "This does not exist in Notion, or you cannot see it.",
     "follow.refused.name": "Give it a name.",
@@ -146,6 +151,10 @@ export const NotionMessages = defineMessages("notion", {
     "list.none": "You follow nothing yet.",
     "list.none.description":
       "Follow a database, a view or a page: Claude may then read it without asking.",
+    "list.noDatabase": "You follow no database.",
+    "list.noDatabase.description":
+      "Open a page you follow, or follow a database to see its rows here.",
+    "list.changedElsewhere": "Changed since Claude read it, not in this list",
     "list.new": "New note",
     "list.follow": "Follow",
     "list.notes": "My notes go here",
@@ -307,6 +316,8 @@ export const NotionMessages = defineMessages("notion", {
     "write.unknownOption": (p: { property: string; value: string; options: string }) =>
       `${p.property} has no option ${p.value}. It has: ${p.options}.`,
     "write.unknownPerson": (p: { name: string }) => `Notion knows nobody named ${p.name} here.`,
+    "write.namesakes": (p: { name: string }) =>
+      `Several people are named ${p.name}: one of them has to be chosen.`,
     "write.badValue": (p: { property: string }) => `This is not a value of ${p.property}.`,
     "write.notMentioned": (p: { name: string }) =>
       `${p.name} is not mentioned: nobody would be notified.`,
@@ -358,6 +369,8 @@ export const NotionMessages = defineMessages("notion", {
     "note.in": (p: { name: string }) => `in ${p.name}`,
     "note.placeholder": "The first line is the title",
     "note.link": (p: { label: string }) => `Link ${p.label}, which I am looking at`,
+    "note.link.draft": (p: { label: string }) => `Link ${p.label}`,
+    "note.notKept": "The end of my note could not be kept. Open it to try again.",
     "note.kept": "Draft kept",
     "note.save": "Save",
     "note.sending": "Sending to Notion",

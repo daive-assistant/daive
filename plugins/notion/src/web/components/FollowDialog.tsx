@@ -39,7 +39,9 @@ import {
   hintOf,
   inputOf,
   MISSING,
+  namesSame,
   PICK,
+  propertiesOf,
   withLooked,
   withUse,
 } from "../model/follow.ts"
@@ -51,12 +53,24 @@ const LOOK_DELAY_MS = 300
 /** The choice « None » of a property, « Every row » of a view: an id is never empty. */
 const NONE = ""
 
-/** What the address names: asked, found, or why not. */
+/** Where to look in a database: which of its sources, through which view. */
+interface Where {
+  readonly source: string
+  readonly view: string | null
+}
+
+/** How looking at the address goes. */
 type Look =
   | { readonly _tag: "Idle" }
-  | { readonly _tag: "Looking" }
+  /** `picked`: what I just chose in the database found. */
+  | { readonly _tag: "Looking"; readonly picked: Where | null }
   | { readonly _tag: "Refused"; readonly why: Text }
-  | { readonly _tag: "Found"; readonly looked: Looked }
+
+/** What an address named. It counts for that address alone. */
+interface Found {
+  readonly address: string
+  readonly looked: Looked
+}
 
 /** `▤ Tasks · view “Sprint board”   41 rows, its own filter`. */
 const FoundLine = ({ looked }: { readonly looked: Looked }) => {
@@ -95,14 +109,18 @@ const FoundLine = ({ looked }: { readonly looked: Looked }) => {
 }
 
 /** Which source of a database that has several, and which of its views. */
-const Where = ({
+const WhereFields = ({
   looked,
+  picked,
   onLook,
 }: {
   readonly looked: LookedDatabase
-  readonly onLook: (at: { readonly source: string; readonly view: string | null }) => void
+  /** What I chose, still asked of Notion. */
+  readonly picked: Where | null
+  readonly onLook: (at: Where) => void
 }) => {
   const t = useT(NotionMessages)
+  const now = picked ?? { source: looked.source.id, view: looked.view }
   if (looked.sources.length < 2 && looked.views.length === 0) return null
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -111,7 +129,7 @@ const Where = ({
           {({ id }) => (
             <Select
               id={id}
-              value={looked.source.id}
+              value={now.source}
               onChange={(source) => onLook({ source, view: null })}
               options={looked.sources.map((one) => ({
                 value: one.id,
@@ -126,10 +144,8 @@ const Where = ({
           {({ id }) => (
             <Select
               id={id}
-              value={looked.view ?? NONE}
-              onChange={(view) =>
-                onLook({ source: looked.source.id, view: view === NONE ? null : view })
-              }
+              value={now.view ?? NONE}
+              onChange={(view) => onLook({ source: now.source, view: view === NONE ? null : view })}
               options={[
                 { value: NONE, label: t("follow.view.none") },
                 ...looked.views.map((one) => ({
@@ -155,15 +171,17 @@ const UseField = ({
 }: {
   readonly use: Use
   readonly form: FollowInput
-  readonly properties: ReadonlyArray<PropertyInfo>
+  /** `null`: not read yet, what I chose stays as it is. */
+  readonly properties: ReadonlyArray<PropertyInfo> | null
   readonly help?: ReactNode
   readonly onChange: (form: FollowInput) => void
 }) => {
   const t = useT(NotionMessages)
   if (form.what._tag === "Page") return null
   const chosen = form.what.use[use]
-  const choices = choicesOf(properties, use)
-  const gone = chosen !== null && !choices.some((one) => one.id === chosen)
+  const choices = choicesOf(properties ?? [], use)
+  const unknown = chosen !== null && !choices.some((one) => one.id === chosen)
+  const gone = unknown && properties !== null
   return (
     <Field
       label={t(`follow.${use}`)}
@@ -175,8 +193,9 @@ const UseField = ({
           id={id}
           aria-describedby={describedBy}
           invalid={invalid}
-          placeholder={t("state.pickProperty")}
-          value={gone ? null : (chosen ?? NONE)}
+          disabled={properties === null}
+          placeholder={t(properties === null ? "follow.notRead" : "state.pickProperty")}
+          value={unknown ? null : (chosen ?? NONE)}
           onChange={(property) => onChange(withUse(form, use, property === NONE ? null : property))}
           options={[
             { value: NONE, label: t("follow.none") },
@@ -195,14 +214,14 @@ const DatabaseFields = ({
   onChange,
 }: {
   readonly form: FollowInput
-  readonly properties: ReadonlyArray<PropertyInfo>
+  readonly properties: ReadonlyArray<PropertyInfo> | null
   readonly onChange: (form: FollowInput) => void
 }) => {
   const t = useT(NotionMessages)
   const { what } = form
   if (what._tag === "Page") return null
-  const counts = groupCountsOf(properties.find((one) => one.id === what.use.status))
-  const nameOf = (id: string) => properties.find((one) => one.id === id)?.name ?? id
+  const counts = groupCountsOf(properties?.find((one) => one.id === what.use.status))
+  const nameOf = (id: string) => properties?.find((one) => one.id === id)?.name ?? id
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -217,23 +236,27 @@ const DatabaseFields = ({
         <UseField use="due" form={form} properties={properties} onChange={onChange} />
         <UseField use="key" form={form} properties={properties} onChange={onChange} />
       </div>
-      <Field label={t("follow.show")}>
-        {({ id, describedBy }) => (
-          <Combobox
-            id={id}
-            aria-describedby={describedBy}
-            multiple
-            placeholder={t("follow.show.add")}
-            value={what.show}
-            labelOf={nameOf}
-            options={extrasOf(properties, Object.values(what.use)).map((one) => ({
-              value: one.id,
-              label: one.name,
-            }))}
-            onChange={(show) => onChange({ ...form, what: { ...what, show } })}
-          />
-        )}
-      </Field>
+      {properties === null ? (
+        <p className="text-small text-secondary">{t("follow.notRead.help")}</p>
+      ) : (
+        <Field label={t("follow.show")}>
+          {({ id, describedBy }) => (
+            <Combobox
+              id={id}
+              aria-describedby={describedBy}
+              multiple
+              placeholder={t("follow.show.add")}
+              value={what.show}
+              labelOf={nameOf}
+              options={extrasOf(properties, Object.values(what.use)).map((one) => ({
+                value: one.id,
+                label: one.name,
+              }))}
+              onChange={(show) => onChange({ ...form, what: { ...what, show } })}
+            />
+          )}
+        </Field>
+      )}
     </>
   )
 }
@@ -287,7 +310,7 @@ const WorkspaceField = ({
  */
 export const FollowDialog = ({
   state,
-  address: first,
+  address: given,
   followed,
   onClose,
   onSaved,
@@ -307,10 +330,11 @@ export const FollowDialog = ({
   const ask = useAtomSet(lookAtom, { mode: "promiseExit" })
   const save = useAtomSet(saveFollowAtom, { mode: "promiseExit" })
   const remove = useAtomSet(removeFollowAtom, { mode: "promiseExit" })
-  const [address, setAddress] = useState(
-    () => (state === null ? null : addressOfFollow(state)) ?? first,
-  )
+  const own = state === null ? null : addressOfFollow(state)
+  const first = own ?? given
+  const [address, setAddress] = useState(first)
   const [look, setLook] = useState<Look>({ _tag: "Idle" })
+  const [found, setFound] = useState<Found | null>(null)
   const [form, setForm] = useState<FollowInput | null>(
     state === null ? null : inputOf(state.follow),
   )
@@ -320,12 +344,14 @@ export const FollowDialog = ({
   const [refused, setRefused] = useState<Text | null>(null)
   const asked = useRef(0)
 
-  const lookAt = (
-    at: string,
-    where: { readonly source?: string; readonly view?: string | null } = {},
-  ) => {
+  const at = address.trim()
+  // What was found stays while another of its views is asked: of another address, it is nothing.
+  const looked = found?.address === at ? found.looked : null
+  const looking = look._tag === "Looking"
+
+  const lookAt = (where: Partial<Where> = {}, picked: Where | null = null) => {
     const turn = ++asked.current
-    setLook({ _tag: "Looking" })
+    setLook({ _tag: "Looking", picked })
     void ask({ payload: { address: at, ...where } }).then((exit) => {
       // Another address was asked meanwhile: this answer is of the one before.
       if (asked.current !== turn) return
@@ -334,44 +360,58 @@ export const FollowDialog = ({
         if (why !== null) setLook({ _tag: "Refused", why })
         return
       }
-      setLook({ _tag: "Found", looked: exit.value })
+      setLook({ _tag: "Idle" })
+      setFound({ address: at, looked: exit.value })
       setForm((now) => withLooked(exit.value, now, named))
     })
   }
 
   const what = state?.follow.what
   useEffect(() => {
-    const at = address.trim()
     asked.current++
     if (at === "") return setLook({ _tag: "Idle" })
     const known = parsePage(at) !== null
+    // At once: what the address before named is not what would be saved.
+    setLook(known ? { _tag: "Looking", picked: null } : { _tag: "Idle" })
     const timer = setTimeout(() => {
       if (!known) {
         setLook({ _tag: "Refused", why: NotionMessages.text("follow.refused.address") })
         return
       }
       // What I follow opens on its own source and view, whatever its database shows first.
-      lookAt(at, what?._tag === "Database" ? { source: what.source, view: what.view } : {})
+      lookAt(what?._tag === "Database" ? { source: what.source, view: what.view } : {})
     }, LOOK_DELAY_MS)
     return () => clearTimeout(timer)
     // An address is looked at when it changes, not when a choice of the form does.
-  }, [address])
+  }, [at])
+
+  // Known only once its database was read, which may end while the dialog is open.
+  useEffect(() => {
+    if (own !== null) setAddress((now) => (now.trim() === "" ? own : now))
+  }, [own])
 
   // An answer that comes once the dialog is closed is of nothing.
   useEffect(() => () => void asked.current++, [])
 
-  const looked = look._tag === "Found" ? look.looked : null
   const properties =
-    looked?._tag === "Database" ? looked.source.properties : (state?.database?.properties ?? [])
+    form === null ? null : propertiesOf(form.what, found?.looked ?? null, state?.database ?? null)
   // A new one shows its form once its address was read; one I follow, at once.
   const shown = state !== null || looked !== null ? form : null
+  // What the form names is what the address does: found there, or what I follow, its address as is.
+  const agrees =
+    looked !== null ||
+    (state !== null &&
+      form !== null &&
+      at === first.trim() &&
+      namesSame(form.what, state.follow.what))
+  const savable = agrees && !looking
   const notesNow = followed.find(
     (one) =>
       one.follow.what._tag === "Database" && one.follow.what.notes && one.follow.id !== form?.id,
   )
 
   const submit = () => {
-    if (shown === null || busy !== null || look._tag === "Looking") return
+    if (shown === null || busy !== null || !savable) return
     if (shown.name.trim() === "") {
       return setRefused(NotionMessages.text("follow.refused.name"))
     }
@@ -439,7 +479,7 @@ export const FollowDialog = ({
             shortcut="Mod+Enter"
             onClick={submit}
             pending={busy === "saving"}
-            disabled={shown === null || look._tag === "Looking" || busy === "removing"}
+            disabled={shown === null || !savable || busy === "removing"}
           >
             {t(state === null ? "follow.save" : "follow.change")}
           </Button>
@@ -464,15 +504,19 @@ export const FollowDialog = ({
             />
           )}
         </Field>
-        {look._tag === "Looking" ? (
+        {looking ? (
           <div role="status" className="flex flex-col gap-2 text-small text-secondary">
             {t("follow.looking")}
-            <Skeleton className="h-5 w-2/3" />
+            {looked === null ? <Skeleton className="h-5 w-2/3" /> : null}
           </div>
         ) : null}
         {looked === null ? null : <FoundLine looked={looked} />}
         {looked?._tag === "Database" ? (
-          <Where looked={looked} onLook={(where) => lookAt(address.trim(), where)} />
+          <WhereFields
+            looked={looked}
+            picked={look._tag === "Looking" ? look.picked : null}
+            onLook={(where) => lookAt(where, where)}
+          />
         ) : null}
         {shown === null ? null : (
           <>

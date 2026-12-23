@@ -15,6 +15,7 @@ import {
   ActivityBadge,
   causeTextOf,
   failureTextOf,
+  hrefOf,
   SessionLink,
   type TargetDetailProps,
   TargetLinks,
@@ -31,22 +32,25 @@ import {
   EyeOff,
   FileQuestion,
   Lock,
+  Plus,
   UserRound,
   X,
 } from "lucide-react"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { NotionMessages } from "../../messages.ts"
 import {
+  addressOf,
   type FollowState,
   type NotionReady,
   PAGE_KIND,
   type PageDetail,
   pageLabelOf,
+  pageRoute,
   type ReadFailure,
   WATCHED_AT_MOST,
 } from "../../shared/index.ts"
-import { notionAtom, openPageAtom, pageAtom } from "../data/notion.ts"
-import { notionHref, otherValuesOf } from "../model/page.ts"
+import { chosenAtom, notionAtom, openPageAtom, pageAtom } from "../data/notion.ts"
+import { followRoute, notionHref, otherValuesOf } from "../model/page.ts"
 import { DriftNote, useTellSession } from "./DriftNote.tsx"
 import { PageIcon, StatusLabel, useMoment, useTitle, useValueWords } from "./looks.tsx"
 import { FailureNotice } from "./Notices.tsx"
@@ -55,8 +59,8 @@ import { PageComments, PageText } from "./PageText.tsx"
 /**
  * A page of Notion: beside the list (`/page/:id`, the same frame as the list), alone when the
  * window is narrow, and beside a session (`targetLooks.detail`). What Daive holds shows at once,
- * offline too; it is read again while it is on screen. Only the first of the two opens it, since
- * opening a page shows it to Claude: beside a session, that takes a button.
+ * offline too; it is read again while it is on screen. Opening a page shows it to Claude, so only a
+ * gesture that names it does: a click on its line, or a button here. Its address alone shows nothing.
  */
 
 /** A small titled block of the page. */
@@ -78,12 +82,26 @@ const Part = ({
   </section>
 )
 
-/** Whether Claude may read it without asking, until when, and the gesture that shows it. */
-const ShownLine = ({ detail }: { readonly detail: PageDetail }) => {
+/**
+ * Whether Claude may read it without asking, until when, and the gesture that shows it; `Follow it`
+ * shows it for good, when only my opening of it does.
+ */
+const ShownLine = ({
+  detail,
+  followHref,
+}: {
+  readonly detail: PageDetail
+  readonly followHref: string
+}) => {
   const t = useT(NotionMessages)
   const host = useHost()
   const open = useAtomSet(openPageAtom, { mode: "promiseExit" })
   const { shown } = detail
+  const follow = (
+    <Button size="sm" variant="ghost" icon={Plus} href={followHref}>
+      {t("follow.followIt")}
+    </Button>
+  )
   if (shown === null) {
     return (
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-secondary">
@@ -102,11 +120,12 @@ const ShownLine = ({ detail }: { readonly detail: PageDetail }) => {
         >
           {t("page.shown.again")}
         </Button>
+        {follow}
       </p>
     )
   }
   return (
-    <p className="flex items-center gap-2 text-small text-secondary">
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-secondary">
       <Eye aria-hidden className="size-3.5 shrink-0 text-tertiary" />
       <span>
         {shown._tag === "Followed"
@@ -115,6 +134,7 @@ const ShownLine = ({ detail }: { readonly detail: PageDetail }) => {
             ? t("page.shown.working")
             : t("page.shown.opened", { at: shown.until })}
       </span>
+      {shown._tag === "Followed" ? null : follow}
     </p>
   )
 }
@@ -169,13 +189,26 @@ const Properties = ({
   )
 }
 
+/** Whether the page's failure is said above the list already, unless it says when it was read. */
+const saidAbove = ({ failure }: PageDetail, ready: NotionReady | null): boolean =>
+  failure !== null && failure.kind !== "unreachable" && failure.kind === ready?.failure?.kind
+
 /** The body of a page: what changed, its properties, its text, what Daive does on it, comments. */
 const PageBody = ({
   detail,
   ready,
+  failure,
+  followHref,
+  keys = false,
 }: {
   readonly detail: PageDetail
   readonly ready: NotionReady | null
+  /** Why what is shown may be old, when nothing else on the screen says it. */
+  readonly failure: ReadFailure | null
+  /** `Follow`, on this page. */
+  readonly followHref: string
+  /** Whether its keys are bound here (`PageKeys`). */
+  readonly keys?: boolean
 }) => {
   const t = useT(NotionMessages)
   const { page, text, shown, work } = detail
@@ -184,13 +217,6 @@ const PageBody = ({
     shown?._tag === "Followed"
       ? (ready?.followed.find((one) => one.follow.id === shown.follow) ?? null)
       : null
-  // Said once above the list already, unless it says when this page was read.
-  const failure: ReadFailure | null =
-    detail.failure !== null &&
-    detail.failure.kind !== "unreachable" &&
-    detail.failure.kind === ready?.failure?.kind
-      ? null
-      : detail.failure
   return (
     <div className="flex min-w-0 flex-col gap-5">
       {failure === null ? null : (
@@ -201,9 +227,9 @@ const PageBody = ({
           of="page"
         />
       )}
-      {detail.drift === null ? null : <DriftNote page={page} drift={detail.drift} />}
+      {detail.drift === null ? null : <DriftNote page={page} drift={detail.drift} keys={keys} />}
       <div className="flex flex-col gap-1.5">
-        <ShownLine detail={detail} />
+        <ShownLine detail={detail} followHref={followHref} />
         {detail.locked ? (
           <p className="flex items-center gap-2 text-small text-secondary">
             <Lock aria-hidden className="size-3.5 shrink-0 text-tertiary" />
@@ -219,7 +245,7 @@ const PageBody = ({
       </div>
       <Properties detail={detail} follow={follow} />
       {text === null ? (
-        detail.failure === null ? (
+        detail.failure === null && failure === null ? (
           <div role="status" aria-label={t("state.readingPage", { name: pageLabelOf(page) })}>
             <SkeletonText lines={4} />
           </div>
@@ -284,12 +310,18 @@ const ReadAt = ({ at }: { readonly at: number }) => {
 /** Whether a refusal says the page does not exist, or that I cannot see it. */
 const isNotFound = (why: Text) => isTextKey(why) && why.key === "notion.state.notFound"
 
-const Unread = ({ why }: { readonly why: Text }) => {
+/** `onRetry`: nothing asks Notion again by itself for a page that is not held. */
+const Unread = ({ why, onRetry }: { readonly why: Text; readonly onRetry: () => void }) => {
   const t = useT(NotionMessages)
   return isNotFound(why) ? (
     <EmptyState size="section" icon={FileQuestion} title={t("state.notFound")} />
   ) : (
-    <ErrorState size="section" title={t("state.unreadable")} message={<TextView text={why} />} />
+    <ErrorState
+      size="section"
+      title={t("state.unreadable")}
+      message={<TextView text={why} />}
+      onRetry={onRetry}
+    />
   )
 }
 
@@ -302,34 +334,81 @@ const Loading = () => {
   )
 }
 
+/** How the opening of a page goes. */
+interface Opening {
+  /** Notion refused it, `null` once it is open, `undefined` before the answer or when nobody asked. */
+  readonly why: Text | null | undefined
+  readonly asked: boolean
+  /** Opens it, or tries again: my gesture. */
+  readonly show: () => void
+}
+
 /**
- * Opens `id`, once per page I go to: my gesture. `why`: Notion refused it, `null` once it is open,
- * `undefined` while it is asked. What Daive did not hold is watched again once it is open.
+ * Opens the page `id` when I chose it (`chosenAtom`), or by `show`. Being at its address opens
+ * nothing: a link found in a text leads there too. What Daive did not hold is watched again once it
+ * is open.
  */
-const useOpening = (id: string, unread: boolean): Text | null | undefined => {
+const useOpening = (id: string, unread: boolean): Opening => {
   const open = useAtomSet(openPageAtom, { mode: "promiseExit" })
   const watchAgain = useAtomRefresh(pageAtom(id))
-  const [opened, setOpened] = useState<{ readonly id: string; readonly why: Text | null } | null>(
-    null,
-  )
-  const again = useRef<string | null>(null)
-  useEffect(() => {
-    let left = false
-    again.current = null
+  const chosen = useAtomValue(chosenAtom)
+  const choose = useAtomSet(chosenAtom)
+  const [opened, setOpened] = useState<{
+    readonly id: string
+    readonly why: Text | null | undefined
+  } | null>(null)
+  const turn = useRef(0)
+  const watched = useRef(0)
+  const show = () => {
+    const mine = ++turn.current
+    setOpened({ id, why: undefined })
     void open({ payload: { id } }).then((exit) => {
-      if (!left) setOpened({ id, why: failureTextOf(exit) })
+      if (mine === turn.current) setOpened({ id, why: failureTextOf(exit) })
     })
-    return () => {
-      left = true
-    }
-  }, [id, open])
-  const why = opened?.id === id ? opened.why : undefined
+  }
   useEffect(() => {
-    if (why !== null || !unread || again.current === id) return
-    again.current = id
+    if (chosen !== id) return
+    // Once: going back to this address later is no gesture.
+    choose(null)
+    show()
+  }, [chosen, id])
+  const now = opened?.id === id ? opened : null
+  const why = now?.why
+  useEffect(() => {
+    if (why !== null || !unread || watched.current === turn.current) return
+    watched.current = turn.current
     watchAgain()
-  }, [why, unread, id, watchAgain])
-  return why
+  }, [why, unread, watchAgain])
+  return { why, asked: now !== null || chosen === id, show }
+}
+
+/** A page Daive does not hold: a button opens it, then how that goes. */
+const NotHeld = ({
+  result,
+  opening,
+}: {
+  readonly result: AsyncResult.AsyncResult<PageDetail, unknown>
+  readonly opening: Opening
+}) => {
+  const t = useT(NotionMessages)
+  const { why, asked, show } = opening
+  if (why !== undefined && why !== null) return <Unread why={why} onRetry={show} />
+  if (!AsyncResult.isFailure(result) || result.waiting || (asked && why === undefined)) {
+    return <Loading />
+  }
+  if (asked) return <Unread why={causeTextOf(result.cause)} onRetry={show} />
+  return (
+    <EmptyState
+      size="section"
+      icon={EyeOff}
+      title={t("page.shown.not")}
+      primary={
+        <Button variant="secondary" icon={Eye} onClick={show}>
+          {t("page.shown.again")}
+        </Button>
+      }
+    />
+  )
 }
 
 /** `o` opens the page in Notion, `t` tells the session what changed under it. */
@@ -374,16 +453,20 @@ export const openOutside = (href: string): void => {
 export const PageAside = ({
   id,
   closeHref,
+  followHref,
   ready,
 }: {
   readonly id: string
   readonly closeHref: string
+  /** `Follow` on this page, over it. */
+  readonly followHref: string
   readonly ready: NotionReady | null
 }) => {
   const t = useT(NotionMessages)
   const titleOf = useTitle()
   const result = useAtomValue(pageAtom(id))
-  const why = useOpening(id, AsyncResult.isFailure(result))
+  const opening = useOpening(id, AsyncResult.isFailure(result))
+  const { why } = opening
   const detail = AsyncResult.isSuccess(result) ? result.value : null
   const page = detail?.page ?? null
   return (
@@ -422,14 +505,16 @@ export const PageAside = ({
               <TextView text={why} />
             </Banner>
           )}
-          <PageBody detail={detail} ready={ready} />
+          <PageBody
+            detail={detail}
+            ready={ready}
+            failure={saidAbove(detail, ready) ? null : detail.failure}
+            followHref={followHref}
+            keys
+          />
         </>
-      ) : why !== undefined && why !== null ? (
-        <Unread why={why} />
-      ) : AsyncResult.isFailure(result) && why === null && !result.waiting ? (
-        <Unread why={causeTextOf(result.cause)} />
       ) : (
-        <Loading />
+        <NotHeld result={result} opening={opening} />
       )}
     </aside>
   )
@@ -440,48 +525,27 @@ export const PageAside = ({
  * Claude because this panel is there: a button does it.
  */
 export const PageBeside = ({ target }: TargetDetailProps) => {
-  const t = useT(NotionMessages)
   const titleOf = useTitle()
-  const result = useAtomValue(pageAtom(target.ref.id))
-  const watchAgain = useAtomRefresh(pageAtom(target.ref.id))
-  const open = useAtomSet(openPageAtom, { mode: "promiseExit" })
-  const [refused, setRefused] = useState<Text | null>(null)
+  const { id } = target.ref
+  const result = useAtomValue(pageAtom(id))
+  const opening = useOpening(id, AsyncResult.isFailure(result))
   const notion = useAtomValue(notionAtom)
   const ready = AsyncResult.isSuccess(notion) && notion.value._tag === "Ready" ? notion.value : null
-  if (AsyncResult.isSuccess(result)) {
-    const { page } = result.value
-    return (
-      <div className="flex min-w-0 flex-col gap-4">
-        <h2 className="flex min-w-0 items-center gap-2 font-medium text-base text-primary">
-          <PageIcon icon={page.icon} />
-          <span className="min-w-0 break-words">{titleOf(page.title)}</span>
-        </h2>
-        <PageBody detail={result.value} ready={ready} />
-      </div>
-    )
-  }
-  if (!AsyncResult.isFailure(result)) return <Loading />
-  if (refused !== null) return <Unread why={refused} />
+  if (!AsyncResult.isSuccess(result)) return <NotHeld result={result} opening={opening} />
+  const { page, failure } = result.value
   return (
-    <EmptyState
-      size="section"
-      icon={EyeOff}
-      title={t("page.shown.not")}
-      primary={
-        <Button
-          variant="secondary"
-          icon={Eye}
-          onClick={() =>
-            void open({ payload: { id: target.ref.id } }).then((exit) => {
-              const why = failureTextOf(exit)
-              if (why === null) watchAgain()
-              else setRefused(why)
-            })
-          }
-        >
-          {t("page.shown.again")}
-        </Button>
-      }
-    />
+    <div className="flex min-w-0 flex-col gap-4">
+      <h2 className="flex min-w-0 items-center gap-2 font-medium text-base text-primary">
+        <PageIcon icon={page.icon} />
+        <span className="min-w-0 break-words">{titleOf(page.title)}</span>
+      </h2>
+      <PageBody
+        detail={result.value}
+        ready={ready}
+        // Nothing above says why Notion cannot be read.
+        failure={failure ?? ready?.failure ?? null}
+        followHref={hrefOf(followRoute(addressOf(id), pageRoute(id)))}
+      />
+    </div>
   )
 }

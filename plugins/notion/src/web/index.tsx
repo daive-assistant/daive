@@ -1,6 +1,6 @@
 import type { TargetSummary } from "@daive/sdk/contracts"
-import { defineWebPlugin, type PaletteItem, type TargetCommand } from "@daive/sdk/web"
-import { AsyncResult, Atom } from "effect/reactivity"
+import { defineWebPlugin, navigate, type PaletteItem, type TargetCommand } from "@daive/sdk/web"
+import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity"
 import { ExternalLink, FilePlus, FileText, NotebookText, Plus, RefreshCw } from "lucide-react"
 import { NotionMessages } from "../messages.ts"
 import {
@@ -18,6 +18,7 @@ import { STAGE_LOOKS } from "./components/looks.tsx"
 import { NoteOverlay, noteDialogAtom } from "./components/NoteDialog.tsx"
 import { PageBeside } from "./components/PageAside.tsx"
 import {
+  chosenAtom,
   driftedBadgeAtom,
   followedSyncAtom,
   notionAtom,
@@ -27,21 +28,29 @@ import {
   refreshAtom,
 } from "./data/notion.ts"
 import { isDatabase } from "./model/list.ts"
-import { once, paletteFilterOf, startsOne } from "./model/page.ts"
+import { followRoute, once, paletteFilterOf, startsOne } from "./model/page.ts"
 import { NotionPage } from "./pages/NotionPage.tsx"
 
 /** The list and the page of a page: one frame, so that the list stays as it was. */
 const FRAME = "pages"
 
-/** `Follow`, open on an address or empty. */
-const followRoute = (address: string): string =>
-  `/p/${PLUGIN_ID}?new=follow${address === "" ? "" : `&address=${encodeURIComponent(address)}`}`
+/** Picked in the palette, a page is opened: my gesture, which shows it to Claude. */
+const opens = (registry: AtomRegistry.AtomRegistry, id: string) => ({
+  href: pageRoute(id),
+  run: () => {
+    registry.set(chosenAtom, id)
+    navigate(pageRoute(id))
+  },
+})
 
-const pageItem = (page: {
-  readonly id: string
-  readonly title: string | null
-  readonly key: string | null
-}): PaletteItem => ({
+const pageItem = (
+  registry: AtomRegistry.AtomRegistry,
+  page: {
+    readonly id: string
+    readonly title: string | null
+    readonly key: string | null
+  },
+): PaletteItem => ({
   key: page.id,
   title:
     page.title === null || page.title.trim() === ""
@@ -50,12 +59,13 @@ const pageItem = (page: {
   icon: FileText,
   ...(page.key === null ? {} : { meta: page.key }),
   keywords: [page.key ?? "", page.title ?? ""],
-  href: pageRoute(page.id),
+  ...opens(registry, page.id),
   target: { kind: PAGE_KIND, id: page.id },
 })
 
 /** The pages read one by one (followed alone, or opened) whose title or key holds `query`. */
 const alone = (
+  registry: AtomRegistry.AtomRegistry,
   query: string,
   followed: ReadonlyArray<FollowState>,
   opened: ReadonlyArray<OpenedPage>,
@@ -70,18 +80,18 @@ const alone = (
     .filter((page) =>
       [page.title, page.key].some((one) => one?.toLowerCase().includes(words) === true),
     )
-    .map(pageItem)
+    .map((page) => pageItem(registry, page))
 }
 
 /** An address I paste opens its page; one that shows a view of a database, `Follow` on it. */
-const pasted = (query: string): ReadonlyArray<PaletteItem> => {
+const pasted = (registry: AtomRegistry.AtomRegistry, query: string): ReadonlyArray<PaletteItem> => {
   const id = parsePage(query)
   if (id === null) return []
   const open: PaletteItem = {
     key: `open:${id}`,
     title: NotionMessages.text("palette.open"),
     icon: FileText,
-    href: pageRoute(id),
+    ...opens(registry, id),
   }
   const address = parseAddress(query)
   if (address === null) return [open]
@@ -104,9 +114,9 @@ const searchPages = Atom.family((query: string) =>
     if (!AsyncResult.isSuccess(notion)) return AsyncResult.map(notion, () => [])
     if (notion.value._tag === "NotConfigured") return AsyncResult.success([])
     const { followed, opened } = notion.value
-    const named = pasted(query)
-    if (named.length > 0) return AsyncResult.success(named)
     const { registry } = get
+    const named = pasted(registry, query)
+    if (named.length > 0) return AsyncResult.success(named)
     const commands: ReadonlyArray<PaletteItem> = [
       ...(startsOne(query, ["new note", "note"])
         ? [
@@ -134,12 +144,17 @@ const searchPages = Atom.family((query: string) =>
       .filter(isDatabase)
       .map((one) => get(pagesAtom(pagesKeyOf(one.follow.id, filter))))
     const rows = lists.flatMap((list) =>
-      AsyncResult.isSuccess(list) ? list.value.items.map(({ page }) => pageItem(page)) : [],
+      AsyncResult.isSuccess(list)
+        ? list.value.items.map(({ page }) => pageItem(registry, page))
+        : [],
     )
     // A database that cannot be searched hides none of the others.
-    return AsyncResult.success(once([...commands, ...alone(query, followed, opened), ...rows]), {
-      waiting: lists.some(AsyncResult.isInitial),
-    })
+    return AsyncResult.success(
+      once([...commands, ...alone(registry, query, followed, opened), ...rows]),
+      {
+        waiting: lists.some(AsyncResult.isInitial),
+      },
+    )
   }),
 )
 

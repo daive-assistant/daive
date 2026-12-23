@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url"
 import {
   coreClient,
+  HeldSessions,
   pluginClient,
   SandboxTestApp,
   sandboxClient,
@@ -8,7 +9,9 @@ import {
   until,
 } from "@daive/sandbox/testing"
 import {
+  Allow,
   type CatalogSnapshot,
+  ME_GRANT,
   plan,
   type Session,
   type SessionEntry,
@@ -17,7 +20,14 @@ import {
 } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Stream } from "effect"
-import { BOARD_FOLLOW, BOARD_ROWS, EVERY_COLUMN, taskId } from "../src/sandbox/world.ts"
+import {
+  ANA,
+  BOARD_FOLLOW,
+  BOARD_ROWS,
+  EVERY_COLUMN,
+  NOTES_FOLLOW,
+  taskId,
+} from "../src/sandbox/world.ts"
 import { NotionPlugin, PAGE_KIND } from "../src/shared/index.ts"
 
 /** The project of the example, whose sandbox these tests run (on a home of their own). */
@@ -50,6 +60,136 @@ const startOnTask = Effect.gen(function* () {
   })
   if (request === null) return yield* Effect.die(JSON.stringify(needs))
   return (yield* core.Launch({ request })).run
+})
+
+/** A session of mine in the folder of the board, playing `/conversation <name>`. */
+const talk = (name: string) =>
+  Effect.gen(function* () {
+    const core = yield* coreClient
+    const [workspace] = yield* until(core.WatchWorkspaces(), (all) => all.length > 0)
+    if (workspace === undefined) return yield* Effect.die("The seed adds no folder")
+    yield* until(core.WatchTargets({ refs: [TASK] }), (all: ReadonlyArray<TargetLookup>) =>
+      all.every((one) => one._tag === "Found"),
+    )
+    const { id } = yield* (yield* HeldSessions).create({
+      grant: ME_GRANT,
+      cwd: workspace.path,
+      permissionMode: "auto",
+      tools: ["notion_add_to_page", "notion_create_page"],
+    })
+    yield* core.SendToSession({ id, text: `/conversation ${name}` })
+    return id
+  })
+
+/** Says yes to the next card of the session `id`: what the card showed. */
+const accept = (id: string, seen: ReadonlyArray<string> = []) =>
+  Effect.gen(function* () {
+    const core = yield* coreClient
+    const nextOf = (all: ReadonlyArray<Session>) =>
+      all.find((one) => one.id === id)?.pending.find((one) => !seen.includes(one.id))
+    const request = nextOf(yield* until(core.WatchSessions(), (all) => nextOf(all) !== undefined))
+    if (request === undefined) return yield* Effect.die("The session asks nothing.")
+    yield* core.AnswerPermission({
+      id,
+      requestId: request.id,
+      decision: new Allow({ always: false }),
+    })
+    return request
+  })
+
+/** What the session `id` said, up to `words`. */
+const saidUpTo = (id: string, words: string) =>
+  Effect.gen(function* () {
+    const entries: ReadonlyArray<SessionEntry> = yield* (yield* coreClient)
+      .WatchSession({ id })
+      .pipe(
+        Stream.takeUntil(({ event }) => JSON.stringify(event).includes(words)),
+        Stream.runCollect,
+        Effect.timeout("30 seconds"),
+      )
+    return JSON.stringify(entries)
+  })
+
+/** The writes the fake Notion kept. */
+const written = Effect.gen(function* () {
+  const all = yield* (yield* sandboxClient).ListFakeWrites({ plugin: NotionPlugin.id })
+  return all.map(({ kind, body }) => ({ kind, body: JSON.stringify(body) }))
+})
+
+const ready = SandboxTestApp({ project: PROJECT, seed: "ready" })
+
+describe("the conversations of the sandbox", () => {
+  it.live(
+    "writes-decisions: one card, then one write",
+    () =>
+      Effect.gen(function* () {
+        const id = yield* talk("writes-decisions")
+        const { preview } = yield* accept(id)
+        assert.include(preview?.text ?? "", "UTF-8 with a byte order mark")
+        yield* saidUpTo(id, "Done with the decisions.")
+        const all = yield* written
+        assert.deepStrictEqual(
+          all.map(({ kind }) => kind),
+          ["page.text"],
+        )
+        assert.include(all[0]?.body, "Visible columns only")
+      }).pipe(Effect.provide(ready), Effect.scoped),
+    60_000,
+  )
+
+  it.live(
+    "writes-a-mention: nobody is told, her name leaves as text",
+    () =>
+      Effect.gen(function* () {
+        const id = yield* talk("writes-a-mention")
+        const { preview } = yield* accept(id)
+        assert.include(JSON.stringify(preview?.facts), "notion.write.madePlain")
+        yield* saidUpTo(id, "Done with the page.")
+        const [one, ...others] = yield* written
+        assert.deepStrictEqual(others, [])
+        assert.include(one?.body, `${ANA.name} asked for`)
+        assert.notInclude(one?.body, "user://")
+      }).pipe(Effect.provide(ready), Effect.scoped),
+    60_000,
+  )
+
+  it.live(
+    "reads-elsewhere: a card for each of the two reads, nothing written",
+    () =>
+      Effect.gen(function* () {
+        const id = yield* talk("reads-elsewhere")
+        const first = yield* accept(id)
+        const second = yield* accept(id, [first.id])
+        assert.deepStrictEqual(
+          [first, second].map(({ preview }) => preview?.operation),
+          [NotionPlugin.tools.read_page.fullName, NotionPlugin.tools.search_pages.fullName],
+        )
+        assert.include(yield* saidUpTo(id, "That is all I could read."), "read this page once")
+        assert.deepStrictEqual(yield* written, [])
+      }).pipe(Effect.provide(ready), Effect.scoped),
+    60_000,
+  )
+
+  it.live(
+    "keeps-a-note: one page, in my notes",
+    () =>
+      Effect.gen(function* () {
+        const notion = yield* pluginClient(NotionPlugin)
+        const notes = notion.WatchPages({ follow: NOTES_FOLLOW, filter: "" })
+        const { total } = yield* until(notes, (page) => page.total > 0)
+        const id = yield* talk("keeps-a-note")
+        yield* accept(id)
+        yield* saidUpTo(id, "Done with the note.")
+        const after = yield* until(notes, (page) => page.total > total)
+        assert.strictEqual(after.total, total + 1)
+        assert.include(
+          after.items.map(({ page }) => page.title),
+          "The export skips the archived rows",
+        )
+        assert.lengthOf(yield* written, 1)
+      }).pipe(Effect.provide(ready), Effect.scoped),
+    60_000,
+  )
 })
 
 describe("the sandbox of the Notion plugin", () => {
