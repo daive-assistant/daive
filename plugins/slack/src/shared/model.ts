@@ -1,3 +1,4 @@
+import { Text } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 
 /** A Slack workspace, as Slack names it; its address is where a link to a message starts. */
@@ -72,6 +73,9 @@ export const tsOfMs = (ms: number): string => (Math.max(0, ms) / 1000).toFixed(6
 
 /** The page of a channel I follow. */
 export const channelRoute = (channel: string): string => `/p/slack/channel/${channel}`
+
+/** The page of a thread. */
+export const threadRoute = (id: string): string => `/p/slack/thread/${id}`
 
 /**
  * The cursor's one row: where I am, who I am there, and until when Slack was heard.
@@ -178,3 +182,43 @@ export const Feed = Schema.Struct({
   channels: Schema.Record(Schema.String, FeedChannel),
 })
 export type Feed = typeof Feed.Type
+
+/**
+ * Where a thread stands: it waits for me, I answered it, or nobody asks me anything there. The
+ * most urgent first.
+ */
+export const THREAD_STATES = ["waiting", "answered", "quiet"] as const
+export const ThreadState = Schema.Literals(THREAD_STATES)
+export type ThreadState = typeof ThreadState.Type
+
+export const stateOf = (thread: ThreadRow | undefined): ThreadState =>
+  thread === undefined || thread.askedTs === null
+    ? "quiet"
+    : isWaiting(thread)
+      ? "waiting"
+      : "answered"
+
+/** A thread as its page shows it: its words are in memory only. */
+export const ThreadView = Schema.Struct({
+  id: Schema.String,
+  channel: Schema.String,
+  /**
+   * It is one Claude may read: of a channel I follow, waiting for me, or opened by its link. One
+   * that never was while the page shows is not read, and has no message.
+   */
+  open: Schema.Boolean,
+  state: ThreadState,
+  /** Who asks me something there, named by `people`. */
+  from: Schema.NullOr(Schema.String),
+  /** The oldest first; its first message, and the last ones of a long one. */
+  messages: Schema.Array(FeedMessage),
+  /** Its messages not in `messages`, by those read. */
+  leftOut: Schema.Number,
+  /** When Slack was last asked for it, epoch ms; `null` before the first time. */
+  readAt: Schema.NullOr(Schema.Number),
+  /** Why it could not be read the last time. */
+  problem: Schema.NullOr(Text),
+  people: Feed.fields.people,
+  channels: Feed.fields.channels,
+})
+export type ThreadView = typeof ThreadView.Type

@@ -1,7 +1,9 @@
+import { Refused } from "@daive/sdk/contracts"
 import { definePlugin } from "@daive/sdk/plugin"
+import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { EVENTS } from "./events.ts"
-import { Feed, SlackState } from "./model.ts"
+import { Feed, SlackState, ThreadView } from "./model.ts"
 import { SETTINGS } from "./settings.ts"
 import { SLACK_STORE } from "./store.ts"
 
@@ -14,6 +16,21 @@ export class SlackRpcs extends RpcGroup.make(
    * of it is written.
    */
   Rpc.make("WatchFeed", { success: Feed, stream: true }),
+  /** A thread: read again while it is watched when Claude may read it, and opened by nobody here. */
+  Rpc.make("WatchThread", {
+    payload: { id: Schema.String },
+    success: ThreadView,
+    stream: true,
+  }),
+  /**
+   * My gesture: opens the thread of a link I pasted, which Claude may read from then on. The only
+   * way to one that does not wait for me and is in no channel I follow. Its id.
+   */
+  Rpc.make("OpenThread", {
+    payload: { link: Schema.String },
+    success: Schema.String,
+    error: Refused,
+  }),
 ) {}
 
 /**

@@ -49,6 +49,17 @@ export const follow = (home: string, watch: Watch) =>
     await writeFile(join(folder, `${watch.channel}.json`), JSON.stringify(watch))
   })
 
+/** Has the Daive of `home` start with `threads` opened already, by the file it keeps. */
+export const openedBefore = (
+  home: string,
+  threads: ReadonlyArray<{ readonly id: string; readonly space: string; readonly at: number }>,
+) =>
+  Effect.promise(async () => {
+    const folder = join(home, "data", "slack")
+    await mkdir(folder, { recursive: true })
+    await writeFile(join(folder, "opened.json"), JSON.stringify({ version: 1, threads }))
+  })
+
 /** Has the fake Slack of `home` hold `messages` too, before it first starts. */
 export const wroteBefore = (home: string, messages: ReadonlyArray<FakeMessage>) =>
   Effect.promise(async () => {

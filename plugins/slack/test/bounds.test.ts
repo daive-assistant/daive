@@ -10,19 +10,23 @@ import {
 import {
   type CatalogSnapshot,
   dataSourceId,
+  isTextKey,
   ME_GRANT,
   type TargetLookup,
+  type Text,
 } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Stream } from "effect"
 import { type FakeMessage, tsOf } from "../src/sandbox/world.ts"
 import { LIVE_KEY, SlackPlugin } from "../src/shared/index.ts"
-import { follow, temporaryHome, watchOf, wroteBefore } from "./home.ts"
+import { filesOf, follow, openedBefore, temporaryHome, watchOf, wroteBefore } from "./home.ts"
 
 /**
  * What Claude reads of Slack, called by a scripted Claude Code in a session: a channel I follow and
- * its threads, a thread that waits for me, and nothing else, though my token sees more.
+ * its threads, a thread that waits for me, one I opened, and nothing else, though my token sees more.
  */
+
+const keyOf = (text: Text) => (isTextKey(text) ? text.key : null)
 
 const PROJECT = fileURLToPath(new URL("../../../examples/slack", import.meta.url))
 const LIVE = dataSourceId("slack", "live", LIVE_KEY)
@@ -32,10 +36,12 @@ const inSandbox = <A, E>(
   body: (parts: Effect.Success<typeof setup>) => Effect.Effect<A, E>,
   more: Parameters<typeof watchOf>[1] = {},
   before: ReadonlyArray<FakeMessage> = [],
+  opened: Parameters<typeof openedBefore>[1] = [],
 ) =>
   Effect.gen(function* () {
     const home = yield* temporaryHome
     yield* wroteBefore(home, before)
+    yield* openedBefore(home, opened)
     yield* follow(home, watchOf("C0INCIDENTS", more))
     yield* follow(home, watchOf("C0GLOBEX", { workspace: "gone" }))
     yield* Effect.flatMap(setup, body).pipe(
@@ -57,6 +63,11 @@ const setup = Effect.gen(function* () {
         (all: ReadonlyArray<TargetLookup>) => all.length === 1,
       ),
       ([one]) => one,
+    )
+  const target = (id: string) =>
+    Effect.map(
+      core.ListTargets({ refs: [{ kind: "slack.thread", id }] }),
+      ([one]): TargetLookup | undefined => one,
     )
   const { home } = yield* sandbox.ListSandboxInfo()
   /** What Claude reads of a call of `tool`, in a session of its own. */
@@ -81,7 +92,7 @@ const setup = Effect.gen(function* () {
       slack.WatchFeed(),
       (one) => one.messages.length >= count && one.people.U0ANA !== undefined,
     )
-  return { core, lookup, call, happen, feed }
+  return { core, home, slack, lookup, target, call, happen, feed }
 })
 
 describe("what Claude reads of Slack", () => {
@@ -212,6 +223,151 @@ describe("what Claude reads of Slack", () => {
           assert.include(after, "This thread cannot be read")
         }),
       ),
+    60_000,
+  )
+
+  it.live(
+    "is a thread I open by its link, and nothing a text links to",
+    () => {
+      const [asked, linked, reply] = [90, 80, 70].map((minutes) =>
+        tsOf(Date.now() - minutes * 60_000),
+      ) as [string, string, string]
+      const linkOf = (channel: string, ts: string, thread?: string) =>
+        `https://acme.slack.com/archives/${channel}/p${ts.replace(".", "")}${thread === undefined ? "" : `?thread_ts=${thread}&cid=${channel}`}`
+      const wrote = (ts: string, text: string, thread: string | null = null): FakeMessage => ({
+        channel: "C0BACKEND",
+        ts,
+        user: "U0LEO",
+        text,
+        thread,
+      })
+      const body = ({ call, core, slack, target }: Effect.Success<typeof setup>) =>
+        Effect.gen(function* () {
+          const id = `C0BACKEND:${asked}`
+          const other = `C0BACKEND:${linked}`
+          const refusedTo = (thread: string) =>
+            Effect.map(call("slack_read_thread", { thread }), (said) => {
+              assert.include(said, "This thread cannot be read", thread)
+              assert.notInclude(said, "quokka", thread)
+            })
+          yield* refusedTo(id)
+          assert.strictEqual((yield* target(id))?._tag, "Gone")
+          // Its page opens nothing either.
+          const closed = yield* until(slack.WatchThread({ id }), () => true)
+          assert.deepInclude(closed, { open: false, messages: [], readAt: null })
+
+          for (const [link, why] of [
+            ["not a link", "slack.open.notALink"],
+            [linkOf("D0ANA", asked), "slack.open.direct"],
+            [linkOf("C0BACKEND", asked).replace("acme", "globex"), "slack.open.otherSpace"],
+            [linkOf("C0RANDOM", asked), "slack.thread.unseen"],
+            [linkOf("C0BACKEND", tsOf(0)), "slack.thread.unseen"],
+          ] as const) {
+            const refused = yield* Effect.flip(slack.OpenThread({ link }))
+            assert.strictEqual(
+              refused._tag === "Refused" ? keyOf(refused.message) : null,
+              why,
+              link,
+            )
+          }
+          yield* refusedTo(id)
+
+          // By the link of one of its replies.
+          assert.strictEqual(
+            yield* slack.OpenThread({ link: linkOf("C0BACKEND", reply, asked) }),
+            id,
+          )
+          const view = yield* until(
+            slack.WatchThread({ id }),
+            (one) => one.open && one.people.U0LEO !== undefined,
+          )
+          assert.deepInclude(view, { state: "quiet", leftOut: 0, problem: null })
+          assert.lengthOf(view.messages, 2)
+          assert.include(yield* call("slack_read_thread", { thread: id }), "The word is quokka.")
+          // What it links to is as closed as before.
+          yield* refusedTo(other)
+          yield* refusedTo(linkOf("C0BACKEND", linked))
+          assert.strictEqual((yield* target(other))?._tag, "Gone")
+
+          const found = yield* target(id)
+          if (found?._tag !== "Found") return assert.fail("not a target")
+          const { snapshot } = found
+          assert.deepInclude(snapshot, {
+            url: linkOf("C0BACKEND", asked),
+            href: `/p/slack/thread/${id}`,
+            stages: ["quiet"],
+          })
+          assert.deepInclude(snapshot.values, { channel: "backend", state: "quiet", replies: 1 })
+          assert.notInclude(JSON.stringify(snapshot), "quokka")
+          assert.strictEqual(snapshot.workspace._tag, "Pick")
+          const parsed = (text: string) =>
+            Effect.map(core.ListParsedTargets({ text }), (all) => all.map(({ ref }) => ref.id))
+          assert.deepStrictEqual(yield* parsed(linkOf("C0BACKEND", reply, asked)), [id])
+          assert.deepStrictEqual(yield* parsed(linkOf("C0BACKEND", linked)), [])
+          const links = yield* core.ListLinks({ target: snapshot.ref })
+          assert.deepStrictEqual(links, [])
+        })
+      return inSandbox(body, {}, [
+        wrote(asked, `The word is quokka. See <${linkOf("C0BACKEND", linked)}|this>`),
+        wrote(reply, "Noted.", asked),
+        wrote(linked, "Another quokka."),
+      ])
+    },
+    60_000,
+  )
+
+  it.live(
+    "keeps a thread I opened once Daive starts again, until it is old or gone from my sight",
+    () => {
+      const DAY = 24 * 60 * 60_000
+      const now = Date.now()
+      const [recent, old] = [tsOf(now - DAY), tsOf(now - 20 * DAY)]
+      const ids = {
+        kept: `C0BACKEND:${recent}`,
+        old: `C0BACKEND:${old}`,
+        unseen: `C0RANDOM:${recent}`,
+        elsewhere: `C0BACKEND:${tsOf(now - 2 * DAY)}`,
+      }
+      const wrote = (channel: string, ts: string, text: string): FakeMessage => ({
+        channel,
+        ts,
+        user: "U0LEO",
+        text,
+        thread: null,
+      })
+      const threads = [
+        { id: ids.kept, space: "T0ACME", at: now - DAY },
+        { id: ids.old, space: "T0ACME", at: now - 19 * DAY },
+        { id: ids.unseen, space: "T0ACME", at: now - DAY },
+        { id: ids.elsewhere, space: "T0OTHER", at: now - DAY },
+      ]
+      return inSandbox(
+        ({ call, home }) =>
+          Effect.gen(function* () {
+            const kept = yield* filesOf(home).pipe(
+              Effect.map((all) => all.find((one) => one.path === "data/slack/opened.json")?.text),
+              Effect.delay("50 millis"),
+              Effect.repeat({ until: (text) => text !== undefined && !text.includes(old) }),
+              Effect.timeout("20 seconds"),
+            )
+            assert.include(kept, ids.kept)
+            for (const id of [ids.old, ids.unseen, ids.elsewhere]) assert.notInclude(kept, id)
+            assert.include(yield* call("slack_read_thread", { thread: ids.kept }), "Still here.")
+            for (const thread of [ids.old, ids.unseen]) {
+              const said = yield* call("slack_read_thread", { thread })
+              assert.include(said, "This thread cannot be read")
+              assert.notInclude(said, "quokka")
+            }
+          }),
+        {},
+        [
+          wrote("C0BACKEND", old, "An old quokka."),
+          wrote("C0BACKEND", recent, "Still here."),
+          wrote("C0RANDOM", recent, "A quokka elsewhere."),
+        ],
+        threads,
+      )
+    },
     60_000,
   )
 

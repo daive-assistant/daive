@@ -1,8 +1,11 @@
-import type { RemoteError } from "@daive/sdk/server"
+import type { Text } from "@daive/sdk/contracts"
+import type { Connection, RemoteError } from "@daive/sdk/server"
 import { Effect } from "effect"
+import { SlackMessages as M } from "../../messages.ts"
 import { tsOfMs } from "../../shared/index.ts"
 import type { SlackConnection, SlackWeb } from "../adapters/web.ts"
 import { headOf, MessagesAnswer } from "../domain/answers.ts"
+import { MISSING_SCOPE } from "../domain/errors.ts"
 import { saidIn, type Written } from "../domain/message.ts"
 
 /**
@@ -51,6 +54,18 @@ export interface SlackHistory {
     oldest?: string,
   ) => Effect.Effect<Read, RemoteError>
 }
+
+/** Why Slack did not give a thread or a channel, `isPrivate` or not, in my words. */
+export const unreadTextOf = (
+  connection: Pick<Connection<SlackConnection>, "failedOf">,
+  error: RemoteError,
+  isPrivate: boolean,
+): Text =>
+  error.code === MISSING_SCOPE
+    ? M.text("scope.missing", { scope: isPrivate ? "groups:history" : "channels:history" })
+    : error.reason === "missing"
+      ? M.text("thread.unseen")
+      : connection.failedOf(error).message
 
 /** Each message once, the oldest first: a reply shown in its channel too is in both lists. */
 const ordered = (messages: ReadonlyArray<Written>): ReadonlyArray<Written> =>

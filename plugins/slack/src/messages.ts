@@ -60,8 +60,50 @@ export const SlackMessages = defineMessages("slack", {
     "message.openInSlack": "Open in Slack",
     "message.file": (p: { name: string }) => `Open ${p.name} in Slack`,
 
+    "message.openThread": "Open the thread",
+
+    "open.action": "Open a thread",
+    "open.title": "Open a thread by its link",
+    "open.help":
+      "Claude may read it from then on: it leaves after 14 days without a message. In Slack, Copy link gives the link of a message.",
+    "open.link": "Link of a message",
+    "open.placeholder": "https://acme.slack.com/archives/C0ABC123/p1766484000000100",
+    "open.submit": "Open",
+    "open.cancel": "Cancel",
+    "open.notALink": "This is not the link of a message in Slack.",
+    "open.direct": "Daive opens no direct message: Claude never reads them.",
+    "open.otherSpace": (p: { workspace: string }) =>
+      `This link is of another workspace: I am connected to ${p.workspace}.`,
+
+    "thread.title": "Thread",
+    "thread.in": (p: { channel: string }) => `Thread in #${p.channel}`,
+    "thread.error": "The thread could not be read",
+    "thread.unseen": "Slack does not show me this thread: it is gone, or in a channel I am not in.",
+    "thread.notReadYet": "Slack did not say yet which channels I am in.",
+    "thread.notOpen": "This thread is not open.",
+    "thread.notOpen.help":
+      "Claude reads the threads of the channels I follow, those that wait for me, and those I open.",
+    "thread.closed": "It waits for me no more: Claude reads it again once I open it.",
+    "thread.open": "Open it",
+    "thread.workOn": "Work on this",
+    "thread.leftOut": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "1 message is not shown: it is in Slack",
+        other: `${f.number(p.count)} messages are not shown: they are in Slack`,
+      }),
+    "thread.waits": (p: { name: string }) => `${p.name} waits for me`,
+    "thread.replies": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        zero: "No reply",
+        one: "1 reply",
+        other: `${f.number(p.count)} replies`,
+      }),
+
     "shortcut.group": "Slack",
     "shortcut.open": "Open the message in Slack",
+    "shortcut.openThread": "Open the thread in Slack",
+    "shortcut.paste": "Open a thread by its link",
+    "shortcut.work": "Work on the thread",
 
     "connect.title": "Connect Slack",
     "connect.intro":
@@ -148,6 +190,19 @@ export const SlackMessages = defineMessages("slack", {
     "kind.channels": "Slack channels",
     "kind.notFollowed": "I do not follow this channel.",
     "kind.noFolder": "The folder this channel is followed in is no longer a workspace.",
+    "kind.thread": "Slack thread",
+    "kind.threads": "Slack threads",
+    "field.from": "From",
+    "field.channel": "Channel",
+    "field.state": "State",
+    "field.replies": "Replies",
+    "field.request": "First message to Claude",
+    "state.waiting": "Waits for me",
+    "state.waiting.rule": "Someone asked me something, and I wrote nothing there since",
+    "state.answered": "Answered",
+    "state.answered.rule": "I wrote there after the last one who asked me something",
+    "state.quiet": "Nothing asked",
+    "state.quiet.rule": "Nobody asks me anything there",
     "field.brief": "Brief",
     "field.readTo": "Read until",
 
@@ -166,7 +221,7 @@ export const SlackMessages = defineMessages("slack", {
     "read.thread.thread": "Thread",
     "read.thread.channel": "Channel",
     "read.thread.refused":
-      "Claude reads the threads of the channels I follow, and those that wait for me.",
+      "Claude reads the threads of the channels I follow, those that wait for me, and those I open.",
 
     "cue.message":
       "Someone writes in a channel I am in: channel, from, text, thread, twice, unheard (Slack does not say it).",

@@ -1,3 +1,4 @@
+import { Schema } from "effect"
 import {
   type CursorRow,
   type Feed,
@@ -7,7 +8,7 @@ import {
   MESSAGES_MAX,
   msOfTs,
   type ThreadEvent,
-  type ThreadRow,
+  ThreadRow,
   threadIdOf,
   tsOfThreadId,
 } from "../../shared/index.ts"
@@ -179,6 +180,28 @@ export interface Heard {
   readonly intent: Intent | null
 }
 
+/** `said`, as a page shows it. */
+const messageOf = (said: Written, me: string, forMe: FeedMessage["forMe"]): FeedMessage => {
+  const { channel, ts, from } = said
+  const mine = from === me
+  return {
+    id: threadIdOf(channel, ts),
+    channel,
+    ts,
+    thread: threadIdOf(channel, said.thread ?? ts),
+    reply: said.thread !== null,
+    from,
+    as: mine ? null : said.as,
+    mine,
+    bot: said.app && !mine,
+    direct: said.direct,
+    forMe,
+    text: said.text,
+    files: said.files,
+    edited: false,
+  }
+}
+
 const written = (state: FeedState, place: Place, said: Written, followed: boolean): Heard => {
   const { channel, ts, direct, from } = said
   const id = threadIdOf(channel, ts)
@@ -206,23 +229,9 @@ const written = (state: FeedState, place: Place, said: Written, followed: boolea
         inMyThread: said.thread !== null && isNew && (held?.wroteIn === true || parentIsMe),
         me: place.me.id,
       })
-  const bot = said.app && !mine
-  const messages = withMessage(state.messages, {
-    id,
-    channel,
-    ts,
-    thread,
-    reply: said.thread !== null,
-    from,
-    as: mine ? null : said.as,
-    mine,
-    bot,
-    direct,
-    forMe,
-    text: said.text,
-    files: said.files,
-    edited: false,
-  })
+  const message = messageOf(said, place.me.id, forMe)
+  const { bot } = message
+  const messages = withMessage(state.messages, message)
   // A direct message is seen, and nothing of it is kept.
   if (where === undefined) return { state: { ...state, messages }, intent: null }
   const after = afterWritten(held, {
@@ -313,6 +322,48 @@ export const heard = (
   }
 }
 
+/**
+ * The state once the whole thread `id` was read (`said`, the oldest first), and its messages as a
+ * page shows them. Read whole, it says who waits for me there even when Daive was not listening: its
+ * row is told to the store, and nothing of it is news. One that does not concern me has no row, nor
+ * has one where nothing moved for 14 days.
+ */
+export const threadRead = (
+  state: FeedState,
+  id: string,
+  said: ReadonlyArray<Written>,
+  now: number,
+): { readonly state: FeedState; readonly messages: ReadonlyArray<FeedMessage> } => {
+  const { place } = state
+  const messages: Array<FeedMessage> = []
+  const held = state.threads.get(id)
+  let row = held
+  let wroteIn = false
+  for (const one of said) {
+    const where = place?.channels.get(one.channel)
+    if (!place || !where || state.deleted.has(threadIdOf(one.channel, one.ts))) continue
+    const mine = one.from === place.me.id
+    const parentIsMe = one.thread !== null && one.parent === place.me.id
+    const inMyThread = one.thread !== null && (wroteIn || parentIsMe)
+    const forMe = reasonOf({ mine, text: one.text, inMyThread, me: place.me.id })
+    wroteIn ||= mine
+    messages.push(messageOf(one, place.me.id, forMe))
+    const { channel, ts, from } = one
+    const outside = where.shared
+    row =
+      afterWritten(row, { channel, ts, from, mine, forMe, parentIsMe, outside }).row ?? undefined
+  }
+  if (row === undefined || now - msOfTs(row.lastTs) >= KEPT_MS) return { state, messages }
+  if (held !== undefined && sameRow(held, row)) return { state, messages }
+  const intent: Intent = { channel: row.channel, ts: null, thread: id, message: null, event: null }
+  return {
+    state: { ...withThread(state, id, row), intents: [...state.intents, intent] },
+    messages,
+  }
+}
+
+const sameRow = Schema.toEquivalence(ThreadRow)
+
 /** What the page is sent. */
 export const feedOf = ({ place, messages, threads, people, gaps }: FeedState): Feed => {
   const waiting = [...threads]
@@ -335,9 +386,10 @@ export const feedOf = ({ place, messages, threads, people, gaps }: FeedState): F
   }
 }
 
-/** Whether the page is sent the same thing. */
+/** Whether the pages are sent the same thing. */
 export const isSameFeed = (a: FeedState, b: FeedState): boolean =>
   a.messages === b.messages &&
+  a.deleted === b.deleted &&
   a.threads === b.threads &&
   a.gaps === b.gaps &&
   a.people === b.people &&

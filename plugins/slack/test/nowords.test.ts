@@ -90,14 +90,29 @@ describe("the words of Slack", () => {
             yield* events(told)
             yield* clean
           }
+          // A thread I open is kept by which it is.
+          const found = yield* until(slack.WatchFeed(), (one) =>
+            one.messages.some(({ text }) => text.includes("zanzibar again")),
+          )
+          const asked = found.messages.find(({ text }) => text.includes("zanzibar again"))
+          const link = `https://acme.slack.com/archives/${asked?.channel}/p${asked?.ts.replace(".", "")}`
+          const id = yield* slack.OpenThread({ link })
+          yield* until(slack.WatchThread({ id }), (one) => one.messages.length > 0)
+          yield* until(core.WatchTargets({ refs: [{ kind: "slack.thread", id }] }), (all) =>
+            all.some((one) => one._tag === "Found"),
+          )
+          yield* clean
+          const kept = yield* filesOf(home)
+          assert.include(kept.find((one) => one.path === "data/slack/opened.json")?.text, id)
+
           const feed = yield* until(slack.WatchFeed(), () => true)
           assert.isAbove(feed.messages.length, 20)
           // Everything is written by a read that was asked for, and Slack was read again whole.
           yield* core.RefreshDataSource({ id: LIVE })
           yield* clean
           // The words were there to be found: the fake has them.
-          const kept = yield* holding(["zanzibar"], (path) => path.startsWith(FAKE))
-          assert.isNotEmpty(kept.found)
+          const written = yield* holding(["zanzibar"], (path) => path.startsWith(FAKE))
+          assert.isNotEmpty(written.found)
         }).pipe(
           Effect.scoped,
           Effect.provide(SandboxTestApp({ project: PROJECT, home, seed: "ready" })),

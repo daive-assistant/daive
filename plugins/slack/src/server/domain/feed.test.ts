@@ -9,6 +9,7 @@ import {
   opened,
   type Place,
   placed,
+  threadRead,
   withoutIntents,
   withoutPastThreads,
 } from "./feed.ts"
@@ -339,5 +340,49 @@ describe("the threads that concern me", () => {
     const reading = new Set(state.intents)
     const more = after(state, wrote(2, { text: NAMED }))
     expect(withoutIntents(more, reading).intents.map((one) => one.ts)).toEqual([at(2)])
+  })
+})
+
+describe("a thread read whole", () => {
+  const thread = at(1)
+  const id = `C0BACKEND:${thread}`
+  const reply = { thread, parent: "U0LEO" }
+  const soon = NOW + MINUTE
+
+  it("says who waits for me there, though nobody was listening, and tells nothing", () => {
+    const said = [wrote(1), wrote(2, { ...reply, from: "U0ADA" }), wrote(3, reply)]
+    const { state, messages } = threadRead(START, id, said, soon)
+    expect(messages.map((one) => one.forMe)).toEqual([null, null, "replied"])
+    expect(state.threads.get(id)).toMatchObject({
+      from: "U0LEO",
+      askedTs: at(3),
+      answeredTs: at(2),
+      lastTs: at(3),
+    })
+    expect(state.messages).toEqual([])
+    expect(state.intents).toMatchObject([{ thread: id, message: null, event: null }])
+    // Read again as it was, it changes nothing.
+    expect(threadRead(state, id, said, soon).state).toBe(state)
+    // I answered from Slack meanwhile.
+    const answered = threadRead(state, id, [...said, wrote(4, { ...reply, from: "U0ADA" })], soon)
+    expect(feedOf(state).waiting).toHaveLength(1)
+    expect(feedOf(answered.state).waiting).toEqual([])
+  })
+
+  it("has no row when it does not concern me, or when it is old", () => {
+    expect(threadRead(START, id, [wrote(1), wrote(2, reply)], soon).state).toBe(START)
+    const old = threadRead(START, id, [wrote(1, { text: NAMED })], NOW + 20 * 24 * 60 * MINUTE)
+    expect(old.state).toBe(START)
+    expect(old.messages).toMatchObject([{ forMe: "mentioned" }])
+  })
+
+  it("leaves out what was deleted meanwhile, and what is of a channel I left", () => {
+    const gone = { ...START, deleted: new Set([`C0BACKEND:${at(2)}`]) }
+    expect(threadRead(gone, id, [wrote(1), wrote(2, reply)], soon).messages).toHaveLength(1)
+    const left = [wrote(1, { channel: "C0RANDOM", text: NAMED })]
+    expect(threadRead(START, `C0RANDOM:${at(1)}`, left, soon)).toEqual({
+      state: START,
+      messages: [],
+    })
   })
 })
