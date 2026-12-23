@@ -8,7 +8,7 @@ import {
   SourceFailed,
   Store,
 } from "@daive/sdk/server"
-import { Clock, Effect, Exit, Option, Schema, type Scope, Stream } from "effect"
+import { Clock, Effect, Exit, Option, Queue, Schema, type Scope, Stream } from "effect"
 import { SlackMessages as M } from "../../messages.ts"
 import {
   ChannelRow,
@@ -16,19 +16,22 @@ import {
   CursorRow,
   LIVE_KEY,
   type LiveParams,
+  msOfTs,
   SlackPlugin,
-  tsOfThreadId,
 } from "../../shared/index.ts"
 import { MAX_PAGES, type SlackConnection, type SlackWeb } from "../adapters/web.ts"
 import { ChannelsAnswer, channelRowOf, channelTypesOf } from "../domain/answers.ts"
 import { MISSING_SCOPE } from "../domain/errors.ts"
-import type { FeedState, Intent } from "../domain/feed.ts"
+import { type FeedState, type Intent, movedThreadsOf } from "../domain/feed.ts"
 import { feedChannelsOf, type SlackFeed } from "./feed.ts"
-import type { SlackHistory } from "./history.ts"
+import { type SlackHistory, THREADS_FROM_MS } from "./history.ts"
 import type { Watches } from "./Watches.ts"
 
 /** How often Slack is asked for the channels I am in, and what was written in those I follow. */
 const EVERY_MS = 10 * 60_000
+
+/** How long Slack is left alone when it did not answer and the live connection still speaks. */
+const AGAIN_MS = 60_000
 
 /** How far back a channel I follow is read again, at most. */
 const CATCH_UP_MS = 7 * 24 * 60 * 60_000
@@ -36,7 +39,7 @@ const CATCH_UP_MS = 7 * 24 * 60 * 60_000
 /** What this machine's clock and Slack's may disagree by: what is read twice is told once. */
 const CLOCKS_MS = 2 * 60_000
 
-/** The threads of a channel read again, at most: the last to move, and those that concern me. */
+/** The threads of a channel read again, at most: the last to move, and the older ones known. */
 const THREADS_MAX = 100
 const OLDER_THREADS_MAX = 20
 
@@ -59,6 +62,14 @@ const withLast = (id: string, data: ChannelRow, intents: ReadonlyArray<Intent>):
   return lastTs === data.lastTs ? data : { ...data, lastTs }
 }
 
+/** Slack did not answer as it does, which passes: not a token, a right or a vault in the way. */
+const isPassing = ({ reason, retryAfterMs }: RemoteError): boolean =>
+  reason === "unreachable" ||
+  reason === "failed" ||
+  reason === "unexpected" ||
+  // One that says how long to wait is the core's to wait for.
+  (reason === "limited" && retryAfterMs === undefined)
+
 /** The people `state`'s threads name, by the names known so far. */
 const peopleOf = ({ threads, people }: FeedState) =>
   [...new Set(Array.from(threads.values(), ({ from }) => from))].flatMap((id) => {
@@ -68,8 +79,10 @@ const peopleOf = ({ threads, people }: FeedState) =>
 
 export interface Live {
   readonly source: DataSourceHandle<LiveParams>
-  /** The connection opened: the next read asks Slack. */
-  readonly opened: Effect.Effect<void>
+  /** The live connection opened, `alone` to be told or not: the next read asks Slack. */
+  readonly opened: (alone: boolean) => Effect.Effect<void>
+  /** It ended. */
+  readonly closed: Effect.Effect<void>
 }
 
 /**
@@ -78,6 +91,13 @@ export interface Live {
  * Slack is asked at the opening of the source and of the live connection, then every 10 minutes, or
  * when I ask: the channels I am in, and what was written since the last time in those I follow,
  * which the feed hears as it hears the rest. The first read of a channel tells nothing of it.
+ *
+ * The channels I follow are read again beside the reads of the source, one after the other: that
+ * may take minutes, and what the live connection says meanwhile is written and told as ever. One
+ * that could not be read keeps its place, and is read from there the next time.
+ *
+ * Slack not answering for a moment does not stop what the live connection says either: the source
+ * goes on writing it, and asks again a little later.
  *
  * Every other read writes what the feed heard since, and asks Slack for nothing: a signal may bring
  * one every few seconds. What was heard leaves the feed once its rows are written, and is told
@@ -96,6 +116,18 @@ export const makeLive = (parts: {
     const journal = yield* Journal
     /** When Slack was asked last, `null` when the next read is to ask it. */
     let askedAt: number | null = null
+    /**
+     * The live connection while it is open: whether it is alone to be told, and the channels read
+     * again since it opened, where nothing was missed of the older threads.
+     */
+    let link: { readonly alone: boolean; readonly caughtUp: Set<string> } | null = null
+    /** The channels to read again, each with since when, and what tells there are some. */
+    const toCatchUp = new Map<string, number>()
+    const bell = yield* Queue.sliding<void>(1)
+    /** When each channel was last read again, ahead of the store's rows. */
+    const caughtUpAt = new Map<string, number>()
+    /** The read asked for is the one that writes what a channel read again held. */
+    let isTelling = false
     /** What the read under way gave of the feed. */
     let given: ReadonlySet<Intent> = new Set()
 
@@ -159,73 +191,72 @@ export const makeLive = (parts: {
         } satisfies Batch
       })
 
-    /**
-     * What was written since `since` in a channel I follow, for the feed to hear. One Slack no
-     * longer gives is left as it is: the others are not held back by it.
-     */
-    const catchUp = (slack: SlackConnection, channel: string, since: number) =>
+    /** Where I am, who I am there, and the channels I am in, asked of Slack. */
+    const askWhere = (slack: SlackConnection) =>
       Effect.gen(function* () {
-        const { threads } = yield* feed.now
-        const olderThreads = [...threads.entries()]
-          .filter(([, row]) => row.channel === channel)
-          .toSorted(([, a], [, b]) => (a.lastTs < b.lastTs ? 1 : -1))
-          .slice(0, OLDER_THREADS_MAX)
-          .map(([id]) => tsOfThreadId(id))
-        const { messages } = yield* history.since(slack, {
-          channel,
-          since,
-          olderThreads,
-          maxPages: MAX_PAGES,
-          maxThreads: THREADS_MAX,
-        })
-        yield* feed.caughtUp(messages)
-      }).pipe(
-        Effect.catchIf(
-          ({ reason }) => reason === "missing" || reason === "forbidden",
-          ({ code }) =>
-            Effect.logWarning("A channel I follow could not be read again").pipe(
-              Effect.annotateLogs({ code }),
-            ),
-        ),
-      )
+        const identity = yield* web.identity(slack)
+        const { pages, truncated } = yield* web.pages(
+          slack,
+          "users.conversations",
+          { types: channelTypesOf(identity.scopes), exclude_archived: true },
+          ChannelsAnswer,
+        )
+        return { ...identity, listed: pages.flatMap((page) => page.channels), truncated }
+      })
 
-    /** Where I am and the channels I am in, asked of Slack, with everything the feed holds. */
-    const whole = (now: number, before: CursorRow | null, known: ReadContext["known"]) =>
+    /**
+     * Where I am and the channels I am in, asked of Slack, with everything the feed holds. Has the
+     * channels I follow read again when it `catchesUp`.
+     */
+    const whole = (
+      now: number,
+      before: CursorRow | null,
+      known: ReadContext["known"],
+      catchesUp: boolean,
+    ) =>
       Effect.gen(function* () {
         const slack = yield* connection.current.pipe(
           Effect.mapError(({ message }) => new SourceFailed({ message, transport: false })),
         )
-        const held = yield* heldChannels(known)
+        const answer = yield* Effect.result(askWhere(slack))
+        if (answer._tag === "Failure") {
+          const error = answer.failure
+          // Failing, the source would write nothing of what the live connection says.
+          if (before === null || link === null || !isPassing(error)) return yield* failedOf(error)
+          yield* Effect.logWarning("Slack did not say where I am: what it says live is kept").pipe(
+            Effect.annotateLogs({ code: error.code ?? error.reason }),
+          )
+          // Unless the connection opened again meanwhile, which has Slack asked at once.
+          if (askedAt === now) askedAt = now - EVERY_MS + AGAIN_MS
+          return yield* heardSince(before, known)
+        }
+        const { space, me, scopes, listed, truncated } = answer.success
+        const isSame = before?.space.id === space.id && before.me.id === me.id
+        if (!isSame) {
+          toCatchUp.clear()
+          caughtUpAt.clear()
+        }
+        const held = isSame ? yield* heldChannels(known) : new Map<string, ChannelRow>()
         const followed = watches.now().watches
-        const { space, me, scopes } = yield* web.identity(slack).pipe(Effect.mapError(failedOf))
-        const { pages, truncated } = yield* web
-          .pages(
-            slack,
-            "users.conversations",
-            { types: channelTypesOf(scopes), exclude_archived: true },
-            ChannelsAnswer,
-          )
-          .pipe(Effect.mapError(failedOf))
-        const found = pages
-          .flatMap((page) => page.channels)
-          .map(
-            (one) => [one.id, channelRowOf(one, held.get(one.id), followed.has(one.id))] as const,
-          )
+        /** Until when a channel I follow was read: until now when I did not follow it before. */
+        const readUntil = (id: string) => {
+          if (!followed.has(id)) return null
+          const until = held.get(id)?.caughtUpAt ?? null
+          return until === null ? now : Math.max(until, caughtUpAt.get(id) ?? 0)
+        }
+        const found = listed.map(
+          (one) => [one.id, channelRowOf(one, held.get(one.id), readUntil(one.id))] as const,
+        )
         // Cut short, the list does not say what I left.
         const channels = truncated ? new Map([...held, ...found]) : new Map(found)
         yield* feed.placed({ space, me, channels: feedChannelsOf(channels) })
-        const caughtUpAt =
-          before !== null && before.space.id === space.id && before.me.id === me.id
-            ? before.caughtUpAt
-            : null
-        if (caughtUpAt !== null) {
-          const since = Math.max(caughtUpAt - CLOCKS_MS, now - CATCH_UP_MS)
-          for (const [id, { followed: isFollowed }] of channels) {
-            // One I follow since the last read has no past to tell.
-            if (isFollowed && held.get(id)?.followed === true) {
-              yield* catchUp(slack, id, since).pipe(Effect.mapError(failedOf))
-            }
+        if (catchesUp) {
+          for (const [id, { caughtUpAt: until }] of channels) {
+            // One I follow since this read has no past to tell.
+            if (until === null || (held.get(id)?.caughtUpAt ?? null) === null) continue
+            toCatchUp.set(id, Math.max(until - CLOCKS_MS, now - CATCH_UP_MS))
           }
+          yield* Queue.offer(bell, undefined)
         }
         const state = yield* feed.now
         given = new Set(state.intents)
@@ -235,12 +266,7 @@ export const makeLive = (parts: {
             channel: found.map(([id, data]) => ({ id, data: withLast(id, data, state.intents) })),
             thread: Array.from(state.threads, ([id, data]) => ({ id, data })),
             person: peopleOf(state),
-            cursor: [
-              {
-                id: CURSOR_ID,
-                data: { space, me, scopes, heardAt: state.heardAt, caughtUpAt: now },
-              },
-            ],
+            cursor: [{ id: CURSOR_ID, data: { space, me, scopes, heardAt: state.heardAt } }],
           },
           ...(truncated ? { gone: { thread: yield* goneOf(state, known) } } : {}),
         } satisfies Batch
@@ -254,7 +280,9 @@ export const makeLive = (parts: {
           const isDue = askedAt === null || now - askedAt >= EVERY_MS
           if (cursor !== null && !first && !asked && !isDue) return yield* heardSince(cursor, known)
           askedAt = now
-          return yield* whole(now, first ? null : cursor, known).pipe(
+          // Rather than again and again: the read that tells what was caught up catches up nothing.
+          const catchesUp = isDue || !isTelling
+          return yield* whole(now, first ? null : cursor, known, catchesUp).pipe(
             Effect.onExit((exit) =>
               Effect.sync(() => {
                 if (Exit.isFailure(exit)) askedAt = null
@@ -303,9 +331,66 @@ export const makeLive = (parts: {
         }),
     })
 
+    /**
+     * What was written since `since` in a channel I follow, for the feed to hear, then written and
+     * told. Its older threads, one request each, are asked for only when the live connection may
+     * have missed something of them. What Slack does not give holds nothing else back: the channel
+     * stays where it was, and is read from there the next time.
+     */
+    const catchUp = (channel: string, since: number) =>
+      Effect.gen(function* () {
+        const slack = yield* connection.optional
+        if (slack === null) return
+        const at = yield* Clock.currentTimeMillis
+        const during = link
+        const isSafe = during?.alone === true && during.caughtUp.has(channel)
+        const olderThreads = isSafe
+          ? []
+          : movedThreadsOf(yield* feed.now, channel)
+              .filter(({ ts }) => msOfTs(ts) <= since - THREADS_FROM_MS)
+              .slice(0, OLDER_THREADS_MAX)
+              .map(({ ts }) => ts)
+        const { messages } = yield* history.since(slack, {
+          channel,
+          since,
+          olderThreads,
+          maxPages: MAX_PAGES,
+          maxThreads: THREADS_MAX,
+        })
+        const isNews = yield* feed.caughtUp(messages)
+        caughtUpAt.set(channel, at)
+        during?.caughtUp.add(channel)
+        if (!isNews) return
+        isTelling = true
+        yield* source.refresh(LIVE_KEY).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              isTelling = false
+            }),
+          ),
+        )
+      }).pipe(
+        Effect.catch(({ code, reason }) =>
+          Effect.logWarning("A channel I follow could not be read again").pipe(
+            Effect.annotateLogs({ code: code ?? reason }),
+          ),
+        ),
+        // The next ones are still to be read. What it died of may quote a message.
+        Effect.catchDefect(() => Effect.logError("Reading a channel I follow again died: a bug")),
+      )
+    yield* Effect.gen(function* () {
+      yield* Queue.take(bell)
+      // One asked for meanwhile, the same or another, has its turn too.
+      for (const [channel, since] of toCatchUp) {
+        toCatchUp.delete(channel)
+        yield* catchUp(channel, since)
+      }
+    }).pipe(Effect.forever, Effect.forkScoped)
+
     const follow = Effect.gen(function* () {
       const slack = yield* connection.optional
       if (slack === null) {
+        toCatchUp.clear()
         yield* feed.forget
         return yield* source.close(LIVE_KEY)
       }
@@ -326,8 +411,13 @@ export const makeLive = (parts: {
     )
     return {
       source,
-      opened: Effect.sync(() => {
-        askedAt = null
+      opened: (alone) =>
+        Effect.sync(() => {
+          link = { alone, caughtUp: new Set() }
+          askedAt = null
+        }),
+      closed: Effect.sync(() => {
+        link = null
       }),
     }
   })

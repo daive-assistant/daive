@@ -9,6 +9,7 @@ import {
   type ThreadEvent,
   type ThreadRow,
   threadIdOf,
+  tsOfThreadId,
 } from "../../shared/index.ts"
 import type { Deleted, Edited, Said, Written } from "./message.ts"
 import { channelsNamedIn, reasonOf } from "./reason.ts"
@@ -22,6 +23,9 @@ import { afterDeleted, afterWritten, KEPT_MS } from "./thread.ts"
 /** The gaps kept, at most, and the shortest one worth saying. */
 const GAPS_MAX = 20
 const GAP_MS = 30_000
+
+/** The messages deleted that are remembered, at most. */
+const DELETED_MAX = 500
 
 /** Where I am, who I am there, and the channels I am in. */
 export interface Place {
@@ -61,6 +65,8 @@ export interface FeedState {
   /** `null` until Slack said it: what is heard before is not known to be mine, and is dropped. */
   readonly place: Place | null
   readonly messages: ReadonlyArray<FeedMessage>
+  /** The last messages deleted, by id: one read again just before it went does not come back. */
+  readonly deleted: ReadonlySet<string>
   /** Every thread that concerns me, as the last message left it: ahead of the store's rows. */
   readonly threads: ReadonlyMap<string, ThreadRow>
   readonly people: ReadonlyMap<string, string>
@@ -72,6 +78,7 @@ export interface FeedState {
 export const NOTHING: FeedState = {
   place: null,
   messages: [],
+  deleted: new Set(),
   threads: new Map(),
   people: new Map(),
   gaps: [],
@@ -120,6 +127,25 @@ export const withoutPastThreads = (state: FeedState, now: number): FeedState => 
   return threads.size === state.threads.size ? state : { ...state, threads }
 }
 
+/**
+ * The threads of `channel` known to have moved, the last to move first: those that concern me, and
+ * those of the messages in memory. The channel's history says nothing of an old one.
+ */
+export const movedThreadsOf = (
+  { threads, messages }: Pick<FeedState, "threads" | "messages">,
+  channel: string,
+): ReadonlyArray<{ readonly ts: string; readonly lastTs: string }> => {
+  const last = new Map<string, string>()
+  for (const [id, row] of threads) if (row.channel === channel) last.set(id, row.lastTs)
+  for (const one of messages) {
+    if (one.channel !== channel || !one.reply) continue
+    if (one.ts > (last.get(one.thread) ?? "")) last.set(one.thread, one.ts)
+  }
+  return Array.from(last, ([id, lastTs]) => ({ ts: tsOfThreadId(id), lastTs })).toSorted((a, b) =>
+    a.lastTs < b.lastTs ? 1 : -1,
+  )
+}
+
 /** What was written in the store is no longer to write. */
 export const withoutIntents = (state: FeedState, written: ReadonlySet<Intent>): FeedState =>
   written.size === 0
@@ -157,8 +183,12 @@ const written = (state: FeedState, place: Place, said: Written, followed: boolea
   const { channel, ts, direct, from } = said
   const id = threadIdOf(channel, ts)
   const where = place.channels.get(channel)
-  // A channel I am not in, or a message Slack delivered twice.
-  if ((!direct && where === undefined) || state.messages.some((one) => one.id === id)) {
+  // A channel I am not in, a message Slack delivered twice, or one deleted while it was read again.
+  if (
+    (!direct && where === undefined) ||
+    state.deleted.has(id) ||
+    state.messages.some((one) => one.id === id)
+  ) {
     return { state, intent: null }
   }
   const thread = threadIdOf(channel, said.thread ?? ts)
@@ -231,8 +261,16 @@ const edited = (state: FeedState, { channel, ts, text, files }: Edited): Heard =
   return { state: { ...state, messages }, intent: null }
 }
 
-const deleted = (state: FeedState, { channel, ts, thread, repliesStay }: Deleted): Heard => {
+const deleted = (
+  before: FeedState,
+  place: Place,
+  { channel, ts, thread, repliesStay }: Deleted,
+): Heard => {
   const id = threadIdOf(channel, ts)
+  // Held or not: a channel I follow may be giving it as it is read again.
+  const state = place.channels.has(channel)
+    ? { ...before, deleted: new Set([...before.deleted, id].slice(-DELETED_MAX)) }
+    : before
   const messages = state.messages.filter((one) => one.id !== id)
   // Not told yet, it is told no more.
   const intents = state.intents.map((one) =>
@@ -271,7 +309,7 @@ export const heard = (
     case "Edited":
       return edited(state, said)
     case "Deleted":
-      return deleted(state, said)
+      return deleted(state, place, said)
   }
 }
 

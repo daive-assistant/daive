@@ -81,18 +81,19 @@ export const headOf = (
 
 /**
  * The row of a channel I am in; `held` what the store has of it, kept where Slack says nothing;
- * `followed`, whether I follow it now.
+ * `caughtUpAt`, until when it was read when I follow it, `null` when I do not.
  */
 export const channelRowOf = (
   channel: typeof Channel.Type,
   held: ChannelRow | undefined,
-  followed: boolean,
+  caughtUpAt: number | null,
 ): ChannelRow => ({
   name: channel.name,
   private: channel.is_private === true,
   shared: channel.is_ext_shared === true,
-  followed,
+  followed: caughtUpAt !== null,
   lastTs: held?.lastTs ?? null,
+  caughtUpAt,
 })
 
 /** The channels to ask for, by what the token may read: both while nobody knows. */

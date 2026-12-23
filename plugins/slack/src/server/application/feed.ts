@@ -54,9 +54,9 @@ export interface SlackFeed {
   readonly heard: (event: unknown) => Effect.Effect<ReadonlyArray<RowRef>>
   /**
    * What a channel I follow was found to hold, the oldest first: heard as what the live connection
-   * says, once each.
+   * says, once each. Whether the store has something to learn of it.
    */
-  readonly caughtUp: (said: ReadonlyArray<Written>) => Effect.Effect<void>
+  readonly caughtUp: (said: ReadonlyArray<Written>) => Effect.Effect<boolean>
   /** The names of `ids`, asked of Slack when nobody knows them; one it does not give is left out. */
   readonly named: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyMap<string, string>>
   /** Slack said where I am: what the feed holds by then, without the threads that are past. */
@@ -186,12 +186,10 @@ export const makeFeed = (parts: {
           ]
         }),
       caughtUp: (said) =>
-        Effect.andThen(
-          SubscriptionRef.update(state, (held) =>
-            said.reduce((before, one) => heard(before, one, followed()).state, held),
-          ),
-          nameThoseOf(said),
-        ),
+        SubscriptionRef.modify(state, (held) => {
+          const after = said.reduce((before, one) => heard(before, one, followed()).state, held)
+          return [after.intents !== held.intents, after]
+        }).pipe(Effect.tap(() => nameThoseOf(said))),
       named: (ids) =>
         Effect.gen(function* () {
           yield* Effect.forEach(yield* unnamed(ids), askName, {

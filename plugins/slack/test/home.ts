@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect } from "effect"
+import { type FakeMessage, initialWorld, WORLD_KEY } from "../src/sandbox/world.ts"
 import type { Watch } from "../src/shared/index.ts"
 
 /** A home for a sandbox under test, which the test may look into: gone with its scope. */
@@ -46,4 +47,19 @@ export const follow = (home: string, watch: Watch) =>
     const folder = join(home, "data", "slack", "watches")
     await mkdir(folder, { recursive: true })
     await writeFile(join(folder, `${watch.channel}.json`), JSON.stringify(watch))
+  })
+
+/** Has the fake Slack of `home` hold `messages` too, before it first starts. */
+export const wroteBefore = (home: string, messages: ReadonlyArray<FakeMessage>) =>
+  Effect.promise(async () => {
+    const folder = join(home, "fakes", "slack")
+    const world = initialWorld(Date.now())
+    await mkdir(folder, { recursive: true })
+    await writeFile(
+      join(folder, `${WORLD_KEY}.json`),
+      JSON.stringify({
+        version: 1,
+        value: { ...world, messages: [...messages, ...world.messages] },
+      }),
+    )
   })

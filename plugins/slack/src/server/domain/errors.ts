@@ -4,7 +4,7 @@
  */
 
 /** The reasons of `RemoteError` a code may give. */
-export type ErrorReason = "limited" | "refused" | "forbidden" | "missing" | "failed"
+export type ErrorReason = "limited" | "refused" | "forbidden" | "missing" | "unreachable" | "failed"
 
 const REASONS: Readonly<Record<string, ErrorReason>> = {
   // The token itself: revoked, expired, of an account that is closed, or not one.
@@ -34,6 +34,11 @@ const REASONS: Readonly<Record<string, ErrorReason>> = {
   // Slack writes it both ways.
   rate_limited: "limited",
   ratelimited: "limited",
+  // Slack's own trouble, said with a 200: a read is tried again.
+  fatal_error: "unreachable",
+  internal_error: "unreachable",
+  request_timeout: "unreachable",
+  service_unavailable: "unreachable",
 }
 
 /** The reason of Slack's error code; one it does not know is a failure. */

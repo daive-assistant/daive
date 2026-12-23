@@ -15,8 +15,9 @@ import {
 } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Stream } from "effect"
+import { type FakeMessage, tsOf } from "../src/sandbox/world.ts"
 import { LIVE_KEY, SlackPlugin } from "../src/shared/index.ts"
-import { follow, temporaryHome, watchOf } from "./home.ts"
+import { follow, temporaryHome, watchOf, wroteBefore } from "./home.ts"
 
 /**
  * What Claude reads of Slack, called by a scripted Claude Code in a session: a channel I follow and
@@ -30,9 +31,11 @@ const LIVE = dataSourceId("slack", "live", LIVE_KEY)
 const inSandbox = <A, E>(
   body: (parts: Effect.Success<typeof setup>) => Effect.Effect<A, E>,
   more: Parameters<typeof watchOf>[1] = {},
+  before: ReadonlyArray<FakeMessage> = [],
 ) =>
   Effect.gen(function* () {
     const home = yield* temporaryHome
+    yield* wroteBefore(home, before)
     yield* follow(home, watchOf("C0INCIDENTS", more))
     yield* follow(home, watchOf("C0GLOBEX", { workspace: "gone" }))
     yield* Effect.flatMap(setup, body).pipe(
@@ -139,6 +142,33 @@ describe("what Claude reads of Slack", () => {
           assert.isTrue(found?._tag === "Found" && found.snapshot.outside)
         }),
       ),
+    60_000,
+  )
+
+  it.live(
+    "holds the replies heard in a thread of days ago that does not concern me",
+    () => {
+      const old = tsOf(Date.now() - 3 * 24 * 60 * 60_000)
+      const body = ({ call, happen, feed }: Effect.Success<typeof setup>) =>
+        Effect.gen(function* () {
+          const since = new Date(Date.now() - 60 * 60_000).toISOString()
+          yield* happen("message", {
+            channel: "C0INCIDENTS",
+            from: "U0ANA",
+            thread: old,
+            text: "It is slow again.",
+          })
+          yield* feed(1)
+          const said = yield* call("slack_read_channel", { target: "#incidents", since })
+          assert.include(said, "It is slow again.")
+          assert.include(said, "Rolled back, watching.")
+          assert.notInclude(said, "The disk is slow.")
+          assert.match(said, /"left_out": 0/)
+        })
+      return inSandbox(body, {}, [
+        { channel: "C0INCIDENTS", ts: old, user: "U0LEO", text: "The disk is slow.", thread: null },
+      ])
+    },
     60_000,
   )
 

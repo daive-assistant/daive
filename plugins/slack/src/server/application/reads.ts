@@ -9,9 +9,10 @@ import {
 } from "@daive/sdk/server"
 import { Clock, Effect, type Scope } from "effect"
 import { SlackMessages as M } from "../../messages.ts"
-import { CHANNEL, isWaiting, threadIdOf, tsOfThreadId } from "../../shared/index.ts"
+import { CHANNEL, isWaiting, msOfTs, threadIdOf, tsOfThreadId } from "../../shared/index.ts"
 import type { SlackConnection } from "../adapters/web.ts"
 import { MISSING_SCOPE } from "../domain/errors.ts"
+import { movedThreadsOf } from "../domain/feed.ts"
 import { fitting, givenOf, MESSAGES_AT_MOST, namedIn } from "../domain/given.ts"
 import type { Written } from "../domain/message.ts"
 import { reasonOf } from "../domain/reason.ts"
@@ -158,7 +159,7 @@ export const makeReads = (parts: {
           )
         }
         const slack = yield* connected
-        const { threads } = yield* feed.now
+        const state = yield* feed.now
         const now = yield* Clock.currentTimeMillis
         const since =
           typeof input.since === "string" ? Date.parse(input.since) : now - DAYS_BACK * DAY_MS
@@ -166,9 +167,9 @@ export const makeReads = (parts: {
           .since(slack, {
             channel: id,
             since,
-            olderThreads: [...threads.entries()]
-              .filter(([, thread]) => thread.channel === id && Number(thread.lastTs) * 1000 > since)
-              .map(([thread]) => tsOfThreadId(thread)),
+            olderThreads: movedThreadsOf(state, id)
+              .filter(({ lastTs }) => msOfTs(lastTs) > since)
+              .map(({ ts }) => ts),
             maxPages: PAGES_MAX,
             maxThreads: THREADS_MAX,
           })

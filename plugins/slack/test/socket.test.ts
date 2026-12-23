@@ -37,7 +37,8 @@ const setup = (listener: Partial<Listener> = {}, appToken: string | null = FAKE_
       web,
       connection: { current: Effect.succeed(current) } as unknown as Connection<SlackConnection>,
       listener: {
-        opened: Effect.void,
+        opened: () => Effect.void,
+        closed: Effect.void,
         alive: Effect.void,
         heard: () => Effect.succeed([]),
         ...listener,
