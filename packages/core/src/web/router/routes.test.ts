@@ -53,6 +53,10 @@ describe("the core routes", () => {
     })
   })
 
+  it("give the functions of the plugins a tab of Settings", () => {
+    assert.isDefined(routeFor(coreRoutes, "/settings/functions")?.route.settingsTab)
+  })
+
   it("leave plugin pages and unknown routes to the router", () => {
     assert.isNull(routeFor(coreRoutes, pluginRoute("acme")))
     assert.isNull(routeFor(coreRoutes, "/nowhere"))
