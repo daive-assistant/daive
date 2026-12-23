@@ -39,6 +39,9 @@ const refusedOf = (error: unknown): Effect.Effect<never, SecretRefused> =>
 const asked = <A>(act: () => A): Effect.Effect<A, SecretRefused> =>
   Effect.try({ try: act, catch: (error) => error }).pipe(Effect.catch(refusedOf))
 
+/** `request` as the real keeper gets it, written as JSON: what does not cross there fails here. */
+const crossed = (request: BrokeredRequest): BrokeredRequest => JSON.parse(JSON.stringify(request))
+
 /**
  * The keeper of a sandbox or a test, in this very process: the same vault, the same judgement and
  * the same requests, on fakes. It opens by itself and asks for no passphrase, so its secrets are
@@ -76,12 +79,12 @@ const layer = (options: TheatreKeeperOptions): Layer.Layer<Keeper> =>
         changes: SubscriptionRef.changes(held),
         state: Effect.sync(() => core.state()),
         judge: Effect.fn("secrets.Keeper.judge")((request: BrokeredRequest) =>
-          asked(() => core.judge(request)),
+          asked(() => core.judge(crossed(request))),
         ),
         send: Effect.fn("secrets.Keeper.send")(
           (request: BrokeredRequest, body: Uint8Array | null) =>
             Effect.tryPromise({
-              try: (signal) => core.send(request, body, signal),
+              try: (signal) => core.send(crossed(request), body, signal),
               catch: (error) => error,
             }).pipe(Effect.catch(refusedOf)),
         ),
