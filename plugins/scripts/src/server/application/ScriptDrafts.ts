@@ -22,6 +22,7 @@ import {
   type ScriptFile,
   type ScriptInfo,
 } from "../../shared/script.ts"
+import { AUTHOR_KIND } from "../domain/authors.ts"
 import { scriptEditorRoute } from "../domain/routes.ts"
 import { readScriptJson, scriptJsonOf } from "../domain/scriptFolder.ts"
 import { functionsNow, withWritesIssues } from "./declaredWrites.ts"
@@ -30,9 +31,6 @@ import { readScriptFolder, Scripts } from "./Scripts.ts"
 
 /** The folder of the drafts, under the plugin's data folder (never in git). */
 export const DRAFTS_FOLDER = "drafts"
-
-/** The kind of the Author's sessions, in their origin: those about a draft follow it. */
-export const AUTHOR_KIND = "author"
 
 /**
  * The name a draft is read under before it has one: a name of the pattern, so that its issues

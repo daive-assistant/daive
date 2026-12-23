@@ -189,8 +189,11 @@ describe("the doors of the scripts plugin", () => {
     // It is all Scripts gives out.
     assert.match(
       handlers,
-      /layer: Layer\.mergeAll\(Handlers, Kind, AuthorTools, MyScripts\.layer, StepCode\.layer\)\.pipe\(\s*Layer\.provide\(Internal\)/,
+      /layer: Layer\.mergeAll\(\s*Handlers,\s*Kind,\s*AuthorTools,\s*MyScripts\.layer,\s*ScriptFolders\.layer,\s*StepCode\.layer,\s*\)\.pipe\(\s*Layer\.provide\(Internal\)/,
     )
+    // A script another plugin puts among mine is approved by nothing, and started by nothing.
+    const folders = codeOf(join(SRC, "server/application/ScriptFolders.ts"))
+    assert.notMatch(folders, /\bapprovals?\b|\.approve|admissionOf|execute\(/i)
     // What answers a script's calls never reaches them (its one `approved` is told above).
     assert.notMatch(codeOf(join(SRC, "server/application/ScriptCalls.ts")), /approv(?!ed: true)/i)
     assert.notMatch(codeOf(join(SRC, "server/application/Asks.ts")), /approv/i)
