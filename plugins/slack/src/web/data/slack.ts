@@ -79,3 +79,22 @@ export const refreshAtom = DaiveClient.mutation("RefreshDataSource")
 
 /** "Test connection", on the saved settings. */
 export const checkAtom = DaiveClient.mutation("CheckPluginSettings")
+
+/** The channels I follow, with where each stands: alive across pages, as the feed beside it. */
+export const watchesAtom = watchAtom(SlackClient, "WatchWatches", undefined).pipe(Atom.keepAlive)
+
+/** The channels I am in, to follow one. */
+export const joinedAtom = watchAtom(SlackClient, "WatchJoinedChannels", undefined)
+
+/** The last runs of a channel's automation. */
+export const watchRunsAtom = Atom.family((channel: string) =>
+  watchAtom(DaiveClient, "WatchRuns", { rule: { owner: SlackPlugin.id, id: channel }, limit: 5 }),
+)
+
+/** The queue, for why a reading waits. */
+export const queueAtom = watchAtom(DaiveClient, "WatchQueue", undefined)
+
+export const saveWatchAtom = SlackClient.mutation("SaveWatch")
+export const pauseWatchAtom = SlackClient.mutation("PauseWatch")
+export const removeWatchAtom = SlackClient.mutation("RemoveWatch")
+export const dismissReplyAtom = SlackClient.mutation("DismissReply")

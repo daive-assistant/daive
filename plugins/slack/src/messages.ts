@@ -105,6 +105,158 @@ export const SlackMessages = defineMessages("slack", {
     "shortcut.paste": "Open a thread by its link",
     "shortcut.work": "Work on the thread",
 
+    "shortcut.follow": "Follow a channel",
+    "shortcut.dismiss": "Dismiss the reply",
+
+    "followed.title": "Channels I follow",
+    "followed.none": "None yet: an agent of mine keeps the brief of a channel up to date.",
+    "followed.error": "The channels I follow could not be read",
+    "followed.updated": (p: { at: number; now: number }, f: Formatters) =>
+      `updated ${f.relativeTime(p.at, p.now)}`,
+    "followed.noBrief": "no brief yet",
+    "followed.replies": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "1 reply proposed",
+        other: `${f.number(p.count)} replies proposed`,
+      }),
+
+    "status.Left": "I am not in it any more",
+    "status.AgentGone": "Its agent is gone",
+    "status.Reading": "Reading",
+    "status.ReadingOf": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "Reading 1 new message",
+        other: `Reading ${f.number(p.count)} new messages`,
+      }),
+    "status.HeldForMe": "Waits for my go-ahead",
+    "status.Held": "Waits in the queue",
+    "status.Cut": "Cut",
+    "status.Paused": "Paused",
+    "status.Failed": "The last reading failed",
+    "status.Gathering": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "1 message waits",
+        other: `${f.number(p.count)} messages wait`,
+      }),
+    "status.UpToDate": "Up to date",
+
+    "page.notFollowed": "I do not follow this channel",
+    "page.notFollowed.help": "Its brief and its replies are gone with it, or it never had any.",
+    "page.back": "Back to Slack",
+    "page.updated": (p: { at: number; now: number }, f: Formatters) =>
+      `Updated ${momentOf(p.at, p.now, f)}`,
+    "page.read": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "1 message read", other: `${f.number(p.count)} messages read` }),
+    "page.run": "Run",
+    "page.pause": "Pause",
+    "page.resume": "Resume",
+    "page.settings": "Settings",
+
+    "page.brief": "Where it stands",
+    "page.brief.none": "No brief yet",
+    "page.brief.none.help":
+      "Its agent writes one once someone writes in the channel and it is quiet again.",
+    "page.changed": "What changed",
+    "page.changed.hide": "The brief alone",
+    "page.changed.same": "Nothing changed since the brief before.",
+
+    "page.replies": "Proposed replies",
+    "page.replies.help": "Nothing leaves by itself: I copy one, and send it from Slack.",
+    "page.replies.none": "No reply is proposed.",
+    "reply.to": (p: { name: string }) => `To ${p.name}`,
+    "reply.toThread": "In a thread",
+    "reply.why": (p: { why: string }) => `“${p.why}”`,
+    "reply.seenBy": (p: { channel: string }) => `Seen by everyone in ${p.channel}`,
+    "reply.seenOutside": (p: { channel: string }) =>
+      `Seen by everyone in ${p.channel}, another organization too`,
+    "reply.moved": "The thread moved since.",
+    "reply.copy": "Copy the reply",
+    "reply.dismiss": "Dismiss",
+    "reply.thread": "Open the thread",
+
+    "page.live": "Live",
+    "page.live.none": "Nothing heard in it since Daive listens.",
+    "page.live.more": (p: { count: number }) =>
+      `The last ${p.count} are here: the older ones are in Slack.`,
+
+    "page.how": "How I follow it",
+    "page.agent": "Agent",
+    "page.folder": "Folder",
+    "page.folderGone": "This folder is no longer a workspace",
+
+    "notice.left": "I am not in this channel any more: Daive hears nothing of it.",
+    "notice.agentGone":
+      "The agent that reads this channel is gone: nothing is read until I pick another one.",
+    "notice.pickAgent": "Pick another agent",
+    "notice.failed": "The last reading failed.",
+    "notice.failed.brief": (p: { at: number; now: number }, f: Formatters) =>
+      `The brief is the one of ${momentOf(p.at, p.now, f)}.`,
+    "notice.cut": "The last reading was cut: nothing more is read until I resume it or stop it.",
+    "notice.paused": "Paused: what is written there launches nothing.",
+    "notice.forMe": "A reading waits for me.",
+    "notice.openRun": "Open the run",
+    "notice.ask": "It asks me before each reading.",
+    "notice.changed": "What I let start alone changed since: it asks me again before each reading.",
+    "notice.shadow": "It only runs as a dry run: its brief is not kept.",
+    "notice.letAlone": "Let it start alone",
+    "notice.review": "See what changed",
+
+    "follow.title": "Follow a channel",
+    "follow.settingsOf": (p: { channel: string }) => `How I follow ${p.channel}`,
+    "follow.intro":
+      "An agent of mine reads what is written there, keeps a brief up to date and proposes replies.",
+    "follow.error": "What a channel can be followed with could not be read",
+    "follow.what": "What is followed, and by whom",
+    "follow.channel": "Channel",
+    "follow.channel.pick": "Pick a channel I am in",
+    "follow.channel.none": "I am in no channel Daive can hear.",
+    "follow.channel.notReadYet": "Slack did not say yet which channels I am in.",
+    "follow.channel.already": "I follow it already",
+    "follow.agent": "Agent",
+    "follow.agent.pick": "Pick an agent",
+    "follow.agent.help":
+      "One that works on a Slack channel and gives a summary back. The brief is that summary.",
+    "follow.agent.none": "No agent of mine can follow a channel yet.",
+    "follow.agent.issues": "It has problems to fix: until they are, nothing is read.",
+    "follow.agent.make": "Make one from the template",
+    "follow.folder": "Folder",
+    "follow.folder.pick": "Pick a folder",
+    "follow.folder.help": "What the agent may read to answer.",
+    "follow.folder.none": "No workspace of mine fits this agent.",
+    "follow.when": "When it is read",
+    "follow.perDay": "At most",
+    "follow.perDay.unit": "times a day",
+    "follow.perDay.help": "Past it, a reading waits for my go-ahead.",
+    "follow.where": "What is read, and where it goes",
+    "follow.where.read":
+      "At each reading, the agent gets what was written in the channel since the last one, and who wrote it. Never a direct message.",
+    "follow.where.shared": "This channel is shared with another organization: what they write too.",
+    "follow.where.goes":
+      "It leaves for Anthropic, as all that Claude reads, and stays in the conversations Claude Code keeps on this machine.",
+    "follow.where.stays":
+      "The brief and the replies stay in Daive, on this machine. Nothing is sent to Slack.",
+    "follow.alone": "Whether it starts alone",
+    "follow.alone.help":
+      "Until I say so, each burst of messages waits for my go-ahead before it is read.",
+    "follow.submit": "Follow it",
+    "follow.save": "Save",
+    "follow.see": "See the channel",
+    "follow.close": "Close",
+    "follow.hint": "A channel, an agent and a folder are enough.",
+    "follow.problem.channel": "Pick a channel.",
+    "follow.problem.agent": "Pick an agent.",
+    "follow.problem.agentGone": "This agent is gone, or follows no channel any more: pick another.",
+    "follow.problem.workspace": "Pick a folder.",
+    "follow.problem.workspaceGone": "This agent does not work in this folder: pick another.",
+    "follow.problem.perDay": "Between 1 and 100 times a day.",
+
+    "stop.title": "Stop following",
+    "stop.help": "What Daive keeps of the channel goes with it.",
+    "stop.action": "Stop following",
+    "stop.confirm": (p: { channel: string }) => `Stop following ${p.channel}?`,
+    "stop.body":
+      "Its brief and its proposed replies are erased, and what waits to be read is dropped. The runs leave later, with the others.",
+
     "connect.title": "Connect Slack",
     "connect.intro":
       "Daive reads Slack through an app of my own, one per person and per Daive that is open.",

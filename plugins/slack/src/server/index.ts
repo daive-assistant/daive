@@ -71,6 +71,7 @@ const Live = Layer.unwrap(
         WatchFeed: () => feed.changes,
         WatchThread: ({ id }) => threads.watch(id),
         OpenThread: ({ link }) => threads.open(link),
+        WatchJoinedChannels: () => feed.joined,
         WatchWatches: () => briefs.changes,
         SaveWatch: following.save,
         PauseWatch: ({ channel, paused }) => following.pause(channel, paused),

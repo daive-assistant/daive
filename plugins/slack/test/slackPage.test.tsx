@@ -7,6 +7,7 @@ import {
   dataSourceId,
   literal,
   NO_VAULT,
+  type RunSummary,
   type VaultState,
 } from "@daive/sdk/contracts"
 import { CatalogRegistry } from "@daive/sdk/i18n"
@@ -35,9 +36,11 @@ import {
   type SlackState,
   SOCKET,
   threadIdOf,
+  type WatchesView,
 } from "../src/shared/index.ts"
 import { SlackClient } from "../src/web/data/slack.ts"
 import { SlackPage } from "../src/web/pages/SlackPage.tsx"
+import { REPLY, ruleOf, runOf, watching } from "./following.ts"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined
@@ -141,11 +144,17 @@ const open = async (
     readonly feed?: Feed | null
     readonly source?: Partial<DataSourceStatus>
     readonly channel?: Partial<ChannelStatus>
+    readonly watches?: WatchesView
+    readonly runs?: ReadonlyArray<RunSummary>
   } = {},
 ) => {
   const feeds = Effect.runSync(Queue.unbounded<Feed>())
   if (given.feed !== null) Queue.offerUnsafe(feeds, given.feed ?? feedOf([]))
+  const watches = Effect.runSync(Queue.unbounded<WatchesView>())
+  Queue.offerUnsafe(watches, given.watches ?? { watches: [], unreadable: [] })
   const core = (tag: string) => {
+    if (tag === "WatchAutomations") return live({ rules: [ruleOf()], firings: [] })
+    if (tag === "WatchRuns") return live(given.runs ?? [])
     if (tag === "WatchVault") return live({ ...VAULT, ...given.vault })
     if (tag === "WatchDataSources") return live([{ ...SOURCE, ...given.source }])
     if (tag === "WatchChannels") return live([{ ...CHANNEL, ...given.channel }])
@@ -159,6 +168,7 @@ const open = async (
       links.push(payload.link)
       return Effect.succeed(idOf(1))
     }
+    if (tag === "WatchWatches") return Stream.fromQueue(watches)
     return tag === "WatchFeed" ? Stream.fromQueue(feeds) : Effect.never
   }
   const shortcuts = new Map<string, ShortcutSpec>()
@@ -194,6 +204,10 @@ const open = async (
   return {
     say: async (feed: Feed) => {
       Queue.offerUnsafe(feeds, feed)
+      await settle()
+    },
+    follow: async (view: WatchesView) => {
+      Queue.offerUnsafe(watches, view)
       await settle()
     },
     shortcuts,
@@ -562,5 +576,49 @@ describe("what happens in Slack, on its page", () => {
     await open({ feed: null })
     expect(document.querySelector("[aria-busy=true]")).not.toBeNull()
     expect(text()).not.toContain("Nothing yet")
+  })
+})
+
+describe("the channels I follow, on the page of Slack", () => {
+  const strip = () => document.querySelector<HTMLElement>("[data-followed-strip]")
+  const rows = () =>
+    [...document.querySelectorAll<HTMLElement>("[data-followed]")].map((one) => one.textContent)
+  const brief = { text: "All good.", before: null, at: NOW - 60_000, run: "r", readTo: NOW }
+
+  it("says where each stands, when it was updated and what it proposes", async () => {
+    const page = await open({ feed: feedOf([wrote(1)]), runs: [runOf("r", "running")] })
+    expect(strip()?.textContent).toContain("None yet")
+    await page.follow({
+      watches: [watching({ brief, replies: [REPLY] })],
+      unreadable: [{ id: "C0BROKEN", file: "watches/C0BROKEN.json", reason: "bad JSON" }],
+    })
+    expect(rows()).toHaveLength(2)
+    expect(rows()[0]).toContain("#incidents")
+    expect(rows()[0]).toContain("Reading")
+    expect(rows()[0]).toContain("updated 1 minute ago")
+    expect(rows()[0]).toContain("1 reply proposed")
+    expect(rows()[1]).toContain("C0BROKEN")
+    expect(named("#incidents")?.getAttribute("href")).toBe("#/p/slack/channel/C0INCIDENTS")
+  })
+
+  it("is outside of what scrolls, after it: what I read stays where it is", async () => {
+    const page = await open({ feed: feedOf([wrote(1), wrote(2)]) })
+    await scrollTo(200)
+    const box = document.querySelector<HTMLElement>("[data-feed-scroll]")
+    await page.follow({ watches: [watching({ brief })], unreadable: [] })
+    expect(box?.contains(strip())).toBe(false)
+    expect(box?.compareDocumentPosition(strip() as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(box?.scrollTop).toBe(200)
+    expect(lines()).toHaveLength(2)
+  })
+
+  it("opens the form to follow one with its key, and is not there before Slack is", async () => {
+    const page = await open()
+    await act(async () => page.shortcuts.get("slack.follow")?.run())
+    expect(page.shortcuts.get("slack.follow")?.keys).toEqual(["f"])
+    expect(window.location.hash).toBe("#/p/slack/follow")
+    document.body.innerHTML = ""
+    await open({ slack: { userToken: false, appToken: false, who: null } })
+    expect(strip()).toBeNull()
   })
 })

@@ -1,9 +1,7 @@
-import { pageField, type Text } from "@daive/sdk/contracts"
-import { isTextKey } from "@daive/sdk/i18n"
+import { pageField } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import {
   AsyncContent,
-  Banner,
   Button,
   EmptyState,
   IconButton,
@@ -16,17 +14,13 @@ import {
   useNow,
 } from "@daive/sdk/ui"
 import {
-  askedEveryMs,
-  channelLineOf,
-  hrefOf,
   loadableOf,
+  navigate,
   oneOfParam,
   paramsOf,
-  pluginRoute,
   type QueryCodec,
   searchOf,
   syncLineOf,
-  useNowUntil,
   usePageContext,
   useRouteQuery,
   useShortcut,
@@ -34,7 +28,7 @@ import {
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { ArrowUp, Link2, MessagesSquare, Plug, Unplug } from "lucide-react"
+import { ArrowUp, Link2, MessagesSquare, Plug } from "lucide-react"
 import {
   type ReactNode,
   type RefObject,
@@ -46,16 +40,16 @@ import {
 } from "react"
 import { SlackMessages } from "../../messages.ts"
 import type { Feed, FeedMessage, SlackState } from "../../shared/index.ts"
-import { SlackPlugin } from "../../shared/index.ts"
+import { FOLLOW_ROUTE, SlackPlugin } from "../../shared/index.ts"
 import { type FeedLook, FeedRow } from "../components/FeedRow.tsx"
-import { ObstacleBanner } from "../components/ObstacleBanner.tsx"
+import { FollowedStrip } from "../components/FollowedStrip.tsx"
+import { focusedLink, openFocused } from "../components/focused.ts"
 import { OpenThreadDialog } from "../components/OpenThreadDialog.tsx"
+import { CONNECT_HREF, Trouble } from "../components/Trouble.tsx"
 import { useThreads } from "../components/useThreads.tsx"
 import { feedAtom, refreshAtom, slackAtom, socketAtom, syncAtom } from "../data/slack.ts"
 import { SHOWS, type Show, type Shown, shownOf, stretchesOf, threadOf } from "../model/feed.ts"
-import { isBlocking, isClosed, type Obstacle, obstacleOf } from "../model/tokens.ts"
-
-const CONNECT_HREF = hrefOf(pluginRoute(SlackPlugin.id, "/connect"))
+import { isClosed, obstacleOf } from "../model/tokens.ts"
 
 /** The page's address: `?show=forMe`, everything without it. */
 const CODEC: QueryCodec<{ readonly show: Show }> = {
@@ -81,68 +75,6 @@ const LiveLine = () => {
       detail={status.message === null ? undefined : <TextView text={status.message} />}
       onRefresh={() => refresh({ payload: { id: status.id } })}
     />
-  )
-}
-
-/** Slack refused a read for a scope the app lacks: what the obstacle says too, with its way out. */
-const isScope = (text: Text): boolean => {
-  const scope = SlackMessages.text("scope.missing", { scope: "" })
-  return isTextKey(text) && isTextKey(scope) && text.key === scope.key
-}
-
-/**
- * What keeps Slack from being heard now, one thing at a time, what stops the most first; nothing
- * when all goes well.
- */
-const Trouble = ({
-  slack,
-  obstacle,
-}: {
-  readonly slack: SlackState
-  readonly obstacle: Obstacle | null
-}): ReactNode => {
-  const t = useT(SlackMessages)
-  const statuses = useAtomValue(syncAtom)
-  const socket = useAtomValue(socketAtom)
-  const now = useNowUntil(socket?.nextAt ?? null)
-  const inTheWay =
-    obstacle === null ? null : (
-      <ObstacleBanner
-        obstacle={obstacle}
-        url={slack.url}
-        manifest={{ href: `${CONNECT_HREF}?manifest` }}
-      />
-    )
-  if (obstacle !== null && isBlocking(obstacle)) return inTheWay
-  const connection = (
-    <Button size="sm" href={CONNECT_HREF}>
-      {t("feed.connection")}
-    </Button>
-  )
-  const failing = statuses.find((one) => one.state === "failing" && one.message !== null)
-  if (failing?.message != null) {
-    if (obstacle?._tag === "ScopeMissing" && isScope(failing.message)) return inTheWay
-    return (
-      <Banner tone="danger" icon={Unplug} actions={connection}>
-        <TextView text={failing.message} />
-      </Banner>
-    )
-  }
-  // Not accepted yet, it is why the live connection is refused.
-  if (obstacle?._tag === "NotAccepted") return inTheWay
-  if (socket === null || !["shared", "lost", "refused", "limited"].includes(socket.state)) {
-    return inTheWay
-  }
-  const line = channelLineOf(socket, { service: "Slack", everyMs: askedEveryMs(statuses) }, now)
-  return (
-    <Banner tone={line.tone} actions={socket.state === "refused" ? connection : undefined}>
-      <TextView text={line.text} />
-      {socket.message === null ? null : (
-        <p className="text-small">
-          <TextView text={socket.message} />
-        </p>
-      )}
-    </Banner>
   )
 }
 
@@ -293,18 +225,6 @@ const Lines = ({
   )
 }
 
-/** The way to Slack of the row that has the focus. */
-const focusedAnchor = () =>
-  document.activeElement
-    ?.closest("[data-list-key]")
-    ?.querySelector<HTMLAnchorElement>("a[data-open-slack]")
-
-/** Opens in Slack the message whose row has the focus. */
-const openFocused = () => focusedAnchor()?.click()
-
-/** Its link. */
-const focusedLink = () => focusedAnchor()?.href
-
 /**
  * `Slack`: what happens in my channels as it happens, the newest first. The words are in memory
  * only. Away from the top, nothing moves: what comes is counted, and shown when I ask for it.
@@ -359,6 +279,17 @@ export const SlackPage = (): ReactNode => {
       },
     },
     [work],
+  )
+  useShortcut(
+    {
+      id: "slack.follow",
+      keys: ["f"],
+      scope: "list",
+      group: SlackMessages.text("shortcut.group"),
+      label: SlackMessages.text("shortcut.follow"),
+      run: () => navigate(FOLLOW_ROUTE),
+    },
+    [],
   )
   const connected = loadableOf(
     AsyncResult.all([useAtomValue(slackAtom), useAtomValue(vaultAtom)] as const),
@@ -454,70 +385,73 @@ export const SlackPage = (): ReactNode => {
           returnFocus={() => before.current?.focus()}
         />
       ) : null}
-      {ready === null || isNew ? null : (
-        <AboveFeed scroller={scroller}>
-          <Trouble slack={ready[0]} obstacle={obstacleOf(...ready)} />
-        </AboveFeed>
-      )}
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <div
-          ref={scroller}
-          onScroll={onScroll}
-          data-feed-scroll=""
-          className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-8 lg:px-6"
-        >
-          <AsyncContent
-            state={connected}
-            skeleton={<ListSkeleton rows={6} />}
-            errorTitle={t("error.state")}
-          >
-            {([slack, vault]) =>
-              !slack.userToken && !isClosed(vault) ? (
-                <EmptyState
-                  size="hero"
-                  icon={MessagesSquare}
-                  title={t("feed.connect")}
-                  description={t("feed.connect.help")}
-                  primary={
-                    <Button variant="primary" href={CONNECT_HREF}>
-                      {t("feed.connect.action")}
-                    </Button>
-                  }
-                />
-              ) : (
-                <AsyncContent
-                  state={loadableOf(read)}
-                  skeleton={<ListSkeleton rows={6} />}
-                  errorTitle={t("error.feed")}
-                >
-                  {(value) => (
-                    <Lines
-                      shown={shown ?? shownOf(value, held, show)}
-                      show={show}
-                      slack={slack}
-                      onOpenThread={openThread}
-                    />
-                  )}
-                </AsyncContent>
-              )
-            }
-          </AsyncContent>
-        </div>
-        {fresh === 0 ? null : (
-          <div role="status" className="absolute inset-x-0 top-2 z-10 flex justify-center">
-            <Button
-              variant="primary"
-              size="sm"
-              icon={ArrowUp}
-              onClick={() => {
-                wantsFirst.current = true
-                toTop()
-              }}
-            >
-              {t("feed.fresh", { count: fresh })}
-            </Button>
-          </div>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {ready === null || isNew ? null : (
+          <AboveFeed scroller={scroller}>
+            <Trouble slack={ready[0]} obstacle={obstacleOf(...ready)} />
+          </AboveFeed>
         )}
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <div
+            ref={scroller}
+            onScroll={onScroll}
+            data-feed-scroll=""
+            className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-8 lg:px-6"
+          >
+            <AsyncContent
+              state={connected}
+              skeleton={<ListSkeleton rows={6} />}
+              errorTitle={t("error.state")}
+            >
+              {([slack, vault]) =>
+                !slack.userToken && !isClosed(vault) ? (
+                  <EmptyState
+                    size="hero"
+                    icon={MessagesSquare}
+                    title={t("feed.connect")}
+                    description={t("feed.connect.help")}
+                    primary={
+                      <Button variant="primary" href={CONNECT_HREF}>
+                        {t("feed.connect.action")}
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <AsyncContent
+                    state={loadableOf(read)}
+                    skeleton={<ListSkeleton rows={6} />}
+                    errorTitle={t("error.feed")}
+                  >
+                    {(value) => (
+                      <Lines
+                        shown={shown ?? shownOf(value, held, show)}
+                        show={show}
+                        slack={slack}
+                        onOpenThread={openThread}
+                      />
+                    )}
+                  </AsyncContent>
+                )
+              }
+            </AsyncContent>
+          </div>
+          {fresh === 0 ? null : (
+            <div role="status" className="absolute inset-x-0 top-2 z-10 flex justify-center">
+              <Button
+                variant="primary"
+                size="sm"
+                icon={ArrowUp}
+                onClick={() => {
+                  wantsFirst.current = true
+                  toTop()
+                }}
+              >
+                {t("feed.fresh", { count: fresh })}
+              </Button>
+            </div>
+          )}
+        </div>
+        {ready === null || isNew ? null : <FollowedStrip placed={ready[0].who !== null} />}
       </div>
     </Page>
   )

@@ -74,6 +74,12 @@ export const tsOfMs = (ms: number): string => (Math.max(0, ms) / 1000).toFixed(6
 /** The page of a channel I follow. */
 export const channelRoute = (channel: string): string => `/p/slack/channel/${channel}`
 
+/** The page where I say how I follow a channel. */
+export const channelSettingsRoute = (channel: string): string => `${channelRoute(channel)}/settings`
+
+/** The page where I follow one more channel. */
+export const FOLLOW_ROUTE = "/p/slack/follow"
+
 /** The page of a thread. */
 export const threadRoute = (id: string): string => `/p/slack/thread/${id}`
 
@@ -150,6 +156,15 @@ export const FeedChannel = Schema.Struct({
   followed: Schema.Boolean,
 })
 export type FeedChannel = typeof FeedChannel.Type
+
+/** A channel I am in, to pick from. */
+export const JoinedChannel = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  private: Schema.Boolean,
+  shared: Schema.Boolean,
+})
+export type JoinedChannel = typeof JoinedChannel.Type
 
 /** The messages kept in memory, at most: past it, a new one pushes the oldest out. */
 export const MESSAGES_MAX = 500
