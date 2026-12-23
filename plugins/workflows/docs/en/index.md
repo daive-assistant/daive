@@ -2,13 +2,14 @@
 
 A workflow is a job I did once, step by step, on real data, that Daive keeps as a recipe: it can wait for a state, repeat a few times, ask me, and pick up again after a restart. Each launch is a **run** I follow in **Runs**, like an agent's.
 
-A workflow is a tree of steps, never a free graph: what is drawn is what runs. Its steps are of nine kinds:
+A workflow is a tree of steps, never a free graph: what is drawn is what runs. Its steps are of ten kinds:
 
 | Step | What it does |
 |---|---|
 | Action | Launches one of my actions (an agent, a script, a form, a page or a Markdown text of Templates, another workflow) and waits for its end. It can also [go on in the session](sessions.md) of an agent before it. |
 | Function | Calls a plugin's function: a read, or a write, which asks me unless I [allowed it](runs.md#writes). |
 | Code | Runs a few lines I write in the step, for it alone: [code in a step](code.md). |
+| Record an event | Records one of my events (Tooling › Events) with the values I give it, once even when the run starts again after a restart. It asks nothing; my automations may start on it. |
 | Ask me | Asks me a question, and waits days if it must. |
 | If | Runs the steps of the first case whose condition holds, else **Otherwise**. |
 | In parallel | Runs its branches at once. |

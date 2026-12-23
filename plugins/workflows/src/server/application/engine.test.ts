@@ -2,6 +2,7 @@ import {
   type AskAnswer,
   type AskForm,
   type CatalogSnapshot,
+  type EventKind,
   isEnded,
   type Launchable,
   LaunchRefused,
@@ -16,7 +17,7 @@ import {
   type TrustedValue,
   type Value,
 } from "@daive/sdk/contracts"
-import type { CallRequest, ChildLaunch, RunScope } from "@daive/sdk/server"
+import type { CallRequest, ChildLaunch, EventRecord, RunScope } from "@daive/sdk/server"
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Exit, Fiber, Stream } from "effect"
 import { TestClock } from "effect/testing"
@@ -86,9 +87,20 @@ const ECHO: Launchable = {
   issues: [],
 }
 
+/** An event of mine. */
+const BUILD_FINISHED: EventKind = {
+  name: "custom.build_finished",
+  owner: "custom",
+  label: literal("Build finished"),
+  description: "A build ended.",
+  data: { record: { branch: "string", failures: "number" }, required: ["branch"] },
+  version: 1,
+}
+
 const catalog: CatalogSnapshot = {
   ...sharedCatalog,
   launchables: [...sharedCatalog.launchables, ECHO],
+  events: [BUILD_FINISHED],
 }
 
 const TARGET: WorkflowTarget = {
@@ -155,6 +167,8 @@ interface WorldOptions {
   readonly runs?: ReadonlyArray<Run>
   /** What a step's code gives; it echoes its inputs without one. `null`: no Scripts. */
   readonly code?: ((code: CodeOfStep) => Readonly<Record<string, Value>>) | null
+  /** What recording an event answers; recorded without it. */
+  readonly record?: RunScope["record"]
   /** The prefix of its children's ids: `child` by default. */
   readonly ids?: string
 }
@@ -165,6 +179,7 @@ const world = (options: WorldOptions = {}) => {
   const children: Array<Child> = (options.children ?? []).map((one) => ({ ...one }))
   const asked: Array<string> = []
   const calls: Array<CallRequest> = []
+  const recorded: Array<EventRecord> = []
   const outputs: Record<string, Value> = {}
   const waits: Array<string> = []
   const limits: Array<string> = []
@@ -260,6 +275,11 @@ const world = (options: WorldOptions = {}) => {
           preview: null,
           sent: true,
         }
+      }),
+    record: (event) =>
+      Effect.suspend(() => {
+        recorded.push(event)
+        return options.record?.(event) ?? Effect.succeed({ event: "event", duplicate: false })
       }),
     fetch: () => Effect.die(new Error("no step makes a request with a secret")),
     stores: {
@@ -361,6 +381,7 @@ const world = (options: WorldOptions = {}) => {
     children,
     asked,
     calls,
+    recorded,
     outputs,
     waits,
     limits,
@@ -1024,6 +1045,67 @@ const echo = (id: string, inputs: Record<string, string> = {}): Step => ({
 
 const TWO = doc([echo("review", { from: "start" }), echo("fix", { from: "{{ review.out }}" })])
 
+describe("the engine, recording an event of mine", () => {
+  const telling = doc([
+    echo("review", { from: "start" }),
+    {
+      id: "tell",
+      kind: "event",
+      event: "custom.build_finished",
+      inputs: { branch: "{{ input.branch }}", failures: 2 },
+    },
+  ])
+
+  it.effect("records it with its fields, once for the step, and gives nothing", () =>
+    Effect.gen(function* () {
+      const w = world({ inputs: { branch: "main" } })
+      expect(Exit.isSuccess(yield* run(w, telling))).toBe(true)
+      expect(w.recorded).toEqual([
+        {
+          name: "custom.build_finished",
+          inputs: { branch: "main", failures: 2 },
+          once: "tell",
+          trust: "own",
+        },
+      ])
+      expect(w.valuesOf("tell").outputs ?? {}).toEqual({})
+    }),
+  )
+
+  it.effect("cut right after, it asks to record it again under the same name", () =>
+    Effect.gen(function* () {
+      const w = world({ inputs: { branch: "main" } })
+      yield* run(w, telling)
+      const working = w.lines.findIndex(
+        (line) => "head" in line && line.key === "tell" && line.head.state === "working",
+      )
+      const again = world({
+        inputs: { branch: "main" },
+        lines: w.lines.slice(0, working + 1),
+        children: w.children,
+      })
+      expect(Exit.isSuccess(yield* run(again, telling))).toBe(true)
+      // The core keeps one event for one name of a run: nothing is asked of me.
+      expect(again.recorded.map((one) => one.once)).toEqual(["tell"])
+      expect(again.asked).toEqual([])
+    }),
+  )
+
+  it.effect("fails the step with why when Daive refuses it", () =>
+    Effect.gen(function* () {
+      const w = world({
+        inputs: { branch: "main" },
+        record: () => Effect.fail(new Refused({ message: literal("No such event") })),
+      })
+      expect(Exit.isFailure(yield* run(w, telling))).toBe(true)
+      expect(w.heads().get("tell")).toMatchObject({
+        state: "failed",
+        error: { literal: "No such event" },
+      })
+    }),
+  )
+})
+
 describe("the engine, started again from a try", () => {
   it.effect("keeps the steps before the one that changed: they get no new child", () =>
     Effect.gen(function* () {
@@ -1093,6 +1175,33 @@ describe("the engine, started again from a try", () => {
       const second = after(first)
       expect(Exit.isSuccess(yield* run(second, TWO))).toBe(true)
       expect(second.children.map((one) => one.step)).toEqual(["fix"])
+    }),
+  )
+
+  it.effect("a kept event is not recorded again; one a dry run recorded is", () =>
+    Effect.gen(function* () {
+      const telling = doc([{ id: "tell", kind: "event", event: "custom.build_finished" }])
+      const first = world()
+      expect(Exit.isSuccess(yield* run(first, telling))).toBe(true)
+      expect(first.recorded).toHaveLength(1)
+      const second = after(first)
+      expect(Exit.isSuccess(yield* run(second, telling))).toBe(true)
+      expect(second.recorded).toHaveLength(0)
+      const dry = after(
+        first,
+        {},
+        {
+          runs: [
+            runOf(
+              FIRST,
+              { kind: "workflow", name: "w" },
+              { status: "succeeded", grant: { ...ME_GRANT, shadow: true } },
+            ),
+          ],
+        },
+      )
+      expect(Exit.isSuccess(yield* run(dry, telling))).toBe(true)
+      expect(dry.recorded).toHaveLength(1)
     }),
   )
 

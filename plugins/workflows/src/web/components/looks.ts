@@ -8,6 +8,7 @@ import {
   ListChecks,
   MessageCircleQuestionMark,
   Play,
+  Radio,
   Repeat,
   Split,
 } from "lucide-react"
@@ -21,6 +22,7 @@ export const CARD_LOOKS: Readonly<
   action: { icon: Bot, tint: "violet" },
   function: { icon: Braces, tint: "rose" },
   code: { icon: Code, tint: "violet" },
+  event: { icon: Radio, tint: "sky" },
   ask: { icon: MessageCircleQuestionMark, tint: "amber" },
   wait: { icon: Hourglass, tint: "sky" },
   if: { icon: GitBranch, tint: "indigo" },

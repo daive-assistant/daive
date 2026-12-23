@@ -1,5 +1,7 @@
 import {
   Binding,
+  customEventName,
+  type EventKind,
   type FieldType,
   followSpecs,
   InputName,
@@ -98,6 +100,18 @@ export interface CodeStep extends Common {
   readonly timeout?: number
 }
 
+/**
+ * Records an event of mine (Tooling › Events), once per run and per place of the step: my
+ * automations may start on it. It gives nothing beside `ok` and `error`.
+ */
+export interface EventStep extends Common {
+  readonly kind: "event"
+  /** Its whole name: `custom.build_finished`. */
+  readonly event: string
+  /** Its fields, by name. */
+  readonly inputs?: { readonly [name: string]: Given }
+}
+
 /** A choice of an `ask` step. */
 export interface AskChoice {
   readonly name: string
@@ -177,6 +191,7 @@ export type Step =
   | ActionStep
   | FunctionStep
   | CodeStep
+  | EventStep
   | AskStep
   | WaitStep
   | IfStep
@@ -186,11 +201,12 @@ export type Step =
 
 export type StepKind = Step["kind"]
 
-/** The nine kinds of step, in the order the editor offers them. */
+/** The ten kinds of step, in the order the editor offers them. */
 export const STEP_KINDS: ReadonlyArray<StepKind> = [
   "action",
   "function",
   "code",
+  "event",
   "ask",
   "if",
   "parallel",
@@ -254,6 +270,13 @@ export const CodeStep: Schema.Codec<CodeStep, unknown> = open({
   ),
 })
 
+export const EventStep: Schema.Codec<EventStep> = open({
+  ...common,
+  kind: Schema.Literal("event"),
+  event: Schema.String,
+  inputs: Schema.optionalKey(Inputs),
+})
+
 export const AskStep: Schema.Codec<AskStep, unknown> = open({
   ...common,
   kind: Schema.Literal("ask"),
@@ -314,6 +337,7 @@ export const Step: Schema.Codec<Step, unknown> = Schema.Union([
   ActionStep,
   FunctionStep,
   CodeStep,
+  EventStep,
   AskStep,
   WaitStep,
   IfStep,
@@ -327,6 +351,7 @@ const KEYS: Readonly<Record<StepKind, ReadonlyArray<string>>> = {
   action: ["action", "session", "message", "target", "inputs"],
   function: ["function", "target", "inputs", "retries"],
   code: ["code", "inputs", "outputs", "timeout"],
+  event: ["event", "inputs"],
   ask: ["question", "show", "fields", "choices"],
   wait: ["for", "until", "fresh", "upTo"],
   if: ["cases", "otherwise"],
@@ -475,6 +500,13 @@ export const typesOf = (document: WorkflowDocument): ReadonlyArray<FieldType> =>
       step.kind === "code" ? (step.outputs ?? []) : step.kind === "ask" ? (step.fields ?? []) : [],
     ),
   ].map((one) => one.type)
+
+/** The event of mine `name` says, whole (`custom.build_finished`) or not; `null` without one. */
+export const eventOf = (
+  catalog: { readonly events?: ReadonlyArray<EventKind> },
+  name: string,
+): EventKind | null =>
+  (catalog.events ?? []).find((one) => one.name === customEventName(name)) ?? null
 
 // ——— Printing ———
 

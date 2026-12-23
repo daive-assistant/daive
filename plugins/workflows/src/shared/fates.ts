@@ -6,7 +6,7 @@ import {
   type RunStepHead,
   type Value,
 } from "@daive/sdk/contracts"
-import { isBlock, type Step, type WorkflowDocument } from "./document.ts"
+import { eventOf, isBlock, type Step, type WorkflowDocument } from "./document.ts"
 import type { Fate } from "./rpcs.ts"
 
 /**
@@ -22,7 +22,7 @@ import type { Fate } from "./rpcs.ts"
 /** The print of a step that calls nothing (a question, a wait, a block). */
 const NOTHING = ""
 
-/** What a step calls: the action's digest, the function's spec; `""` for the other steps. */
+/** What a step calls: the action's digest, the function's spec, the event's fields; `""` for the others. */
 export const calledOf = (step: Step, catalog: CatalogSnapshot): string => {
   if (step.kind === "action") {
     const subject = parseSubjectKey(step.action)
@@ -41,6 +41,10 @@ export const calledOf = (step: Step, catalog: CatalogSnapshot): string => {
       trust: fn.trust,
     }
     return fingerprint(JSON.parse(JSON.stringify(spec)) as Value)
+  }
+  if (step.kind === "event") {
+    const event = eventOf(catalog, step.event)
+    return event === null ? NOTHING : fingerprint(JSON.parse(JSON.stringify(event.data)) as Value)
   }
   return NOTHING
 }
@@ -139,6 +143,7 @@ export const fatesOf = (input: FatesInput): Readonly<Record<string, Fate>> => {
       case "action":
       case "function":
       case "code":
+      case "event":
       case "ask":
       case "wait": {
         const own = ownFate(step, key)

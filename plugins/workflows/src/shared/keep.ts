@@ -1,11 +1,12 @@
 import {
   type CatalogSnapshot,
+  eventInputSpecs,
   type InputSpec,
   launchableIn,
   parseSubjectKey,
   type Value,
 } from "@daive/sdk/contracts"
-import { allSteps, type Step, type WorkflowDocument } from "./document.ts"
+import { allSteps, eventOf, type Step, type WorkflowDocument } from "./document.ts"
 import { refsIn, refText } from "./refs.ts"
 
 /** The inputs a step of `kind` takes, as the catalog declares them; `null` for another step. */
@@ -19,6 +20,10 @@ export const inputSpecsOf = (
   }
   if (step.kind === "function") {
     return catalog.functions.find((one) => one.id === step.function)?.inputs ?? null
+  }
+  if (step.kind === "event") {
+    const event = eventOf(catalog, step.event)
+    return event === null ? null : eventInputSpecs(event)
   }
   return null
 }
@@ -36,7 +41,7 @@ export interface Askable {
 
 /**
  * The inputs of the steps that the keep dialog offers to ask each time: every input of an action
- * or a function that holds no reference (what flows from a step stays a thread), the ones I typed
+ * a function or an event that holds no reference (what flows from a step stays a thread), the ones I typed
  * first. A step of the workflow given a reference to an input of the workflow is asked already.
  * Pure.
  */
@@ -46,7 +51,7 @@ export const askablesOf = (
 ): ReadonlyArray<Askable> => {
   const found: Array<Askable> = []
   for (const { step } of allSteps(document.steps)) {
-    if (step.kind !== "action" && step.kind !== "function") continue
+    if (step.kind !== "action" && step.kind !== "function" && step.kind !== "event") continue
     // It has the inputs of the step whose session it takes up.
     if (step.kind === "action" && step.session !== undefined) continue
     const specs = inputSpecsOf(step, catalog) ?? []
@@ -135,7 +140,7 @@ export const askEachTime = (
     const { default: _default, ...spec } = found.input
     inputs.push({ ...spec, name, ...(found.value === null ? {} : { default: found.value }) })
     steps = changeStep(steps, one.step, (step) =>
-      step.kind === "action" || step.kind === "function"
+      step.kind === "action" || step.kind === "function" || step.kind === "event"
         ? { ...step, inputs: { ...step.inputs, [one.input]: refText(`input.${name}`) } }
         : step,
     )

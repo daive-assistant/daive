@@ -12,7 +12,7 @@ There is no free graph: no « on failure » or « on timeout » outputs, no goin
 
 ## A state, not an event
 
-**Wait until** waits for a state it reads again, never for an event: an event that passed while the machine slept, or before the wait began, would be lost. To start a workflow when something happens, an automation launches it.
+**Wait until** waits for a state it reads again, never for an event: an event that passed while the machine slept, or before the wait began, would be lost. To start a workflow when something happens, an automation launches it, and gives its inputs from the event's fields.
 
 ## A reference does not compute
 

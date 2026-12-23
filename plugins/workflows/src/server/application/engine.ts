@@ -46,6 +46,7 @@ import {
   DEFAULT_AT_ONCE,
   DEFAULT_BUDGET,
   type EachStep,
+  type EventStep,
   type FunctionStep,
   type Given,
   type IfStep,
@@ -451,7 +452,7 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
       })
 
     /** Every input of an action, a function or a code, resolved; an empty one fills nothing. */
-    const inputsOf = (frame: Frame, step: ActionStep | FunctionStep | CodeStep) =>
+    const inputsOf = (frame: Frame, step: ActionStep | FunctionStep | CodeStep | EventStep) =>
       Effect.gen(function* () {
         const given: Record<string, Trusted> = {}
         for (const [name, one] of Object.entries(step.inputs ?? {})) {
@@ -666,6 +667,8 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         if (write && !writes) return null
         // Nor is a code's result: what it wrote was held too.
         if (step.kind === "code" && !writes) return null
+        // Nor an event's: no automation started on the one a dry run recorded.
+        if (step.kind === "event" && !writes) return null
         const values = yield* Effect.option(scope.steps.valuesOf(reuse.run, key))
         // Values that cannot be read run the step again, except a write: never sent twice.
         if (Option.isNone(values) && !write) return null
@@ -1086,6 +1089,34 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         (answer) => answer?.choice === "again",
       )
 
+    /** Records an event of mine, once for this step of this run, whatever cuts and replays it. */
+    const eventBody = (
+      step: EventStep,
+      frame: Frame,
+      key: string,
+      mine: RunStepHead | undefined,
+    ): Effect.Effect<Outcome, StepFailure> =>
+      Effect.gen(function* () {
+        const inputs = yield* inputsOf(frame, step)
+        const print = printOf(step, catalog, valuesOf(inputs, []))
+        if (mine === undefined) {
+          const kept = yield* keepOrRun(key, step, frame, print, inputs)
+          if (kept !== null) return kept
+        }
+        yield* begin(key, step, frame, mine, inputs, print)
+        yield* scope
+          .record({
+            name: step.event,
+            inputs: Object.fromEntries(
+              Object.entries(inputs).map(([name, one]) => [name, one.value]),
+            ),
+            once: key,
+            trust: lowestTrust(Object.values(inputs).map((one) => one.trust)),
+          })
+          .pipe(Effect.mapError(({ message }) => new StepFailure({ message, state: "failed" })))
+        return { _tag: "done", outputs: {} }
+      })
+
     // ——— Questions of the workflow ———
 
     const askBody = (
@@ -1280,6 +1311,8 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
           return functionBody(step, frame, key, mine)
         case "code":
           return codeBody(step, frame, key, mine)
+        case "event":
+          return eventBody(step, frame, key, mine)
         case "ask":
           return askBody(step, frame, key, mine)
         case "wait":
