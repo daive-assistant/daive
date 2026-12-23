@@ -16,6 +16,10 @@ export const SandboxMessages = defineMessages("core.sandbox", {
       `The plugin ${p.plugin} has no fake remote in this sandbox.`,
     unknownConversation: (p: { conversation: string }) =>
       `The sandbox's scripted Claude Code has no conversation ${p.conversation}.`,
+    "cue.channelDrops":
+      "Cuts the connection a plugin holds to its fake service (plugin: its id, every one without it), the service still up.",
+    "cue.channelRefused":
+      "The fake service of a plugin (plugin: its id, every one with an open connection without it) cuts its connection and refuses its token, until its fault is removed.",
     "cue.clock":
       "Moves the sandbox's clock on by a duration (by: 3 hours), never back: what was due by then happens, late.",
   },

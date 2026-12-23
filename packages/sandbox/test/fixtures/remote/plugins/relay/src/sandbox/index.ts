@@ -117,14 +117,6 @@ export default defineSandboxPlugin(Relay, {
         }),
     }),
     defineCue({
-      name: "connection-cut",
-      description: "The connection of the plugin is cut, the service still up",
-      run: () =>
-        Effect.gen(function* () {
-          yield* (yield* FakePush).drop
-        }),
-    }),
-    defineCue({
       name: "come-back",
       description: "The service asks the plugin to come back on another connection",
       run: () =>
