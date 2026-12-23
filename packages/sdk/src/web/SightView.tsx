@@ -80,6 +80,22 @@ const ScheduleWords = ({
   )
 }
 
+/**
+ * How a rule on events paces its starts, a sentence each: how it gathers them (`RuleSpec.gather`),
+ * and its own cap of a day (`RuleSpec.perDay`); none when it has neither.
+ */
+export const usePaceWords = (): ((
+  rule: Pick<AloneSight, "gather" | "perDay">,
+) => ReadonlyArray<string>) => {
+  const t = useT(SdkWebMessages)
+  return ({ gather, perDay }) => [
+    ...(gather === undefined
+      ? []
+      : [t("sight.gather", { quiet: gather.quietMs, atMost: gather.atMostMs })]),
+    ...(perDay === undefined ? [] : [t("sight.perDay", { count: perDay })]),
+  ]
+}
+
 /** When it fires: its moment, or its events by their labels, then their conditions. */
 const WhenWords = ({ sight }: { readonly sight: AloneSight }) =>
   sight.schedule === undefined ? (
@@ -88,13 +104,14 @@ const WhenWords = ({ sight }: { readonly sight: AloneSight }) =>
     <ScheduleWords schedule={sight.schedule} />
   )
 
-/** Its events by their labels, then their conditions. */
+/** Its events by their labels, then their conditions, then how it paces its starts. */
 const EventWords = ({ sight }: { readonly sight: AloneSight }) => {
   const t = useT(SdkWebMessages)
   const f = useFormatters()
   const kinds = useAtomValue(eventKindsValueAtom)
   const wordsOf = useEventWords(kinds)
   const valueWords = useValueWords()
+  const paceWords = usePaceWords()
   const eventOf = (name: string) =>
     t("sight.quoted", { label: wordsOf(name)?.label ?? t("sight.unknownEvent") })
   const conditionsOf = (where: Readonly<Record<string, RuleScalar>>) =>
@@ -118,6 +135,9 @@ const EventWords = ({ sight }: { readonly sight: AloneSight }) => {
         <span key={event}>
           {t("sight.whereOn", { event: eventOf(event), conditions: conditionsOf(where) })}
         </span>
+      ))}
+      {paceWords(sight).map((line) => (
+        <span key={line}>{line}</span>
       ))}
     </span>
   )
@@ -203,7 +223,7 @@ export interface SightViewProps {
 
 /**
  * What a rule would start alone (`AloneSight`), drawn as I say yes to it: When (its events and
- * conditions), Launches (the action, this version, each input it fixes as `name = value`), Where.
+ * conditions, how it gathers them, its own cap of a day), Launches (the action, this version, each input it fixes as `name = value`), Where.
  * `AloneSwitch` draws it beside its choice and the editor of an automation as « What will happen »:
  * the fingerprint sent with my yes is that of this very sight (`seenOf`).
  */

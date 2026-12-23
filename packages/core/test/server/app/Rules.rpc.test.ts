@@ -1126,6 +1126,12 @@ describe("a rule that gathers its events", () => {
             yield* holding({ 1: 3 })
             const elsewhere = yield* ping(thing("2"))
             yield* holding({ 1: 3, 2: 1 })
+            // The page counts them, both things together; none once they are gone.
+            const heldIs = (held: number | undefined) =>
+              first(client.WatchAutomations(), (view) => view.rules[0]?.held === held).pipe(
+                Effect.timeout("10 seconds"),
+              )
+            yield* heldIs(4)
             yield* later(time)
             assert.strictEqual((yield* firingOf(elsewhere)).outcome, "started")
             yield* holding({ 1: 3 })
@@ -1144,6 +1150,7 @@ describe("a rule that gathers its events", () => {
               ["launched", 1, elsewhere],
               ["launched", 3, during],
             ])
+            yield* heldIs(undefined)
           }),
         [],
         time,

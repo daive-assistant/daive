@@ -241,6 +241,30 @@ describe("AloneSwitch", () => {
     expect(text).toContain("“detailed” → “short”")
   })
 
+  it("draws how it gathers and its own daily cap, and what changed of each", async () => {
+    const gather = { quietMs: 60_000, atMostMs: 300_000 }
+    const sight: AloneSight = { ...SIGHT, gather, perDay: 40 }
+    const drawn = (saw: AloneSight) =>
+      mount(fakeDaive([rule({ sight, allowed: { at: 1, saw }, standing: "changed" })])).then(
+        (container) => container.textContent ?? "",
+      )
+    const fromNone = await drawn(SIGHT)
+    expect(fromNone).toContain("Starts at each event → Waits until it is quiet for 1m, at most 5m")
+    expect(fromNone).toContain("The limit of Settings › Automations → At most 40 a day")
+    const other = await drawn({ ...sight, gather: { ...gather, quietMs: 30_000 }, perDay: 20 })
+    expect(other).toContain(
+      "quiet for 30s, at most 5m → Waits until it is quiet for 1m, at most 5m",
+    )
+    expect(other).toContain("At most 20 a day → At most 40 a day")
+    // The sight itself says both; one without them says neither.
+    const same = await drawn(sight)
+    expect(same).toContain("Waits until it is quiet for 1m, at most 5m")
+    expect(same).toContain("At most 40 a day")
+    const bare = await mount(fakeDaive([rule()]))
+    expect(bare.textContent).not.toContain("quiet for")
+    expect(bare.textContent).not.toContain("a day")
+  })
+
   it("keeps Alone off while its action is not known to Daive", async () => {
     const container = await mount(
       fakeDaive([rule({ allowed: { at: 1, saw: SIGHT }, standing: "unknown", sight: null })]),

@@ -25,8 +25,25 @@ import {
   type WizardControl,
   type WizardProps,
 } from "@daive/sdk/ui"
-import { ActionField, LateField, SightView, useEventWords, WhenField } from "@daive/sdk/web"
-import { Clock, FolderGit2, Play, Radio, Sparkles, Tag, TriangleAlert, Zap } from "lucide-react"
+import {
+  ActionField,
+  LateField,
+  SightView,
+  useEventWords,
+  usePaceWords,
+  WhenField,
+} from "@daive/sdk/web"
+import {
+  Clock,
+  FolderGit2,
+  Gauge,
+  Play,
+  Radio,
+  Sparkles,
+  Tag,
+  TriangleAlert,
+  Zap,
+} from "lucide-react"
 import { type ReactNode, useEffect } from "react"
 import { AutomationsWebMessages } from "../messages.ts"
 import {
@@ -49,10 +66,12 @@ import {
 } from "../model/editor.ts"
 import { EventsSection } from "./EventsSection.tsx"
 import { MODE_ICONS } from "./looks.ts"
+import { PaceSection } from "./PaceSection.tsx"
 
 const ICONS = {
   identity: Tag,
   events: Radio,
+  pace: Gauge,
   action: Play,
   where: FolderGit2,
   mode: Zap,
@@ -61,6 +80,7 @@ const ICONS = {
 const TITLES = {
   identity: "editor.identity",
   events: "editor.events",
+  pace: "editor.pace",
   action: "editor.action",
   where: "editor.where",
   mode: "editor.mode",
@@ -69,6 +89,7 @@ const TITLES = {
 const DESCRIPTIONS = {
   identity: "editor.identityHelp",
   events: "editor.eventsHelp",
+  pace: "editor.paceHelp",
   action: "editor.actionHelp",
   where: "editor.whereHelp",
   mode: "editor.modeHelp",
@@ -245,6 +266,7 @@ const Summary = ({
   const f = useFormatters()
   const text = useText()
   const wordsOf = useEventWords(kinds)
+  const paceWords = usePaceWords()
   const labels = editing.events.map((event) => wordsOf(event.name)?.label ?? t("event.unknown"))
   const conditions = conditionCount(editing.events)
   const launchable =
@@ -290,6 +312,9 @@ const Summary = ({
           {scheduled || conditions === 0
             ? null
             : ` ${t("summary.conditions", { count: conditions })}`}
+          {paceWords(specOf("summary", editing, editing.subject ?? { kind: "", name: "" })).map(
+            (line) => ` ${line}.`,
+          )}
         </Step>
         <Step number={2} title={t("summary.launch")} muted={action === null}>
           {action === null
@@ -350,8 +375,9 @@ export interface RuleFormProps {
 }
 
 /**
- * The editor of an automation, one step at a time: its name and when, what it launches (and where,
- * only when one of its events happens to no target and it works in a workspace), how it starts, then "What will happen", which
+ * The editor of an automation, one step at a time: its name and when (and how often, on events),
+ * what it launches (and where, only when one of its events happens to no target and it works in a
+ * workspace), how it starts, then "What will happen", which
  * is beside the other steps.
  */
 export const RuleForm = ({
@@ -390,6 +416,7 @@ export const RuleForm = ({
   const sections: ReadonlyArray<SectionId> = [
     "identity",
     "events",
+    ...(editing.trigger === "event" ? (["pace"] as const) : []),
     "action",
     ...(untargeted ? (["where"] as const) : []),
     "mode",
@@ -405,6 +432,7 @@ export const RuleForm = ({
         return editing.subject !== null
       case "where":
         return editing.workspace !== null
+      case "pace":
       case "mode":
         return true
     }
@@ -467,6 +495,8 @@ export const RuleForm = ({
             }
           />
         )
+      case "pace":
+        return <PaceSection editing={editing} setEditing={setEditing} issues={issuesOf("pace")} />
       case "action":
         return (
           <ActionField

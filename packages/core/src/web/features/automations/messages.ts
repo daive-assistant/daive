@@ -29,7 +29,7 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "waiting.open": "Open the queue",
 
     "rules.title": "My automations",
-    "rules.help": "What I wrote here: each one fires once per event, from the moment it is saved.",
+    "rules.help": "What I wrote here: each one fires on its events, from the moment it is saved.",
     "rules.empty": "No automation of mine",
     "rules.emptyHelp": "I write one here: an event, the action it launches, and how it starts.",
     "rules.pluginsTitle": "From plugins",
@@ -53,6 +53,11 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "rule.ownerGone": "Plugin not here",
     "rule.ownerGoneWhy": (p: { owner: string }) =>
       `${p.owner} is not here: this automation does not start until it is back.`,
+    /** How a rule on events gathers them, and its own cap of a day. */
+    "rule.pace": "How often",
+    /** Events a rule that gathers them holds now, until it is quiet or its run ends. */
+    "rule.held": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "1 event waits", other: `${f.number(p.count)} events wait` }),
     "rule.lastFiring": "Last firing",
     "rule.neverFired": "None recently",
     "rule.edit": "Edit",
@@ -95,6 +100,9 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "firing.released": "After my go-ahead",
     /** A firing of a rule that starts at a time that took the place of others waiting for me. */
     "firing.replaced": (p: { count: number }, f: Formatters) => `${f.number(p.count)} missed`,
+    /** A firing of a rule that gathers its events: how many it stands for. */
+    "firing.gathered": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "for 1 event", other: `for ${f.number(p.count)} events` }),
     "firing.openLaunch": "Open launch",
     "firing.openLaunchNamed": (p: { rule: string }) => `Open the launch of ${p.rule}`,
     "firing.seeRun": "See the run",
@@ -162,6 +170,8 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "editor.trigger.schedule": "At a time",
     "editor.scheduleHelp": "When it starts, and what it does with a time Daive could not keep.",
     "editor.late": "If missed",
+    "editor.pace": "How often",
+    "editor.paceHelp": "At each event, or once for a burst of them.",
     "editor.action": "Launch",
     "editor.actionHelp": "The action it launches, and the inputs I give it.",
     "editor.where": "Where",
@@ -212,6 +222,17 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "events.conditionsHelp": "An event only counts when the fields of its data hold these values.",
     "events.since":
       "It only fires on what happens once it is saved: nothing that already happened launches it.",
+
+    "pace.gather": "Start once for a burst of events",
+    "pace.gatherHelp":
+      "For each target, and never while its run is under way there: what happens meanwhile starts one run after it.",
+    "pace.quiet": "Wait until it is quiet for",
+    "pace.atMost": "At most",
+    "pace.atMostHelp": "It then starts even if it is not quiet.",
+    "pace.perDay": "Starts alone, at most",
+    "pace.perDayHelp":
+      "Beyond, a run waits for my go-ahead. Empty, the limit of Settings › Automations applies.",
+    "pace.aDay": "a day",
 
     "where.label": "Workspace",
     "where.hint":
@@ -266,6 +287,8 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
       `One of its events has no field “${p.field}” any more: its condition never holds.`,
     "issue.inputFromGone": (p: { input: string; field: string }) =>
       `“${p.input}” takes the field “${p.field}”, which its events do not all have, or not as it needs it.`,
+    "issue.perDay": (p: { min: number; max: number }) =>
+      `Its cap of a day is a whole number, from ${p.min} to ${p.max}, or empty.`,
     "issue.action": "I pick the action it launches.",
     "issue.actionGone": "The action it launches is not known to Daive now.",
     "issue.inputWrong": (p: { input: string }) =>

@@ -57,14 +57,26 @@ import { ActionsNow } from "../ports/ActionsNow.ts"
  */
 export type StartChoice = { readonly seen: string } | null | undefined
 
-/** Each rule, where it stands now and what it would start alone, with the actions of `actions`. */
+/**
+ * Each rule, where it stands now and what it would start alone, with the actions of `actions`, and
+ * how many events `gathering` holds for it.
+ */
 export const ruleViewsOf = (
   rules: ReadonlyArray<Rule>,
   actions: ReadonlyMap<string, Launchable>,
+  gathering: ReadonlyArray<HeldEvents>,
 ): ReadonlyArray<RuleView> =>
   rules.map((rule) => {
     const sight = aloneSightOf(rule, actions.get(subjectKey(rule.subject)) ?? null)
-    return { ...rule, standing: standingOf(rule.allowed, sight, rule.shadow ?? null), sight }
+    const held = gathering
+      .filter((one) => one.owner === rule.owner && one.rule === rule.id)
+      .reduce((count, one) => count + one.count, 0)
+    return {
+      ...rule,
+      standing: standingOf(rule.allowed, sight, rule.shadow ?? null),
+      sight,
+      ...(held === 0 ? {} : { held }),
+    }
   })
 
 /** How many firings the Automations page shows: the newest. */
@@ -157,7 +169,7 @@ export class Rules extends Context.Service<
     readonly follow: (owner: string, after: number | null) => Stream.Stream<Firing>
     /**
      * What the Automations page shows, at once and on every change: each rule with where it stands
-     * now (its action of now, `ActionsNow`), and the latest firings.
+     * now (its action of now, `ActionsNow`) and what it holds, and the latest firings.
      */
     readonly view: Stream.Stream<AutomationsView>
     /** Where the engine stopped reading the events; `null` before its first start. */
@@ -581,9 +593,10 @@ export class Rules extends Context.Service<
           SubscriptionRef.changes(rules),
           SubscriptionRef.changes(firings),
           actionsByKey,
+          SubscriptionRef.changes(gathering),
         ).pipe(
-          Stream.map(([all, fired, actions]) => ({
-            rules: ruleViewsOf(all, actions),
+          Stream.map(([all, fired, actions, held]) => ({
+            rules: ruleViewsOf(all, actions, held),
             firings: fired.slice(0, FIRINGS_SHOWN),
           })),
         ),

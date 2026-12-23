@@ -438,6 +438,10 @@ export const SdkWebMessages = defineMessages("core.sdk", {
       `${p.events}, where ${p.conditions}`,
     "sight.whereOn": (p: { event: string; conditions: string }) =>
       `For ${p.event}, where ${p.conditions}`,
+    /** How a rule on events gathers them, and its own cap of a day (`usePaceWords`). */
+    "sight.gather": (p: { quiet: number; atMost: number }, f: Formatters) =>
+      `Waits until it is quiet for ${f.duration(p.quiet)}, at most ${f.duration(p.atMost)}`,
+    "sight.perDay": (p: { count: number }, f: Formatters) => `At most ${f.number(p.count)} a day`,
     "sight.thisVersion": "this version",
     "sight.actionGone": "not known to Daive now",
     "sight.seeAction": "See the action",
@@ -458,6 +462,10 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     "changes.actionGone": "Its action is not known to Daive now.",
     "changes.when": "When changed",
     "changes.where": "Where changed",
+    "changes.gather": "Burst of events",
+    "changes.eachEvent": "Starts at each event",
+    "changes.perDay": "Daily cap",
+    "changes.commonCap": "The limit of Settings › Automations",
     "changes.none": "nothing",
     "changes.input": (p: { before: string; after: string }) => `${p.before} → ${p.after}`,
     /** Whether a rule starts alone (`AloneSwitch`). */

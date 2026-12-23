@@ -38,11 +38,13 @@ import {
   startOf,
   startValueOf,
   stepOf,
+  waitsOf,
   watchesUntargeted,
   withEventNames,
   withEventWhere,
   withInput,
   withoutInput,
+  withQuiet,
   withSubject,
   worksNowhere,
 } from "./editor.ts"
@@ -173,9 +175,46 @@ describe("the editor of an automation", () => {
   it("gives a saved rule back as what SaveRule takes, without my yes nor where it stands", () => {
     const { owner: _o, since: _s, createdAt: _c, updatedAt: _u, allowed: _a, ...spec } = rule()
     expect(specOfRule(rule())).toEqual(spec)
-    const view = { ...rule({ allowed: { at: 1, saw: null } }), standing: "alone", sight: null }
+    const view = {
+      ...rule({ allowed: { at: 1, saw: null } }),
+      standing: "alone",
+      sight: null,
+      held: 3,
+    }
     expect(specOfRule(view as RuleView)).toEqual(spec)
     expect(specOfRule(rule({ shadow: { since: 1, seenAt: 1 } }))).toEqual(spec)
+  })
+
+  it("keeps how a rule gathers and its own cap, and saves them for events only", () => {
+    const gather = { quietMs: 45_000, atMostMs: 300_000 }
+    const editing = editingOf(rule({ gather, perDay: 40 }))
+    expect(editing).toMatchObject({ gathers: true, gather, perDay: "40" })
+    const spec = specOf("fix-ci", editing, fixCi.subject)
+    expect(spec).toMatchObject({ gather, perDay: 40 })
+    // What I see when I let it start alone says both.
+    expect(aloneSightOf(spec, fixCi)).toMatchObject({ gather, perDay: 40 })
+    expect(replaySpecOf(editing, "fix-ci")).toEqual(spec)
+    // Off, or empty: neither is saved, and what it waited is kept to switch back.
+    const off = specOf("fix-ci", { ...editing, gathers: false, perDay: " " }, fixCi.subject)
+    expect(off).not.toHaveProperty("gather")
+    expect(off).not.toHaveProperty("perDay")
+    // At a time, there is nothing to gather.
+    const timed = specOf("fix-ci", { ...editing, trigger: "schedule" }, fixCi.subject)
+    expect(timed).not.toHaveProperty("gather")
+    expect(timed).not.toHaveProperty("perDay")
+    const plain = editingOf(rule())
+    expect(plain).toMatchObject({ gathers: false, perDay: "" })
+    expect(specOf("fix-ci", plain, fixCi.subject)).not.toHaveProperty("gather")
+  })
+
+  it("offers waits within bounds, the one it has among them, the longest never under the quiet", () => {
+    const waits = waitsOf(60_000)
+    expect([waits[0], waits.at(-1)]).toEqual([10_000, 3_600_000])
+    expect(waitsOf(45_000)).toContain(45_000)
+    expect(waitsOf(300_000, 120_000)[0]).toBe(120_000)
+    const gather = { quietMs: 60_000, atMostMs: 300_000 }
+    expect(withQuiet(gather, 120_000)).toEqual({ quietMs: 120_000, atMostMs: 300_000 })
+    expect(withQuiet(gather, 600_000)).toEqual({ quietMs: 600_000, atMostMs: 600_000 })
   })
 
   it("starts alone only when the rule does now, else asks me first", () => {
@@ -368,6 +407,18 @@ describe("what it lacks to be saved", () => {
       "events:web.automations.issue.events",
       "action:web.automations.issue.actionGone",
     ])
+  })
+
+  it("wants a cap of a day that is a whole number in its bounds, or none", () => {
+    const editing = editingOf(rule())
+    const wrong = ["pace:web.automations.issue.perDay"]
+    for (const perDay of ["0", "101", "ten", "1.5"]) {
+      expect(keys({ ...editing, perDay })).toEqual(wrong)
+    }
+    for (const perDay of ["", " ", "1", "100"]) expect(keys({ ...editing, perDay })).toEqual([])
+    // A time has none: what was typed for events does not hold it back.
+    const timed = { trigger: "schedule", workspace: "api", subject: onWorkspace.subject } as const
+    expect(keys({ ...editing, ...timed, perDay: "0" })).toEqual([])
   })
 
   it("says nothing that depends on what is still read", () => {
