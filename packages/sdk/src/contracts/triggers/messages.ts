@@ -52,6 +52,14 @@ export const TriggersMessages = defineMessages("core.triggers", {
       }),
     "note.depth": (p: { depth: number }) =>
       `Not launched: ${p.depth} automations in a row, the limit.`,
+    /** Why a run started for several events at once, past one of the two above, waits for me. */
+    "note.perRunWaits": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "Did not start alone: it already started alone once for the same run, the cap.",
+        other: `Did not start alone: it already started alone ${p.count} times for the same run, the cap.`,
+      }),
+    "note.depthWaits": (p: { depth: number }) =>
+      `Did not start alone: ${p.depth} automations in a row, the limit.`,
     "note.busy": "Not launched: the same action already runs on this target.",
     /** A dry run of a rule skipped: its dry runs of the day reached the cap. */
     "note.dryRunCap": (p: { count: number }, f: Formatters) =>
