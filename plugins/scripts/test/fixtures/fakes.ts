@@ -21,6 +21,7 @@ import {
   Catalog,
   type ChildLaunch,
   type ConfirmRequest,
+  type EventRecord,
   type FileSpec,
   type JsonFile,
   Notifications,
@@ -119,6 +120,8 @@ export type ScopeCall =
   | { readonly _tag: "open"; readonly spec: RunSessionSpec }
   | { readonly _tag: "output"; readonly name: string; readonly value: unknown }
   | { readonly _tag: "log"; readonly line: string }
+  | { readonly _tag: "record"; readonly event: EventRecord }
+  | { readonly _tag: "record"; readonly event: EventRecord }
   | { readonly _tag: "call"; readonly request: CallRequest }
   | { readonly _tag: "confirm"; readonly request: ConfirmRequest }
   | { readonly _tag: "markOutside" }
@@ -135,6 +138,7 @@ export interface ScopeAnswers {
   ) => Effect.Effect<Called, OperationFailed | OperationCancelled>
   readonly launch?: (child: ChildLaunch) => Effect.Effect<Run, LaunchRefused>
   readonly follow?: (id: string) => Stream.Stream<Run>
+  readonly record?: RunScope["record"]
   readonly openSession?: RunScope["openSession"]
   readonly stores?: Partial<RunScope["stores"]>
 }
@@ -169,6 +173,10 @@ export const recordingScope = (run: Run, answers: ScopeAnswers = {}) => {
     call: (request) => {
       calls.push({ _tag: "call", request })
       return answers.call?.(request) ?? unused("call")
+    },
+    record: (event) => {
+      calls.push({ _tag: "record", event })
+      return answers.record?.(event) ?? Effect.succeed({ event: "event", duplicate: false })
     },
     fetch: () => unused("fetch"),
     stores: {

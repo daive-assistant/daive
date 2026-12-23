@@ -279,6 +279,7 @@ describe("daive:core", () => {
         "input",
         "log",
         "notify",
+        "recordEvent",
         "runs",
         "scripts",
         "secrets",
@@ -324,6 +325,15 @@ describe("daive:core", () => {
     await core.notify({ title: "Review done", level: "success", href: "/runs/r1" })
     expect(calls()).toEqual([
       { tool: "core.notify", args: { title: "Review done", level: "success", href: "/runs/r1" } },
+    ])
+  })
+
+  it("records an event of mine by its name, with its fields", async () => {
+    await core.recordEvent("build_finished", { branch: "main" })
+    await core.recordEvent("nightly_done")
+    expect(calls()).toEqual([
+      { tool: "core.record_event", args: { name: "build_finished", inputs: { branch: "main" } } },
+      { tool: "core.record_event", args: { name: "nightly_done", inputs: {} } },
     ])
   })
 

@@ -34,6 +34,7 @@ import { ASK_LIMITS, SCRIPT_KIND, SCRIPT_LIMITS } from "../../shared/script.ts"
 /** The calls of `daive:core` and of the plugins' functions, as the runtime names them. */
 export const CALLS = {
   notify: "core.notify",
+  recordEvent: "core.record_event",
   actions: "core.actions",
   launch: "core.launch",
   run: "core.run",
@@ -66,6 +67,11 @@ export const NotifyArgs = Schema.Struct({
   href: Schema.optionalKey(Schema.String),
 })
 export type NotifyArgs = typeof NotifyArgs.Type
+
+export const RecordEventArgs = Schema.Struct({
+  name: Schema.String,
+  inputs: Schema.Record(Schema.String, Value),
+})
 
 export const LaunchArgs = Schema.Struct({
   script: Schema.optionalKey(Schema.String),

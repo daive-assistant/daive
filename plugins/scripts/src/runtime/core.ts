@@ -354,6 +354,22 @@ export const notify = async (notice: Notice): Promise<void> => {
   await core("notify", { ...notice })
 }
 
+/**
+ * Records an event of mine (Tooling › Events), `inputs` being its fields: my automations may start
+ * on it, and give its fields to what they launch. Rejects, with why, for a name I did not declare
+ * and for inputs that are not exactly its fields.
+ *
+ * ```ts
+ * await recordEvent("build_finished", { branch: "main", status: "failed" })
+ * ```
+ */
+export const recordEvent = async (
+  name: string,
+  inputs: Readonly<Record<string, unknown>> = {},
+): Promise<void> => {
+  await core("record_event", { name, inputs })
+}
+
 /** Where a run stands. */
 export type RunStatus =
   | "queued"
@@ -851,6 +867,7 @@ export interface Daive {
   readonly $: Dollar
   readonly git: CommandFunction
   readonly notify: typeof notify
+  readonly recordEvent: typeof recordEvent
   readonly actions: typeof actions
   readonly scripts: typeof scripts
   readonly runs: typeof runs
@@ -872,6 +889,7 @@ export const daive: Daive = Object.freeze({
   $,
   git,
   notify,
+  recordEvent,
   actions,
   scripts,
   runs,

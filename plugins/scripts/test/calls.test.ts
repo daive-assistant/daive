@@ -1,8 +1,10 @@
 import {
   type CatalogSnapshot,
+  CustomEventsMessages,
   LaunchRefused,
   literal,
   type OperationInfo,
+  Refused,
   type Run,
   type TargetSnapshot,
   type Value,
@@ -70,6 +72,7 @@ describe("the calls a script makes, as text", () => {
   it("are named as the runtime names them", () => {
     assert.deepStrictEqual(Object.values(CALLS), [
       "core.notify",
+      "core.record_event",
       "core.actions",
       "core.launch",
       "core.run",
@@ -353,6 +356,8 @@ interface World {
   readonly writes?: ReadonlyArray<string>
   /** Whose state the run keeps: the script's own by default. */
   readonly state?: "own" | "copy"
+  /** The run is a test. */
+  readonly trial?: boolean
   /** How a question to Claude is answered once it was recorded: at once by default. */
   readonly ask?: () => Effect.Effect<unknown, string>
 }
@@ -403,6 +408,7 @@ const withCalls = <A, E>(
         writes: world.writes ?? [],
         secrets: null,
         state: world.state ?? "own",
+        trial: world.trial ?? false,
       })
       return yield* body({
         call: (tool, args = {}) => answer({ tool, args }),
@@ -460,6 +466,55 @@ describe("what answers a script's calls", () => {
           "notify's href is a page of Daive (/runs/…) or an http(s) address.",
         )
         assert.strictEqual(notices.sent.length, 1)
+      }),
+    ),
+  )
+
+  it.effect(
+    "records an event of mine through its run, and says in English why it is refused",
+    () => {
+      const refusals = [
+        CustomEventsMessages.text("record.unknown", { name: "nope", names: "custom.done" }),
+      ]
+      return withCalls(
+        {
+          answers: {
+            record: ({ name }) => {
+              const message = name === "nope" ? refusals[0] : undefined
+              return message === undefined
+                ? Effect.succeed({ event: "e1", duplicate: false })
+                : Effect.fail(new Refused({ message }))
+            },
+          },
+        },
+        ({ call, scope }) =>
+          Effect.gen(function* () {
+            assert.isNull(
+              yield* call(CALLS.recordEvent, { name: "done", inputs: { note: `key ${SECRET}` } }),
+            )
+            const [recorded] = scope.of("record")
+            assert(recorded !== undefined)
+            // Every call of a script is a record of its own; what my vault holds never goes in one.
+            assert.isUndefined(recorded.event.once)
+            assert.isUndefined(recorded.event.checkOnly)
+            assert.notInclude(JSON.stringify(recorded.event.inputs), SECRET)
+            assert.include(
+              (yield* errorOf(call(CALLS.recordEvent, { name: "nope", inputs: {} }))) ?? "",
+              "custom.done",
+            )
+          }),
+      )
+    },
+  )
+
+  it.effect("only checks an event in a test, whose data are examples", () =>
+    withCalls({ trial: true }, ({ call, scope }) =>
+      Effect.gen(function* () {
+        yield* call(CALLS.recordEvent, { name: "done", inputs: {} })
+        assert.deepStrictEqual(
+          scope.of("record").map((one) => one.event.checkOnly),
+          [true],
+        )
       }),
     ),
   )
@@ -1248,6 +1303,7 @@ describe("what answers a script's calls", () => {
         Effect.gen(function* () {
           const every: ReadonlyArray<readonly [string, unknown]> = [
             [CALLS.notify, { title: "x" }],
+            [CALLS.recordEvent, { name: "done", inputs: {} }],
             [CALLS.actions, {}],
             [CALLS.launch, { script: "other", targets: [], inputs: {} }],
             [CALLS.run, { id: "run-1" }],

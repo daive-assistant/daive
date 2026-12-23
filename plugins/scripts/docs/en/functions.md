@@ -36,6 +36,7 @@ export default async function (input: { branch: string }, daive) {
 | Name | What it does |
 |---|---|
 | `notify({ title, body?, level?, href? })` | Tells me, as a notification of the kind "Message from a script" (which I can turn off in Settings). `href` is a page of Daive or a web address; by default, the run's page. |
+| `recordEvent(name, inputs)` | Records one of my events (Tooling › Events), its fields given by name. My automations may start on it and pass its fields on. Rejects, saying why, when I declared no such event or when a field is missing, unknown or of another type. |
 | `actions.list()` | The actions Daive can launch now. |
 | `actions.launch(action, { targets, inputs })` | Launches an action as a step of this run and resolves its run at once. The child is planned without a dialog (my launch of the script was the confirmation), shows under this run, and may do no more than this run. A launch that lacks something (an input, a free target) rejects with what it lacks, in English. |
 | `scripts.run(name, input, { targets })` | Runs another script as a step, waits, and resolves its outputs. Rejects when it did not succeed. A script may not run itself, not even through another script. Waits 600 s at most (`timeout`). |

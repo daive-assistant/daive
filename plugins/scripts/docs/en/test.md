@@ -32,6 +32,7 @@ The made-up target exists nowhere, and no plugin is asked about it. A function t
 A test is a real run, with my rights, on real services. What protects me is the same as for the script, made stricter:
 
 - **Every write asks me**, at each call, with what will leave, even a write that `script.json` declares and that I approved. A test leaves nothing out without my yes.
+- **It records no event of mine.** `recordEvent` checks the name and the data, refuses what does not fit, and the run's log says that nothing was recorded: no automation starts on example data.
 - **It approves nothing.** Testing a script does not approve its folder, and does not count as my launch: an automation that starts the script still finds it as I last approved it.
 - **Only I launch it**, from the editor. No menu, palette, automation, plugin or other script offers it or can launch it.
 - **Its state is its own.** A test reads the script's state as it is when the run starts, and keeps what it changes for that run alone: the script's state is never written by a test. A draft's test starts with an empty state.
