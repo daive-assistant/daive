@@ -576,7 +576,8 @@ const RunLine = ({ run }: { readonly run: Run }) => {
       <Dot />
       <span className="flex min-w-0 items-center gap-1">
         <span className="truncate">
-          {run.placement.workspace} · <TextView text={checkoutText(run.placement.checkout)} />
+          {run.placement.workspace ?? t("noWorkspace")} ·{" "}
+          <TextView text={checkoutText(run.placement.checkout)} />
         </span>
         <CopyButton value={run.placement.path} size="sm" />
       </span>

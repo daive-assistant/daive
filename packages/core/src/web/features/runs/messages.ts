@@ -339,6 +339,7 @@ export const RunsWebMessages = defineMessages("web.runs", {
     ranHereEmpty: "Nothing ran here yet.",
     guess: "guessed",
     guessHint: "Same branch: a guess, not a certain link.",
+    noWorkspace: "No workspace",
     moreTargets: (p: { n: number }) => `+ ${p.n}`,
     "launchedBy.Me": "launched by me",
     "launchedBy.Run": "launched by another run",

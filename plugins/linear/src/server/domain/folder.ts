@@ -1,10 +1,10 @@
-import type {
-  Checkout,
-  FilterCondition,
-  FilterNode,
-  RunSummary,
-  Workspace,
-  WorkspaceChoice,
+import {
+  branchOfPlacement,
+  type FilterCondition,
+  type FilterNode,
+  type RunSummary,
+  type Workspace,
+  type WorkspaceChoice,
 } from "@daive/sdk/contracts"
 import { LinearMessages as M } from "../../messages.ts"
 import { type Issue, repositoryOf, sameRepository, shownRepository } from "../../shared/index.ts"
@@ -130,14 +130,10 @@ export const ruleIdOf = (text: string): string => {
   return slug === "" ? "rule" : slug
 }
 
-/** The branch a run works on, when it has one of its own. */
-const branchOfCheckout = (checkout: Checkout): string | null =>
-  checkout._tag === "Main" ? null : checkout.branch
-
 /** The branch of the last run, among `runs`, that has one. */
 export const lastRunBranch = (runs: ReadonlyArray<RunSummary>): string | null => {
   for (const run of runs.toSorted((a, b) => b.createdAt - a.createdAt)) {
-    const branch = branchOfCheckout(run.placement.checkout)
+    const branch = branchOfPlacement(run.placement)
     if (branch !== null) return branch
   }
   return null

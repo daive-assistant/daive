@@ -353,10 +353,13 @@ const snapshotOfRegistry = (
       ...own,
       digest: digestNow(own, variables),
       ...(editor === undefined ? {} : { editor }),
-      ...(added.length === 0 ? {} : { bindings: [...added, ...effectiveBindings(own.bindings)] }),
+      ...(added.length === 0 ? {} : { bindings: [...added, ...effectiveBindings(own)] }),
     }
     // What the kind said already (an agent checks its own checks too) is said once.
-    const extra = launchableIssues(launchable, context).filter(
+    const extra = launchableIssues(launchable, {
+      ...context,
+      withoutWorkspace: kind.withoutWorkspace === true,
+    }).filter(
       (issue) =>
         !launchable.issues.some(
           (own) =>
@@ -387,6 +390,7 @@ const snapshotOfRegistry = (
         ...(kind.opensPage === true ? { opensPage: true } : {}),
         ...(kind.alwaysOpensSession === true ? { alwaysOpensSession: true } : {}),
         ...(kind.subagent === undefined ? {} : { subagents: true }),
+        ...(kind.withoutWorkspace === true ? { withoutWorkspace: true } : {}),
       }),
     ),
     operations: [...registry.operations.values()].map(({ owner, operation }) =>

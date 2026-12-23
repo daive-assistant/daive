@@ -5,6 +5,7 @@ import {
   upcoming,
   type Workspace,
 } from "@daive/sdk/contracts"
+import { runsAnywhere } from "../../shared/actions.ts"
 import { workspaceOfEntry } from "../../shared/entry.ts"
 import type { ScheduleEntry } from "../../shared/rpcs.ts"
 
@@ -44,7 +45,7 @@ export const stateOf = (entry: ScheduleEntry, context: StateContext): ScheduleSt
   if (entry.state === "unreadable") return "unreadable"
   if (entry.state === "gone" || entry.document === null) return "gone"
   if (context.launchable === null) return "actionGone"
-  if (context.workspace === null) return "needsFolder"
+  if (context.workspace === null && !runsAnywhere(context.launchable)) return "needsFolder"
   const here = entry.here
   if (here === null || !here.on) return "offHere"
   if (here.from === null || here.from > context.now) return "paused"

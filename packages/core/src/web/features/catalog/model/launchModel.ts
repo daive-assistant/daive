@@ -23,6 +23,7 @@ import {
   NEW_SESSION,
   type Need,
   NO_CHOICES,
+  needsNoTarget,
   type PlannedPlacement,
   placeOfNew,
   type QueueView,
@@ -62,9 +63,10 @@ export const sessionNamePlaceholder = (
   subject: Subject,
   placement: LaunchPlan["placement"],
 ): string | null => {
-  if (!opensSession(subject) || placement === null) return null
-  if (placement.checkout._tag !== "Main" && placement.checkout._tag !== "Existing") return null
-  const folder = placement.path
+  if (!opensSession(subject)) return null
+  const checkout = placement?.checkout
+  if (checkout?._tag !== "Main" && checkout?._tag !== "Existing") return null
+  const folder = placement?.path
     .split(/[\\/]/)
     .filter((part) => part !== "")
     .at(-1)
@@ -179,8 +181,9 @@ export const needTexts = (
   return needs.flatMap(sentencesOf)
 }
 
-/** Where it runs, in words: "new worktree fix-ci (from main)". */
-export const checkoutText = (checkout: Checkout): Text => {
+/** Where it runs, in words: "new worktree fix-ci (from main)"; its own folder in no workspace. */
+export const checkoutText = (checkout: Checkout | null): Text => {
+  if (checkout === null) return text("checkout.own")
   switch (checkout._tag) {
     case "Main":
       return text("checkout.main")
@@ -210,15 +213,16 @@ export const workspaceOptions = (
     .map((id) => ({ value: id, label: workspaceName(workspaces, id), linked: linked.has(id) }))
 }
 
-/** The summary of a placement for the dialog. */
+/** The summary of a placement for the dialog; `workspace` is `null` when it works in none. */
 export const placementOf = (
   placement: PlannedPlacement | null,
   workspaces: ReadonlyArray<Workspace>,
-): { readonly workspace: string; readonly checkout: Text; readonly path: string } | null =>
+): { readonly workspace: string | null; readonly checkout: Text; readonly path: string } | null =>
   placement === null
     ? null
     : {
-        workspace: workspaceName(workspaces, placement.workspace),
+        workspace:
+          placement.workspace === null ? null : workspaceName(workspaces, placement.workspace),
         checkout: checkoutText(placement.checkout),
         path: placement.path,
       }
@@ -229,11 +233,11 @@ export const placementOf = (
  * no binding.
  */
 export const picksWorkspace = (launchable: Launchable): boolean =>
-  effectiveBindings(launchable.bindings).some((binding) => binding.kind === WORKSPACE_KIND)
+  effectiveBindings(launchable).some((binding) => binding.kind === WORKSPACE_KIND)
 
 /**
- * What the palette offers to launch from no target ("Launch…"): the actions that launch from a
- * workspace picked in the dialog, one of `workspaces` at least when they are restricted to some, and
+ * What the palette offers to launch from no target ("Launch…"): the actions that need none, and
+ * those that launch from a workspace picked in the dialog, one of `workspaces` at least when they are restricted to some, and
  * have no issue, in the catalog's order. "New session" is left
  * out: the palette has its own command for it.
  */
@@ -245,7 +249,7 @@ export const paletteLaunchables = (
   return launchables.filter(
     (launchable) =>
       launchable.issues.length === 0 &&
-      picksWorkspace(launchable) &&
+      (needsNoTarget(launchable) || picksWorkspace(launchable)) &&
       (!isRestricted(launchable) || workspacesFor(launchable, workspaces).length > 0) &&
       subjectKey(launchable.subject) !== newSession,
   )

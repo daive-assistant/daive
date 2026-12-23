@@ -109,10 +109,13 @@ export const makeExecution = Effect.gen(function* () {
   return (scope: RunScope, judged: Judged) =>
     Effect.gen(function* () {
       const run = scope.run
-      const workspaceDir = yield* workspaces.get(run.placement.workspace).pipe(
-        Effect.map((workspace) => workspace.path),
-        Effect.orElseSucceed(() => scope.cwd),
-      )
+      const workspaceDir =
+        run.placement.workspace === null
+          ? null
+          : yield* workspaces.get(run.placement.workspace).pipe(
+              Effect.map((workspace) => workspace.path),
+              Effect.orElseSucceed(() => scope.cwd),
+            )
       const result = yield* runner
         .execute({
           name: judged.name,

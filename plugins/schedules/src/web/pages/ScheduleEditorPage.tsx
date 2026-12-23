@@ -61,6 +61,7 @@ import {
 } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { ScheduleMessages } from "../../messages.ts"
+import { runsAnywhere } from "../../shared/actions.ts"
 import { LABEL_AT_MOST, type ScheduleDocument } from "../../shared/document.ts"
 import { draftRoute, listRoute, scheduleRoute } from "../../shared/routes.ts"
 import type { ScheduleDraftState, ScheduleEntry } from "../../shared/rpcs.ts"
@@ -104,6 +105,7 @@ import {
   STEPS,
   type StepId,
   sameDocument,
+  savedOf,
   sectionOf,
   stepOf,
   withLate,
@@ -284,10 +286,12 @@ const useEditor = ({
     if (first !== undefined) reveal(first)
   }
 
+  const launchable = world.launchableOf(document.action)
+  const anywhere = runsAnywhere(launchable)
   const submit = async () => {
     if (pending || (!dirty && !isNew)) return
     if (blocking.length > 0) return showAll(blocking)
-    const saved = { ...document, label: document.label.trim() }
+    const saved = savedOf(document, anywhere)
     const subject = parseSubjectKey(saved.action)
     if (once !== null) {
       // One time is a launch: its dialog opens, for me to confirm. The draft stays as it is.
@@ -366,12 +370,11 @@ const useEditor = ({
   const workspaces = world.workspaces ?? []
   const workspace =
     document.workspace === undefined ? null : workspaceOfHint(document.workspace, workspaces)
-  const launchable = world.launchableOf(document.action)
   const issuesOf = (section: SectionId) => shown.filter((issue) => sectionOf(issue) === section)
   const statusOf = (section: SectionId): FormSectionStatus => {
     const issues = issuesOf(section).length
     if (issues > 0) return { issues }
-    return isFilled(document, section) ? "done" : "pending"
+    return isFilled(document, section, anywhere) ? "done" : "pending"
   }
   const body = (section: SectionId): ReactNode => {
     switch (section) {
@@ -409,6 +412,7 @@ const useEditor = ({
           />
         )
       case "where":
+        if (anywhere) return <p className="text-body text-secondary">{t("form.anywhere")}</p>
         return (
           <Field label={t("form.workspace")} required help={t("form.workspaceHelp")}>
             {(ids) => (
@@ -476,7 +480,7 @@ const useEditor = ({
           },
           {
             key: t("editor.summary.where"),
-            value: document.workspace?.name ?? nothing,
+            value: anywhere ? t("pane.anywhere") : (document.workspace?.name ?? nothing),
           },
           {
             key: t("editor.summary.starts"),
@@ -492,7 +496,7 @@ const useEditor = ({
     parts.filter((part) => part != null && part.trim() !== "").join(" · ")
   const summaries: Readonly<Partial<Record<StepId, string>>> = {
     when: listed(document.label, text(whenText(document.when))),
-    what: listed(actionName, document.workspace?.name),
+    what: listed(actionName, anywhere ? null : document.workspace?.name),
     starts: document.action === "" ? "" : text(start.text),
   }
   const steps = STEP_IDS.map((step) => ({

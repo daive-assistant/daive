@@ -865,7 +865,7 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         const takesTarget =
           opened === null &&
           target !== null &&
-          effectiveBindings(action.bindings).some(
+          effectiveBindings(action).some(
             (binding) =>
               binding.kind === target.ref.kind ||
               (binding.kind === "*" && target.ref.kind !== WORKSPACE_KIND),

@@ -4,12 +4,12 @@ import {
   DEFAULT_RADAR_POLICY,
   DEFAULT_WORKTREE_POLICY,
   DEFAULT_WORKTREE_RECIPE,
-  type PlannedPlacement,
   type RadarPolicy,
   Refused,
   remotePathOf,
   type Workspace,
   type WorkspaceGit,
+  type WorkspacePlacement,
   WorkspacesMessages,
   type WorktreePolicy,
   type WorktreeRecipe,
@@ -48,7 +48,7 @@ export interface WorkspacePatch {
 }
 
 /** A checkout made real: its workspace, its checkout and its folder. */
-export type PlacedCheckout = PlannedPlacement
+export type PlacedCheckout = WorkspacePlacement
 
 /** How often the workspaces are looked at again: folder there, remote, default branch. */
 const RECHECK = "15 seconds"

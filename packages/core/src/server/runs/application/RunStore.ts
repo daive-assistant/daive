@@ -1,3 +1,4 @@
+import { join } from "node:path"
 import {
   CORE_EVENTS_OWNER,
   type EventScope,
@@ -11,6 +12,7 @@ import {
   Context,
   Effect,
   type Fiber,
+  FileSystem,
   Layer,
   Schema,
   Semaphore,
@@ -35,10 +37,11 @@ import { RunNotices } from "../ports/RunNotices.ts"
 
 /** Where a run's `produced` links start: its targets, and its worktree when it has one. */
 const sourcesOf = (run: Run) => {
+  const { workspace } = run.placement
   const branch = branchOf(run)
   return [
     ...targetRefsOf(run),
-    ...(branch === null ? [] : [worktreeRef(run.placement.workspace, branch)]),
+    ...(workspace === null || branch === null ? [] : [worktreeRef(workspace, branch)]),
   ]
 }
 
@@ -102,13 +105,18 @@ export class RunStore extends Context.Service<
     readonly putMany: (runs: ReadonlyArray<Run>) => Effect.Effect<ReadonlyArray<Run>>
     /** Changes the run `id`; its `updatedAt` is set when something changed. */
     readonly update: (id: string, f: (run: Run, now: number) => Run) => Effect.Effect<Run, Refused>
+    /**
+     * The folder of the run `id`'s own (`runs/<id>`), created on first use: where one that works in
+     * no workspace runs. It goes with the run.
+     */
+    readonly folder: (id: string) => Effect.Effect<string>
     /** The fiber of the run under way, interrupted by Stop. */
     readonly track: (id: string, fiber: Fiber.Fiber<unknown, unknown>) => Effect.Effect<void>
     readonly fiberOf: (id: string) => Effect.Effect<Fiber.Fiber<unknown, unknown> | undefined>
     readonly untrack: (id: string) => Effect.Effect<void>
     /**
-     * Takes the runs `ids` away (a purge): from memory, their files, their lines in the index and
-     * their `produced` links. Gives those it held. Their logs are `RunLog.forget`'s.
+     * Takes the runs `ids` away (a purge): from memory, their files and folders, their lines in the
+     * index and their `produced` links. Gives those it held. Their logs are `RunLog.forget`'s.
      */
     readonly remove: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<Run>>
   }
@@ -116,6 +124,7 @@ export class RunStore extends Context.Service<
   static readonly layer = Layer.effect(
     RunStore,
     Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
       const home = yield* Home
       const links = yield* Links
       const notices = yield* RunNotices
@@ -123,6 +132,14 @@ export class RunStore extends Context.Service<
       const redactor = yield* Redactor
       yield* home.folder(RUNS_FOLDER)
       const index = yield* Effect.orDie(home.file(RUNS_INDEX_FILE, INDEX_SPEC))
+      const removeFolder = (id: string) =>
+        fs
+          .remove(join(home.directory, RUNS_FOLDER, id), { recursive: true, force: true })
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning(`The folder of run ${id} could not be removed`, error.reason._tag),
+            ),
+          )
       const fileOf = (id: string) => Effect.orDie(home.file(`${RUNS_FOLDER}/${id}.json`, RUN_SPEC))
 
       // What was kept: every run of the index whose file can be read.
@@ -280,6 +297,9 @@ export class RunStore extends Context.Service<
           )
         }),
         update,
+        folder: Effect.fn("runs.RunStore.folder")((id: string) =>
+          home.folder(`${RUNS_FOLDER}/${id}`),
+        ),
         track: Effect.fn("runs.RunStore.track")(
           (id: string, fiber: Fiber.Fiber<unknown, unknown>) =>
             Effect.sync(() => void fibers.set(id, fiber)),
@@ -306,7 +326,10 @@ export class RunStore extends Context.Service<
                 removed,
                 (run) =>
                   Effect.andThen(
-                    home.remove(`${RUNS_FOLDER}/${run.id}.json`),
+                    Effect.andThen(
+                      home.remove(`${RUNS_FOLDER}/${run.id}.json`),
+                      run.placement.workspace === null ? removeFolder(run.id) : Effect.void,
+                    ),
                     links.dropProduced(run.id),
                   ),
                 { discard: true },

@@ -225,7 +225,7 @@ const LoopBody = ({
   const live = ended ? null : liveOf(loop)
   const [picked, setPicked] = useState<{ readonly key: string; readonly at: number } | null>(null)
   const pick = (column: Column) => setPicked({ key: column.key, at: Date.now() })
-  const isolated = run.placement.checkout._tag === "Isolated"
+  const isolated = run.placement.checkout?._tag === "Isolated"
   return (
     <div className="flex flex-col gap-4">
       <EndingLine run={run} plan={plan} loop={loop} />

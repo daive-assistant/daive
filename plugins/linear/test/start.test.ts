@@ -140,10 +140,10 @@ describe("Start on an issue", () => {
           const { run } = yield* core.Launch({ request })
           const placed = yield* until(
             core.WatchRun({ id: run.id }),
-            (it: Run) => it.placement.checkout._tag === "Isolated",
+            (it: Run) => it.placement.checkout?._tag === "Isolated",
           )
           assert.strictEqual(
-            placed.placement.checkout._tag === "Isolated" ? placed.placement.checkout.base : null,
+            placed.placement.checkout?._tag === "Isolated" ? placed.placement.checkout?.base : null,
             ENG_40_BRANCH,
           )
           // The run is seen on the page: what the toast waits for.

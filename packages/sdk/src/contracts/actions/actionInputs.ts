@@ -13,7 +13,13 @@ import {
   someType,
 } from "../values/FieldType.ts"
 import { type Value, valueIssues } from "../values/Value.ts"
-import { effectiveBindings, type Launchable, type Subject, subjectKey } from "./Action.ts"
+import {
+  effectiveBindings,
+  type Launchable,
+  needsNoTarget,
+  type Subject,
+  subjectKey,
+} from "./Action.ts"
 import { targetFills } from "./bindings.ts"
 import type { InputSpec } from "./Specs.ts"
 
@@ -26,10 +32,14 @@ export interface ActionValue {
 /** The kind of target a launch of the rule is on, for an event on `entity` (none: a workspace). */
 const targetKindOf = (entity: string | null): string => entity ?? WORKSPACE_KIND
 
-/** Whether `launchable` plugs onto the target of an event on `entity` (none: a workspace). */
+/**
+ * Whether `launchable` plugs onto the target of an event on `entity` (none: a workspace, or nothing
+ * for an action that needs no target).
+ */
 const plugsOnto = (launchable: Launchable, entity: string | null): boolean => {
+  if (entity === null && needsNoTarget(launchable)) return true
   const kind = targetKindOf(entity)
-  return effectiveBindings(launchable.bindings).some(
+  return effectiveBindings(launchable).some(
     (binding) => binding.kind === kind || binding.kind === "*",
   )
 }
@@ -168,6 +178,7 @@ export const inputOriginOf = (
   const fromTarget =
     entities.length > 0 &&
     entities.every((entity) => {
+      if (entity === null && needsNoTarget(launchable)) return false
       const kind = targetKindOf(entity)
       const binding = bindingFor(launchable, kind)
       return binding?.inputs?.[input.name] !== undefined || targetFills(kind, input)

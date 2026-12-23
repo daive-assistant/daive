@@ -25,6 +25,7 @@ import {
   hereOf,
   isDaivePage,
   isEnded,
+  isOutsideWorkspaces,
   isRequired,
   isRunUnderWay,
   issuePlace,
@@ -44,6 +45,7 @@ import {
   type Need,
   type OperationPreview,
   OUTPUT_LIMITS,
+  OUTSIDE_WORKSPACES,
   type OutputSpec,
   outputsSize,
   type PermissionMode,
@@ -223,9 +225,12 @@ const refusedLaunch = (needs: LaunchRefused["needs"], message: Text) =>
 /**
  * The placement of a child run in its parent's folder (`ChildLaunch.place: "parent"`): the same
  * workspace and folder, the checkout as one that exists (no new worktree; the child owns none).
+ * `own`, the child's own, when one of the two works in no workspace: the folder of such a run is
+ * nobody else's.
  */
-const inParentOf = (parent: Run): PlannedPlacement => {
+const inParentOf = (parent: Run, own: PlannedPlacement): PlannedPlacement => {
   const { workspace, checkout, path } = parent.placement
+  if (workspace === null || own.workspace === null) return own
   return {
     workspace,
     checkout:
@@ -233,6 +238,14 @@ const inParentOf = (parent: Run): PlannedPlacement => {
     path,
   }
 }
+
+/** The targets of a run, by their role; none for an action launched on nothing. */
+const targetsBy = (role: string, targets: ReadonlyArray<TargetSnapshot>): Run["targets"] =>
+  targets.length === 0
+    ? {}
+    : {
+        [role]: targets.map(({ ref, label }) => ({ kind: ref.kind, id: ref.id, label })),
+      }
 
 /** The sentence of a refused plan, by its needs: "Already running on …" names the target. */
 const refusalOf = (needs: ReadonlyArray<Need>, known: boolean): Text => {
@@ -252,6 +265,7 @@ const refusalOf = (needs: ReadonlyArray<Need>, known: boolean): Text => {
 /** The worktree a session of `run` works in, when its placement is one. */
 const worktreeOf = (run: Run) => {
   const checkout = run.placement.checkout
+  if (checkout === null) return undefined
   switch (checkout._tag) {
     case "Main":
       return undefined
@@ -1089,7 +1103,7 @@ export class Launcher extends Context.Service<
                       href: `/runs/${run.id}`,
                     }),
                   }),
-              workspace: run.placement.workspace,
+              ...(run.placement.workspace === null ? {} : { workspace: run.placement.workspace }),
               ...(worktree === undefined ? {} : { worktree }),
               ...(marked ? { readOutside: true } : {}),
               grant,
@@ -1494,16 +1508,19 @@ export class Launcher extends Context.Service<
           const run = yield* store.get(id)
           const workspace = run.placement.workspace
           const commands = declared.commands.map((command) => command.run)
+          // Approved by workspace: in none, each time is asked for.
+          const approve =
+            workspace === null ? Effect.void : checkApprovals.approve(workspace, commands)
           const admission = checkAdmissionOf({
             behind,
             gesture: run.grant.gesture,
             step: run.parent !== null,
             readOutside: run.readOutside,
             auto: yield* autoIn(run),
-            approved: yield* checkApprovals.approved(workspace, commands),
+            approved: workspace !== null && (yield* checkApprovals.approved(workspace, commands)),
           })
           if (admission._tag === "run") {
-            if (admission.record) yield* checkApprovals.approve(workspace, commands)
+            if (admission.record) yield* approve
             return true
           }
           if (marking) {
@@ -1522,9 +1539,7 @@ export class Launcher extends Context.Service<
             allow: ChecksMessages.text("card.allow"),
             deny: ChecksMessages.text("card.deny"),
           })
-          if (yes && admission.why === "unapproved") {
-            yield* checkApprovals.approve(workspace, commands)
-          }
+          if (yes && admission.why === "unapproved") yield* approve
           return yes
         })
 
@@ -1625,12 +1640,14 @@ export class Launcher extends Context.Service<
             // Its worktree prepared as the body will run: a plugin's Resume brings none of my
             // secrets in.
             const placed = yield* Effect.exit(
-              workspaces.place(run.placement.workspace, run.placement.checkout, {
-                behind: byPlugin ? "nobody" : run.grant.behind,
-                run: id,
-                note: (line) => runLog.note(id, line),
-                print: (chunk) => runLog.append(id, chunk),
-              }),
+              run.placement.workspace === null
+                ? Effect.map(store.folder(id), (path) => ({ ...OUTSIDE_WORKSPACES, path }))
+                : workspaces.place(run.placement.workspace, run.placement.checkout, {
+                    behind: byPlugin ? "nobody" : run.grant.behind,
+                    run: id,
+                    note: (line) => runLog.note(id, line),
+                    print: (chunk) => runLog.append(id, chunk),
+                  }),
             )
             if (Exit.isFailure(placed)) {
               const error = Option.getOrUndefined(Exit.findErrorOption(placed))
@@ -1643,9 +1660,12 @@ export class Launcher extends Context.Service<
               )
               return
             }
-            // Where its folder stands as it begins, so that its end counts what changed since.
+            // Where its folder stands as it begins, so that its end counts what changed since. A
+            // folder of its own is in no repository, whatever holds the home.
             const base =
-              run.subject.kind === SESSION_KIND ? null : yield* receipts.begin(placed.value.path)
+              run.subject.kind === SESSION_KIND || placed.value.workspace === null
+                ? null
+                : yield* receipts.begin(placed.value.path)
             // Its real placement; marked once it read outside text: a marked parent's child, an
             // input written outside.
             run = yield* update(id, (current, now) => {
@@ -2011,13 +2031,7 @@ export class Launcher extends Context.Service<
                   }),
             )
           }
-          const targets = {
-            [made.role]: made.targets.map((target) => ({
-              kind: target.ref.kind,
-              id: target.ref.id,
-              label: target.label,
-            })),
-          }
+          const targets = targetsBy(made.role, made.targets)
           const claims = claimsOf(
             launchable,
             made.placement,
@@ -2228,13 +2242,18 @@ export class Launcher extends Context.Service<
       const launching = yield* Semaphore.make(1)
       const oneAtATime = launching.withPermits(1)
 
-      /** The place of the run `request` adopts (`Reuse.adopt`), when it is kept: where it runs. */
+      /**
+       * The place of the run `request` adopts (`Reuse.adopt`), when it is kept: where it runs.
+       * `undefined` for one that worked in no workspace.
+       */
       const adoptedFor = (request: LaunchRequest) =>
         Effect.gen(function* () {
           const id = adoptedRunOf(request.reuse)
           if (id === null) return undefined
           const run = Option.getOrUndefined(yield* Effect.option(store.get(id)))
-          return run === undefined ? undefined : adoptedPlaceOf(run.placement)
+          return run === undefined || run.placement.workspace === null
+            ? undefined
+            : adoptedPlaceOf(run.placement)
         })
 
       /**
@@ -2296,12 +2315,29 @@ export class Launcher extends Context.Service<
           if (plan.placement === null || plan.role === null) {
             return yield* refusedLaunch([], LaunchMessages.text("refused"))
           }
-          // What it reuses was done in the workspace it runs in, or it is gone for it.
+          // What it reuses was done in the workspace it runs in (or in none), or it is gone for it.
           const workspace = plan.placement.workspace
-          if (reused.some((run) => run.placement.workspace !== workspace)) {
+          if (
+            reused.some(
+              ({ placement }) => placement.workspace !== null && placement.workspace !== workspace,
+            )
+          ) {
             return yield* refusedLaunch([], LaunchMessages.text("reuseGone"))
           }
           return { plan, launchable, targets, placement: plan.placement, role: plan.role }
+        })
+
+      /**
+       * What the action `subject` works on when nobody names a target, near `workspace` (its
+       * parent's, its rule's): that workspace. Nothing for one that works in no workspace, which
+       * never takes the one it is launched from.
+       */
+      const inWorkspace = (subject: Subject, workspace: string | null) =>
+        Effect.map(Stream.runHead(catalog.snapshot), (snapshot) => {
+          const action = Option.isNone(snapshot) ? null : launchableIn(snapshot.value, subject)
+          return workspace === null || (action !== null && isOutsideWorkspaces(action))
+            ? { workspace: null, targets: [] }
+            : { workspace, targets: [{ kind: WORKSPACE_KIND, id: workspace }] }
         })
 
       /** The runs above the run `id`, `id` first: what a step of it is planned with. */
@@ -2721,20 +2757,20 @@ export class Launcher extends Context.Service<
             ? undefined
             : yield* continuedBy(parent, asked.subject, asked.continues)
         const child = continued === undefined ? asked : { ...asked, ...givenAgain(continued.from) }
-        const workspace = (continued?.from ?? parent).placement.workspace
+        yield* gate.settled
+        const { workspace, targets: onWorkspace } = yield* inWorkspace(
+          child.subject,
+          (continued?.from ?? parent).placement.workspace,
+        )
         const request: LaunchRequest = {
           subject: child.subject,
-          targets: {
-            target:
-              child.targets.length > 0 ? child.targets : [{ kind: WORKSPACE_KIND, id: workspace }],
-          },
+          targets: { target: child.targets.length > 0 ? child.targets : onWorkspace },
           inputs: Object.fromEntries(
             Object.entries(child.inputs).map(([name, input]) => [name, input.value]),
           ),
           workspace,
           seen: "",
         }
-        yield* gate.settled
         yield* workspaces.recheck
         const { plan, launchable, targets, ...own } = yield* planned(
           request,
@@ -2743,14 +2779,17 @@ export class Launcher extends Context.Service<
         )
         const placement =
           continued !== undefined
-            ? inParentOf(continued.from)
+            ? inParentOf(continued.from, own.placement)
             : child.place === "parent"
-              ? inParentOf(parent)
+              ? inParentOf(parent, own.placement)
               : own.placement
         // Never in a plugin's data, so that a child's session can never work on what a plugin
         // keeps. Daive's home may hold repositories (a sandbox's), so only its data folder is
         // refused.
-        if (yield* isUnder(join(home.directory, PLUGINS_DATA_FOLDER), placement.path)) {
+        if (
+          placement.workspace !== null &&
+          (yield* isUnder(join(home.directory, PLUGINS_DATA_FOLDER), placement.path))
+        ) {
           return yield* refusedLaunch([], LaunchMessages.text("childInData"))
         }
         return yield* oneAtATime(
@@ -2903,18 +2942,17 @@ export class Launcher extends Context.Service<
         rule: Rule,
         firing: RuleFiring,
       ) {
+        yield* gate.settled
         // With no target, the workspace given is its target, as a child's is its parent's.
-        const workspace = firing.target === null ? (firing.workspace ?? null) : null
+        const { workspace, targets } =
+          firing.target === null
+            ? yield* inWorkspace(rule.subject, firing.workspace ?? null)
+            : { workspace: null, targets: [firing.target] }
         const mine = (yield* preferences.get).sessions.permissionMode
         const run = yield* launchAlone(
           {
             subject: rule.subject,
-            targets:
-              firing.target !== null
-                ? [firing.target]
-                : workspace !== null
-                  ? [{ kind: WORKSPACE_KIND, id: workspace }]
-                  : [],
+            targets,
             inputs: rule.inputs,
             workspace,
             readOutside: firing.outside === true,
@@ -2941,6 +2979,7 @@ export class Launcher extends Context.Service<
           firing.released !== true &&
           !run.grant.shadow &&
           run.checks !== null &&
+          run.placement.workspace !== null &&
           rule.allowed?.saw?.digest === run.digest
         ) {
           yield* checkApprovals.approve(
@@ -3209,13 +3248,7 @@ export class Launcher extends Context.Service<
           if (plan.seen === run.request.seen) return true
           const role = plan.role
           const placement = plan.placement
-          const targets = {
-            [role]: prepared.targets.map((target) => ({
-              kind: target.ref.kind,
-              id: target.ref.id,
-              label: target.label,
-            })),
-          }
+          const targets = targetsBy(role, prepared.targets)
           const inputs = plan.inputs.map(({ name, value, source, trust }) => ({
             name,
             value,

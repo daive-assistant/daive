@@ -23,6 +23,7 @@ import { AsyncResult } from "effect/reactivity"
 import { CalendarClock, Check, SquarePen } from "lucide-react"
 import { useState } from "react"
 import { ScheduleMessages } from "../../messages.ts"
+import { runsAnywhere } from "../../shared/actions.ts"
 import { NEW_SESSION, textOf } from "../../shared/document.ts"
 import { ProposeScheduleInput } from "../../shared/plugin.ts"
 import { newRoute, scheduleRoute } from "../../shared/routes.ts"
@@ -76,11 +77,11 @@ export const ProposalCard = ({ use }: ToolCardProps) => {
   })
   const { when, label, action, workspace } = proposal
   const document = documentOf(proposal)
+  const placed = workspace !== null || runsAnywhere(proposal.launchable)
   const once = when?._tag === "Once" ? when : null
   const start = startLineOf(action, world.kindOf(action), when, world.zone)
   const subject = parseSubjectKey(action)
-  const canLaunch =
-    once !== null && subject !== null && proposal.launchable != null && workspace !== null
+  const canLaunch = once !== null && subject !== null && proposal.launchable != null && placed
   const canCreate = document !== null && !start.blocks && !pending
   // Already a file as proposed: made from this card, or by a card before it.
   const twin = AsyncResult.isSuccess(schedules)
@@ -182,7 +183,9 @@ export const ProposalCard = ({ use }: ToolCardProps) => {
         <dd className="min-w-0 text-primary">{actionWords}</dd>
         <dt className="text-secondary">{t("proposal.in")}</dt>
         <dd className="min-w-0 text-primary">
-          {workspace === null ? t("sentence.noWorkspace") : workspace.name}
+          {workspace !== null
+            ? workspace.name
+            : t(placed ? "pane.anywhere" : "sentence.noWorkspace")}
         </dd>
         {next.length === 0 ? null : (
           <>

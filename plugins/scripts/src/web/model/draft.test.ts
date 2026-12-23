@@ -143,6 +143,22 @@ describe("the pieces of a form", () => {
     })
   })
 
+  it("needs no workspace: nothing is left of where it worked, and nothing comes back by itself", () => {
+    const file: ScriptFile = {
+      ...emptyFile(),
+      workspaces: [{ repo: null, name: "api" }],
+      bindings: [{ kind: "acme.issue", role: "issue", placement: { _tag: "TargetBranch" } }],
+      placement: { _tag: "Isolated" },
+    }
+    const anywhere = withPlacement(file, "NoWorkspace")
+    assert.deepStrictEqual(anywhere, {
+      ...emptyFile(),
+      bindings: [{ kind: "acme.issue", role: "issue" }],
+      placement: { _tag: "NoWorkspace" },
+    })
+    assert.isUndefined(withPlacement(anywhere, "Here").placement)
+  })
+
   it("names a script from words", () => {
     assert.strictEqual(slugOf("Ready for review !"), "ready-for-review")
     assert.strictEqual(slugOf("Naïve résumé"), "naive-resume")
@@ -161,6 +177,11 @@ describe("the pieces of a form", () => {
     ])
     assert.deepStrictEqual(renamed.placement, { _tag: "Isolated", name: "source" })
     assert.deepStrictEqual(withInputs(file, []).bindings, [{ kind: "*" }])
+    // Its example too.
+    const shown = { ...file, example: { branch: "main", old: 1 } }
+    const source = [{ name: "source", type: "branch" as const, label: literal("Branch") }]
+    assert.deepStrictEqual(withInputs(shown, source).example, { source: "main" })
+    assert.notProperty(withInputs(shown, []), "example")
   })
 
   it("inserts how the default export reads an input", () => {

@@ -106,6 +106,12 @@ export const withLate = (
   return isDefault && saved.late === undefined ? rest : { ...rest, late }
 }
 
+/** `document` as it is saved: without a workspace when its action needs none (`anywhere`). */
+export const savedOf = (document: ScheduleDocument, anywhere: boolean): ScheduleDocument => {
+  const { workspace: _, ...rest } = document
+  return { ...(anywhere ? rest : document), label: document.label.trim() }
+}
+
 /** `document` run in `workspace`, as another machine finds it. */
 export const withWorkspace = (
   document: ScheduleDocument,
@@ -144,7 +150,7 @@ const unfitOf = (document: ScheduleDocument, catalog: CatalogSnapshot | null) =>
 
 /**
  * What keeps `document` from being saved: the file's own problems, a workspace, which a file
- * may lack and a schedule needs to run, and the objects and lists it starts its action with.
+ * may lack and a schedule needs to run unless its action works in none, and the objects and lists it starts its action with.
  */
 export const editorIssues = (
   document: ScheduleDocument,
@@ -153,7 +159,7 @@ export const editorIssues = (
   now: number,
 ): ReadonlyArray<Issue> => [
   ...scheduleIssues(document, actionInfoOf(catalog, document.action), zone, now),
-  ...(document.workspace === undefined
+  ...(document.workspace === undefined && actionInfoOf(catalog, document.action)?.anywhere !== true
     ? [issueOf(ScheduleMessages.text("issue.noWorkspace"), "workspace")]
     : []),
   ...unfitOf(document, catalog).map((input) =>
@@ -186,15 +192,19 @@ export const sectionOf = (issue: Issue): SectionId => {
   }
 }
 
-/** Whether `section` holds what it needs. */
-export const isFilled = (document: ScheduleDocument, section: SectionId): boolean => {
+/** Whether `section` holds what it needs; `anywhere`: its action needs no workspace. */
+export const isFilled = (
+  document: ScheduleDocument,
+  section: SectionId,
+  anywhere: boolean,
+): boolean => {
   switch (section) {
     case "identity":
       return document.label.trim() !== ""
     case "what":
       return document.action !== ""
     case "where":
-      return document.workspace !== undefined
+      return anywhere || document.workspace !== undefined
     default:
       return true
   }

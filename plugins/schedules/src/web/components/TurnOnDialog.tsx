@@ -7,6 +7,7 @@ import { Exit } from "effect"
 import { ShieldQuestionMark } from "lucide-react"
 import { useEffect, useState } from "react"
 import { ScheduleMessages } from "../../messages.ts"
+import { runsAnywhere } from "../../shared/actions.ts"
 import { NEW_SESSION } from "../../shared/document.ts"
 import { workspaceOfEntry } from "../../shared/entry.ts"
 import type { ScheduleEntry } from "../../shared/rpcs.ts"
@@ -50,9 +51,10 @@ export const TurnOnDialog = ({
   const document = entry?.document ?? null
   const found =
     entry === null || world.workspaces === null ? null : workspaceOfEntry(entry, world.workspaces)
-  const needsFolder = entry !== null && world.workspaces !== null && found === null
   const workspace = found ?? world.workspaces?.find((one) => one.id === picked) ?? null
   const launchable = document === null ? undefined : world.launchableOf(document.action)
+  const anywhere = runsAnywhere(launchable)
+  const needsFolder = entry !== null && world.workspaces !== null && found === null && !anywhere
   const start =
     document === null
       ? null
@@ -81,6 +83,7 @@ export const TurnOnDialog = ({
 
   const where = workspace?.name ?? t("turnOn.noWorkspace")
   const when = document === null ? "" : text(whenText(document.when))
+  const action = launchable == null ? (document?.action ?? "") : text(launchable.label)
   return (
     <Dialog
       open={entry !== null}
@@ -115,11 +118,9 @@ export const TurnOnDialog = ({
             </>
           ) : (
             <p>
-              {t("turnOn.runs", {
-                when,
-                action: launchable == null ? document.action : text(launchable.label),
-                workspace: where,
-              })}
+              {anywhere
+                ? t("turnOn.runsAnywhere", { when, action })
+                : t("turnOn.runs", { when, action, workspace: where })}
             </p>
           )}
           {launchable?.waitsAlone === undefined ? null : (

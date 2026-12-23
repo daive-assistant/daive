@@ -120,6 +120,10 @@ export const LaunchButton = ({ input, label, shortcut }: LaunchButtonProps) => {
   const reuse = input.reuse ?? null
   const adoptedRead = useAtomValue(holderRunAtom(adoptedRunOf(reuse)))
   const adoptedPlacement = AsyncResult.isSuccess(adoptedRead) ? adoptedRead.value.placement : null
+  const adopted =
+    adoptedPlacement === null || adoptedPlacement.workspace === null
+      ? undefined
+      : adoptedPlaceOf(adoptedPlacement)
   const [reads, setReads] = useState<Reads>({})
   const [busy, setBusy] = useState(false)
   const start = useAtomSet(launchAtom, { mode: "promiseExit" })
@@ -148,7 +152,7 @@ export const LaunchButton = ({ input, label, shortcut }: LaunchButtonProps) => {
             workspaces: catalog.context.workspaces,
             reads,
             choices: choicesOf(prefill),
-            ...(adoptedPlacement === null ? {} : { adopted: adoptedPlaceOf(adoptedPlacement) }),
+            ...(adopted === undefined ? {} : { adopted }),
           }),
     [catalog, launchable, snapshots, reads, prefill, adoptedPlacement, input.batch],
   )

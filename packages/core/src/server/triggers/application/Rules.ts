@@ -8,6 +8,7 @@ import {
   type Firing,
   isEventName,
   type Launchable,
+  needsNoTarget,
   Refused,
   RULE_ID_PATTERN,
   type Rule,
@@ -188,11 +189,15 @@ export class Rules extends Context.Service<
               message: TriggersMessages.text("refused.id", { id: spec.id }),
             })
           }
-          // A rule that starts at a time with no workspace would wait for one at each due time.
+          // A rule that starts at a time with no workspace would wait for one at each due time,
+          // unless its action works in none. One the catalog does not have yet is not judged.
           if (spec.schedule !== undefined && (spec.workspace ?? "") === "") {
-            return yield* new Refused({
-              message: TriggersMessages.text("refused.scheduleWorkspace"),
-            })
+            const action = yield* actionsNow.get(spec.subject)
+            if (action !== null && !needsNoTarget(action)) {
+              return yield* new Refused({
+                message: TriggersMessages.text("refused.scheduleWorkspace"),
+              })
+            }
           }
           // A rule on events never matches a due time: only a scheduled one does.
           if (spec.schedule === undefined && spec.on.includes(CLOCK_DUE_EVENT)) {

@@ -5,6 +5,7 @@ import type { ReactNode } from "react"
 import {
   type AloneSight,
   type CatalogSnapshot,
+  isOutsideWorkspaces,
   launchableIn,
   type RuleScalar,
   type Subject,
@@ -165,10 +166,13 @@ const LaunchWords = ({ sight }: { readonly sight: AloneSight }) => {
   )
 }
 
-/** Where it runs: its workspace by name, or where each event happens. */
+/** Where it runs: its workspace by name, where each event happens, or in none when it needs none. */
 const WhereWords = ({ sight }: { readonly sight: AloneSight }) => {
   const t = useT(SdkWebMessages)
   const workspaces = useAtomValue(workspacesAtom)
+  const catalog = useAtomValue(catalogValueAtom)
+  const action = catalog === null ? null : launchableIn(catalog, sight.subject)
+  if (action !== null && isOutsideWorkspaces(action)) return <>{t("sight.noWorkspace")}</>
   if (sight.workspace === null) return <>{t("sight.onTarget")}</>
   const known = AsyncResult.isSuccess(workspaces)
     ? workspaces.value.find((one) => one.id === sight.workspace)

@@ -101,8 +101,9 @@ export const usualWorkspace = (
 ): string | null =>
   workspaces.length === 1
     ? (workspaces[0] ?? null)
-    : (runs.find((run) => workspaces.includes(run.placement.workspace))?.placement.workspace ??
-      null)
+    : (runs
+        .map((run) => run.placement.workspace)
+        .find((workspace) => workspace !== null && workspaces.includes(workspace)) ?? null)
 
 /** The first line of a goal, as a title. */
 export const titleOf = (goal: string): string => goal.trim().split("\n")[0]?.trim() ?? ""

@@ -32,7 +32,8 @@ const entry = (change: Partial<ScheduleEntry> = {}): ScheduleEntry => ({
   ...change,
 })
 
-const launchable = (change: Partial<Launchable> = {}) => ({ ...change }) as unknown as Launchable
+const launchable = (change: Partial<Launchable> = {}) =>
+  ({ bindings: [], ...change }) as unknown as Launchable
 const rule = (change: Partial<RuleView>) => ({ fellBack: null, ...change }) as unknown as RuleView
 const workspace = { id: "api" } as unknown as Workspace
 
@@ -66,6 +67,11 @@ describe("where a schedule stands", () => {
     expect(stateOf(entry(), context({ rule: rule({ standing: "shadow" }) }))).toBe("dryRun")
     expect(stateOf(entry(), context())).toBe("asksFirst")
     expect(stateOf(entry(), context({ rule: rule({ standing: "alone" }) }))).toBe("alone")
+  })
+
+  it("needs no folder for an action that works in none", () => {
+    const anywhere = launchable({ bindings: [], placement: { _tag: "NoWorkspace" } })
+    expect(stateOf(entry(), context({ launchable: anywhere, workspace: null }))).toBe("asksFirst")
   })
 
   it("holds nothing against it that is not read yet", () => {

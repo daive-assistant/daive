@@ -17,6 +17,7 @@ import { AsyncResult } from "effect/reactivity"
 import { ExternalLink, MoreHorizontal, Play, SquarePen, Trash2 } from "lucide-react"
 import { type ReactNode, useEffect } from "react"
 import { ScheduleMessages } from "../../messages.ts"
+import { runsAnywhere } from "../../shared/actions.ts"
 import type { ScheduleDocument } from "../../shared/document.ts"
 import { editRoute, listRoute, scheduleRoute } from "../../shared/routes.ts"
 import type { ScheduleEntry } from "../../shared/rpcs.ts"
@@ -102,7 +103,9 @@ const Settings = ({
         }),
         {
           key: t("pane.in"),
-          value: workspace?.name ?? document.workspace?.name ?? t("pane.noWorkspace"),
+          value: runsAnywhere(launchable)
+            ? t("pane.anywhere")
+            : (workspace?.name ?? document.workspace?.name ?? t("pane.noWorkspace")),
         },
         { key: t("pane.volume"), value: often },
         { key: t("pane.ifMissed"), value: lateWords(document.late ?? DEFAULT_LATE) },

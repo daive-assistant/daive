@@ -1,5 +1,6 @@
 import {
   aloneHeldUntil,
+  branchOfPlacement,
   type Claims,
   type GateLimits,
   type GateRun,
@@ -238,13 +239,12 @@ export const planChangesOf = (before: Planned, after: Planned): ReadonlyArray<Pl
     const is = shown(inputOf(after.inputs, name))
     if (was !== is) changes.push({ what: name, before: was, after: is })
   }
-  const branchOf = (placement: Planned["placement"]) =>
-    placement.checkout._tag === "Main" ? "" : placement.checkout.branch
+  const branchOf = (placement: Planned["placement"]) => branchOfPlacement(placement) ?? ""
   if (before.placement.workspace !== after.placement.workspace) {
     changes.push({
       what: "workspace",
-      before: before.placement.workspace,
-      after: after.placement.workspace,
+      before: before.placement.workspace ?? "",
+      after: after.placement.workspace ?? "",
     })
   }
   if (branchOf(before.placement) !== branchOf(after.placement)) {

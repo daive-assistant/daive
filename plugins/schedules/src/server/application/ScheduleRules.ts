@@ -1,6 +1,7 @@
-import type { CatalogSnapshot } from "@daive/sdk/contracts"
+import { type CatalogSnapshot, subjectKey } from "@daive/sdk/contracts"
 import { Catalog, Rules, Workspaces } from "@daive/sdk/server"
 import { Clock, Context, Effect, Layer, Option, Semaphore, Stream, SubscriptionRef } from "effect"
+import { actionInfoOf, runsAnywhere } from "../../shared/actions.ts"
 import type { ScheduleEntry } from "../../shared/rpcs.ts"
 import { entriesOf, movedFrom } from "../domain/entries.ts"
 import { rulesOf, sameRules } from "../domain/rules.ts"
@@ -25,6 +26,8 @@ export class ScheduleRules extends Context.Service<
     readonly entries: Effect.Effect<ReadonlyArray<ScheduleEntry>>
     /** The catalog as it was last told, `null` before it was. */
     readonly catalog: Effect.Effect<CatalogSnapshot | null>
+    /** The catalog, on every change. */
+    readonly catalogChanges: Stream.Stream<CatalogSnapshot | null>
   }
 >()("@daive/plugin-schedules/ScheduleRules") {
   static readonly layer = Layer.effect(
@@ -56,10 +59,12 @@ export class ScheduleRules extends Context.Service<
         const now = yield* Clock.currentTimeMillis
         const files = yield* store.current
         const known = yield* machine.update((held) => movedFrom(held, files, now))
-        const kinds = (yield* SubscriptionRef.get(snapshot))?.actionKinds ?? []
+        const catalogNow = yield* SubscriptionRef.get(snapshot)
+        const kinds = catalogNow?.actionKinds ?? []
         const saved = yield* rules.list
         const specs = rulesOf(entriesOf(files, known, store.folder), saved, {
           workspaces: yield* workspaces.list,
+          anywhereOf: (action) => actionInfoOf(catalogNow, action)?.anywhere ?? null,
           dryRunsOf: (kind) => kinds.some((one) => one.kind === kind && one.dryRuns === true),
         })
         if (sameRules(specs, saved)) return
@@ -83,6 +88,7 @@ export class ScheduleRules extends Context.Service<
         exclusive,
         entries,
         catalog: SubscriptionRef.get(snapshot),
+        catalogChanges: SubscriptionRef.changes(snapshot),
       })
     }),
   )
@@ -90,7 +96,7 @@ export class ScheduleRules extends Context.Service<
   /**
    * Syncs once the files, this machine and the workspaces are read, before the layer is there: the
    * core's clock starts once the plugins are, and must find the rules as the files say them. Then
-   * again on every change of any of them, in one fiber, each sync reading what is there then.
+   * again on every change of any of them, or of which actions need no workspace, in one fiber, each sync reading what is there then.
    */
   static readonly follow = Layer.effectDiscard(
     Effect.gen(function* () {
@@ -100,8 +106,23 @@ export class ScheduleRules extends Context.Service<
       const workspaces = yield* Workspaces
       yield* scheduleRules.sync
       const changed = <A>(stream: Stream.Stream<A>) => Stream.map(stream, () => undefined)
+      // Of the catalog, only which actions need no workspace: it changes often, for other reasons.
+      const anywhere = scheduleRules.catalogChanges.pipe(
+        Stream.map((catalog) =>
+          (catalog?.launchables ?? [])
+            .filter(runsAnywhere)
+            .map((one) => subjectKey(one.subject))
+            .join("\n"),
+        ),
+        Stream.changes,
+      )
       yield* Stream.mergeAll(
-        [changed(store.entries), changed(machine.changes), changed(workspaces.changes)],
+        [
+          changed(store.entries),
+          changed(machine.changes),
+          changed(workspaces.changes),
+          changed(anywhere),
+        ],
         { concurrency: "unbounded" },
       ).pipe(
         Stream.runForEach(() => scheduleRules.sync),

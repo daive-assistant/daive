@@ -333,6 +333,11 @@ export interface ActionKind {
    */
   readonly dryRuns?: true
   /**
+   * Its runs can work in no workspace (`PlacementRule.NoWorkspace`): their folder is then an empty
+   * one of the run's own. Left out: a definition that says so has an issue and does not launch.
+   */
+  readonly withoutWorkspace?: true
+  /**
    * What its code does that a dry run does not hold (a script's own commands, files and network
    * calls: Daive only holds what passes through it), told before the launch (`before`) and on the
    * run's page (`after`). Left out: nothing to add to what every dry run says.

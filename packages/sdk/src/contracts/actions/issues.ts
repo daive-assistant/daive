@@ -1,4 +1,5 @@
 import { checksIssues } from "../checks/Check.ts"
+import { WORKSPACE_KIND } from "../targets/coreKinds.ts"
 import { BUILTIN_FIELDS, builtinFields, type TargetKindInfo } from "../targets/Target.ts"
 import {
   ANY_KIND,
@@ -10,7 +11,14 @@ import {
 import { type Issue, issueOf } from "../values/Issue.ts"
 import { checkValue } from "../values/Value.ts"
 import { VariablesMessages } from "../variables/messages.ts"
-import type { Binding, Launchable, PlacementRule, Source } from "./Action.ts"
+import { isRestricted } from "../workspaces/WorkspaceHint.ts"
+import {
+  type Binding,
+  isOutsideWorkspaces,
+  type Launchable,
+  type PlacementRule,
+  type Source,
+} from "./Action.ts"
 import { BindingIssueMessages, DefIssueMessages, PlacementIssueMessages } from "./messages.ts"
 import { outputIssues } from "./Output.ts"
 import type { InputSpec } from "./Specs.ts"
@@ -21,6 +29,8 @@ export interface IssuesContext {
   readonly kinds: ReadonlyArray<TargetKindInfo>
   /** The names of the variables of the project; absent: those it names are not checked. */
   readonly variables?: ReadonlyArray<string>
+  /** Whether its kind's runs can work in no workspace; absent: not checked. */
+  readonly withoutWorkspace?: boolean
 }
 
 /** An input name: lower case first, then lower case, digits or `_`; never `daive_*` (the core's). */
@@ -76,6 +86,7 @@ export const launchableIssues = (
 
   // Placement of the launchable.
   placementIssues(launchable.placement, launchable.inputs, "placement", add)
+  if (isOutsideWorkspaces(launchable)) outsideIssues(launchable, context, add)
 
   // Bindings.
   launchable.bindings.forEach((binding, i) => {
@@ -106,9 +117,41 @@ export const launchableIssues = (
     }
     if (binding.placement !== undefined) {
       placementIssues(binding.placement, launchable.inputs, `${at}.placement`, add)
+      if (isOutsideWorkspaces(binding) || isOutsideWorkspaces(launchable)) {
+        add(PlacementIssueMessages.text("noWorkspaceBinding"), `${at}.placement`)
+      }
     }
   })
   return issues
+}
+
+/** What contradicts an action that works in no workspace: refused, never left out in silence. */
+const outsideIssues = (
+  launchable: Launchable,
+  context: IssuesContext,
+  add: (text: Parameters<typeof issueOf>[0], at: string) => void,
+) => {
+  if (context.withoutWorkspace === false) {
+    add(PlacementIssueMessages.text("noWorkspaceKind"), "placement")
+  }
+  if (isRestricted(launchable)) {
+    add(PlacementIssueMessages.text("noWorkspaceRestricted"), "workspaces")
+  }
+  if (launchable.checks !== undefined) {
+    add(PlacementIssueMessages.text("noWorkspaceChecks"), "checks")
+  }
+  launchable.bindings.forEach((binding, i) => {
+    if (binding.kind === WORKSPACE_KIND) {
+      add(PlacementIssueMessages.text("noWorkspaceTarget"), `bindings.${i}.kind`)
+    }
+    for (const [name, source] of Object.entries(binding.inputs ?? {})) {
+      if (source.from !== "workspace") continue
+      add(
+        PlacementIssueMessages.text("noWorkspaceSource", { input: name }),
+        `bindings.${i}.inputs.${name}`,
+      )
+    }
+  })
 }
 
 /** `Isolated.name` and `.base` name inputs of a text type, `Isolated.when` a boolean one. */

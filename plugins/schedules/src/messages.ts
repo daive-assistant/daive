@@ -117,6 +117,7 @@ export const ScheduleMessages = defineMessages("schedules", {
     "pane.volume": "Volume",
     "pane.openAction": "Open it",
     "pane.noWorkspace": "No workspace here",
+    "pane.anywhere": "No workspace: it needs none",
     "pane.howItStarts": "My go-ahead",
     "pane.noRule": "It has no rule on this machine yet.",
     "pane.lastRuns": "History",
@@ -299,6 +300,7 @@ export const ScheduleMessages = defineMessages("schedules", {
     "form.workspace": "Workspace",
     "form.workspaceHelp": "Another machine finds it by its repository, else by its name.",
     "form.workspaceNone": "Pick a workspace",
+    "form.anywhere": "What it runs works in no workspace: there is none to pick.",
     "form.noSecret": "This file goes in git with the project: no secret here.",
     "form.loadTheirs": "Load theirs",
     "form.keepMine": "Keep mine",
@@ -309,6 +311,8 @@ export const ScheduleMessages = defineMessages("schedules", {
     "turnOn.title": (p: { label: string }) => `Turn on “${p.label}” on this machine?`,
     "turnOn.runs": (p: { when: string; action: string; workspace: string }) =>
       `${p.when}, it runs “${p.action}” in ${p.workspace}.`,
+    "turnOn.runsAnywhere": (p: { when: string; action: string }) =>
+      `${p.when}, it runs “${p.action}”, in no workspace.`,
     "turnOn.session": (p: { when: string; workspace: string }) =>
       `${p.when}, it opens a new session in ${p.workspace} with this message:`,
     "turnOn.everyMachine":

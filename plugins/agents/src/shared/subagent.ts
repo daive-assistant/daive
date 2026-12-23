@@ -12,7 +12,7 @@ export type SubagentStanding =
   | { readonly _tag: "Unsourced"; readonly input: string }
 
 export const subagentStandingOf = (document: AgentDocument): SubagentStanding => {
-  const bindings = effectiveBindings(document.bindings)
+  const bindings = effectiveBindings(document)
   for (const input of document.inputs) {
     if (!isRequired(input) || input.default !== undefined) continue
     const sourced = bindings.some((binding) => binding.inputs?.[input.name] !== undefined)

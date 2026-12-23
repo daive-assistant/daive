@@ -50,6 +50,8 @@ export const useWhereWords = () => {
     const { placement } = launchSummaryOf(document)
     switch (placement._tag) {
       case "Here":
+      // An agent always works in a workspace: its file saying otherwise is a problem, said as one.
+      case "NoWorkspace":
         return t("launch.whereHere")
       case "TargetBranch":
         return t("launch.whereTargetBranch")

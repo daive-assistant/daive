@@ -22,13 +22,28 @@ export type Checkout = typeof Checkout.Type
 export const Placement = Schema.Struct({ workspace: WorkspaceId, checkout: Checkout })
 export type Placement = typeof Placement.Type
 
-/** A placement with its folder: predicted by the planner, made real (and replaced) by the core in `preparing`. */
-export const PlannedPlacement = Schema.Struct({
-  workspace: WorkspaceId,
-  checkout: Checkout,
-  path: Schema.String,
-})
+/**
+ * A placement with its folder: predicted by the planner, made real (and replaced) by the core in
+ * `preparing`. In a workspace, or in none (`PlacementRule.NoWorkspace`): `path` is then an empty
+ * folder of the run's own, `""` until the run has one.
+ */
+export const PlannedPlacement = Schema.Union([
+  Schema.Struct({ workspace: WorkspaceId, checkout: Checkout, path: Schema.String }),
+  Schema.Struct({ workspace: Schema.Null, checkout: Schema.Null, path: Schema.String }),
+])
 export type PlannedPlacement = typeof PlannedPlacement.Type
+
+/** A `PlannedPlacement` in a workspace. */
+export type WorkspacePlacement = Extract<PlannedPlacement, { readonly workspace: string }>
+
+/** In no workspace, before the run has its folder: what the planner predicts. */
+export const OUTSIDE_WORKSPACES: PlannedPlacement = { workspace: null, checkout: null, path: "" }
+
+/** The branch of the checkout `placement` works in; `null`: a workspace's own folder, or none. */
+export const branchOfPlacement = ({
+  checkout,
+}: Pick<PlannedPlacement, "checkout">): string | null =>
+  checkout === null || checkout._tag === "Main" ? null : checkout.branch
 
 /**
  * Where a target says it should run: computed on the server by its kind (`workspaceFor`), shipped in

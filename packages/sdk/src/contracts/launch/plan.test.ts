@@ -330,7 +330,7 @@ describe("plan", () => {
         choices: { ...NO_CHOICES, inputs: { name: "AMP-12", isolated: true } },
       }),
     )
-    assert.strictEqual(on.placement?.checkout._tag, "Isolated")
+    assert.strictEqual(on.placement?.checkout?._tag, "Isolated")
     // Another workspace's session: the main folder, as without one.
     const elsewhere = plan(
       planInput(switched, [wsApi], {
@@ -382,7 +382,7 @@ describe("plan", () => {
         choices: { ...NO_CHOICES, inputs: { name: "AMP-12" } },
       }),
     )
-    assert.strictEqual(elsewhere.placement?.checkout._tag, "Isolated")
+    assert.strictEqual(elsewhere.placement?.checkout?._tag, "Isolated")
   })
 
   it("names every run a reuse reads, each once, and the one it adopts first", () => {
@@ -414,7 +414,7 @@ describe("plan", () => {
       planInput(branched, [wsApi], { choices: { ...NO_CHOICES, inputs: { name: "ENG-7" } } }),
     )
     assert.strictEqual(
-      empty.placement?.checkout._tag === "Isolated" ? empty.placement.checkout.branch : null,
+      empty.placement?.checkout?._tag === "Isolated" ? empty.placement.checkout.branch : null,
       "eng-7",
     )
     const bad = plan(

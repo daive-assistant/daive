@@ -16,13 +16,20 @@ import type { ScheduleEntry } from "../../shared/rpcs.ts"
 /** What a schedule's rule is made of, besides the entry: the workspaces, and its action as the catalog has it now. */
 export interface RuleContext {
   readonly workspaces: ReadonlyArray<Workspace>
+  /** Its action needs no workspace (`runsAnywhere`): its rule names none. */
+  readonly anywhere: boolean
   /** `ActionKindInfo.dryRuns` of the action's kind (21); read only when the rule is created. */
   readonly dryRuns: boolean
 }
 
-/** What `rulesOf` reads for every schedule at once: the workspaces, and which kinds run as dry runs. */
+/** What `rulesOf` reads for every schedule at once: the workspaces, and the catalog's words on actions. */
 export interface RulesContext {
   readonly workspaces: ReadonlyArray<Workspace>
+  /**
+   * Whether the action `action` (a `subjectKey`) needs no workspace; `null` when the catalog does
+   * not have it now: its rule then keeps none if it had none.
+   */
+  readonly anywhereOf: (action: string) => boolean | null
   /** `ActionKindInfo.dryRuns` of the kind `kind` (21), as the catalog says it now. */
   readonly dryRunsOf: (kind: string) => boolean
 }
@@ -46,8 +53,8 @@ export const ruleOf = (entry: ScheduleEntry, context: RuleContext): RuleSpec | n
   if (!NAME_PATTERN.test(entry.name) || document.when._tag === "Once") return null
   const subject = parseSubjectKey(document.action)
   if (subject === null) return null
-  const workspace = workspaceOfEntry(entry, context.workspaces)
-  if (workspace === null) return null
+  const workspace = context.anywhere ? null : workspaceOfEntry(entry, context.workspaces)
+  if (workspace === null && !context.anywhere) return null
   return {
     id: entry.name,
     name: document.label.trim() === "" ? entry.name : document.label,
@@ -62,7 +69,7 @@ export const ruleOf = (entry: ScheduleEntry, context: RuleContext): RuleSpec | n
     }),
     subject,
     inputs: document.inputs,
-    workspace: workspace.id,
+    ...(workspace === null ? {} : { workspace: workspace.id }),
     editor: editorOf(entry.name),
   }
 }
@@ -92,13 +99,15 @@ export const rulesOf = (
     .toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .flatMap((entry): ReadonlyArray<RuleSpec> => {
       const kind = entry.document === null ? null : parseSubjectKey(entry.document.action)?.kind
+      const last = saved.find((rule) => rule.id === entry.name)
+      const known = entry.document === null ? null : context.anywhereOf(entry.document.action)
       const made = ruleOf(entry, {
         workspaces: context.workspaces,
+        anywhere: known ?? (last !== undefined && last.workspace === undefined),
         dryRuns: kind !== null && kind !== undefined && context.dryRunsOf(kind),
       })
       if (made !== null) return [made]
       if (entry.here === null) return []
-      const last = saved.find((rule) => rule.id === entry.name)
       return last === undefined ? [] : [{ ...specOfRule(last), enabled: false }]
     })
 

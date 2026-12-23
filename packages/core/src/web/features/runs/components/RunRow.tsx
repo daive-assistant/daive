@@ -97,7 +97,9 @@ export const RunRow = ({
         // On its workspace's own folder, the workspace is already its target: said once.
         first?.kind === WORKSPACE_KIND &&
         first.id === run.placement.workspace &&
-        checkout._tag === "Main" ? null : (
+        checkout?._tag === "Main" ? null : checkout === null ? (
+          <span key="where">{t("noWorkspace")}</span>
+        ) : (
           <span key="where" className="flex items-center gap-1">
             <Folder aria-hidden className="size-3.5 shrink-0 text-tertiary" />
             {run.placement.workspace}
