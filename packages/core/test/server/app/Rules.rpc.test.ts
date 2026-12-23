@@ -1255,6 +1255,170 @@ describe("a rule that gathers its events", () => {
     180_000,
   )
 
+  it.live("after a restart, what it held waits for its kind of target to be there", () =>
+    withApp((home) => {
+      const time = movableClock()
+      return Effect.gen(function* () {
+        const last = yield* onApp(
+          home,
+          () =>
+            Effect.gen(function* () {
+              yield* saveAlone(rule("quick", { gather: GATHER }))
+              const ids = yield* burst(5)
+              yield* holding({ 1: 5 })
+              return ids.at(-1) ?? ""
+            }),
+          [],
+          time,
+        )
+        // Due as Daive starts, its action there before the plugin of its target.
+        yield* time.move(3_600_000)
+        yield* Effect.gen(function* () {
+          const listed = yield* first((yield* coreClient).WatchWorkspaces())
+          const catalog = yield* Catalog
+          yield* catalog.registerActionKind("probe", probeKind)
+          yield* Effect.sleep("1 second")
+          assert.deepStrictEqual(yield* firedSoFar, [])
+          yield* catalog.registerTargetKind("probe", thingKind(listed[0]?.id ?? ""))
+          assert.strictEqual((yield* firingOf(last)).outcome, "started")
+          yield* holding({})
+          assert.deepStrictEqual(yield* firedSoFar, [["launched", 5, last]])
+        }).pipe(
+          Effect.provide(TestApp({ home }).pipe(Layer.provideMerge(time.layer))),
+          Effect.scoped,
+        )
+      })
+    }),
+  )
+
+  it.live("an event past the depth or its run's cap is skipped alone, never with the others", () =>
+    withApp((home) => {
+      const time = movableClock()
+      return onApp(
+        home,
+        () =>
+          Effect.gen(function* () {
+            yield* setGuardrails({ depth: 3, perRun: 1 })
+            yield* saveAlone(rule("quick", { gather: GATHER }))
+            const mine = yield* ping()
+            yield* holding({ 1: 1 })
+            const tooDeep = yield* ping(THING, { root: "r-0", depth: 3 })
+            const skipped = yield* firingOf(tooDeep)
+            assert.deepStrictEqual(
+              [skipped.outcome, keyOf(skipped.note)],
+              ["skipped", "core.triggers.note.depth"],
+            )
+            yield* holding({ 1: 1 })
+            yield* later(time)
+            const fired = yield* firingOf(mine)
+            assert.strictEqual(fired.outcome, "started")
+            yield* runWhen(fired.run ?? "", quickly)
+
+            // The run tree has its one start: what it makes happen next is skipped apart too.
+            const chained = yield* ping(THING, { root: "r-1", depth: 1 })
+            yield* holding({ 1: 1 })
+            yield* later(time)
+            yield* runWhen((yield* firingOf(chained)).run ?? "", quickly)
+            const other = yield* ping()
+            yield* holding({ 1: 1 })
+            const capped = yield* firingOf(yield* ping(THING, { root: "r-1", depth: 1 }))
+            assert.strictEqual(keyOf(capped.note), "core.triggers.note.perRun")
+            yield* later(time)
+            assert.strictEqual((yield* firingOf(other)).outcome, "started")
+            yield* holding({})
+          }),
+        [],
+        time,
+      )
+    }),
+  )
+
+  it.live("events about no entity start a run in each workspace they happened in", () =>
+    withApp((home) => {
+      const time = movableClock()
+      return onApp(
+        home,
+        (api) =>
+          Effect.gen(function* () {
+            const client = yield* coreClient
+            yield* makeRepo(`${home}/user-home`, "web").pipe(Effect.provide(WorkspacePortsAt(home)))
+            const web = (yield* client.AddWorkspace({ path: "~/web" })).id
+            const catalog = yield* Catalog
+            yield* catalog.registerActionKind("probe", {
+              kind: "place",
+              label: literal("Place"),
+              definitions: Stream.concat(
+                Stream.make([{ ...definition("work"), bindings: [{ kind: WORKSPACE_KIND }] }]),
+                Stream.never,
+              ),
+              start: () => Effect.never,
+            })
+            const launcher = yield* Launcher
+            const place: Subject = { kind: "place", name: "work" }
+            // A run in each workspace, in which the events happen.
+            const runIn = (workspace: string) =>
+              Effect.map(
+                launcher.launchByRule(
+                  {
+                    ...rule("work", { id: "seed", subject: place }),
+                    owner: "core",
+                    since: 0,
+                    createdAt: 0,
+                    updatedAt: 0,
+                    allowed: null,
+                  },
+                  { event: `ev-${workspace}`, depth: 1, target: null, workspace },
+                ),
+                (run) => run.id,
+              )
+            const inApi = yield* runIn(api)
+            const inWeb = yield* runIn(web)
+            const rules = yield* Rules
+            const held = (counts: ReadonlyArray<readonly [string, number]>) =>
+              first(
+                rules.gatheringChanges,
+                (all) =>
+                  JSON.stringify(all.map((one) => [one.workspace, one.count])) ===
+                  JSON.stringify(counts),
+              ).pipe(Effect.timeout("10 seconds"))
+            yield* saveAlone(rule("work", { subject: place, gather: GATHER }))
+            yield* client.StopRun({ id: inApi })
+            const before = yield* ping(null, { run: inApi, root: inApi, depth: 0 })
+            yield* held([[api, 1]])
+            yield* later(time)
+            const working = yield* firingOf(before)
+            yield* runWhen(working.run ?? "", running)
+
+            // While it works in one workspace, what happens in the other does not wait for it.
+            yield* client.StopRun({ id: inWeb })
+            yield* ping(null, { run: inApi, root: inApi, depth: 0 })
+            const last = yield* ping(null, { run: inWeb, root: inWeb, depth: 0 })
+            yield* held([
+              [api, 1],
+              [web, 1],
+            ])
+            yield* later(time)
+            const elsewhere = yield* firingOf(last)
+            const run = yield* runWhen(elsewhere.run ?? "", running)
+            assert.strictEqual(run.placement.workspace, web)
+            yield* held([[api, 1]])
+            yield* client.StopRun({ id: working.run ?? "" })
+            yield* held([])
+            assert.deepStrictEqual(
+              (yield* firedSoFar).map(([status, count]) => [status, count]),
+              [
+                ["launched", 1],
+                ["launched", 1],
+                ["launched", 1],
+              ],
+            )
+          }),
+        [],
+        time,
+      )
+    }),
+  )
+
   it.live("its own cap of the day, over the common one and under it; past it, one run waits", () =>
     withApp((home) => {
       const time = movableClock()

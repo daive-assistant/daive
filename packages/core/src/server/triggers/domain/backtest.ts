@@ -50,9 +50,11 @@ export const backtestOf = (
     readonly cut: boolean
     readonly guard: BacktestGuard
     readonly dayOf: (at: number) => string
+    /** The workspace of the run an event happened in, while that run is kept. */
+    readonly workspaceOf: (event: DaiveEvent) => string | undefined
   },
 ): Backtest => {
-  const { from, cut, guard, dayOf } = options
+  const { from, cut, guard, dayOf, workspaceOf } = options
   const matched = events
     .filter(
       (event) =>
@@ -66,7 +68,8 @@ export const backtestOf = (
   let started = 0
   let capped = 0
   let firstCap: number | null = null
-  for (const event of spec.gather === undefined ? matched : burstsOf(spec.gather, matched)) {
+  const starts = spec.gather === undefined ? matched : burstsOf(spec.gather, matched, workspaceOf)
+  for (const event of starts) {
     const day = dayOf(event.at)
     const today = perDay.get(day) ?? 0
     const held = today >= cap

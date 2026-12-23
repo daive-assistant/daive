@@ -86,6 +86,33 @@ describe("the events a rule gathers", () => {
     )
   })
 
+  it("are held apart for each workspace they happened in, when they are about no entity", () => {
+    const about = (at: number) => {
+      const { entity: _, ...event } = message(at)
+      return event
+    }
+    const held = [
+      ["api", 0],
+      ["web", 1],
+      ["api", 2],
+      [null, 3],
+    ] as const
+    const all = held.reduce<ReadonlyArray<HeldEvents>>(
+      (now, [workspace, at]) => withHeld(now, RULE, about(at), workspace),
+      [],
+    )
+    assert.deepStrictEqual(
+      all.map((one) => [one.workspace, one.count]),
+      [
+        ["api", 2],
+        ["web", 1],
+        [undefined, 1],
+      ],
+    )
+    // One about an entity is its target's, wherever it happened.
+    assert.notProperty(withHeld([], RULE, message(0), "api")[0], "workspace")
+  })
+
   it("count each event once, read again or not, and keep that one came from outside", () => {
     const held = holding(message(0, { trust: "outside" }), message(SECOND))
     assert.strictEqual(withHeld(held, RULE, message(SECOND)), held)
@@ -143,10 +170,23 @@ describe("the bursts of a replay", () => {
   it("each start once, on their last event, by target", () => {
     const at = (seconds: number, entity: DaiveEvent["entity"] = GENERAL) =>
       message(seconds * SECOND, { id: `${entity?.id}-${seconds}`, entity: entity ?? GENERAL })
-    const bursts = burstsOf(GATHER, [at(0), at(10, DESIGN), at(30), at(200), at(210)])
+    const events = [at(0), at(10, DESIGN), at(30), at(200), at(210)]
+    const bursts = burstsOf(GATHER, events, () => undefined)
     assert.deepStrictEqual(
       bursts.map((event) => event.id),
       ["design-10", "general-30", "general-210"],
+    )
+  })
+
+  it("start apart in each workspace, for events about no entity", () => {
+    const events = [0, 10, 20].map((seconds) => {
+      const { entity: _, ...about } = message(seconds * SECOND)
+      return about
+    })
+    const bursts = burstsOf(GATHER, events, (event) => (event.at === 10 * SECOND ? "web" : "api"))
+    assert.deepStrictEqual(
+      bursts.map((event) => event.at / SECOND),
+      [10, 20],
     )
   })
 })

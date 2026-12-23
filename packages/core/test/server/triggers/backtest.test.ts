@@ -31,6 +31,7 @@ const options = (from: number, perRuleDay = 10, cut = false) => ({
   cut,
   guard: { perRuleDay, depth: 3 },
   dayOf,
+  workspaceOf: () => undefined,
 })
 
 /** Tuesday 1 December 2026, 00:00 in Paris. */

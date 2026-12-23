@@ -85,6 +85,7 @@ describe("the replay of a rule on 7 loaded days", () => {
             cut: kept.keptFrom > from,
             guard: { perRuleDay: 20, depth: 3 },
             dayOf: (at) => calendarDayOf(at, "Europe/Paris"),
+            workspaceOf: () => undefined,
           })
           const done = performance.now()
 
