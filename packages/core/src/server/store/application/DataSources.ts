@@ -552,7 +552,8 @@ export class DataSources extends Context.Service<
               return at
             }
             const { cause } = exit
-            if (Cause.hasInterruptsOnly(cause)) return yield* Effect.interrupt
+            // An interruption seen here is the reader's own: one of the instance stops this fiber before
+            // it gets here. It counts as a failed read, as by a bug.
             if (!Cause.hasFails(cause)) {
               yield* Effect.flatMap(prettyOf(cause), (pretty) =>
                 Effect.logError(`${id} died while reading`, pretty),
@@ -687,7 +688,7 @@ export class DataSources extends Context.Service<
           }).pipe(
             Effect.catchCause((cause) =>
               Effect.gen(function* () {
-                if (Cause.hasInterruptsOnly(cause)) return yield* Effect.interrupt
+                // An interruption seen here is the reader's own, as in `readOnce`.
                 // The rows stay as they were; the next whole read says what goes wrong.
                 const pretty = yield* prettyOf(cause)
                 const told = `${idOf(source, instance)} could not read some rows again`
