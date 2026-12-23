@@ -14,7 +14,7 @@ Drafts (an agent I started and have not created yet) and runs stay in Daive's ow
 
 ## Templates
 
-Seven agents are ready to copy. The one I make from a template is mine: I change it as I like.
+Eight agents are ready to copy. The one I make from a template is mine: I change it as I like.
 
 | Template | On | What it does |
 |---|---|---|
@@ -25,8 +25,9 @@ Seven agents are ready to copy. The one I make from a template is mine: I change
 | Rebase a branch | a merge request, a worktree | Rebases the branch onto its target, resolves conflicts and pushes. Recommended at **In conflict**. |
 | Work on an issue | an issue | Reads the issue, then implements it in an isolated copy that starts from the branch of the issue that blocks it, with tests, and commits. It changes nothing on the issue. |
 | Refine an issue | an issue | Reads the issue and the code, and tells me what it needs to be ready: criteria, open questions, a split. Recommended at **Refine**. It changes nothing on the issue. |
+| Follow a channel | a followed channel | Reads what came since last time, keeps a short summary up to date and proposes replies when someone waits for me. It sends nothing. Runs on Sonnet. |
 
-A template shows only when the project has every kind of target it applies to: the merge request ones need the GitLab plugin, the pull request ones the GitHub plugin, the issue ones the Linear plugin. An agent made from **Fix the CI** listens for conflicts and offers an agent named `rebase`: if I have none (make it from **Rebase a branch**), that one event is not listened to, its row says so, and the agent starts as it would without it.
+A template shows only when the project has every kind of target it applies to: the merge request ones need the GitLab plugin, the pull request ones the GitHub plugin, the issue ones the Linear plugin, the channel one the Slack plugin. An agent made from **Fix the CI** listens for conflicts and offers an agent named `rebase`: if I have none (make it from **Rebase a branch**), that one event is not listened to, its row says so, and the agent starts as it would without it.
 
 ## Subagents
 

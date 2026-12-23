@@ -1,15 +1,28 @@
-import { ActionDef, literal, type TargetKindInfo, type Text } from "@daive/sdk/contracts"
+import {
+  ActionDef,
+  launchableIssues,
+  launchableOfAction,
+  literal,
+  type TargetKindInfo,
+  type Text,
+} from "@daive/sdk/contracts"
 import { copyIssues } from "@daive/sdk/i18n"
 import { assert, describe, it } from "@effect/vitest"
 import { Result, Schema } from "effect"
 import { AgentMessages } from "../src/messages.ts"
 import { entryOf } from "../src/server/application/AgentStore.ts"
-import { actionDefOf, sessionSpecOf, titleOf } from "../src/server/domain/agent.ts"
+import {
+  actionDefOf,
+  outputProblemsOf,
+  sessionSpecOf,
+  titleOf,
+} from "../src/server/domain/agent.ts"
 import {
   AgentDocument,
   type AgentTemplate,
   agentIssues,
   availableTemplates,
+  CHANNEL,
   DOCUMENT_VERSION,
   decodeDocumentJson,
   documentOfTemplate,
@@ -24,6 +37,8 @@ import {
   nameOf,
   outputsOf,
   placeholdersOf,
+  READ_CHANNEL,
+  READ_THREAD,
   TEMPLATES,
   templateOf,
   textOf,
@@ -351,7 +366,7 @@ describe("words and names", () => {
 describe("the templates", () => {
   const render = (text: Text) => ("literal" in text ? text.literal : text.key)
 
-  it("are eleven, each a valid agent with no problem", () => {
+  it("are twelve, each a valid agent with no problem", () => {
     assert.deepStrictEqual(
       TEMPLATES.map((one) => one.id),
       [
@@ -366,6 +381,7 @@ describe("the templates", () => {
         "rebase-pull-request",
         "work-on-issue",
         "refine-issue",
+        "follow-channel",
       ],
     )
     for (const template of TEMPLATES) {
@@ -383,7 +399,7 @@ describe("the templates", () => {
     for (const template of TEMPLATES) {
       assert.strictEqual(template.document.autonomy, "ask", template.id)
       for (const tool of template.document.tools ?? []) {
-        assert.isTrue(tool === "linear.read_issue" || /^(gitlab|github)\./.test(tool), tool)
+        assert.isTrue(tool === "linear.read_issue" || /^(gitlab|github|slack)\./.test(tool), tool)
       }
     }
   })
@@ -461,6 +477,99 @@ describe("the templates", () => {
     )
   })
 
+  it("offer following a channel only when the project has the channel kind", () => {
+    const ids = (kinds: ReadonlyArray<string>) => availableTemplates(kinds).map((one) => one.id)
+    assert.notInclude(ids(["workspace", "worktree", GITLAB.kind, ISSUE]), "follow-channel")
+    assert.deepStrictEqual(ids(["workspace", "worktree", CHANNEL]), ["implement", "follow-channel"])
+  })
+
+  it("follow a channel by reading it, never by writing", () => {
+    const template = templateOf("follow-channel")
+    assert.deepStrictEqual(template?.document.tools, [READ_CHANNEL, READ_THREAD])
+    assert.strictEqual(template?.document.effects, "read")
+    assert.strictEqual(template?.document.model, "sonnet")
+    // Never "plan": a proposed plan would hold the run for me.
+    assert.strictEqual(template?.document.autonomy, "ask")
+    const document = documentOfTemplate(template as AgentTemplate, render)
+    const spec = sessionSpecOf(document, runOf("follow-channel"))
+    assert.strictEqual(spec.permissionMode, "default")
+    assert.strictEqual(spec.tools?.length, 2)
+  })
+
+  it("take a channel's summary and how far it read, neither needed the first time", () => {
+    const document = documentOfTemplate(templateOf("follow-channel") as AgentTemplate, render)
+    assert.deepStrictEqual(
+      document.inputs.map((one) => [one.name, one.required !== false]),
+      [
+        ["channel", true],
+        ["brief", false],
+        ["read_to", false],
+      ],
+    )
+    const channelKind: TargetKindInfo = {
+      ...mergeRequestKind,
+      kind: CHANNEL,
+      plugin: "slack",
+      fields: ["brief", "read_to"].map((name) => ({
+        name,
+        type: name === "brief" ? "markdown" : "string",
+        label: literal(name),
+        description: name,
+        trust: "team",
+        lazy: false,
+        builtin: false,
+      })),
+      stages: [],
+      hasBranch: false,
+    }
+    const def = actionDefOf(
+      entryOf(document.name, textOf(document), "/project/agents/follow-channel.json", 0),
+    )
+    assert.isNotNull(def)
+    assert.deepStrictEqual(
+      launchableIssues(launchableOfAction("agent", def as ActionDef), { kinds: [channelKind] }),
+      [],
+    )
+    assert.deepStrictEqual(
+      environmentIssues(document, {
+        targetKinds: [channelKind],
+        operations: [],
+        tools: [READ_CHANNEL, READ_THREAD].map((id) => ({
+          id,
+          name: id.replace(".", "_"),
+          plugin: "slack",
+          label: literal(id),
+          description: id,
+          writes: false,
+          offered: true,
+          everywhere: false,
+        })),
+      }),
+      [],
+    )
+  })
+
+  it("give back a summary, and proposed replies that may be none", () => {
+    const document = documentOfTemplate(templateOf("follow-channel") as AgentTemplate, render)
+    const outputs = outputsOf(document)
+    assert.deepStrictEqual(document.output, { form: "fields" })
+    assert.deepStrictEqual(outputs[0]?.label, literal("agents.template.output.summary"))
+    assert.deepStrictEqual(outputProblemsOf(outputs, { summary: "- Quiet." }), [])
+    assert.deepStrictEqual(outputProblemsOf(outputs, { summary: "- Quiet.", replies: [] }), [])
+    assert.deepStrictEqual(
+      outputProblemsOf(outputs, {
+        summary: "- Ana asks.",
+        replies: [{ thread: "t1", body: "Yes.", why: "She asks." }],
+      }),
+      [],
+    )
+    assert.strictEqual(outputProblemsOf(outputs, { replies: [] }).length, 1)
+    assert.strictEqual(
+      outputProblemsOf(outputs, { summary: "- Ana asks.", replies: [{ thread: "t1" }] }).length > 0,
+      true,
+    )
+  })
+
   it("give an input its words as the person read them", () => {
     const implement = templateOf("implement")
     assert.isDefined(implement)
@@ -481,6 +590,7 @@ describe("the templates", () => {
         ...template.document.inputs.flatMap((one) =>
           one.help === undefined ? [one.label] : [one.label, one.help],
         ),
+        ...(template.document.outputs ?? []).map((one) => one.label),
       ]) {
         assert.isTrue("key" in text && keys.has(text.key), JSON.stringify(text))
       }

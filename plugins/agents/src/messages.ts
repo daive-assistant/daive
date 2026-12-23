@@ -608,6 +608,14 @@ export const AgentMessages = defineMessages("agents", {
     "template.refineIssue.label": "Refine an issue",
     "template.refineIssue.description":
       "Reads the issue and the code, and tells me what it needs to be ready: criteria, questions, a split.",
+    "template.followChannel.label": "Follow a channel",
+    "template.followChannel.description":
+      "Reads what came in a channel, keeps a short summary up to date and proposes replies. It sends nothing.",
+    "template.input.channel": "Channel",
+    "template.input.brief": "Summary so far",
+    "template.input.readTo": "Read up to",
+    "template.output.summary": "Summary",
+    "template.output.replies": "Proposed replies",
     "template.input.issue": "Issue",
     "template.input.copyName": "Name of the copy",
     "template.input.copyName.help":
