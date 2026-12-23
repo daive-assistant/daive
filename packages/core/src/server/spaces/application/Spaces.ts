@@ -1,4 +1,5 @@
 import {
+  type AloneAsked,
   type CatalogSnapshot,
   CORE_SOURCE,
   type DaiveEvent,
@@ -8,10 +9,14 @@ import {
   ME_GRANT,
   Refused,
   type RunSummary,
+  type Session,
   SessionOrigin,
   SessionSpec,
   SPACE_LIMITS,
   SPACE_SESSION_KIND,
+  type SpaceDraft,
+  type SpaceFollow,
+  type SpacePreview,
   type SpaceSummary,
   SpacesMessages,
   type SpaceTarget,
@@ -41,7 +46,14 @@ import { englishReader, RunStore, summaryOf } from "../../runs/index.ts"
 import { HeldSessions, ToolRegistry } from "../../sessions/index.ts"
 import { Workspaces } from "../../workspaces/index.ts"
 import { buddyInstructions, SPACE_TOOL, SPACE_TOOL_NAME, spaceForModel } from "../domain/buddy.ts"
-import { askedOf, type Members, membersOf } from "../domain/members.ts"
+import {
+  askedOf,
+  type Members,
+  membersOf,
+  statesOf,
+  suggestedOf,
+  workspacesOf,
+} from "../domain/members.ts"
 import { changesOf, heardIn, isTellable, type Look, lookOf, newsOf } from "../domain/news.ts"
 import { type KeptSpace, spaceOf } from "../domain/spacesFile.ts"
 import { worksOf } from "../domain/works.ts"
@@ -62,6 +74,8 @@ interface Counted {
   readonly space: KeptSpace
   readonly targets: ReadonlyArray<SpaceTarget>
   readonly linked: Members["linked"]
+  readonly follows: SpaceView["follows"]
+  readonly workspaces: ReadonlyArray<string>
   readonly runs: ReadonlyArray<RunSummary>
 }
 
@@ -78,13 +92,27 @@ const same = <A>(a: A, b: A) => JSON.stringify(a) === JSON.stringify(b)
  * keep reading (`Catalog.follow`), and records what arrived, moved or left (`core.space.*`), so
  * that a colleague's merge request is news here even when its plugin tells me nothing of it. What
  * a space holds when the server starts, and what comes just after I changed what it follows, is
- * no news. A space put aside follows nothing and tells nothing.
+ * no news. A space put aside follows nothing and tells nothing. A preview (a space I have not made
+ * yet) is counted with them while I look: the kinds read for it as for a space, and nothing is told.
  */
 export class Spaces extends Context.Service<
   Spaces,
   {
     readonly summaries: Stream.Stream<ReadonlyArray<SpaceSummary>>
     readonly view: (id: string) => Stream.Stream<SpaceView, Refused>
+    /** What a space that followed `follows` would hold, for as long as the stream is read. */
+    readonly preview: (follows: ReadonlyArray<SpaceFollow>) => Stream.Stream<SpacePreview, Refused>
+    /**
+     * Makes a space, with the actions of `alone` free to start in it, each as I saw it; `message`,
+     * when it is not empty, opens Buddy and leaves. `unsent`: why it did not.
+     */
+    readonly create: (
+      draft: SpaceDraft,
+      alone: ReadonlyArray<AloneAsked>,
+      message: string,
+    ) => Effect.Effect<{ readonly space: KeptSpace; readonly unsent: Text | null }, Refused>
+    /** The folders of the workspaces the space of the Buddy `session` touches now. */
+    readonly foldersOf: (session: Pick<Session, "id">) => Effect.Effect<ReadonlyArray<string>>
     /**
      * What of `events` each Buddy should hear: those about a target of its space, put under the
      * label the target has now, when the event's data does not name it.
@@ -132,6 +160,11 @@ export class Spaces extends Context.Service<
       const counted = yield* SubscriptionRef.make<ReadonlyArray<Counted> | null>(null)
       const counting = yield* Semaphore.make(1)
       const known = yield* SubscriptionRef.make<CatalogSnapshot | null>(null)
+      /** What I look at before I make a space, and what each would hold. */
+      const looked = yield* SubscriptionRef.make<ReadonlyMap<symbol, ReadonlyArray<SpaceFollow>>>(
+        new Map(),
+      )
+      const previews = yield* SubscriptionRef.make<ReadonlyMap<symbol, SpacePreview>>(new Map())
 
       // ——— The count ———
 
@@ -181,25 +214,45 @@ export class Spaces extends Context.Service<
         const published = yield* readPublished(links, snapshot)
         const all = [...(yield* SubscriptionRef.get(runs.runs)).values()].map(summaryOf)
         const next = spaces.map((space): Counted => {
-          const { targets, linked } = membersOf(space.parked ? [] : space.follows, published)
+          const follows = space.parked ? [] : space.follows
+          const { targets, linked, brought, snapshots } = membersOf(follows, published)
+          const works = worksOf(all, {
+            keys: new Set(targets.map(({ target }) => targetKey(target.ref))),
+            kept: new Set(space.runs),
+            buddy: space.buddy,
+          })
           return {
             space,
             targets,
             linked,
-            runs: worksOf(all, {
-              keys: new Set(targets.map(({ target }) => targetKey(target.ref))),
-              kept: new Set(space.runs),
-              buddy: space.buddy,
-            }),
+            follows: statesOf(follows, brought, snapshot.targetKinds),
+            workspaces: workspacesOf(snapshots, works),
+            runs: works,
           }
         })
         yield* SubscriptionRef.set(counted, next)
+        const looking = [...(yield* SubscriptionRef.get(looked))].map(([key, follows]) => {
+          const members = membersOf(follows, published)
+          const preview: SpacePreview = {
+            follows: statesOf(follows, members.brought, snapshot.targetKinds),
+            targets: members.targets.slice(0, SPACE_LIMITS.previewed),
+            total: members.targets.length,
+            workspaces: workspacesOf(members.snapshots, []),
+            suggested: suggestedOf(follows, members, published, snapshot.targetKinds),
+          }
+          return { key, preview, follows, linked: members.linked }
+        })
+        yield* SubscriptionRef.set(
+          previews,
+          new Map(looking.map(({ key, preview }) => [key, preview])),
+        )
         yield* catalog.follow(
-          askedOf(
-            next
+          askedOf([
+            ...next
               .filter((one) => !one.space.parked)
               .map((one) => ({ follows: one.space.follows, linked: one.linked })),
-          ),
+            ...looking,
+          ]),
         )
         const now = yield* Clock.currentTimeMillis
         for (const one of next) if (!one.space.parked) yield* tell(one, now)
@@ -212,6 +265,7 @@ export class Spaces extends Context.Service<
         [
           // My own gesture shows at once.
           Stream.map(store.changes, noop),
+          Stream.map(SubscriptionRef.changes(looked), noop),
           Stream.mergeAll(
             [
               Stream.mapEffect(catalog.snapshot, (snapshot) =>
@@ -267,7 +321,59 @@ export class Spaces extends Context.Service<
           ),
         )
 
+      const preview = (follows: ReadonlyArray<SpaceFollow>): Stream.Stream<SpacePreview, Refused> =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            if (follows.length > SPACE_LIMITS.follows) {
+              return yield* refused(
+                SpacesMessages.text("refused.follows", { max: SPACE_LIMITS.follows }),
+              )
+            }
+            const key = Symbol()
+            yield* Effect.acquireRelease(
+              SubscriptionRef.update(looked, (all) => new Map(all).set(key, follows)),
+              () =>
+                SubscriptionRef.update(
+                  looked,
+                  (all) => new Map([...all].filter(([one]) => one !== key)),
+                ),
+            )
+            return SubscriptionRef.changes(previews).pipe(
+              Stream.map((all) => all.get(key)),
+              Stream.filter((one): one is SpacePreview => one !== undefined),
+              Stream.changesWith(same),
+            )
+          }),
+        )
+
       // ——— Buddy ———
+
+      /** The folders of `ids`, in their order: a workspace removed since is left out. */
+      const placesOf = (ids: ReadonlyArray<string>) =>
+        Effect.map(workspaces.list, (all) =>
+          ids.flatMap((id) => {
+            const place = all.find((one) => one.id === id)
+            return place === undefined ? [] : [{ name: place.name, path: place.path }]
+          }),
+        )
+
+      /** My yes to `subject` starting alone, as it is now, or why it cannot be given. */
+      const yesTo = (subject: Subject, digest: string) =>
+        Effect.gen(function* () {
+          const snapshot = yield* SubscriptionRef.get(known)
+          const action = snapshot === null ? null : launchableIn(snapshot, subject)
+          if (action === null) return yield* refused(SpacesMessages.text("refused.action"))
+          if (action.digest !== digest)
+            return yield* refused(SpacesMessages.text("refused.changed"))
+          const kind = yield* catalog.kindOf(subject)
+          if (
+            action.issues.length > 0 ||
+            (kind.unapproved !== undefined && (yield* kind.unapproved(subject.name)))
+          ) {
+            return yield* refused(SpacesMessages.text("refused.unapproved"))
+          }
+          return { subject, digest, at: yield* Clock.currentTimeMillis }
+        })
 
       /** The space whose Buddy is the session `session`. */
       const spaceOfBuddy = (session: string) =>
@@ -297,10 +403,13 @@ export class Spaces extends Context.Service<
                 const now = yield* links.published(target.ref)
                 if (now?.outside === true) outside.add(targetKey(target.ref))
               }
-              return spaceForModel(one.space, one, yield* SubscriptionRef.get(known), {
-                englishOf,
-                outside,
-              })
+              const folders = yield* placesOf(one.workspaces)
+              return spaceForModel(
+                one.space,
+                { ...one, folders },
+                yield* SubscriptionRef.get(known),
+                { englishOf, outside },
+              )
             }),
         }),
       )
@@ -311,11 +420,10 @@ export class Spaces extends Context.Service<
           const there = yield* Effect.option(sessions.get(space.buddy))
           if (Option.isSome(there)) return space.buddy
         }
-        const place = space.workspace === null ? null : yield* workspaces.get(space.workspace)
         const session = yield* sessions.create(
           new SessionSpec({
-            cwd: place === null ? yield* home.folder(`spaces/${id}`) : place.path,
-            ...(place === null ? {} : { workspace: place.id }),
+            // A folder of its own: what the space touches is read from there (`foldersOf`).
+            cwd: yield* home.folder(`spaces/${id}`),
             title: `Buddy · ${space.name}`,
             grant: ME_GRANT,
             subagents: true,
@@ -340,6 +448,39 @@ export class Spaces extends Context.Service<
           Stream.changesWith(same),
         ),
         view,
+        preview,
+        create: Effect.fn("spaces.Spaces.create")(function* (
+          draft: SpaceDraft,
+          alone: ReadonlyArray<AloneAsked>,
+          message: string,
+        ) {
+          const first = message.trim()
+          if (first.length > SPACE_LIMITS.message) {
+            return yield* refused(
+              SpacesMessages.text("refused.messageLong", { max: SPACE_LIMITS.message }),
+            )
+          }
+          const asked = new Map(alone.map((one) => [subjectKey(one.subject), one]))
+          const free = yield* Effect.forEach(asked.values(), ({ subject, digest }) =>
+            yesTo(subject, digest),
+          )
+          const space = yield* store.create(draft, free)
+          if (first === "") return { space, unsent: null }
+          const unsent = yield* buddy(space.id, false).pipe(
+            Effect.flatMap((session) => sessions.sendMine(session, first)),
+            Effect.as(null),
+            // The space is made: what did not leave is said, and I send it from its page.
+            Effect.catch((error) => Effect.succeed(error.message)),
+          )
+          return { space: yield* store.get(space.id), unsent }
+        }),
+        foldersOf: Effect.fn("spaces.Spaces.foldersOf")(function* (session: Pick<Session, "id">) {
+          const all = (yield* SubscriptionRef.get(counted)) ?? []
+          const one = all.find(({ space }) => space.buddy === session.id && !space.parked)
+          return one === undefined
+            ? []
+            : (yield* placesOf(one.workspaces)).map((place) => place.path)
+        }),
         hearing: Effect.fn("spaces.Spaces.hearing")((some: ReadonlyArray<DaiveEvent>) =>
           Effect.map(SubscriptionRef.get(counted), (all) =>
             (all ?? []).flatMap(({ space, targets }) => {
@@ -362,20 +503,8 @@ export class Spaces extends Context.Service<
             (one) => subjectKey(one.subject) !== subjectKey(subject),
           )
           if (digest === null) return yield* store.change(id, { alone: others })
-          const snapshot = yield* SubscriptionRef.get(known)
-          const action = snapshot === null ? null : launchableIn(snapshot, subject)
-          if (action === null) return yield* refused(SpacesMessages.text("refused.action"))
-          if (action.digest !== digest)
-            return yield* refused(SpacesMessages.text("refused.changed"))
-          const kind = yield* catalog.kindOf(subject)
-          if (
-            action.issues.length > 0 ||
-            (kind.unapproved !== undefined && (yield* kind.unapproved(subject.name)))
-          ) {
-            return yield* refused(SpacesMessages.text("refused.unapproved"))
-          }
-          const at = yield* Clock.currentTimeMillis
-          yield* store.change(id, { alone: [...others, { subject, digest, at }] })
+          const yes = yield* yesTo(subject, digest)
+          yield* store.change(id, { alone: [...others, yes] })
         }),
         setBuddy: Effect.fn("spaces.Spaces.setBuddy")(function* (
           id: string,
@@ -405,12 +534,14 @@ const summaryOfSpace = ({ space, targets, runs }: Counted): SpaceSummary => {
 }
 
 const viewOf = (
-  { space, targets, runs }: Counted,
+  { space, targets, runs, follows, workspaces }: Counted,
   events: ReadonlyArray<DaiveEvent>,
   kinds: ReadonlyArray<EventKind>,
 ): SpaceView => {
   const labels = new Map(kinds.map((kind) => [kind.name, kind.label]))
   return {
+    follows,
+    workspaces,
     targets: targets.slice(0, SPACE_LIMITS.targets),
     total: targets.length,
     runs,

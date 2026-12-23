@@ -123,7 +123,7 @@ describe("heardIn", () => {
 
 describe("withStarted", () => {
   const space = {
-    ...newSpace("s1", 0, { name: "Exports", note: "", follows: [], workspace: null }),
+    ...newSpace("s1", 0, { name: "Exports", note: "", follows: [] }),
     alonePerDay: 2,
   }
 

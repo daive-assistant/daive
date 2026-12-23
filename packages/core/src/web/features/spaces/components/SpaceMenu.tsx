@@ -38,7 +38,7 @@ export const SpaceMenu = ({
             key: "edit",
             icon: Pencil,
             label: t("edit"),
-            onSelect: () => openForm({ id: space.id }),
+            onSelect: () => openForm(space.id),
           },
           {
             key: "park",

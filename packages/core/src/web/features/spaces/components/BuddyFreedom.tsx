@@ -1,25 +1,24 @@
 import {
   ALONE_PER_DAY,
   type Launchable,
+  launchableFromSession,
   SPACE_LIMITS,
   type Space,
   subjectKey,
   type Text,
 } from "@daive/sdk/contracts"
-import { TextView, useT, useText } from "@daive/sdk/i18n/react"
-import { Button, Checkbox, Popover, SearchField, Select, Switch, toast } from "@daive/sdk/ui"
-import { catalogValueAtom, failureTextOf, useSubjectLook } from "@daive/sdk/web"
+import { useT, useText } from "@daive/sdk/i18n/react"
+import { Button, Popover, Select, Switch, toast } from "@daive/sdk/ui"
+import { catalogValueAtom, failureTextOf } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { ShieldCheck, ShieldQuestion } from "lucide-react"
 import { useState } from "react"
 import { letAloneAtom, setBuddyAtom } from "../data/spaces.ts"
 import { SpacesWebMessages } from "../messages.ts"
+import { ActionTicks } from "./ActionTicks.tsx"
 
 /** What I may pick as the cap of a day; the space's own is always among them. */
 const CAPS: ReadonlyArray<number> = [1, 3, 5, ALONE_PER_DAY, 20, SPACE_LIMITS.alonePerDay]
-
-/** Above this many actions, a field finds one. */
-const SEARCHED_FROM = 8
 
 /**
  * What Buddy may start without asking me, action by action, as I see each now; how many a day; and
@@ -29,19 +28,21 @@ export const BuddyFreedom = ({ space }: { readonly space: Space }) => {
   const t = useT(SpacesWebMessages)
   const text = useText()
   const catalog = useAtomValue(catalogValueAtom)
-  const lookOf = useSubjectLook()
   const letAlone = useAtomSet(letAloneAtom, { mode: "promiseExit" })
   const setBuddy = useAtomSet(setBuddyAtom, { mode: "promiseExit" })
-  const [busy, setBusy] = useState<string | null>(null)
-  const [words, setWords] = useState("")
+  const [busy, setBusy] = useState(false)
   const told = (failure: Text | null) => {
     if (failure !== null) toast({ tone: "danger", title: text(failure) })
   }
-  const launchables = catalog?.launchables ?? []
   const freed = new Map(space.alone.map((one) => [subjectKey(one.subject), one.digest] as const))
+  // What Buddy can start, and what I let it start before, so that I can take it back.
+  const launchables = (catalog?.launchables ?? []).filter(
+    (one) =>
+      launchableFromSession(one, catalog?.actionKinds ?? []) || freed.has(subjectKey(one.subject)),
+  )
   const free = launchables.filter((one) => freed.get(subjectKey(one.subject)) === one.digest).length
   const set = async (launchable: Launchable, on: boolean) => {
-    setBusy(subjectKey(launchable.subject))
+    setBusy(true)
     told(
       failureTextOf(
         await letAlone({
@@ -53,7 +54,7 @@ export const BuddyFreedom = ({ space }: { readonly space: Space }) => {
         }),
       ),
     )
-    setBusy(null)
+    setBusy(false)
   }
   const change = async (next: { readonly awake?: boolean; readonly alonePerDay?: number }) =>
     told(
@@ -68,13 +69,6 @@ export const BuddyFreedom = ({ space }: { readonly space: Space }) => {
       ),
     )
   const caps = [...new Set([...CAPS, space.alonePerDay])].toSorted((a, b) => a - b)
-  // Those I ticked first, in the order they had as it opened: ticking one moves nothing.
-  const [first] = useState(() => new Set(freed.keys()))
-  const shown = launchables
-    .filter((one) => text(one.label).toLowerCase().includes(words.trim().toLowerCase()))
-    .toSorted(
-      (a, b) => Number(first.has(subjectKey(b.subject))) - Number(first.has(subjectKey(a.subject))),
-    )
   return (
     <Popover
       align="end"
@@ -90,65 +84,14 @@ export const BuddyFreedom = ({ space }: { readonly space: Space }) => {
         <div className="flex flex-col gap-1">
           <h3 className="text-body font-semibold text-primary">{t("freedom")}</h3>
           <p className="text-small text-secondary">{t("freedom.help")}</p>
+          <p className="text-small text-secondary">{t("freedom.tools")}</p>
         </div>
-        {launchables.length === 0 ? (
-          <p className="text-small text-tertiary">{t("freedom.noActions")}</p>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {launchables.length > SEARCHED_FROM ? (
-              <SearchField
-                size="sm"
-                value={words}
-                onChange={setWords}
-                placeholder={t("freedom.search")}
-              />
-            ) : null}
-            <ul className="-mx-1.5 flex max-h-[40vh] flex-col gap-0.5 overflow-y-auto">
-              {shown.map((one) => {
-                const key = subjectKey(one.subject)
-                const digest = freed.get(key)
-                const changed = digest !== undefined && digest !== one.digest
-                const Icon = lookOf(one.subject).icon
-                return (
-                  <li
-                    key={key}
-                    className="flex items-start gap-2 rounded-md px-1.5 py-1.5 hover:bg-hover"
-                  >
-                    <Checkbox
-                      className="min-w-0 flex-1"
-                      checked={digest === one.digest}
-                      disabled={busy !== null}
-                      onChange={(on) => void set(one, on)}
-                      label={
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          <Icon aria-hidden className="size-3.5 shrink-0 text-tertiary" />
-                          <span className="truncate">
-                            <TextView text={one.label} />
-                          </span>
-                        </span>
-                      }
-                      description={
-                        changed ? (
-                          <span className="text-waiting">{t("freedom.changed")}</span>
-                        ) : undefined
-                      }
-                    />
-                    {changed ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={busy !== null}
-                        onClick={() => void set(one, true)}
-                      >
-                        {t("freedom.again")}
-                      </Button>
-                    ) : null}
-                  </li>
-                )
-              })}
-            </ul>
-          </div>
-        )}
+        <ActionTicks
+          launchables={launchables}
+          freed={freed}
+          busy={busy}
+          onSet={(one, on) => void set(one, on)}
+        />
         <div className="flex items-center justify-between gap-3 border-t border-subtle pt-3">
           <span className="text-body text-primary">{t("freedom.perDay")}</span>
           <Select

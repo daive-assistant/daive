@@ -301,7 +301,7 @@ export const Board = ({
             title={t("boardEmpty")}
             description={t("boardEmptyHelp")}
             primary={
-              <Button variant="primary" onClick={() => openForm({ id: space.id })}>
+              <Button variant="primary" onClick={() => openForm(space.id)}>
                 {t("edit")}
               </Button>
             }

@@ -66,10 +66,12 @@ const stagesOf = (kinds: Kinds, item: SpaceTarget) => {
 
 /** The kind a space is about: the first it follows whole, else the first it follows. */
 export const leadKindOf = (follows: ReadonlyArray<SpaceFollow>): string | null => {
-  const whole = follows.find((follow) => follow._tag === "Group" && follow.only === "all")
+  const whole = follows.find(
+    (follow) => follow._tag === "View" || (follow._tag === "Group" && follow.only === "all"),
+  )
   const [first] = follows
   const lead = whole ?? first
-  return lead === undefined ? null : lead._tag === "Group" ? lead.kind : lead.ref.kind
+  return lead === undefined ? null : lead._tag === "Target" ? lead.ref.kind : lead.kind
 }
 
 const passes = (item: SpaceTarget, filter: BoardFilter): boolean =>

@@ -52,6 +52,7 @@ export const VALUES: Readonly<Record<string, string>> = {
   "customEvents.CustomEventDrafts.changes": "the drafts, a Stream (`drafts.changes`)",
   "customEvents.CustomEventStore.folder": "the folder of the files (`files.folder`), a string",
   "schemas.SchemaDrafts.changes": "the drafts, a Stream (`drafts.changes`)",
+  "spaces.SpaceDrafts.changes": "the drafts, a Stream (`drafts.changes`)",
   "schemas.SchemaStore.folder": "the folder of the files (`files.folder`), a string",
 }
 

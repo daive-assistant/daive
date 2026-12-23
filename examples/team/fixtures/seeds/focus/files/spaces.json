@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "spaces": [
     {
       "id": "exports",
@@ -37,7 +37,6 @@
           "only": "linked"
         }
       ],
-      "workspace": null,
       "buddy": null,
       "awake": false,
       "alone": [],
@@ -60,7 +59,6 @@
           "only": "all"
         }
       ],
-      "workspace": null,
       "buddy": null,
       "awake": false,
       "alone": [],

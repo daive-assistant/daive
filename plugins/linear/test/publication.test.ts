@@ -128,10 +128,12 @@ describe("the issue kind, published", () => {
       idOfKey: () => null,
       // No view of mine: what a view costs is the core's matcher, measured with the filter.
       views: { current: () => [], idsOf: () => [], changes: Stream.empty } as unknown as Views,
-      following: { current: () => new Map() } as unknown as Following,
+      following: { current: () => new Map(), membership: Stream.empty } as unknown as Following,
       me: () => "ada",
       now: () => Date.parse("2026-12-21T09:00:00.000Z"),
       projects: Stream.empty,
+      linearViews: Stream.empty,
+      followLinearViews: () => Effect.void,
     })
     const rows = Array.from({ length: 5_000 }, (_, n) => rowOf(issueOf(n)))
     const entityOf = kind.store?.entityOf

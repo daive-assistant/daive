@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { Allow, Answer, Deny, type PermissionRequest } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
@@ -798,6 +801,100 @@ describe("optionsOf", () => {
     })
     // Its own tools only: what the matcher would let through says nothing.
     assert.deepStrictEqual(await hook(call("CronList"), "tu2", { signal }), {})
+  })
+
+  describe("the folders a session reads across", () => {
+    const asked = async (
+      folders: ReadonlyArray<string>,
+      tool: string,
+      input: Record<string, unknown>,
+    ) => {
+      const options = optionsOf(
+        { ...request(), reads: Effect.succeed(folders) },
+        {},
+        closing,
+        serve,
+      )
+      const matcher = options.hooks?.PreToolUse?.[0]
+      const said = await matcher?.hooks[0]?.(
+        {
+          hook_event_name: "PreToolUse",
+          tool_name: tool,
+          tool_input: input,
+          tool_use_id: "u1",
+          session_id: "s1",
+          transcript_path: "",
+          cwd: "/tmp/somewhere",
+        },
+        "u1",
+        { signal: new AbortController().signal },
+      )
+      return said !== undefined &&
+        "hookSpecificOutput" in said &&
+        said.hookSpecificOutput?.hookEventName === "PreToolUse"
+        ? said.hookSpecificOutput.permissionDecision
+        : undefined
+    }
+
+    it("are never told to Claude Code, which would load what they hold", () => {
+      const options = optionsOf(
+        { ...request(), reads: Effect.succeed(["/code/api"]) },
+        {},
+        closing,
+        serve,
+      )
+      assert.notProperty(options, "additionalDirectories")
+      assert.notProperty(options, "allowedTools")
+      assert.notInclude(JSON.stringify(options), "/code/api")
+    })
+
+    it("lets a read inside them through, and leaves the rest to Claude Code", async () => {
+      const root = mkdtempSync(join(tmpdir(), "daive-reads-"))
+      try {
+        const api = join(root, "api")
+        const secret = join(root, "secret")
+        const neighbour = join(root, "api-private")
+        mkdirSync(join(api, "src"), { recursive: true })
+        mkdirSync(secret)
+        mkdirSync(neighbour)
+        writeFileSync(join(api, "src", "a.ts"), "")
+        writeFileSync(join(secret, "key"), "")
+        writeFileSync(join(neighbour, "key"), "")
+        symlinkSync(secret, join(api, "out"))
+        const inside = join(api, "src", "a.ts")
+        assert.strictEqual(await asked([api], "Read", { file_path: inside }), "allow")
+        assert.strictEqual(await asked([api], "Grep", { pattern: "x", path: api }), "allow")
+        assert.strictEqual(await asked([api], "Glob", { pattern: "**/*.ts", path: api }), "allow")
+
+        for (const [tool, input] of [
+          ["Read", { file_path: join(secret, "key") }],
+          ["Read", { file_path: join(api, "..", "secret", "key") }],
+          // A link of the folder leads nowhere else.
+          ["Read", { file_path: join(api, "out", "key") }],
+          ["Grep", { pattern: "x", path: join(api, "out") }],
+          ["Glob", { pattern: "*", path: join(api, "out") }],
+          // A folder whose name only starts like it.
+          ["Read", { file_path: join(neighbour, "key") }],
+          ["Grep", { pattern: "x", path: neighbour }],
+          ["Glob", { pattern: "*", path: root }],
+          ["Read", { file_path: join(api, "none.ts") }],
+          ["Read", { file_path: "src/a.ts" }],
+          ["Glob", { pattern: "../secret/*", path: api }],
+          ["Glob", { pattern: "{src,..}/secret/*", path: api }],
+          ["Glob", { pattern: "~/*", path: api }],
+          ["Glob", { pattern: `${secret}/*`, path: api }],
+          ["Glob", { pattern: "**/*" }],
+          ["Grep", { pattern: "x" }],
+          ["Bash", { command: `cat ${inside}` }],
+          ["Write", { file_path: inside, content: "" }],
+        ] as const) {
+          assert.isUndefined(await asked([api], tool, input), `${tool} ${JSON.stringify(input)}`)
+        }
+        assert.isUndefined(await asked([], "Read", { file_path: inside }))
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
   })
 
   describe("my actions as subagents", () => {

@@ -1,5 +1,5 @@
-import { type SpaceSummary, spaceRoute } from "@daive/sdk/contracts"
-import { useT } from "@daive/sdk/i18n/react"
+import { draftLabelOf, isUnderWay, type SpaceSummary, spaceRoute } from "@daive/sdk/contracts"
+import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import {
   AsyncContent,
   Button,
@@ -10,14 +10,30 @@ import {
   PageHeader,
   Skeleton,
   StatusDot,
+  toast,
 } from "@daive/sdk/ui"
-import { hrefOf, loadableOf } from "@daive/sdk/web"
+import {
+  causeTextOf,
+  DraftsSection,
+  failureTextOf,
+  heldSessionsAtom,
+  hrefOf,
+  loadableOf,
+} from "@daive/sdk/web"
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
-import { Focus, Plus } from "lucide-react"
+import { AsyncResult } from "effect/reactivity"
+import { Focus, Plus, Sparkles } from "lucide-react"
 import { SpaceMenu } from "../components/SpaceMenu.tsx"
+import { isSpaceAuthor } from "../components/useSpaceDock.ts"
 import { useFocusKey, useNextWaiting } from "../components/useSpaceStage.ts"
-import { spaceFormAtom, spacesAtom, waitingInAtom } from "../data/spaces.ts"
+import {
+  discardSpaceDraftAtom,
+  spaceDraftsAtom,
+  spacesAtom,
+  waitingInAtom,
+} from "../data/spaces.ts"
 import { SpacesWebMessages } from "../messages.ts"
+import { draftRoute, NEW, NEW_WITH_CLAUDE } from "../model/mode.ts"
 
 /** One space at a glance: what waits, what works, what it holds. */
 const SpaceCard = ({ summary }: { readonly summary: SpaceSummary }) => {
@@ -76,17 +92,50 @@ const Grid = ({ spaces }: { readonly spaces: ReadonlyArray<SpaceSummary> }) => (
   </ul>
 )
 
+/** The spaces I started and did not create, with those Claude writes in now. */
+const Drafts = () => {
+  const t = useT(SpacesWebMessages)
+  const text = useText()
+  const drafts = useAtomValue(spaceDraftsAtom)
+  const sessions = useAtomValue(heldSessionsAtom)
+  const discard = useAtomSet(discardSpaceDraftAtom, { mode: "promiseExit" })
+  const authors = AsyncResult.isSuccess(sessions)
+    ? sessions.value.filter((one) => isSpaceAuthor(one) && isUnderWay(one.status))
+    : []
+  return (
+    <DraftsSection
+      drafts={AsyncResult.isSuccess(drafts) ? drafts.value : []}
+      failure={
+        AsyncResult.isFailure(drafts) ? <TextView text={causeTextOf(drafts.cause)} /> : undefined
+      }
+      routeOf={(id) => draftRoute(id)}
+      icon={Focus}
+      writing={(id) => authors.some((one) => one.origin?.label === draftLabelOf(id))}
+      onDiscard={async (id) => {
+        const failure = failureTextOf(await discard({ payload: { id } }))
+        if (failure !== null) {
+          toast({ tone: "danger", title: t("drafts.discardFailed", { reason: text(failure) }) })
+        }
+      }}
+    />
+  )
+}
+
 /** Every space, then those I put aside. */
 const SpacesPage = () => {
   const t = useT(SpacesWebMessages)
   const spaces = useAtomValue(spacesAtom)
   const refresh = useAtomRefresh(spacesAtom)
-  const openForm = useAtomSet(spaceFormAtom)
   const next = useNextWaiting(null)
   useFocusKey("next", ["."], SpacesWebMessages.text("keys.next"), next)
   const create = (
-    <Button variant="primary" icon={Plus} onClick={() => openForm({ id: null })}>
+    <Button variant="primary" icon={Plus} href={hrefOf(NEW)}>
       {t("newSpace")}
+    </Button>
+  )
+  const withClaude = (
+    <Button icon={Sparkles} href={hrefOf(NEW_WITH_CLAUDE)}>
+      {t("withClaude")}
     </Button>
   )
   return (
@@ -96,10 +145,16 @@ const SpacesPage = () => {
           title={t("spaces")}
           documentTitle={t("title")}
           description={t("description")}
-          actions={create}
+          actions={
+            <>
+              {withClaude}
+              {create}
+            </>
+          }
         />
       }
     >
+      <Drafts />
       <AsyncContent
         state={loadableOf(spaces)}
         errorTitle={t("failed")}
@@ -119,6 +174,7 @@ const SpacesPage = () => {
             title={t("emptyTitle")}
             description={t("emptyHelp")}
             primary={create}
+            secondary={withClaude}
           />
         }
       >

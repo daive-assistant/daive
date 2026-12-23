@@ -1,7 +1,12 @@
-import { NewNotification, type Run, RunMessages, type RunStatus } from "@daive/sdk/contracts"
+import {
+  NewNotification,
+  type Run,
+  RunMessages,
+  type RunStatus,
+  SESSION_KIND,
+} from "@daive/sdk/contracts"
 
-/** The kind of the core's own actions: a session opened where the run is placed. */
-export const SESSION_KIND = "session"
+export { SESSION_KIND }
 
 /** The notice kind of a status a run enters, when it has one. */
 const NOTICE_OF: Partial<

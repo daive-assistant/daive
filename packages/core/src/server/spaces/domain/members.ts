@@ -1,8 +1,13 @@
 import {
+  type FollowState,
+  followKey,
   type Link,
+  type RunSummary,
   type SpaceFollow,
   type SpaceTarget,
+  type SuggestedGroup,
   summaryOf,
+  type TargetKindInfo,
   type TargetRef,
   type TargetSnapshot,
   type TargetSummary,
@@ -28,6 +33,10 @@ export interface Members {
    * to read them, for as long as they are linked.
    */
   readonly linked: ReadonlyArray<TargetRef>
+  /** How many targets each thing it follows brings by itself, by its key. */
+  readonly brought: ReadonlyMap<string, number>
+  /** Its targets published now, each once, as their kind says them. */
+  readonly snapshots: ReadonlyArray<TargetSnapshot>
 }
 
 /** A kind of a plugin: the core's own (`workspace`, `worktree`) are places, never members. */
@@ -43,8 +52,8 @@ const bare = (ref: TargetRef, label: string): TargetSummary => ({
 })
 
 /**
- * What a space that follows `follows` holds now: the targets of its groups followed whole, those
- * followed one by one, and the targets of another kind linked to them (the merge requests of its
+ * What a space that follows `follows` holds now: the targets of its groups followed whole, those its
+ * views list, those followed one by one, and the targets of another kind linked to them (the merge requests of its
  * issues, whoever wrote them). A link between two targets of one kind (an issue that blocks
  * another) brings nothing in. A group followed `linked` adds nothing by itself. Pure.
  */
@@ -54,20 +63,23 @@ export const membersOf = (follows: ReadonlyArray<SpaceFollow>, published: Publis
     for (const target of targets) held.set(targetKey(target.ref), target)
   }
   const followed = new Map<string, TargetSummary>()
-  const groups = new Map<string, Set<string>>()
+  const brought = new Map<string, number>()
   for (const follow of follows) {
-    if (follow._tag === "Group") {
-      if (follow.only === "linked") continue
-      groups.set(follow.kind, (groups.get(follow.kind) ?? new Set()).add(follow.group))
-      continue
-    }
+    if (follow._tag !== "Target") continue
     const key = targetKey(follow.ref)
     const now = held.get(key)
     followed.set(key, now === undefined ? bare(follow.ref, follow.label) : summaryOf(now))
+    brought.set(followKey(follow), 1)
   }
-  for (const [kind, ids] of groups) {
-    for (const target of published.targets.get(kind) ?? []) {
-      if (target.groups?.some((group) => ids.has(group)) !== true) continue
+  for (const follow of follows) {
+    if (follow._tag === "Target" || (follow._tag === "Group" && follow.only === "linked")) continue
+    const those = (published.targets.get(follow.kind) ?? []).filter((target) =>
+      follow._tag === "Group"
+        ? target.groups?.includes(follow.group)
+        : target.views?.includes(follow.view),
+    )
+    brought.set(followKey(follow), those.length)
+    for (const target of those) {
       const key = targetKey(target.ref)
       if (!followed.has(key)) followed.set(key, summaryOf(target))
     }
@@ -109,12 +121,95 @@ export const membersOf = (follows: ReadonlyArray<SpaceFollow>, published: Publis
       ),
     ],
     linked: [...wanted.values()],
+    brought,
+    snapshots: [...followed.keys(), ...linked.keys()].flatMap((key) => {
+      const snapshot = held.get(key)
+      return snapshot === undefined ? [] : [snapshot]
+    }),
   }
 }
 
+/** What each of `follows` brings (`brought`), and whether its kind still offers it. Pure. */
+export const statesOf = (
+  follows: ReadonlyArray<SpaceFollow>,
+  brought: ReadonlyMap<string, number>,
+  kinds: ReadonlyArray<TargetKindInfo>,
+): ReadonlyArray<FollowState> =>
+  follows.map((follow) => {
+    const key = followKey(follow)
+    const targets = brought.get(key) ?? 0
+    const info =
+      follow._tag === "Target" ? undefined : kinds.find((one) => one.kind === follow.kind)
+    // A kind that is not there yet says nothing; a group read by nobody else may not be offered.
+    const gone =
+      info === undefined || targets > 0
+        ? false
+        : follow._tag === "View"
+          ? !info.views.some((view) => view.id === follow.view)
+          : follow._tag === "Group" &&
+            follow.only === "all" &&
+            (info.groups?.items.length ?? 0) > 0 &&
+            !info.groups?.items.some((group) => group.id === follow.group)
+    return { key, targets, gone }
+  })
+
+/** The workspaces `snapshots` and `runs` are in, the one with most of them first. Pure. */
+export const workspacesOf = (
+  snapshots: ReadonlyArray<Pick<TargetSnapshot, "workspace">>,
+  runs: ReadonlyArray<Pick<RunSummary, "placement">>,
+): ReadonlyArray<string> => {
+  const counts = new Map<string, number>()
+  const count = (workspace: string) => counts.set(workspace, (counts.get(workspace) ?? 0) + 1)
+  for (const { workspace } of snapshots) if (workspace._tag === "Found") count(workspace.workspace)
+  // A run may need no workspace.
+  for (const { placement } of runs) if (placement.workspace !== null) count(placement.workspace)
+  return [...counts].toSorted(([, a], [, b]) => b - a).map(([workspace]) => workspace)
+}
+
+/** How many groups a preview suggests at most. */
+const SUGGESTED = 5
+
 /**
- * What each kind must keep reading for `spaces`: the groups they follow, whole or linked only, and
- * the targets linked to theirs, by the whole name of the kind, in a steady order.
+ * The groups worth following beside `follows`, `linked` only: those of a kind the space does not
+ * follow yet, whose targets are in a workspace it touches or linked to what it follows (the
+ * repository of a project's issues). The one with most of them first. Pure.
+ */
+export const suggestedOf = (
+  follows: ReadonlyArray<SpaceFollow>,
+  members: Pick<Members, "snapshots">,
+  published: Pick<Published, "targets">,
+  kinds: ReadonlyArray<TargetKindInfo>,
+): ReadonlyArray<SuggestedGroup> => {
+  if (follows.length === 0) return []
+  const known = new Set(
+    follows.map((follow) => (follow._tag === "Target" ? follow.ref.kind : follow.kind)),
+  )
+  const touched = new Set(workspacesOf(members.snapshots, []))
+  const inside = new Set(members.snapshots.map((one) => targetKey(one.ref)))
+  return kinds
+    .flatMap(({ kind, groups }) => {
+      if (groups === undefined || known.has(kind)) return []
+      const counts = new Map<string, number>()
+      for (const target of published.targets.get(kind) ?? []) {
+        const near =
+          inside.has(targetKey(target.ref)) ||
+          (target.workspace._tag === "Found" && touched.has(target.workspace.workspace))
+        if (!near) continue
+        for (const group of target.groups ?? []) counts.set(group, (counts.get(group) ?? 0) + 1)
+      }
+      return groups.items.flatMap(({ id, label }) => {
+        const count = counts.get(id) ?? 0
+        return count === 0 ? [] : [{ kind, group: id, label, count }]
+      })
+    })
+    .toSorted((a, b) => b.count - a.count)
+    .slice(0, SUGGESTED)
+    .map(({ count: _, ...group }) => group)
+}
+
+/**
+ * What each kind must keep reading for `spaces`: the groups they follow, whole or linked only, the
+ * views, and the targets linked to theirs, by the whole name of the kind, in a steady order.
  */
 export const askedOf = (
   spaces: ReadonlyArray<{
@@ -125,13 +220,18 @@ export const askedOf = (
   string,
   {
     readonly groups: ReadonlyArray<string>
+    readonly views: ReadonlyArray<string>
     readonly targets: ReadonlyArray<{ readonly id: string; readonly label: string | null }>
   }
 > => {
-  const asked = new Map<string, { groups: Set<string>; targets: Map<string, string | null> }>()
+  const asked = new Map<
+    string,
+    { groups: Set<string>; views: Set<string>; targets: Map<string, string | null> }
+  >()
   const of = (kind: string) => {
     const known = asked.get(kind) ?? {
       groups: new Set<string>(),
+      views: new Set<string>(),
       targets: new Map<string, string | null>(),
     }
     asked.set(kind, known)
@@ -140,6 +240,7 @@ export const askedOf = (
   for (const { follows, linked } of spaces) {
     for (const follow of follows) {
       if (follow._tag === "Group") of(follow.kind).groups.add(follow.group)
+      else if (follow._tag === "View") of(follow.kind).views.add(follow.view)
       else of(follow.ref.kind).targets.set(follow.ref.id, follow.label)
     }
     for (const ref of linked) {
@@ -148,10 +249,11 @@ export const askedOf = (
     }
   }
   return new Map(
-    [...asked].map(([kind, { groups, targets }]) => [
+    [...asked].map(([kind, { groups, views, targets }]) => [
       kind,
       {
         groups: [...groups].toSorted(),
+        views: [...views].toSorted(),
         targets: [...targets]
           .map(([id, label]) => ({ id, label }))
           .toSorted((a, b) => a.id.localeCompare(b.id)),

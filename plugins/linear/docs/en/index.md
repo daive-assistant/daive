@@ -125,7 +125,7 @@ It names a repository (the host and path of the folder's `origin`), never a fold
 
 ### In a space
 
-A space of the Focus mode follows a whole project, or an issue by its key. It shows the issues of the project whoever has them, with the merge requests linked to them: those Linear attaches, and those whose branch names the issue.
+A space of the Focus mode follows a whole project, one of my views, a view saved in Linear, or an issue by its key. A view brings the issues it lists, as they enter and leave it; one saved in Linear is read from Linear while a space follows it, and only the issues Daive copies count (those of my teams, and those assigned to me). It shows the issues of a project whoever has them, with the merge requests linked to them: those Linear attaches, and those whose branch names the issue.
 
 ### Linear behind
 

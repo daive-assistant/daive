@@ -14,6 +14,9 @@ once. Switching back returns you to the page you left.
 A **space** gathers one subject. It follows:
 
 - a whole group of a plugin: a Linear project, a GitLab repository;
+- a view: one of yours (a filter of Linear's issues, « To review »), or one saved in Linear. The
+  space holds what the view lists, as it changes. Of a view saved in Linear, only the issues Daive
+  copies count;
 - a repository only for what is **linked** to the rest: follow a project with its repository
   linked, and the space shows the merge requests of its issues, whoever wrote them, and not the
   others;
@@ -21,6 +24,28 @@ A **space** gathers one subject. It follows:
 
 A merge request belongs to an issue when either says so, or when its branch names the issue: the
 space then says "a guess".
+
+A view or a project its plugin no longer offers brings nothing, and the space's form says so. A
+space shows 500 things at most.
+
+### Make one
+
+**New space** takes three steps, and shows beside them what the space would hold and the workspaces
+it would touch:
+
+1. **What it follows**: one search over projects, views, repositories, and one issue or merge request
+   by its reference or its address. Once your projects touch a repository, Daive offers to look there
+   too, only for what is linked to the rest.
+2. **What it is about**: its name, and what Buddy has to know.
+3. **How Buddy starts**: a first message, which leaves when you create the space (empty, nothing
+   leaves), and the actions it may start alone. None is ticked for you.
+
+What you started is kept as a draft, in the home of this machine. **Create with Claude** opens a
+conversation beside the same steps: Claude finds what to follow and writes the draft. It creates
+nothing. It may suggest actions for Buddy to start alone; you alone tick them. Reading a view only
+reads: nothing is written in Linear or GitLab.
+
+A space is edited in one form, from its menu.
 
 The spaces are the tabs of the bar. Each says how many things wait for you in it, or that something
 works there. They are yours: `spaces.json` in the home of this machine, never in git. A space you put
@@ -44,13 +69,24 @@ end. What happened while you were in another space is told once when you come ba
 | `⌥1` to `⌥9` | Goes to a space; held, only looks at it |
 | `.` | Goes to the next thing that waits for you, from space to space |
 | `b`, `a`, `l` | Buddy, everything it holds, live |
-| `c` | A new session in the space |
+| `c` | A new session in the workspace the space touches; which one, when it touches several |
 
 ## Buddy
 
 **Buddy** is one session of Claude per space. It reads the space (`core_space`), launches your
-agents, scripts and workflows on what it holds, and hears what happens there: with your next message,
-or at once if you let news wake it. It works in the workspace you choose, or in a folder of its own.
+workflows, scripts and loops on what it holds, and hears what happens there: with your next message,
+or at once if you let news wake it. An agent, or a new session, is launched by you, from the list.
+
+There is no workspace to choose: Buddy works in a folder of its own, and the space touches the
+workspaces of what it follows. Buddy reads their code without asking, and edits no file itself: its
+editing tools are off. A command is another matter: Claude Code runs it as the permission mode of the
+conversation says, and it may change files. Where Claude Code has no search tool of its own, as on
+macOS, searching the code is a command too. Nothing of those workspaces is loaded in Buddy: neither
+their instructions, nor their hooks, permissions or MCP servers.
+
+A Buddy you opened when a space still had a workspace stays in that folder, and keeps what you let
+it start alone. An action on the workspace as a whole asks you now: a space holds issues and merge
+requests, not workspaces.
 
 It **asks before each launch**. You may let it start an action alone, one by one and space by space:
 

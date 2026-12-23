@@ -7,10 +7,11 @@ import { Preferences } from "../settings/index.ts"
 import { pluginSessionsOf } from "./pluginSessions.ts"
 
 /**
- * The sessions the authors of my schemas and of my events open and follow: the facade a plugin's author gets, held
- * by the core itself, so that it is bounded the same (`pluginSessionsOf`).
+ * The sessions the core's authors (of my schemas, of my events, of a new space) open and follow:
+ * the facade a plugin's author gets, held by the core itself, so that it is bounded the same
+ * (`pluginSessionsOf`).
  */
-export const SchemaSessionsLive = Layer.effect(
+export const AuthorSessionsLive = Layer.effect(
   Sdk.Sessions,
   Effect.gen(function* () {
     const held = yield* HeldSessions

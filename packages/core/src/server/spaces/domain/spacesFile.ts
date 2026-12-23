@@ -1,4 +1,4 @@
-import { ALONE_PER_DAY, Space } from "@daive/sdk/contracts"
+import { ALONE_PER_DAY, Space, type SpaceAlone } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 
 export const SPACES_FILE_NAME = "spaces.json"
@@ -19,17 +19,40 @@ export const KeptSpace = Schema.Struct({
 })
 export type KeptSpace = typeof KeptSpace.Type
 
-/** `spaces.json` v1: my spaces, in my order. Personal: in the home, never in git. */
+/**
+ * `spaces.json` v2: my spaces, in my order. Personal: in the home, never in git. In v1 a space also
+ * had `workspace`, where Buddy worked.
+ */
 export const SpacesFile = Schema.Struct({
-  version: Schema.Literal(1),
+  version: Schema.Literal(2),
   spaces: Schema.Array(KeptSpace),
 })
 export type SpacesFile = typeof SpacesFile.Type
 
+const isRecord = (raw: unknown): raw is Record<string, unknown> =>
+  typeof raw === "object" && raw !== null && !Array.isArray(raw)
+
+/**
+ * `spaces.json`, 1 → 2: a space loses `workspace`, and nothing else moves: Buddy's session, what I
+ * let it start alone and what it started today stay as they were.
+ */
+export const spacesFileV1toV2 = (raw: unknown): unknown => {
+  if (!isRecord(raw)) return raw
+  const spaces = Array.isArray(raw.spaces)
+    ? raw.spaces.map((space) => {
+        if (!isRecord(space)) return space
+        const { workspace: _workspace, ...rest } = space
+        return rest
+      })
+    : raw.spaces
+  return { ...raw, version: 2, spaces }
+}
+
 export const SPACES_FILE_SPEC = {
   schema: SpacesFile,
-  version: 1,
-  empty: { version: 1, spaces: [] } satisfies SpacesFile as SpacesFile,
+  version: 2,
+  migrations: { 1: spacesFileV1toV2 },
+  empty: { version: 2, spaces: [] } satisfies SpacesFile as SpacesFile,
 } as const
 
 /** What everyone reads of a kept space. */
@@ -38,13 +61,14 @@ export const spaceOf = ({ runs: _runs, started: _started, ...space }: KeptSpace)
 export const newSpace = (
   id: string,
   now: number,
-  draft: Pick<Space, "name" | "note" | "follows" | "workspace">,
+  draft: Pick<Space, "name" | "note" | "follows">,
+  alone: ReadonlyArray<SpaceAlone> = [],
 ): KeptSpace => ({
   id,
   ...draft,
   buddy: null,
   awake: false,
-  alone: [],
+  alone,
   alonePerDay: ALONE_PER_DAY,
   parked: false,
   createdAt: now,

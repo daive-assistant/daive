@@ -1,14 +1,15 @@
 import {
-  followKey,
   Refused,
   SPACE_LIMITS,
   type Space,
+  type SpaceAlone,
   type SpaceDraft,
   SpacesMessages,
   type Text,
 } from "@daive/sdk/contracts"
 import { Clock, Context, Effect, Layer, type Stream, SubscriptionRef } from "effect"
 import { Home } from "../../platform/index.ts"
+import { problemsOf, tidied } from "../domain/draft.ts"
 import {
   KEPT_RUNS,
   type KeptSpace,
@@ -22,21 +23,10 @@ const refused = (message: Text) => new Refused({ message })
 
 const unknown = refused(SpacesMessages.text("refused.unknown"))
 
-/** `draft` as it is kept, each thing it follows once, or why it is refused. */
+/** `draft` as it is kept, or why it is refused. */
 const checked = (draft: SpaceDraft): Effect.Effect<SpaceDraft, Refused> => {
-  const name = draft.name.trim()
-  const note = draft.note.trim()
-  if (name === "") return Effect.fail(refused(SpacesMessages.text("refused.name")))
-  if (name.length > SPACE_LIMITS.name) {
-    return Effect.fail(refused(SpacesMessages.text("refused.nameLong", { max: SPACE_LIMITS.name })))
-  }
-  if (note.length > SPACE_LIMITS.note) {
-    return Effect.fail(refused(SpacesMessages.text("refused.noteLong", { max: SPACE_LIMITS.note })))
-  }
-  const follows = [...new Map(draft.follows.map((one) => [followKey(one), one])).values()]
-  return follows.length > SPACE_LIMITS.follows
-    ? Effect.fail(refused(SpacesMessages.text("refused.follows", { max: SPACE_LIMITS.follows })))
-    : Effect.succeed({ ...draft, name, note, follows })
+  const [problem] = problemsOf(draft)
+  return problem === undefined ? Effect.succeed(tidied(draft)) : Effect.fail(refused(problem))
 }
 
 /**
@@ -51,8 +41,13 @@ export class SpaceStore extends Context.Service<
     /** Every space, at once and then on every change. */
     readonly changes: Stream.Stream<ReadonlyArray<KeptSpace>>
     readonly get: (id: string) => Effect.Effect<KeptSpace, Refused>
-    /** A new space when `id` is `null`, else what I wrote of the space `id`. */
-    readonly save: (id: string | null, draft: SpaceDraft) => Effect.Effect<KeptSpace, Refused>
+    /** A new space, with what I let Buddy start alone in it as I made it. */
+    readonly create: (
+      draft: SpaceDraft,
+      alone: ReadonlyArray<SpaceAlone>,
+    ) => Effect.Effect<KeptSpace, Refused>
+    /** What I wrote of the space `id`. */
+    readonly save: (id: string, draft: SpaceDraft) => Effect.Effect<KeptSpace, Refused>
     readonly remove: (id: string) => Effect.Effect<void, Refused>
     readonly change: (
       id: string,
@@ -94,20 +89,24 @@ export class SpaceStore extends Context.Service<
         list: SubscriptionRef.get(held),
         changes: SubscriptionRef.changes(held),
         get,
-        save: Effect.fn("spaces.SpaceStore.save")(function* (id: string | null, draft: SpaceDraft) {
+        create: Effect.fn("spaces.SpaceStore.create")(function* (
+          draft: SpaceDraft,
+          alone: ReadonlyArray<SpaceAlone>,
+        ) {
           const kept = yield* checked(draft)
-          if (id !== null) {
-            yield* replace(id, (space) => ({ ...space, ...kept }))
-            return yield* get(id)
-          }
           if ((yield* SubscriptionRef.get(held)).length >= SPACE_LIMITS.spaces) {
             return yield* refused(
               SpacesMessages.text("refused.tooMany", { max: SPACE_LIMITS.spaces }),
             )
           }
-          const made = newSpace(crypto.randomUUID(), yield* Clock.currentTimeMillis, kept)
+          const made = newSpace(crypto.randomUUID(), yield* Clock.currentTimeMillis, kept, alone)
           yield* write((spaces) => [...spaces, made])
           return made
+        }),
+        save: Effect.fn("spaces.SpaceStore.save")(function* (id: string, draft: SpaceDraft) {
+          const kept = yield* checked(draft)
+          yield* replace(id, (space) => ({ ...space, ...kept }))
+          return yield* get(id)
         }),
         remove: Effect.fn("spaces.SpaceStore.remove")(function* (id: string) {
           yield* get(id)

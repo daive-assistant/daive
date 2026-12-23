@@ -14,6 +14,7 @@ import {
   Refused,
   type Run,
   type RunSummary,
+  SESSION_KIND,
   type Subject,
   subjectKey,
   type TargetRef,
@@ -23,8 +24,7 @@ import {
   type WorkNode,
 } from "@daive/sdk/contracts"
 
-/** The core's own action kind, a plain session: its runs hide from the list unless asked. */
-export const SESSION_KIND = "session"
+export { SESSION_KIND }
 
 /** The tabs of the runs list, with the statuses each shows. */
 export const RUN_TABS = ["all", "waiting", "running", "ended", "failed", "interrupted"] as const

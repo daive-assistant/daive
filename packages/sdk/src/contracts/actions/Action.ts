@@ -382,6 +382,21 @@ export const worksAsSubagentOf = (kinds: ReadonlyArray<ActionKindInfo>, kind: st
 export const Subject = Schema.Struct({ kind: Schema.String, name: Schema.String })
 export type Subject = typeof Subject.Type
 
+/** The kind of the core's own actions: a session opened where the run is placed. */
+export const SESSION_KIND = "session"
+
+/**
+ * Whether Claude may find and launch `launchable` from a session: never the core's `session`
+ * kind (a session it opened would have the tools in turn), never a kind whose definitions work as
+ * subagents (`kinds`, `ActionKindInfo.subagents`): from a session, those work in its conversation,
+ * never apart. The unlisted actions are not in `launchables` at all.
+ */
+export const launchableFromSession = (
+  launchable: { readonly subject: Subject },
+  kinds: ReadonlyArray<ActionKindInfo>,
+): boolean =>
+  launchable.subject.kind !== SESSION_KIND && !worksAsSubagentOf(kinds, launchable.subject.kind)
+
 /** `agent:fix-ci`: a subject as one string (filters, maps, a session's `action`). */
 export const subjectKey = (subject: Subject): string => `${subject.kind}:${subject.name}`
 

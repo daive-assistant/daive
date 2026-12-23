@@ -31,14 +31,19 @@ export const SPACE_LIMITS = {
   news: 100,
   /** The runs Buddy may start alone in a day, at most. */
   alonePerDay: 50,
+  /** Targets the preview of a space shows: past them, it says how many there are. */
+  previewed: 100,
+  /** Characters of the first message Buddy gets when I make a space. */
+  message: 4_000,
 } as const
 
 /** What Buddy may start alone in a day, until I say otherwise. */
 export const ALONE_PER_DAY = 10
 
 /**
- * What a space follows: a group of a kind of target as its plugin offers it (`TargetGroups`), or
- * one target. A group followed `linked` shows only its targets linked to what the space follows
+ * What a space follows: a group of a kind of target as its plugin offers it (`TargetGroups`), a
+ * view of a kind (`ViewInfo`), or one target. A view brings what it lists now, as it changes; one
+ * that is gone brings nothing, and the space says so. A group followed `linked` shows only its targets linked to what the space follows
  * whole: a repository beside a project, so that the merge requests of the project's issues show
  * and the others do not.
  */
@@ -51,15 +56,29 @@ export const SpaceFollow = Schema.TaggedUnion({
     label: Schema.String,
     only: Schema.Literals(["all", "linked"]),
   },
+  View: {
+    /** The kind's whole name. */
+    kind: Schema.String,
+    /** `ViewInfo.id`: it stays when the view is renamed. */
+    view: Schema.String,
+    /** As it was named when I added it. */
+    label: Schema.String,
+  },
   Target: { ref: TargetRef, label: Schema.String },
 })
 export type SpaceFollow = typeof SpaceFollow.Type
 
 /** What names one follow of a space: two of the same are one. */
-export const followKey = (follow: SpaceFollow): string =>
-  follow._tag === "Group"
-    ? `group:${follow.kind}:${follow.group}`
-    : `target:${targetKey(follow.ref)}`
+export const followKey = (follow: SpaceFollow): string => {
+  switch (follow._tag) {
+    case "Group":
+      return `group:${follow.kind}:${follow.group}`
+    case "View":
+      return `view:${follow.kind}:${follow.view}`
+    case "Target":
+      return `target:${targetKey(follow.ref)}`
+  }
+}
 
 /**
  * My yes to Buddy starting an action alone in a space: it holds for the action as I saw it
@@ -78,8 +97,6 @@ export const Space = Schema.Struct({
   /** What it is about, in my words. */
   note: Schema.String,
   follows: Schema.Array(SpaceFollow),
-  /** Where Buddy works; `null`: a folder of its own, with none of my code. */
-  workspace: Schema.NullOr(WorkspaceId),
   /** Buddy's session, `null` before I opened it. */
   buddy: Schema.NullOr(Schema.String),
   /** What happens in the space opens a turn of Buddy; otherwise it reads it with my next message. */
@@ -134,8 +151,22 @@ export const SpaceSummary = Schema.Struct({
 })
 export type SpaceSummary = typeof SpaceSummary.Type
 
+/** What one thing a space follows brings now. */
+export const FollowState = Schema.Struct({
+  key: Schema.String,
+  /** The targets it brings by itself. */
+  targets: Schema.Int,
+  /** Its kind no longer offers this view: it brings nothing until I take it off. */
+  gone: Schema.Boolean,
+})
+export type FollowState = typeof FollowState.Type
+
 /** Everything a space shows. */
 export const SpaceView = Schema.Struct({
+  /** What each thing it follows brings, in its order. */
+  follows: Schema.Array(FollowState),
+  /** The workspaces its targets and its runs are in, the one with most of them first. */
+  workspaces: Schema.Array(WorkspaceId),
   targets: Schema.Array(SpaceTarget),
   /** How many targets it has: more than `targets` holds past `SPACE_LIMITS.targets`. */
   total: Schema.Int,
@@ -151,9 +182,31 @@ export const SpaceDraft = Schema.Struct({
   name: Schema.String,
   note: Schema.String,
   follows: Schema.Array(SpaceFollow),
-  workspace: Schema.NullOr(WorkspaceId),
 })
 export type SpaceDraft = typeof SpaceDraft.Type
+
+/** A group worth following beside the rest: it holds targets of a workspace the space touches. */
+export const SuggestedGroup = Schema.Struct({
+  kind: Schema.String,
+  group: Schema.String,
+  label: Schema.String,
+})
+export type SuggestedGroup = typeof SuggestedGroup.Type
+
+/** What a space would hold, before I make it: read as its plugins would for a space, live. */
+export const SpacePreview = Schema.Struct({
+  follows: Schema.Array(FollowState),
+  /** The first of them (`SPACE_LIMITS.previewed`). */
+  targets: Schema.Array(SpaceTarget),
+  total: Schema.Int,
+  workspaces: Schema.Array(WorkspaceId),
+  suggested: Schema.Array(SuggestedGroup),
+})
+export type SpacePreview = typeof SpacePreview.Type
+
+/** An action Buddy may start alone, as I saw it (`digest`). */
+export const AloneAsked = Schema.Struct({ subject: Subject, digest: Schema.String })
+export type AloneAsked = typeof AloneAsked.Type
 
 /** What `SessionOrigin.kind` says of Buddy's session: its label is the space's id. */
 export const SPACE_SESSION_KIND = "space"

@@ -7,6 +7,7 @@ import {
   isEnded,
   isRequired,
   type Launchable,
+  launchableFromSession,
   type Need,
   type ReportedRun,
   type Run,
@@ -16,10 +17,8 @@ import {
   type TargetRef,
   type Value,
   WORKSPACE_KIND,
-  worksAsSubagentOf,
 } from "@daive/sdk/contracts"
 import { type English, LAUNCH_TEXTS } from "./launchTexts.ts"
-import { SESSION_KIND } from "./notices.ts"
 
 /**
  * What the core's tools of a session give Claude of the actions and the runs (`core_find_actions`,
@@ -112,18 +111,6 @@ export const actionForModel = (
     ...(problems.length === 0 ? {} : { problems }),
   }
 }
-
-/**
- * Whether Claude may find and launch `launchable` from a session: never the core's `session`
- * kind (a session it opened would have the tools in turn), never a kind whose definitions work as
- * subagents (`kinds`, `ActionKindInfo.subagents`): from a session, those work in its conversation,
- * never apart. The unlisted actions are not in `launchables` at all.
- */
-export const launchableFromSession = (
-  launchable: Pick<Launchable, "subject">,
-  kinds: ReadonlyArray<ActionKindInfo>,
-): boolean =>
-  launchable.subject.kind !== SESSION_KIND && !worksAsSubagentOf(kinds, launchable.subject.kind)
 
 /**
  * What an action launched from `session` works on when no target is named: the session's workspace,

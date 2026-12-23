@@ -14,14 +14,9 @@ import {
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Plus } from "lucide-react"
 import { useEffect, useRef } from "react"
-import {
-  openSpacesAtom,
-  peekedAtom,
-  spaceFormAtom,
-  waitingBySpaceAtom,
-  waitingInAtom,
-} from "../data/spaces.ts"
+import { openSpacesAtom, peekedAtom, waitingBySpaceAtom, waitingInAtom } from "../data/spaces.ts"
 import { SpacesWebMessages } from "../messages.ts"
+import { NEW } from "../model/mode.ts"
 
 /** Held longer than this, a space's key only looks at it. */
 const HOLD_MS = 260
@@ -133,7 +128,6 @@ export const SpaceTabs = () => {
   // Read by every tab: kept while the bar shows.
   useAtomValue(waitingBySpaceAtom)
   const current = useCurrentSpace()
-  const openForm = useAtomSet(spaceFormAtom)
   useSpaceKeys(spaces)
   return (
     <div className="flex min-w-0 items-center gap-1">
@@ -154,7 +148,7 @@ export const SpaceTabs = () => {
         icon={Plus}
         label={t("newSpace")}
         className="text-tertiary"
-        onClick={() => openForm({ id: null })}
+        href={hrefOf(NEW)}
       />
     </div>
   )
