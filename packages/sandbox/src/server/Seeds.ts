@@ -5,6 +5,7 @@ import {
   Home,
   isolatedUserHome,
   Keeper,
+  loadOrder,
   PluginSettingsStore,
   Workspaces,
 } from "@daive/core/composition"
@@ -55,11 +56,25 @@ const orBroken =
 const UNSHARED = { destinations: [], claude: false, ask: false } as const
 
 /**
+ * `plugins` in the order their seeds are written: each after those it needs or uses, else as listed.
+ * A seed may write in the folder of a plugin it needs (a script of a page), whose server then reads
+ * the files it holds open: that plugin's own seed must have written them. None is left out.
+ */
+export const seedOrder = <P extends Pick<LoadedSandboxPlugin, "id" | "after">>(
+  plugins: ReadonlyArray<P>,
+): ReadonlyArray<P> => {
+  // As `uses`: a plugin it needs may have no sandbox entry, and is then not in the list.
+  const { order } = loadOrder(new Map(plugins.map(({ id, after }) => [id, { uses: after }])))
+  const placeOf = ({ id }: P) => (order.includes(id) ? order.indexOf(id) : order.length)
+  return plugins.toSorted((a, b) => placeOf(a) - placeOf(b))
+}
+
+/**
  * Seeds a new home, once, through the real services: the core's repositories `api` and `web`
  * (with `ready` and `heavy`, the workspace `api` and two sessions in it; `heavy`'s long past was
  * written before the services opened their files, `writeHeavySeed`), or the seed's own repositories and
- * the workspaces they name; then each plugin's seed; then the seed's cues in order. A home that
- * was seeded is taken as it is.
+ * the workspaces they name; then each plugin's seed (`seedOrder`); then the seed's cues in order. A
+ * home that was seeded is taken as it is.
  */
 export const Seeds = (
   options: SeedsOptions,
@@ -168,7 +183,7 @@ export const Seeds = (
         }
       }
 
-      for (const { id, entry } of options.plugins) {
+      for (const { id, entry } of seedOrder(options.plugins)) {
         if (entry.seed === undefined) continue
         const context: SeedContext = {
           profile: pluginProfileOf(options.profile),

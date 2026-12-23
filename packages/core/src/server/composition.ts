@@ -58,7 +58,7 @@ export {
   takeAccessToken,
   useIsolatedUserHome,
 } from "./platform/index.ts"
-export { DynamicImportLoader, PluginLoader, Plugins } from "./plugins/index.ts"
+export { DynamicImportLoader, loadOrder, PluginLoader, Plugins } from "./plugins/index.ts"
 // What a sandbox writes before the app opens it (`heavy`'s long past): the files' names and shapes.
 // What its cues launch and write while it runs (`SandboxControl.launch`, `addPastRuns`).
 export {

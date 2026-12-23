@@ -110,4 +110,4 @@ export {
   writeHeavySeed,
   writePresenceSeed,
 } from "./SeedFiles.ts"
-export { Seeds, type SeedsOptions } from "./Seeds.ts"
+export { Seeds, type SeedsOptions, seedOrder } from "./Seeds.ts"

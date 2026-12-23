@@ -15,6 +15,8 @@ export interface LoadedSandboxPlugin {
   readonly id: string
   readonly directory: string
   readonly entry: SandboxPlugin
+  /** The plugins its manifest says it needs or uses, by id: their seeds are written before its own. */
+  readonly after: ReadonlyArray<string>
 }
 
 /** A sandbox entry that cannot be read or loaded: the sandbox does not start without it. */
@@ -124,6 +126,7 @@ export const loadSandboxPlugins = (
         id: source.id,
         directory: source.directory,
         entry: entry as unknown as SandboxPlugin,
+        after: [...(source.manifest.dependencies ?? []), ...(source.manifest.uses ?? [])],
       })
     }
     return loaded
