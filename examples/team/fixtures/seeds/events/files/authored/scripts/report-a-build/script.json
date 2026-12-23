@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "title": "Report a build",
+  "description": "Records that a build finished.",
+  "inputs": [
+    { "name": "branch", "type": "string", "label": { "literal": "Branch" }, "default": "main" },
+    {
+      "name": "status",
+      "type": { "choice": ["passed", "failed"] },
+      "label": { "literal": "Status" },
+      "default": "failed"
+    }
+  ],
+  "outputs": [],
+  "bindings": [],
+  "effects": "read"
+}

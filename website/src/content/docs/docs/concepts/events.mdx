@@ -54,5 +54,56 @@ screen is shared.
 after a cursor and then each new one. A plugin never needs the one that dispatched an event to be
 loaded.
 
-The core records events of its own, about sessions, and the same machinery carries a person's
-**custom events** (`custom.<name>`), which a plugin may also record (`customEvent(name)`).
+The core records events of its own, about sessions, runs, workspaces and the clock.
+
+## Mine
+
+**Tooling › Events** lists every kind of event Daive knows: the core's and the plugins', to read, and
+my own **custom events**, which I write there, by hand or with Claude. Each says what it carries, which
+automations start on it and when it was last recorded.
+
+One of mine is `events/<name>.json` in the project, in git, read again as soon as it changes:
+
+```json title="events/build_finished.json"
+{
+  "version": 1,
+  "name": "build_finished",
+  "label": "Build finished",
+  "description": "A build of the project ended, passed or failed.",
+  "data": {
+    "type": "object",
+    "properties": {
+      "branch": { "type": "string" },
+      "status": { "type": "string", "enum": ["passed", "failed"] },
+      "failures": { "type": "integer" }
+    },
+    "required": ["branch", "status"]
+  }
+}
+```
+
+Its `data` is an object of any of the [types](/daive/docs/reference/types/) of an input, one of my
+schemas included. Its whole name is `custom.build_finished`. I record it from three places, all
+through the same check:
+
+| Where | How |
+| --- | --- |
+| A script, or a **Code** step of a workflow | `await recordEvent("build_finished", { branch, status })`, of `daive:core` |
+| A workflow | The step **Record an event** |
+| A session | Claude's tool `core_record_event`, or a script of mine made a tool with MCP Tools |
+
+- **What does not fit is refused**, with why: a name I have no event for, a field that is missing,
+  unknown or of another type. Nobody records an event of the core or of a plugin this way.
+- **It asks nothing**: an event stays in Daive. What an automation then does keeps to its own rules.
+- **It keeps where it comes from**: the run or the session that recorded it, whether that had read
+  text written by others, and the chain of automations behind it. So two automations that feed each
+  other stop at the limits of **Settings › Automations**, and a dry run's event starts nothing.
+- **An automation on it** may hold a field to a value and give fields to the inputs of its action.
+  It happens to no target: the action runs in the workspace of the run that recorded it, else in the
+  automation's, or in none when it needs none.
+- **A test of a script records nothing**: the event is checked, and the log says so.
+- **When I change it**, what was recorded stays as it was. An automation whose condition or input
+  reads a field that is gone says so in its editor, and does not fire on a condition it cannot read.
+
+A plugin may record a custom event too (`customEvent(name)`): checked in the same way once the project
+has a file for it, taken as it is until then.

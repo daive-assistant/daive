@@ -29,6 +29,8 @@ A **timeout** (5 minutes unless I change it, an hour at most) stops a call that 
 
 Claude reads the values the script [declares as its outputs](../../../scripts/docs/en/index.md). When it declares none, the form says so: Claude would only learn whether it succeeded.
 
+A script that records one of my events (`recordEvent`, of `daive:core`) can be promoted like any other. For the event alone there is nothing to promote: every session has the tools `core_list_events` and `core_record_event`.
+
 **Start from an example** saves a ready-made script among mine and promotes it: run one of the commands I allow, read an issue of Linear, submit a finding on a merge request of GitLab. **Write a script with Claude** opens Scripts, and I promote the script once it is saved.
 
 ## A call is a run {#calls}

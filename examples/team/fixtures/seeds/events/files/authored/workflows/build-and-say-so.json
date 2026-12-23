@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "label": "Build, and say so",
+  "description": "Asks me how the build went, then records that it finished.",
+  "bindings": [],
+  "inputs": [
+    { "name": "branch", "type": "string", "label": { "literal": "Branch" }, "default": "main" }
+  ],
+  "steps": [
+    {
+      "id": "result",
+      "kind": "ask",
+      "label": "How did it go?",
+      "question": "How did the build of {{ input.branch }} go?",
+      "choices": [{ "name": "passed", "label": "Passed" }, { "name": "failed", "label": "Failed" }]
+    },
+    {
+      "id": "say-so",
+      "kind": "event",
+      "label": "Build finished",
+      "event": "custom.build_finished",
+      "inputs": { "branch": "{{ input.branch }}", "status": "{{ result.choice }}" }
+    }
+  ]
+}

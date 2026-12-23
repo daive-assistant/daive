@@ -1,0 +1,6 @@
+version: 1
+# Tooling › Events with one of mine, « Build finished »: a script and a workflow record it, and
+# « Tell me about a build » is what an automation on it launches, with the branch of the event.
+# Launch it once by hand first: until then, it waits for my yes when an automation starts it.
+# In a session, send: call core_record_event {"name":"build_finished","inputs":{"branch":"main","status":"failed"}}
+base: ready
