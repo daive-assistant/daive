@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react"
+import { Atom } from "effect/reactivity"
 import {
   Component,
   type ComponentType,
@@ -6,7 +8,7 @@ import {
   useContext,
   useMemo,
 } from "react"
-import type { NavCategory } from "../contracts/index.ts"
+import type { NavCategory, Text } from "../contracts/index.ts"
 import { useT } from "../i18n/react.tsx"
 import { Banner, Button } from "../ui/index.ts"
 import { SdkWebMessages } from "./messages.ts"
@@ -16,6 +18,7 @@ import {
   type CompletionSource,
   type MentionProvider,
   type NavigationEntry,
+  type NavigationSection,
   type NotificationCardProps,
   type OpenSessionsLink,
   type PaletteProvider,
@@ -29,6 +32,8 @@ import {
   type SettingsSectionProps,
   type ShortcutSpec,
   type TargetLook,
+  type TargetPage,
+  type TargetPages,
   type ToolCardSpec,
   type WebPlugin,
 } from "./plugin.ts"
@@ -61,6 +66,8 @@ export interface PluginSlots {
   readonly plugins: ReadonlyArray<LoadedPlugin>
   readonly pages: ReadonlyArray<Contributed<PluginPage>>
   readonly navigation: ReadonlyArray<Contributed<NavigationEntry>>
+  /** The sections of their own in the sidebar, in the order of the plugins. */
+  readonly navigationSections: ReadonlyArray<Contributed<NavigationSection>>
   /** By Claude Code's tool name; the first plugin that gives one wins. */
   readonly toolCards: ReadonlyMap<string, Contributed<ToolCardSpec>>
   /** By `<plugin id>/<kind>`: a plugin draws only its own notifications. */
@@ -74,6 +81,8 @@ export interface PluginSlots {
   readonly actionLooks: ReadonlyMap<string, Contributed<ActionLook>>
   /** The links of the plugins in the menu of one action, in the order of the plugins. */
   readonly actionLinks: ReadonlyArray<Contributed<ActionLink>>
+  /** The pages that open on a target, in the order of the plugins. */
+  readonly targetPages: ReadonlyArray<Contributed<TargetPages>>
   readonly sessionPanels: ReadonlyArray<Contributed<SessionPanel>>
   /** The sides that split a session's page, in the order of the plugins. */
   readonly sessionSides: ReadonlyArray<Contributed<SessionSide>>
@@ -108,11 +117,13 @@ export const NO_SLOTS: PluginSlots = {
   plugins: [],
   pages: [],
   navigation: [],
+  navigationSections: [],
   toolCards: new Map(),
   notificationCards: new Map(),
   targetLooks: new Map(),
   actionLooks: new Map(),
   actionLinks: [],
+  targetPages: [],
   sessionPanels: [],
   sessionSides: [],
   sessionStrips: [],
@@ -148,6 +159,32 @@ export const useActionLinks = (kind: string): ReadonlyArray<ActionLink> => {
     () => actionLinks.filter(({ value }) => value.kind === kind).map(({ value }) => value),
     [actionLinks, kind],
   )
+}
+
+/** The pages of one group that open on a kind of target. */
+export interface TargetPageGroup {
+  readonly id: string
+  readonly label: Text
+  readonly pages: ReadonlyArray<TargetPage>
+}
+
+/** The pages of the plugins that open on a target of the kind `kind`, by group; empty before any. */
+export const useTargetPages = (kind: string | null): ReadonlyArray<TargetPageGroup> => {
+  const { targetPages } = useSlots()
+  const atom = useMemo(
+    () =>
+      Atom.make(
+        (get): ReadonlyArray<TargetPageGroup> =>
+          kind === null
+            ? []
+            : targetPages.flatMap(({ value }) => {
+                const pages = get(value.pages).filter((page) => page.kind === kind)
+                return pages.length === 0 ? [] : [{ id: value.id, label: value.label, pages }]
+              }),
+      ),
+    [targetPages, kind],
+  )
+  return useAtomValue(atom)
 }
 
 /**

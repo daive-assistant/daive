@@ -12,7 +12,13 @@ import {
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { IconButton, Menu, type MenuEntry } from "@daive/sdk/ui"
-import { hrefOf, type SubjectLook, useSubjectLook } from "@daive/sdk/web"
+import {
+  hrefOf,
+  type SubjectLook,
+  type TargetPageGroup,
+  useSubjectLook,
+  useTargetPages,
+} from "@daive/sdk/web"
 import { AsyncResult } from "effect/reactivity"
 import { Zap } from "lucide-react"
 import { useState } from "react"
@@ -90,14 +96,56 @@ const entriesOf = (
   ),
 ]
 
+/** The links to the pages that open on `target`, by group, those the filter `query` keeps. */
+const pageEntries = (
+  groups: ReadonlyArray<TargetPageGroup>,
+  target: TargetRef,
+  query: string,
+  show: Show,
+): ReadonlyArray<MenuEntry> => {
+  const words = query.trim().toLowerCase()
+  return groups.flatMap((group): ReadonlyArray<MenuEntry> => {
+    const pages = group.pages.filter((page) =>
+      [
+        show(page.label),
+        show(group.label),
+        page.description === undefined ? "" : show(page.description),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(words),
+    )
+    if (pages.length === 0) return []
+    return [
+      { type: "separator", key: `s:pages:${group.id}` },
+      { type: "label", key: `g:pages:${group.id}`, label: <TextView text={group.label} /> },
+      ...pages.map(
+        (page): MenuEntry => ({
+          key: `page:${group.id}:${page.key}`,
+          label: <TextView text={page.label} />,
+          icon: page.icon,
+          ...(page.tint === undefined ? {} : { tint: page.tint }),
+          href: hrefOf(page.route(target)),
+          ...(page.description === undefined
+            ? {}
+            : {
+                description: <TextView text={page.description} />,
+                hint: show(page.description),
+              }),
+        }),
+      ),
+    ]
+  })
+}
+
 /**
  * `Host.ActionsMenu`: a quiet icon that lights up on hover, opening a panel that says what it
  * launches on, with a filter on top. Each action is one line with its icon in its color, its kind's
  * unless I picked others (`useSubjectLook`); its description shows on the active one. The
  * recommended ones come first; a disabled action stays, greyed, with its reason; when one reason
  * greys several, it is said once on top with what lifts it ("Add a workspace"). Choosing one opens
- * the launch dialog. No icon at all when no action
- * applies to this kind of target.
+ * the launch dialog. After them, for one target, the pages of the plugins that open on it
+ * (`targetPages`). No icon at all when neither an action nor a page is for this kind of target.
  */
 export const ActionsMenu = ({
   targets,
@@ -129,6 +177,10 @@ export const ActionsMenu = ({
       ? t("actionsOf", { target: said.join(", ") })
       : t("actions"))
 
+  const [only] = targets
+  const single = targets.length === 1 && only !== undefined ? only : null
+  const pages = useTargetPages(single?.kind ?? null)
+
   // Nothing can ever launch on this kind of target: no icon.
   const kinds = [...new Set(targets.map((target) => target.kind))]
   const anyAction =
@@ -155,8 +207,9 @@ export const ActionsMenu = ({
             : {}),
         }
 
-  const items = ((): ReadonlyArray<MenuEntry> => {
-    if (!open) return []
+  const links = open && single !== null ? pageEntries(pages, single, query, show) : []
+  const actions = ((): ReadonlyArray<MenuEntry> => {
+    if (!open || !anyAction) return []
     if (catalog === null || AsyncResult.isInitial(lookups)) {
       return [{ key: "loading", label: t("loading"), disabledReason: null }]
     }
@@ -185,7 +238,7 @@ export const ActionsMenu = ({
       show,
       shared !== null,
     )
-    if (entries.length > 0) return entries
+    if (entries.length > 0 || links.length > 0) return entries
     return [
       {
         key: "none",
@@ -195,7 +248,10 @@ export const ActionsMenu = ({
     ]
   })()
 
-  if (!anyAction) return null
+  // The first group of a menu has no rule above it.
+  const items = actions.length === 0 ? links.slice(1) : [...actions, ...links]
+
+  if (!anyAction && pages.length === 0) return null
 
   return (
     <Menu

@@ -15,7 +15,7 @@ export { TargetChip } from "./components/TargetChip.tsx"
 export { TargetLinks } from "./components/TargetLinks.tsx"
 export { TargetName } from "./components/TargetName.tsx"
 export { parsedTargetsAtom } from "./data/catalog.ts"
-export { closeLaunch, launch, newSession, showLaunchesHere } from "./data/launchStore.ts"
+export { closeLaunch, launch, launchNow, newSession, showLaunchesHere } from "./data/launchStore.ts"
 export {
   useMenuContext,
   useTargets,

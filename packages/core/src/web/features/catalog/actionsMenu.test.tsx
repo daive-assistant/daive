@@ -18,6 +18,7 @@ import {
 } from "@daive/sdk/web"
 import { RegistryProvider } from "@effect/atom-react"
 import { Effect, Layer, Stream } from "effect"
+import { Atom } from "effect/reactivity"
 import { Bot } from "lucide-react"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -128,7 +129,7 @@ afterEach(async () => {
   document.body.innerHTML = ""
 })
 
-const mount = async (shown: CatalogSnapshot) => {
+const mount = async (shown: CatalogSnapshot, given: PluginSlots = slots) => {
   const watched = { ...WATCHED, WatchCatalog: shown }
   const container = document.createElement("div")
   document.body.append(container)
@@ -146,7 +147,7 @@ const mount = async (shown: CatalogSnapshot) => {
         }
       >
         <I18nProvider language="en" registry={catalogs}>
-          <SlotsContext value={slots}>
+          <SlotsContext value={given}>
             <ActionsMenu targets={[target]} />
           </SlotsContext>
         </I18nProvider>
@@ -182,4 +183,43 @@ it("has no icon when every action of the target is kept out of its menus", async
   await act(async () => root?.unmount())
   const some = await mount({ ...catalog, launchables: [agent("review", "Review"), ...others] })
   expect(some.querySelector("[data-actions]")).not.toBeNull()
+})
+
+it("lists the pages that open on the target after its actions, and alone when there is no action", async () => {
+  const page = (key: string, kind: string) => ({
+    key,
+    kind,
+    label: literal(key),
+    icon: Bot,
+    route: (on: { readonly id: string }) => `/p/pages/v/${key}?on=${on.id}`,
+  })
+  const withPages: PluginSlots = {
+    ...slots,
+    targetPages: [
+      {
+        plugin: "pages",
+        value: {
+          id: "pages",
+          label: literal("Pages"),
+          pages: Atom.make([page("board", KIND), page("elsewhere", "other.kind")]),
+        },
+      },
+    ],
+  }
+  const items = async (container: HTMLElement) => {
+    await act(async () => {
+      container
+        .querySelector("[data-actions]")
+        ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+    })
+    await settle()
+    return [...document.querySelectorAll('[role="menuitem"]')]
+  }
+  const both = await items(await mount(catalog, withPages))
+  expect(both.map((one) => one.textContent).slice(-3)).toEqual(["Review", "Rebase", "board"])
+  expect(both.at(-1)?.getAttribute("href")).toBe("#/p/pages/v/board?on=1")
+  await act(async () => root?.unmount())
+  document.body.innerHTML = ""
+  const alone = await items(await mount({ ...catalog, launchables: [] }, withPages))
+  expect(alone.map((one) => one.textContent)).toEqual(["board"])
 })

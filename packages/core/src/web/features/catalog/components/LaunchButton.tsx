@@ -1,40 +1,17 @@
-import {
-  adoptedPlaceOf,
-  adoptedRunOf,
-  LaunchRefused,
-  launchableIn,
-  plan as planLaunch,
-  type Reuse,
-  type TargetSnapshot,
-  type Text,
-} from "@daive/sdk/contracts"
+import type { Reuse, Text } from "@daive/sdk/contracts"
 import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import { Button, toast } from "@daive/sdk/ui"
-import {
-  failureTextOf,
-  HostContext,
-  type LaunchButtonProps,
-  navigate,
-  runAtom,
-} from "@daive/sdk/web"
+import { HostContext, type LaunchButtonProps, navigate, runAtom } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
-import { Cause, Exit, Option } from "effect"
+import { Exit } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { Play } from "lucide-react"
-import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react"
-import { holderRunAtom, launchAtom, pageOfRunAtom, sessionOfRunAtom } from "../data/catalog.ts"
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react"
+import { pageOfRunAtom, sessionOfRunAtom } from "../data/catalog.ts"
 import { launch } from "../data/launchStore.ts"
-import { useMenuContext, useTargets } from "../data/useCatalog.ts"
 import { CatalogWebMessages } from "../messages.ts"
-import {
-  choicesOf,
-  opensPage,
-  opensSession,
-  routeAfterLaunch,
-  startOfLaunch,
-} from "../model/launchModel.ts"
-import { snapshotsOf } from "../model/menuModel.ts"
-import { type Reads, useLaunchReads } from "./LaunchForm.tsx"
+import { opensPage, opensSession, routeAfterLaunch } from "../model/launchModel.ts"
+import { useReadyLaunch } from "./useReadyLaunch.ts"
 
 /** The label of a run `reuse` names, read as its page reads it; `null` until known. */
 const RunName = ({
@@ -95,15 +72,6 @@ const KeptOf = ({ reuse }: { readonly reuse: Reuse }) => {
   )
 }
 
-/** The refusal of `Launch`, said in its words. */
-const refusalTextOf = (exit: Exit.Exit<unknown, unknown>): Text => {
-  if (Exit.isFailure(exit)) {
-    const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause))
-    if (error instanceof LaunchRefused) return error.message
-  }
-  return failureTextOf(exit) ?? CatalogWebMessages.text("refused")
-}
-
 /**
  * `Host.LaunchButton`: the core's button, which a plugin places instead of a « Launch » of its
  * own. Under its label it says on what it launches and what it keeps of the runs before
@@ -115,70 +83,25 @@ const refusalTextOf = (exit: Exit.Exit<unknown, unknown>): Text => {
 export const LaunchButton = ({ input, label, shortcut }: LaunchButtonProps) => {
   const show = useText()
   const f = useFormatters()
-  const catalog = useMenuContext()
-  const lookups = useTargets(input.targets)
+  const { catalog, launchable, snapshots, ready, start } = useReadyLaunch(input)
   const reuse = input.reuse ?? null
-  const adoptedRead = useAtomValue(holderRunAtom(adoptedRunOf(reuse)))
-  const adoptedPlacement = AsyncResult.isSuccess(adoptedRead) ? adoptedRead.value.placement : null
-  const adopted =
-    adoptedPlacement === null || adoptedPlacement.workspace === null
-      ? undefined
-      : adoptedPlaceOf(adoptedPlacement)
-  const [reads, setReads] = useState<Reads>({})
   const [busy, setBusy] = useState(false)
-  const start = useAtomSet(launchAtom, { mode: "promiseExit" })
   const sessionOf = useAtomSet(sessionOfRunAtom, { mode: "promiseExit" })
   const pageOf = useAtomSet(pageOfRunAtom, { mode: "promiseExit" })
 
-  const launchable =
-    catalog === null || input.subject === undefined
-      ? null
-      : launchableIn(catalog.catalog, input.subject)
-  // The same array while the read does not change: the plan below is made again only then.
-  const empty = input.targets.length === 0
-  const snapshots = useMemo<ReadonlyArray<TargetSnapshot> | null>(
-    () => (empty ? [] : AsyncResult.isSuccess(lookups) ? snapshotsOf(lookups.value) : null),
-    [empty, lookups],
-  )
-  const prefill = input.prefill
-  const planned = useMemo(
-    () =>
-      catalog === null || launchable === null || snapshots === null || input.batch === true
-        ? null
-        : planLaunch({
-            launchable,
-            targets: snapshots,
-            kinds: catalog.context.kinds,
-            workspaces: catalog.context.workspaces,
-            reads,
-            choices: choicesOf(prefill),
-            ...(adopted === undefined ? {} : { adopted }),
-          }),
-    [catalog, launchable, snapshots, reads, prefill, adoptedPlacement, input.batch],
-  )
-  const plans = useMemo(() => (planned === null ? [] : [planned]), [planned])
-  useLaunchReads(plans, reads, setReads)
-  const request = planned?.request ?? null
-
   const press = async () => {
-    if (request === null || launchable === null || catalog === null) {
+    if (!ready || launchable === null || catalog === null) {
       launch(input)
       return
     }
     setBusy(true)
-    const leaving = startOfLaunch(undefined, prefill?.start)
-    const exit = await start({
-      payload: {
-        request: reuse === null ? request : { ...request, reuse },
-        ...(leaving === undefined ? {} : { start: leaving }),
-      },
-    })
-    if (Exit.isFailure(exit)) {
+    const outcome = await start()
+    if (outcome._tag === "Refused") {
       setBusy(false)
-      toast({ tone: "danger", title: show(refusalTextOf(exit)) })
+      toast({ tone: "danger", title: show(outcome.message) })
       return
     }
-    const run = exit.value.run
+    const { run } = outcome
     input.onLaunched?.(run.id)
     const session = opensSession(launchable.subject)
     const opened = input.after !== "stay" && session ? await sessionOf(run.id) : null
@@ -227,7 +150,6 @@ export const LaunchButton = ({ input, label, shortcut }: LaunchButtonProps) => {
       : input.targets.length > 0
         ? f.list(input.targets.map((one) => one.id))
         : null
-  const ready = request !== null
   return (
     <span className="inline-flex min-w-0 flex-col items-stretch gap-1">
       <Button

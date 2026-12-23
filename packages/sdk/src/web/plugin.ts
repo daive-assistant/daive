@@ -21,6 +21,7 @@ import type { AnyPluginHandle } from "../plugin/index.ts"
 import type { LucideIcon, Tint } from "../ui/index.ts"
 import type { Host } from "./host.tsx"
 import { pluginRoute } from "./router.tsx"
+import type { NavAction } from "./shell.ts"
 
 /** Any component that takes a `className` is an icon: a lucide icon, most of the time. */
 export type IconComponent = ComponentType<{ readonly className?: string }>
@@ -79,6 +80,26 @@ export interface NavigationEntry {
   readonly badge?: Atom.Atom<NavBadge | null>
   /** The route prefix that makes it active; its own route without one. */
   readonly match?: string
+}
+
+/**
+ * A section of its own in the sidebar, for a plugin whose pages the person makes: its title folds
+ * it, its rows follow `entries` as they come and go. The categories stay the core's: what a plugin
+ * always shows is `navigation`.
+ */
+export interface NavigationSection {
+  /** In the plugin's namespace (`<id>` or `<id>.<x>`): what its fold is remembered under. */
+  readonly id: string
+  readonly label: Text
+  /** The category it comes after; `work` without one. */
+  readonly after?: NavCategory
+  /**
+   * Its rows, in their order (`category` and `order` are not read). The row lit is the one whose
+   * route is the closest to the page shown. None: the section does not show.
+   */
+  readonly entries: Atom.Atom<ReadonlyArray<NavigationEntry>>
+  /** The button beside its title (`+`), always there. */
+  readonly action?: NavAction
 }
 
 /**
@@ -279,6 +300,30 @@ export interface ActionLink {
   readonly route: (name: string) => string
 }
 
+/** A page of the plugin that opens on a target (`TargetPages`). */
+export interface TargetPage {
+  /** Stable, within its group. */
+  readonly key: string
+  /** The kind of target it opens on, by its full name (`gitlab.merge_request`). */
+  readonly kind: string
+  readonly label: Text
+  readonly icon: IconComponent
+  readonly tint?: Tint
+  /** One sentence, shown on the row I am on. */
+  readonly description?: Text
+  /** The whole route on `target` (`pluginRoute`). */
+  readonly route: (target: TargetRef) => string
+}
+
+/** A group of links in the actions menu of one target (`WebPlugin.targetPages`). */
+export interface TargetPages {
+  /** In the plugin's namespace (`<id>` or `<id>.<x>`). */
+  readonly id: string
+  readonly label: Text
+  /** Every page, whatever its kind: the menu keeps those of its target's. */
+  readonly pages: Atom.Atom<ReadonlyArray<TargetPage>>
+}
+
 /** A result of the command palette. */
 export interface PaletteItem {
   /** Stable, for the recent ones. */
@@ -460,6 +505,8 @@ export interface WebPlugin {
   readonly id: string
   readonly pages?: ReadonlyArray<PluginPage>
   readonly navigation?: ReadonlyArray<NavigationEntry>
+  /** Sections of its own in the sidebar, whose rows come and go; ids in the plugin's namespace. */
+  readonly navigationSections?: ReadonlyArray<NavigationSection>
   /**
    * How a call of a tool shows in a conversation, by the tool's name as Claude Code gives it:
    * `daiveToolName` for a tool of a plugin, `Bash` for a built-in one.
@@ -481,6 +528,11 @@ export interface WebPlugin {
    * edits it (`useActionLinks`); ids in the plugin's namespace.
    */
   readonly actionLinks?: ReadonlyArray<ActionLink>
+  /**
+   * Pages of the plugin that open on one target, listed after the actions in its menu
+   * (`Host.ActionsMenu`): a link starts nothing. Ids in the plugin's namespace.
+   */
+  readonly targetPages?: ReadonlyArray<TargetPages>
   readonly sessionPanels?: ReadonlyArray<SessionPanel>
   /**
    * Surfaces that split a session's page beside its conversation (an editor on its folder), each

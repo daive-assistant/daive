@@ -172,6 +172,7 @@ export const quietHost: AppHost = {
   RecentRuns: () => null,
   launch: () => undefined,
   LaunchButton: () => null,
+  launchNow: async () => ({ _tag: "NotLaunched" }),
   SessionLink: () => null,
   SessionConversation: () => null,
   SessionTile: () => null,
