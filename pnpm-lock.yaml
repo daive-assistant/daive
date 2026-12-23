@@ -311,6 +311,9 @@ importers:
       '@daive/plugin-multiplex':
         specifier: workspace:*
         version: link:../../plugins/multiplex
+      '@daive/plugin-notion':
+        specifier: workspace:*
+        version: link:../../plugins/notion
       '@daive/plugin-pages':
         specifier: workspace:*
         version: link:../../plugins/pages

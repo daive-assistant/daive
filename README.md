@@ -76,6 +76,8 @@ Daive runs on my machine and answers on `127.0.0.1` only, but a session is Claud
 
 With the Linear plugin, the issues I launch something on, or that a session or a script's question reads, go the same way: key, title, description, state, labels, project and cycle, links, and the names of the assignee and of the people who commented, as they are. The issues it copies stay on this machine, and what I write leaves for Linear only. See [its docs](plugins/linear/docs/en/index.md#what-leaves-my-machine).
 
+With the Notion plugin, the pages I have shown to Claude, and those I let it read with a card, go the same way: title, properties, text, comments and the names of the people in them, as they are. What it copies stays on this machine, and what I write leaves for Notion only. A Notion connector of claude.ai, if my sessions have one, is a second access that these rules do not cover. See [its docs](plugins/notion/docs/en/index.md#what-leaves-my-machine).
+
 ## Secrets
 
 My tokens are in a vault, a process of its own that makes the requests that need them. No plugin, no script and not Claude read a value: they name a secret, and it leaves only for the addresses I accepted. See [Secrets](website/src/content/docs/docs/concepts/secrets.mdx), and what it does not cover.
@@ -97,6 +99,7 @@ My tokens are in a vault, a process of its own that makes the requests that need
 | `@daive/plugin-agents` | The agents I write, launched on a target by me or by an automation. See [its docs](plugins/agents/docs/en/index.md). |
 | `@daive/plugin-scripts` | The scripts I write, alone or with Claude: TypeScript programs that read targets and the plugins' stores, call the plugins' functions (a write asks, unless the script declares it and I approved it) and launch agents. See [its docs](plugins/scripts/docs/en/index.md). |
 | `@daive/plugin-linear` | The issues of my Linear teams, copied and kept current with a personal API key, sorted by what happens to them in Daive; my views, five operations for Claude and the functions my scripts call, each write off until I allow it and asking first. See [its docs](plugins/linear/docs/en/index.md). |
+| `@daive/plugin-notion` | My Notion databases, views and pages: Claude reads those I show it and proposes writes, each off until I allow it and asking first; I am told when a page changes while it works on it, and I write notes into my database without leaving Daive. See [its docs](plugins/notion/docs/en/index.md). |
 | `@daive/plugin-vault` | Bridges from Daive's vault to where my secrets already are (Infisical): a value is read when a request needs it, and never written on this machine. See [its docs](plugins/vault/docs/en/index.md). |
 | `@daive/plugin-vscode` | Every file Claude touches opens in my VS Code at the line it wrote, in its own window or beside the conversation (with code-server, which I install), with an extension that says why each line is there. Nothing leaves the machine. See [its docs](plugins/vscode/docs/en/index.md). |
 | `@daive/plugin-workflows` | A job I did once, step by step, on real data, kept as a workflow in git: a tree of steps that launches my actions and calls the plugins' functions (a write asks me every time), waits for a state, repeats, asks me, and picks up again after a restart. See [its docs](plugins/workflows/docs/en/index.md). |
