@@ -64,6 +64,8 @@ export class Templates extends Context.Service<
     readonly preview: (folder: TemplateFolder) => Effect.Effect<Compiled, Refused>
     /** Compiles its code of now, which is what it is shown with from then on. */
     readonly compile: (name: string) => Effect.Effect<Compilation, Refused>
+    /** Whether Claude is writing it now, in a conversation of its editor. */
+    readonly beingWritten: (name: string) => Effect.Effect<boolean>
     readonly remove: (name: string) => Effect.Effect<void, Refused>
     readonly refresh: Effect.Effect<void>
   }
@@ -260,16 +262,20 @@ export class Templates extends Context.Service<
         return dirOf(name)
       })
 
-      const remove = Effect.fn("templates.Templates.remove")(function* (name: string) {
-        const dir = yield* folderOf(name)
-        const writing = (yield* sessions.list).some(
+      const beingWritten = Effect.fn("templates.Templates.beingWritten")(function* (name: string) {
+        return (yield* sessions.list).some(
           (one) =>
             one.origin?.plugin === TemplatesPlugin.id &&
             one.origin.kind === AUTHOR_KIND &&
             one.origin.label === name &&
             isUnderWay(one.status),
         )
-        if (writing) return yield* refused(TemplatesMessages.text("refused.authorBusy"))
+      })
+
+      const remove = Effect.fn("templates.Templates.remove")(function* (name: string) {
+        const dir = yield* folderOf(name)
+        if (yield* beingWritten(name))
+          return yield* refused(TemplatesMessages.text("refused.authorBusy"))
         yield* fs
           .remove(dir, { recursive: true })
           .pipe(
@@ -297,6 +303,7 @@ export class Templates extends Context.Service<
         free,
         preview,
         compile,
+        beingWritten,
         remove,
         refresh,
       })

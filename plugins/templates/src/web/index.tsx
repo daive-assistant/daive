@@ -8,6 +8,9 @@ import { PLUGIN_ID, templatesBadgeAtom } from "./data/atoms.ts"
 import { DraftPage, TemplatePage } from "./pages/EditorPage.tsx"
 import { TemplatesPage } from "./pages/TemplatesPage.tsx"
 
+/** A compiled view at work, for the plugins that show one of my templates. */
+export { TemplateFrame, type TemplateFrameProps } from "./components/TemplateFrame.tsx"
+
 export default defineWebPlugin(TemplatesPlugin, {
   actionLooks: {
     template: { icon: LayoutTemplate, tint: "violet", WaitCard: FormWaitCard },

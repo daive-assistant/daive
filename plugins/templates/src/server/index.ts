@@ -12,8 +12,12 @@ import { Forms } from "./application/Forms.ts"
 import { packageTypes } from "./application/packageTypes.ts"
 import { renderOfRun, Shown } from "./application/Shown.ts"
 import { TemplateDrafts } from "./application/TemplateDrafts.ts"
+import { TemplateFolders } from "./application/TemplateFolders.ts"
 import { Templates } from "./application/Templates.ts"
 import { registerTemplateKind } from "./application/templateKind.ts"
+
+export { TEMPLATE_REFERENCE } from "./application/Author.ts"
+export { TemplateFolders } from "./application/TemplateFolders.ts"
 
 /** The calls of the pages: a hand over to the services. */
 const Handlers = TemplatesRpcs.toLayer(
@@ -100,10 +104,11 @@ const Kind = Layer.effectDiscard(registerTemplateKind)
  * The server side of Templates: my templates' folders and their drafts, the compiler in a process
  * of its own, what each is shown with here, the tools that show one in a conversation, the action
  * that shows one and waits for my answer (a form's outputs, or its error), and Claude
- * docked beside the editor. Nothing here runs the code of a template.
+ * docked beside the editor. The plugins that depend on it show a template, and save one written
+ * with a thing of theirs (`TemplateFolders`). Nothing here runs the code of a template.
  */
 export default defineServerPlugin(TemplatesPlugin, {
-  layer: Layer.mergeAll(Handlers, ConversationTools, Kind).pipe(
+  layer: Layer.mergeAll(Handlers, ConversationTools, Kind, TemplateFolders.layer).pipe(
     Layer.provide(TemplateAuthor.layer),
     Layer.provide(TemplateDrafts.layer),
     Layer.provide(Templates.layer),
