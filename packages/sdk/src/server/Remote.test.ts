@@ -8,7 +8,13 @@ import {
   HttpClientResponse,
 } from "effect/http"
 import { TestClock } from "effect/testing"
-import { isTextKey, literal, SecretRefused, type Text } from "../contracts/index.ts"
+import {
+  type BridgeProblem,
+  isTextKey,
+  literal,
+  SecretRefused,
+  type Text,
+} from "../contracts/index.ts"
 import { PluginSettings, type SettingsCheck } from "./PluginSettings.ts"
 import {
   decodeRemote,
@@ -426,6 +432,26 @@ describe("makeConnection", () => {
         refusal: new SecretRefused({ code: "locked" }),
       })
       assert.deepStrictEqual(channelOf(locked), ["refused", "core.secrets.locked", undefined])
+      // A bridge of the vault out of reach is the network's fault; any other answer waits for me.
+      const bridged = (problem: BridgeProblem) =>
+        channelOf(
+          new RemoteError({
+            reason: "secret",
+            status: null,
+            code: null,
+            refusal: new SecretRefused({ code: "bridge", secret: "TOKEN", problem }),
+          }),
+        )
+      assert.deepStrictEqual(bridged("unreachable"), [
+        "lost",
+        "core.secrets.bridge.unreachable",
+        undefined,
+      ])
+      assert.deepStrictEqual(bridged("refused"), [
+        "refused",
+        "core.secrets.bridge.refused",
+        undefined,
+      ])
     }).pipe(Effect.scoped),
   )
 })
