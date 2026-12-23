@@ -1,4 +1,5 @@
 import {
+  aloneSightOf,
   type Firing,
   type Hold,
   isTextKey,
@@ -8,6 +9,7 @@ import {
   type Rule,
   type RuleSpec,
   type RunStatus,
+  standingOf,
   type Text,
 } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
@@ -135,6 +137,16 @@ describe("a rule saved", () => {
     const [kept] = replacedRules([{ ...rule, allowed }], "acme", [spec()], NOW)
     assert.deepStrictEqual(kept?.allowed, allowed)
     assert.isNull(replacedRules([], "acme", [spec()], NOW)[0]?.allowed)
+  })
+
+  it("keeps that it is quiet only when it is, which my yes does not hold", () => {
+    const quiet = savedRuleOf(rule, spec({ quiet: true }), "acme", 100)
+    assert.deepStrictEqual([quiet.quiet, quiet.updatedAt], [true, 100])
+    assert.strictEqual(savedRuleOf(quiet, spec({ quiet: true }), "acme", 200).updatedAt, 100)
+    assert.notProperty(savedRuleOf(quiet, spec({ quiet: false }), "acme", 200), "quiet")
+    const action = { digest: "d" }
+    const saw = aloneSightOf(rule, action)
+    assert.strictEqual(standingOf({ at: 1, saw }, aloneSightOf(quiet, action)), "alone")
   })
 
   it("gives my yes to one rule of one owner only", () => {

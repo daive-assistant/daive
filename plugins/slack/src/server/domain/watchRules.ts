@@ -9,7 +9,8 @@ const ON = `${SlackPlugin.id}.channel.message`
 /**
  * The rule of `watch`: someone else writes in the channel, and once it is quiet its agent reads it.
  * It names the folder the agent works in, though the channel gives it: another folder is another
- * thing to say yes to. `name` is the channel's.
+ * thing to say yes to. `name` is the channel's. Quiet: the channel's page and the notice of a
+ * proposed reply say what came of a reading.
  */
 export const ruleOf = (watch: Watch, name: string): RuleSpec => ({
   id: watch.channel,
@@ -23,6 +24,7 @@ export const ruleOf = (watch: Watch, name: string): RuleSpec => ({
   editor: channelRoute(watch.channel),
   gather: { quietMs: watch.quietMs, atMostMs: watch.atMostMs },
   perDay: watch.perDay,
+  quiet: true,
 })
 
 /** What is saved of `rule`, as a spec: what `Rules.replace` is given to keep it as it is. */
@@ -38,6 +40,7 @@ const specOf = (rule: Rule): RuleSpec => ({
   ...(rule.editor === undefined ? {} : { editor: rule.editor }),
   ...(rule.gather === undefined ? {} : { gather: rule.gather }),
   ...(rule.perDay === undefined ? {} : { perDay: rule.perDay }),
+  ...(rule.quiet === true ? { quiet: true } : {}),
 })
 
 /**

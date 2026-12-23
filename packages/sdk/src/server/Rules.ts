@@ -18,7 +18,8 @@ import type { Automations, Firing, Refused, Rule, RuleSpec } from "../contracts/
  *
  * A rule whose events come in bursts gathers them (`RuleSpec.gather`): one firing for the burst, with
  * the last event, never lost to a run already there; `perDay` is a cap of the day of its own. Both
- * are part of what I saw.
+ * are part of what I saw. A rule that starts often, and whose page says what came of it, is `quiet`:
+ * its runs that end well tell nothing; those that wait for me or fail still do.
  *
  * What fires keeps a `Firing`: `launched`, its run in the queue (`mode: "ask"` when it waits for my
  * go-ahead there, its `note` saying why), or `skipped` (a guardrail, the same action already on the

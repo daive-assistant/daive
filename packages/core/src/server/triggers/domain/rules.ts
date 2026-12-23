@@ -133,6 +133,7 @@ const specFieldsOf = (spec: RuleSpec): RuleSpec => {
       ? {}
       : { gather: { quietMs: spec.gather.quietMs, atMostMs: spec.gather.atMostMs } }),
     ...(spec.perDay === undefined ? {} : { perDay: spec.perDay }),
+    ...(spec.quiet === true ? { quiet: true } : {}),
   }
 }
 
@@ -278,6 +279,7 @@ const specOf = (spec: RuleSpec, on: ReadonlyArray<string>) =>
     spec.inputsFrom ?? {},
     spec.gather ?? null,
     spec.perDay ?? null,
+    spec.quiet === true,
   ])
 
 const sameSpec = (previous: Rule, spec: RuleSpec, on: ReadonlyArray<string>) =>

@@ -138,6 +138,19 @@ describe("the sandbox of the Slack plugin", () => {
             ],
           )
 
+          // The reading ended well: neither its run nor its session tells me so.
+          const runs = yield* until(core.WatchRuns({ limit: 10 }), (all) =>
+            all.some(
+              ({ launchedBy, status }) => launchedBy._tag === "Rule" && status === "succeeded",
+            ),
+          )
+          assert.isNotEmpty(runs)
+          const all = yield* until(core.WatchNotifications(), () => true)
+          assert.deepStrictEqual(
+            all.filter((one) => one.source === "core").map((one) => one.kind),
+            [],
+          )
+
           // Turned on, I am told who asks me something: by the channel alone.
           yield* turnOn(["mentioned", "replied"])
           yield* happen("slack/mentioned", { channel: "C0GLOBEX" })

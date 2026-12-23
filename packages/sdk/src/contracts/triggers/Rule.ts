@@ -154,6 +154,13 @@ export const RuleSpec = Schema.Struct({
    */
   perDay: Schema.optionalKey(PerDay),
   /**
+   * Its runs that end well tell nothing, nor do the sessions they open, whether they started alone
+   * or on my go-ahead: for a rule that starts often, whose page says what came of it. What waits
+   * for me and what fails still tell. Not part of what I saw when I let it start alone
+   * (`AloneSight`): it changes nothing of what the rule may do.
+   */
+  quiet: Schema.optionalKey(Schema.Boolean),
+  /**
    * How it starts when it is created (`RuleStart`): read then only, never kept, never read again
    * when it is saved over itself. A plugin may give it too: its rule then starts as a dry run.
    */
@@ -166,7 +173,7 @@ export type RuleSpec = typeof RuleSpec.Type
  * the inputs the rule fixes and those it takes from its event, when (`on`, sorted, `gather`,
  * `perDay`) and where (`where`, `whereOn`, `workspace`). Its
  * fingerprint (`seenOf`) is my yes: when one of these changes, the rule asks me again. Neither its
- * name, nor `enabled`, nor `editor` are part of it, nor the caps of Settings › Automations, which
+ * name, nor `enabled`, nor `editor`, nor `quiet` are part of it, nor the caps of Settings › Automations, which
  * apply live.
  */
 export const AloneSight = Schema.Struct({

@@ -65,6 +65,8 @@ export interface Editing {
   readonly gather: Gather
   /** On events: its own cap of a day, as typed; empty: the one of Settings › Automations. */
   readonly perDay: string
+  /** Its runs that end well tell nothing: not shown here, kept as the rule has it. */
+  readonly quiet: boolean
   /** What it launches; `null` until I pick it. */
   readonly subject: Subject | null
   /** The inputs I fixed, by name; the others come from the target and the defaults. */
@@ -101,6 +103,7 @@ export const newEditing = (): Editing => ({
   gathers: false,
   gather: NEW_GATHER,
   perDay: "",
+  quiet: false,
   subject: null,
   inputs: {},
   inputsFrom: {},
@@ -122,6 +125,7 @@ export const editingOf = (rule: Rule & Partial<Pick<RuleView, "standing">>): Edi
   gathers: rule.gather !== undefined,
   gather: rule.gather ?? NEW_GATHER,
   perDay: rule.perDay === undefined ? "" : String(rule.perDay),
+  quiet: rule.quiet === true,
   events: rule.on.map((name) => ({ name, where: { ...rule.where, ...rule.whereOn?.[name] } })),
   subject: rule.subject,
   inputs: rule.inputs,
@@ -148,6 +152,7 @@ export const specOf = (id: string, editing: Editing, subject: Subject): RuleSpec
       inputs: editing.inputs,
       ...(editing.workspace === null ? {} : { workspace: editing.workspace }),
       schedule: editing.schedule,
+      ...(editing.quiet ? { quiet: true } : {}),
     }
   }
   const whereOn = Object.fromEntries(
@@ -169,6 +174,7 @@ export const specOf = (id: string, editing: Editing, subject: Subject): RuleSpec
     ...(editing.workspace === null ? {} : { workspace: editing.workspace }),
     ...(editing.gathers ? { gather: editing.gather } : {}),
     ...(perDay === null ? {} : { perDay }),
+    ...(editing.quiet ? { quiet: true } : {}),
   }
 }
 

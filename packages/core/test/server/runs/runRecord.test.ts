@@ -294,6 +294,19 @@ describe("noticeOf", () => {
     assert.strictEqual(noticeOf(runOf("succeeded", ofEvents))?.kind, "run.succeeded")
   })
 
+  it("tells of a run a quiet rule launched only what waits for me or fails, released or not", () => {
+    const by = { _tag: "Rule", rule: "acme/w-1", event: "e", depth: 1, quiet: true } as const
+    for (const launchedBy of [by, { ...by, released: true }]) {
+      const quiet = { launchedBy }
+      assert.isNull(noticeOf(runOf("succeeded", quiet)))
+      assert.strictEqual(noticeOf(runOf("failed", quiet))?.kind, "run.failed")
+      const cut = moved(runOf("running", quiet), "interrupted", 10)
+      assert.strictEqual(noticeOf(cut)?.kind, "run.interrupted")
+      const form = withWaits(runOf("running", quiet), [kindWait("form", true)], 10)
+      assert.strictEqual(noticeOf(form)?.kind, "run.waiting")
+    }
+  })
+
   it("says that a run gave its output, never what it is", () => {
     const outputForm = { form: { form: "text" as const }, specs: [], version: null }
     const notice = noticeOf(
