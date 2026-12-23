@@ -30,10 +30,19 @@ const When = ({ ts, now }: { readonly ts: string; readonly now: number }) => {
 }
 
 /** Where it was written: `#backend`, a private channel with its lock, a direct message. */
-const Where = ({ id, look }: { readonly id: string; readonly look: FeedLook }) => {
+const Where = ({
+  id,
+  direct,
+  look,
+}: {
+  readonly id: string
+  readonly direct: boolean
+  readonly look: FeedLook
+}) => {
   const t = useT(SlackMessages)
   const channel = look.channels[id]
-  if (channel === undefined) return <span>{t("message.direct")}</span>
+  if (direct) return <span>{t("message.direct")}</span>
+  if (channel === undefined) return <span>{t("message.left")}</span>
   return (
     <span className="inline-flex min-w-0 items-center gap-1">
       {channel.private ? (
@@ -136,7 +145,7 @@ export const FeedRow = memo(({ line, look, now, open, onToggle, thread }: FeedRo
           <span className="truncate font-medium text-primary">{name}</span>
           {message?.bot === true ? <Badge>{t("message.app")}</Badge> : null}
           <Dot />
-          <Where id={at.channel} look={look} />
+          <Where id={at.channel} direct={message?.direct === true} look={look} />
           <Dot />
           <When ts={line.ts} now={now} />
           {message?.edited === true ? <span>({t("message.edited")})</span> : null}
@@ -228,8 +237,9 @@ const Unfolded = ({
               aria-current={one.id === current ? "true" : undefined}
               className="min-w-0 text-small break-words whitespace-pre-wrap text-secondary aria-[current]:text-primary"
             >
-              <span className="font-medium">{nameOf(one.from, one)}</span> ·{" "}
-              <When ts={one.ts} now={now} />
+              <span className="font-medium">{nameOf(one.from, one)}</span>{" "}
+              {one.bot ? <Badge>{t("message.app")}</Badge> : null} · <When ts={one.ts} now={now} />
+              {one.edited ? ` (${t("message.edited")})` : null}
               {"  "}
               <Words message={one} look={look} />
             </li>

@@ -8,8 +8,8 @@ export type Part =
   /** `block`: on lines of its own. */
   | { readonly _tag: "Code"; readonly text: string; readonly block: boolean }
   /**
-   * `address`: where it goes, to be shown beside its text; `null` when the text says it already. A
-   * text that says one address never hides another.
+   * `address`: where it goes, to be shown before its text, so that no text pushes it out of sight;
+   * `null` when the text says it already. A text that says one address never hides another.
    */
   | {
       readonly _tag: "Link"
@@ -43,6 +43,21 @@ const labelled = (inside: string): readonly [string, string | null] => {
 const bare = (address: string): string =>
   address.replace(/^(https?:\/\/|mailto:)/i, "").replace(/\/$/, "")
 
+/** The longest host, path and text drawn whole, beside each other. */
+const HOST_MAX = 60
+const PATH_MAX = 40
+const TEXT_MAX = 120
+
+const startOf = (text: string, max: number): string =>
+  text.length > max ? `${text.slice(0, max)}…` : text
+
+/** Where a link goes, in short: its host first, which keeps its end, what tells whose it is. */
+const addressOf = ({ host, pathname, search, hash }: URL): string => {
+  const [where, rest] = host === "" ? [pathname, search] : [host, `${pathname}${search}${hash}`]
+  const whose = where.length > HOST_MAX ? `…${where.slice(-HOST_MAX)}` : where
+  return `${whose}${startOf(rest.replace(/\/$/, ""), PATH_MAX)}`
+}
+
 /** A link to the web or to a mailbox; a text for any other address, which nothing opens. */
 const linkOf = (raw: string, label: string | null): Part => {
   const written = unescaped(raw)
@@ -52,8 +67,10 @@ const linkOf = (raw: string, label: string | null): Part => {
   }
   // As the browser reads it: its host in ASCII, nothing in it that turns the text around.
   const { href } = url
-  const text = label ?? href
-  return { _tag: "Link", href, text, address: bare(text) === bare(href) ? null : href }
+  const text = (label ?? href).replace(/\s+/g, " ")
+  return bare(text) === bare(href)
+    ? { _tag: "Link", href, text, address: null }
+    : { _tag: "Link", href, text: startOf(text, TEXT_MAX), address: addressOf(url) }
 }
 
 /** What stands between `<` and `>`. */

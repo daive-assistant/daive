@@ -28,23 +28,24 @@ const One = ({ part, names }: { readonly part: Part; readonly names: Names }): R
       )
     case "Link":
       return (
-        <>
-          <a
-            href={part.href}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="rounded-sm break-words text-link underline decoration-link-line decoration-1 underline-offset-3 hover:decoration-link-line-hover"
-          >
-            <bdi>{part.text}</bdi>
-          </a>
+        <a
+          href={part.href}
+          title={part.href}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="rounded-sm break-words text-link underline decoration-link-line decoration-1 underline-offset-3 hover:decoration-link-line-hover"
+        >
           {part.address === null ? null : (
-            // Whole, never cut: it is what tells where the link goes.
-            <span className="break-all text-small text-tertiary">
-              {" "}
-              (<bdi>{part.address}</bdi>)
-            </span>
+            // First and in one piece: a folded message is cut after it, never through it.
+            <>
+              <bdi className="inline-block max-w-full break-all text-small text-secondary">
+                {part.address}
+              </bdi>
+              {" · "}
+            </>
           )}
-        </>
+          <bdi>{part.text}</bdi>
+        </a>
       )
     case "Person":
       return (

@@ -4,22 +4,20 @@ import {
   type FeedChannel,
   type FeedMessage,
   isWaiting,
+  MESSAGES_MAX,
   msOfTs,
   type ThreadEvent,
   type ThreadRow,
   threadIdOf,
 } from "../../shared/index.ts"
 import type { Deleted, Edited, Said, Written } from "./message.ts"
-import { reasonOf } from "./reason.ts"
+import { channelsNamedIn, reasonOf } from "./reason.ts"
 import { afterDeleted, afterWritten, KEPT_MS } from "./thread.ts"
 
 /**
  * What the live connection told, in memory (pure): the last messages with their words, the threads
  * that concern me, and what the store has not been told yet, which is references only.
  */
-
-/** The messages kept in memory, at most. */
-export const MESSAGES_MAX = 500
 
 /** The gaps kept, at most, and the shortest one worth saying. */
 const GAPS_MAX = 20
@@ -94,12 +92,21 @@ export const opened = (state: FeedState, now: number): FeedState => {
   return { ...state, gaps, heardAt: now }
 }
 
-/** Slack said where I am. Another space, or someone else there, has nothing of what was held. */
+/**
+ * Slack said where I am. Another space, or someone else there, has nothing of what was held, and a
+ * channel I left takes its messages with it.
+ */
 export const placed = (state: FeedState, place: Place): FeedState => {
   const { place: before } = state
   const same =
     before === null || (before.space.id === place.space.id && before.me.id === place.me.id)
-  return { ...(same ? state : NOTHING), place }
+  if (!same) return { ...NOTHING, place }
+  const messages = state.messages.filter((one) => one.direct || place.channels.has(one.channel))
+  return {
+    ...state,
+    messages: messages.length === state.messages.length ? state.messages : messages,
+    place,
+  }
 }
 
 /** Without the threads where nothing moved for 14 days, nor those of a channel I left. */
@@ -277,7 +284,10 @@ export const feedOf = ({ place, messages, threads, people, gaps }: FeedState): F
         : [],
     )
     .toSorted((a, b) => (a.askedTs < b.askedTs ? 1 : -1))
-  const shown = new Set([...messages, ...waiting].map((one) => one.channel))
+  const shown = new Set([
+    ...[...messages, ...waiting].map((one) => one.channel),
+    ...messages.flatMap((one) => channelsNamedIn(one.text)),
+  ])
   return {
     messages,
     waiting,

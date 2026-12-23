@@ -1,4 +1,5 @@
-import { pageField } from "@daive/sdk/contracts"
+import { pageField, type Text } from "@daive/sdk/contracts"
+import { isTextKey } from "@daive/sdk/i18n"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import {
   AsyncContent,
@@ -34,15 +35,23 @@ import {
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { ArrowUp, MessagesSquare, Plug, Unplug } from "lucide-react"
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react"
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import { SlackMessages } from "../../messages.ts"
 import type { Feed, FeedMessage, SlackState } from "../../shared/index.ts"
 import { SlackPlugin } from "../../shared/index.ts"
 import { type FeedLook, FeedRow } from "../components/FeedRow.tsx"
 import { ObstacleBanner } from "../components/ObstacleBanner.tsx"
 import { feedAtom, refreshAtom, slackAtom, socketAtom, syncAtom } from "../data/slack.ts"
-import { SHOWS, type Show, shownOf, stretchesOf, threadOf } from "../model/feed.ts"
-import { isClosed, type Obstacle, obstacleOf } from "../model/tokens.ts"
+import { SHOWS, type Show, type Shown, shownOf, stretchesOf, threadOf } from "../model/feed.ts"
+import { isBlocking, isClosed, type Obstacle, obstacleOf } from "../model/tokens.ts"
 
 const CONNECT_HREF = hrefOf(pluginRoute(SlackPlugin.id, "/connect"))
 
@@ -73,7 +82,16 @@ const LiveLine = () => {
   )
 }
 
-/** What keeps Slack from being heard now, one thing at a time; nothing when all goes well. */
+/** Slack refused a read for a scope the app lacks: what the obstacle says too, with its way out. */
+const isScope = (text: Text): boolean => {
+  const scope = SlackMessages.text("scope.missing", { scope: "" })
+  return isTextKey(text) && isTextKey(scope) && text.key === scope.key
+}
+
+/**
+ * What keeps Slack from being heard now, one thing at a time, what stops the most first; nothing
+ * when all goes well.
+ */
 const Trouble = ({
   slack,
   obstacle,
@@ -85,15 +103,15 @@ const Trouble = ({
   const statuses = useAtomValue(syncAtom)
   const socket = useAtomValue(socketAtom)
   const now = useNowUntil(socket?.nextAt ?? null)
-  if (obstacle !== null) {
-    return (
+  const inTheWay =
+    obstacle === null ? null : (
       <ObstacleBanner
         obstacle={obstacle}
         url={slack.url}
         manifest={{ href: `${CONNECT_HREF}?manifest` }}
       />
     )
-  }
+  if (obstacle !== null && isBlocking(obstacle)) return inTheWay
   const connection = (
     <Button size="sm" href={CONNECT_HREF}>
       {t("feed.connection")}
@@ -101,14 +119,17 @@ const Trouble = ({
   )
   const failing = statuses.find((one) => one.state === "failing" && one.message !== null)
   if (failing?.message != null) {
+    if (obstacle?._tag === "ScopeMissing" && isScope(failing.message)) return inTheWay
     return (
       <Banner tone="danger" icon={Unplug} actions={connection}>
         <TextView text={failing.message} />
       </Banner>
     )
   }
+  // Not accepted yet, it is why the live connection is refused.
+  if (obstacle?._tag === "NotAccepted") return inTheWay
   if (socket === null || !["shared", "lost", "refused", "limited"].includes(socket.state)) {
-    return null
+    return inTheWay
   }
   const line = channelLineOf(socket, { service: "Slack", everyMs: askedEveryMs(statuses) }, now)
   return (
@@ -120,6 +141,40 @@ const Trouble = ({
         </p>
       )}
     </Banner>
+  )
+}
+
+/**
+ * What stands above the feed. As it comes, grows or goes while I read further down, the feed scrolls
+ * as much, so that what I read stays where it is.
+ */
+const AboveFeed = ({
+  scroller,
+  children,
+}: {
+  readonly scroller: RefObject<HTMLDivElement | null>
+  readonly children: ReactNode
+}) => {
+  const box = useRef<HTMLDivElement | null>(null)
+  useLayoutEffect(() => {
+    const element = box.current
+    if (element === null) return
+    let height = element.offsetHeight
+    const watching = new ResizeObserver(() => {
+      const moved = element.offsetHeight - height
+      height += moved
+      const feed = scroller.current
+      if (moved === 0 || feed === null || feed.scrollTop <= TOP_PX) return
+      // Never as far as the top, which would draw what came since.
+      feed.scrollTop = Math.max(TOP_PX + 1, feed.scrollTop + moved)
+    })
+    watching.observe(element)
+    return () => watching.disconnect()
+  }, [scroller])
+  return (
+    <div ref={box} data-above-feed="" className="shrink-0 px-5 pt-1 pb-3 empty:hidden lg:px-6">
+      {children}
+    </div>
   )
 }
 
@@ -155,13 +210,11 @@ const Nothing = ({ show }: { readonly show: Show }) => {
 
 /** The lines, cut where Slack was missed. */
 const Lines = ({
-  feed,
-  held,
+  shown: { feed, lines, gaps },
   show,
   slack,
 }: {
-  readonly feed: Feed
-  readonly held: Feed | null
+  readonly shown: Shown
   readonly show: Show
   readonly slack: SlackState
 }) => {
@@ -178,7 +231,6 @@ const Lines = ({
       }),
     [],
   )
-  const { lines, gaps } = useMemo(() => shownOf(feed, held, show), [feed, held, show])
   const stretches = useMemo(() => stretchesOf(lines, gaps), [lines, gaps])
   const { people, channels } = feed
   const look = useMemo(
@@ -275,6 +327,13 @@ export const SlackPage = (): ReactNode => {
   const scroller = useRef<HTMLDivElement | null>(null)
   /** The feed as it was when I left the top; `null` at the top. */
   const [held, setHeld] = useState<Feed | null>(null)
+  /** The button of the new messages leaves once pressed: the first of them takes its focus. */
+  const wantsFirst = useRef(false)
+  useLayoutEffect(() => {
+    if (held !== null || !wantsFirst.current) return
+    wantsFirst.current = false
+    scroller.current?.querySelector<HTMLElement>("[data-list-key]")?.focus({ preventScroll: true })
+  }, [held])
   const toTop = () => {
     setHeld(null)
     if (scroller.current !== null) scroller.current.scrollTop = 0
@@ -283,12 +342,18 @@ export const SlackPage = (): ReactNode => {
     const isTop = (scroller.current?.scrollTop ?? 0) <= TOP_PX
     setHeld((before) => (isTop ? null : (before ?? feed)))
   }
-  const fresh = useMemo(
-    () => (feed === null ? 0 : shownOf(feed, held, show).fresh),
+  const shown = useMemo(
+    () => (feed === null ? null : shownOf(feed, held, show)),
     [feed, held, show],
   )
+  const fresh = shown?.fresh ?? 0
 
-  const ready = connected._tag === "Ready" ? connected.value : null
+  const ready =
+    connected._tag === "Ready"
+      ? connected.value
+      : connected._tag === "Failed"
+        ? (connected.previous?.value ?? null)
+        : null
   const isNew = ready !== null && !ready[0].userToken && !isClosed(ready[1])
   return (
     <Page
@@ -331,6 +396,11 @@ export const SlackPage = (): ReactNode => {
         />
       }
     >
+      {ready === null || isNew ? null : (
+        <AboveFeed scroller={scroller}>
+          <Trouble slack={ready[0]} obstacle={obstacleOf(...ready)} />
+        </AboveFeed>
+      )}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <div
           ref={scroller}
@@ -357,23 +427,30 @@ export const SlackPage = (): ReactNode => {
                   }
                 />
               ) : (
-                <>
-                  <Trouble slack={slack} obstacle={obstacleOf(slack, vault)} />
-                  <AsyncContent
-                    state={loadableOf(read)}
-                    skeleton={<ListSkeleton rows={6} />}
-                    errorTitle={t("error.feed")}
-                  >
-                    {(value) => <Lines feed={value} held={held} show={show} slack={slack} />}
-                  </AsyncContent>
-                </>
+                <AsyncContent
+                  state={loadableOf(read)}
+                  skeleton={<ListSkeleton rows={6} />}
+                  errorTitle={t("error.feed")}
+                >
+                  {(value) => (
+                    <Lines shown={shown ?? shownOf(value, held, show)} show={show} slack={slack} />
+                  )}
+                </AsyncContent>
               )
             }
           </AsyncContent>
         </div>
         {fresh === 0 ? null : (
           <div role="status" className="absolute inset-x-0 top-2 z-10 flex justify-center">
-            <Button variant="primary" size="sm" icon={ArrowUp} onClick={toTop}>
+            <Button
+              variant="primary"
+              size="sm"
+              icon={ArrowUp}
+              onClick={() => {
+                wantsFirst.current = true
+                toTop()
+              }}
+            >
               {t("feed.fresh", { count: fresh })}
             </Button>
           </div>

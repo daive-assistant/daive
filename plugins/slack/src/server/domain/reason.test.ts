@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { mentionsOf, reasonOf } from "./reason.ts"
+import { channelsNamedIn, mentionsOf, reasonOf } from "./reason.ts"
 
 const ME = "U0ADA"
 const why = (text: string, more: { mine?: boolean; inMyThread?: boolean } = {}) =>
@@ -42,5 +42,13 @@ describe("the people a text names", () => {
     expect(
       mentionsOf("<@U0ANA> and <@W0LEO|leo>, <@U0ANA>, <!here>, <#C0BACKEND|backend>"),
     ).toEqual(["U0ANA", "W0LEO"])
+  })
+})
+
+describe("the channels a text names", () => {
+  it("are given by id, with or without the name Slack may add", () => {
+    expect(
+      channelsNamedIn("<#C0BACKEND|backend>, <#G0OPS|> and <#C0DESIGN>, not #C0X nor <@U0ANA>"),
+    ).toEqual(["C0BACKEND", "G0OPS", "C0DESIGN"])
   })
 })

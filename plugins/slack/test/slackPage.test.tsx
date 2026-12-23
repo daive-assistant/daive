@@ -29,6 +29,7 @@ import {
   type Feed,
   type FeedMessage,
   LIVE_KEY,
+  MESSAGES_MAX,
   SLACK_URL,
   type SlackState,
   SOCKET,
@@ -248,7 +249,7 @@ describe("what happens in Slack, on its page", () => {
     expect(mention?.querySelector("[data-me]")?.textContent).toBe("@Ada Lovelace")
     const direct = lineOf(idOf(3, "D0ANA"))
     expect(direct?.textContent).toContain("Only I see this")
-    expect(direct?.textContent).toContain("the docs (https://evil.test/)")
+    expect(direct?.textContent).toContain("see evil.test · the docs")
     expect(direct?.textContent).toContain("plan.pdf")
     expect(named("plan.pdf")?.getAttribute("href")).toContain("https://acme.slack.com/archives/")
   })
@@ -271,7 +272,7 @@ describe("what happens in Slack, on its page", () => {
     expect(text()).toContain("Nothing yet. Messages show here as they arrive.")
     await press(named("For me"))
     expect(text()).toContain("Ana Diaz")
-    expect(text()).toContain("the words are in Slack")
+    expect(text()).toContain("its words are not here, they are in Slack")
   })
 
   it("shows the channels I follow and what I wrote", async () => {
@@ -292,6 +293,110 @@ describe("what happens in Slack, on its page", () => {
     expect(named("4 new messages")).toBeUndefined()
     await page.say(feedOf([wrote(1), wrote(7)]))
     expect(lines()).toEqual([idOf(7), idOf(1)])
+  })
+
+  it("keeps what I read once 500 new messages came", async () => {
+    const all = (from: number) => Array.from({ length: MESSAGES_MAX }, (_, n) => wrote(from + n))
+    const page = await open({ feed: feedOf(all(0)) })
+    const before = lines()
+    await scrollTo(300)
+    await page.say(feedOf(all(520)))
+    expect(lines()).toEqual(before)
+    expect(text()).not.toContain("Nothing yet")
+    expect(named("500 new messages")).toBeDefined()
+  })
+
+  it("moves nothing in a thread unfolded, nor for a banner, while I read further down", async () => {
+    const thread = idOf(1)
+    const heard = [wrote(1), wrote(2, { thread, reply: true })]
+    const page = await open({ feed: feedOf(heard), channel: { state: "shared" } })
+    await press(lineOf(idOf(2))?.querySelector<HTMLElement>("[data-row-link]"))
+    await scrollTo(300)
+    await page.say(feedOf([...heard, wrote(3, { thread, reply: true })]))
+    expect(lineOf(idOf(2))?.querySelectorAll("ol li")).toHaveLength(2)
+    await press(named("1 new message"))
+    expect(lineOf(idOf(2))?.querySelectorAll("ol li")).toHaveLength(3)
+    expect(document.querySelector("[data-feed-scroll] [data-tone=waiting]")).toBeNull()
+    expect(document.querySelector("[data-above-feed] [data-tone=waiting]")).not.toBeNull()
+  })
+
+  it("scrolls as much as what stands above the feed grows, never as far as the top", async () => {
+    const real = globalThis.ResizeObserver
+    const resized = new Set<() => void>()
+    globalThis.ResizeObserver = class {
+      readonly told: () => void
+      constructor(callback: ResizeObserverCallback) {
+        this.told = () => callback([], this)
+      }
+      observe(element: Element) {
+        if (element.matches("[data-above-feed]")) resized.add(this.told)
+      }
+      unobserve() {}
+      disconnect() {
+        resized.delete(this.told)
+      }
+    }
+    try {
+      await open({ feed: feedOf([wrote(1), wrote(2)]) })
+      const above = document.querySelector<HTMLElement>("[data-above-feed]")
+      const box = document.querySelector<HTMLElement>("[data-feed-scroll]")
+      if (above === null || box === null) throw new Error("not there")
+      const grow = (height: number) => {
+        Object.defineProperty(above, "offsetHeight", { value: height, configurable: true })
+        for (const told of resized) told()
+        return box.scrollTop
+      }
+      expect(grow(50)).toBe(0)
+      await scrollTo(300)
+      expect([grow(0), grow(50)]).toEqual([250, 300])
+      await scrollTo(40)
+      expect(grow(0)).toBeGreaterThan(8)
+    } finally {
+      globalThis.ResizeObserver = real
+    }
+  })
+
+  it("puts the focus on the first message when I ask for the new ones", async () => {
+    const page = await open({ feed: feedOf([wrote(1), wrote(2)]) })
+    await scrollTo(300)
+    await page.say(feedOf([wrote(1), wrote(2), wrote(3)]))
+    named("1 new message")?.focus()
+    await press(named("1 new message"))
+    expect(document.activeElement?.getAttribute("data-list-key")).toBe(idOf(3))
+    await key("j")
+    expect(document.activeElement?.getAttribute("data-list-key")).toBe(idOf(2))
+  })
+
+  it("says a message is direct only when it is", async () => {
+    await open({ feed: feedOf([wrote(1, { channel: "C0GONE" })]) })
+    expect(text()).toContain("A channel I left")
+    expect(text()).not.toContain("Direct message")
+  })
+
+  it("tells an app from the person whose name it takes, in a thread too", async () => {
+    const thread = idOf(1)
+    const reply = { thread, reply: true }
+    await open({
+      feed: feedOf([
+        wrote(1, { from: "U0ANA" }),
+        wrote(2, { ...reply, from: "B0BOT", as: "Ana Diaz", bot: true, edited: true }),
+      ]),
+    })
+    await press(lineOf(idOf(2))?.querySelector<HTMLElement>("[data-row-link]"))
+    const said = [...(lineOf(idOf(2))?.querySelectorAll("ol li") ?? [])].map(
+      (one) => one.textContent,
+    )
+    expect(said[0]).not.toContain("App")
+    expect(said[1]).toMatch(/^Ana Diaz App ·.+\(edited\)/)
+  })
+
+  it("says first where a link goes, whole on hover", async () => {
+    const label = `https://bank.example/login?${"a".repeat(400)}`
+    await open({ feed: feedOf([wrote(1, { text: `<https://evil.test/in|${label}>` })]) })
+    const link = lineOf(idOf(1))?.querySelector<HTMLElement>('a[href="https://evil.test/in"]')
+    expect(link?.textContent).toMatch(/^evil\.test\/in · https:\/\/bank\.example/)
+    expect(link?.textContent?.length).toBeLessThan(150)
+    expect(link?.title).toBe("https://evil.test/in")
   })
 
   it("says when Daive was away, between what was heard before and after", async () => {
@@ -377,6 +482,32 @@ describe("what happens in Slack, on its page", () => {
     })
     expect(text()).toContain("Slack refused the token.")
     expect(named("Connection")?.getAttribute("href")).toBe("#/p/slack/connect")
+  })
+
+  it("says what stops Slack before what it only lacks", async () => {
+    const revoked = literal("Slack refused the token.")
+    const source = { state: "failing", live: false, failingSince: NOW, message: revoked } as const
+    const lacks = { missing: ["chat:write"] }
+    await open({ slack: lacks, source, channel: { state: "refused" } })
+    expect(text()).toContain("Slack refused the token.")
+    expect(text()).not.toContain("chat:write")
+    document.body.innerHTML = ""
+    await open({ slack: { appToken: false }, source, channel: { state: "notSetUp" } })
+    expect(text()).toContain("Slack refused the token.")
+    expect(text()).not.toContain("add the app-level token")
+    document.body.innerHTML = ""
+    const message = SlackMessages.text("channel.lost")
+    await open({ slack: lacks, channel: { state: "lost", nextAt: NOW + 20_000, message } })
+    expect(text()).toContain("The live connection to Slack was cut.")
+    expect(text()).not.toContain("chat:write")
+    document.body.innerHTML = ""
+    // The scope is what stops it: its own way out.
+    const refused = SlackMessages.text("scope.missing", { scope: "channels:read" })
+    await open({
+      slack: { missing: ["channels:read"] },
+      source: { ...source, message: refused },
+    })
+    expect(named("Show the new manifest")).toBeDefined()
   })
 
   it("waits for the feed without a word", async () => {

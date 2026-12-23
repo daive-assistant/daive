@@ -1,7 +1,7 @@
 import { NO_VAULT, type VaultState } from "@daive/sdk/contracts"
 import { describe, expect, it } from "@effect/vitest"
 import { SLACK_URL, type SlackState } from "../../shared/index.ts"
-import { obstacleOf, tokenStateOf } from "./tokens.ts"
+import { isBlocking, obstacleOf, tokenStateOf } from "./tokens.ts"
 
 const secret = (name: string) => ({
   owner: "slack",
@@ -55,6 +55,14 @@ describe("what keeps Slack from being read", () => {
     expect(obstacleOf(missing, OPEN)).toEqual({ _tag: "ScopeMissing", scopes: ["groups:history"] })
     expect(obstacleOf({ ...READY, appToken: false }, OPEN)).toEqual({ _tag: "NotLive" })
     expect(obstacleOf(READY, OPEN)).toBeNull()
+  })
+
+  it("stops everything only when the user token cannot be used", () => {
+    expect(isBlocking({ _tag: "Locked" })).toBe(true)
+    expect(isBlocking({ _tag: "NotAccepted", token: "userToken" })).toBe(true)
+    expect(isBlocking({ _tag: "NotAccepted", token: "appToken" })).toBe(false)
+    expect(isBlocking({ _tag: "ScopeMissing", scopes: ["chat:write"] })).toBe(false)
+    expect(isBlocking({ _tag: "NotLive" })).toBe(false)
   })
 
   it("says nothing before I gave the user token: the steps do", () => {
