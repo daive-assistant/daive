@@ -512,7 +512,7 @@ describe("the templates", () => {
       plugin: "slack",
       fields: ["brief", "read_to"].map((name) => ({
         name,
-        type: name === "brief" ? "markdown" : "string",
+        type: name === "brief" ? "markdown" : "date",
         label: literal(name),
         description: name,
         trust: "team",
