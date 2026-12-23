@@ -1419,6 +1419,70 @@ describe("a rule that gathers its events", () => {
     }),
   )
 
+  it.live("a burst starts with what its last event says, and my yes holds what it takes", () =>
+    withApp((home) => {
+      const time = movableClock()
+      return onApp(
+        home,
+        () =>
+          Effect.gen(function* () {
+            yield* (yield* Catalog).registerActionKind("probe", {
+              kind: "told",
+              label: literal("Told"),
+              definitions: Stream.concat(
+                Stream.make([
+                  {
+                    ...definition("note"),
+                    inputs: [{ name: "said", type: "string" as const, label: literal("Said") }],
+                  },
+                ]),
+                Stream.never,
+              ),
+              start: () => Effect.void,
+            })
+            const says = (said: string, trust: "own" | "outside") =>
+              Effect.flatMap(Events, (events) =>
+                events.dispatch({
+                  name: "custom.ping",
+                  data: { said },
+                  source: { owner: "probe" },
+                  trust,
+                  entity: THING,
+                }),
+              ).pipe(Effect.map((dispatched) => dispatched.event.id))
+            const spec = rule("note", {
+              subject: { kind: "told", name: "note" },
+              inputs: { said: "fixed" },
+              inputsFrom: { said: "said" },
+              gather: GATHER,
+            })
+            yield* saveAlone(spec)
+            yield* says("first", "outside")
+            yield* says("second", "own")
+            const last = yield* says("last", "own")
+            yield* holding({ 1: 3 })
+            yield* later(time)
+            const fired = yield* firingOf(last)
+            assert.deepStrictEqual([fired.outcome, fired.mode], ["started", "alone"])
+            const run = yield* runWhen(fired.run ?? "", quickly)
+            // One of the burst came from outside: so does what the run is given of it.
+            assert.isTrue(run.readOutside)
+            assert.deepStrictEqual(
+              run.inputs.map(({ name, value, trust }) => ({ name, value, trust })),
+              [{ name: "said", value: "last", trust: "outside" }],
+            )
+
+            const client = yield* triggersClient
+            yield* client.SaveRule({ rule: { ...spec, inputsFrom: { said: "other" } } })
+            const view = yield* first(client.WatchAutomations())
+            assert.strictEqual(view.rules[0]?.standing, "changed")
+          }),
+        [],
+        time,
+      )
+    }),
+  )
+
   it.live("its own cap of the day, over the common one and under it; past it, one run waits", () =>
     withApp((home) => {
       const time = movableClock()
