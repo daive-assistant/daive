@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs"
-import { createServer } from "node:http"
+import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -148,6 +148,41 @@ describe("the server and the keeper of its run", () => {
           assert.notInclude(answer.headers["x-heard"], "redacted")
         }
       }).pipe(Effect.provide(Layer.merge(at(port, "the-key"), FetchHttpClient.layer)))
+    }).pipe(Effect.scoped),
+  )
+
+  it.live("say that a request may have left when the keeper goes while it sends it", () =>
+    Effect.gen(function* () {
+      const listening = (server: Server) =>
+        Effect.acquireRelease(
+          Effect.promise(
+            () =>
+              new Promise<number>((done) =>
+                server.listen(0, "127.0.0.1", () => done((server.address() as AddressInfo).port)),
+              ),
+          ),
+          () => Effect.promise(() => new Promise((done) => server.close(done))),
+        )
+      const sent = (port: number) =>
+        Effect.gen(function* () {
+          const { code, left } = yield* Effect.flip(
+            (yield* Keeper).send(requestTo("https://x.dev"), null),
+          )
+          return [code, left]
+        }).pipe(Effect.provide(at(port, "the-key")))
+
+      const dying = yield* listening(createServer((request) => request.socket.destroy()))
+      assert.deepStrictEqual(yield* sent(dying), ["network", true])
+      const halfway = yield* listening(
+        createServer((request, response) => {
+          response.writeHead(409, { "content-length": "100" })
+          response.write("{", () => request.socket.destroy())
+        }),
+      )
+      assert.deepStrictEqual(yield* sent(halfway), ["network", true])
+      // Nobody listens there any more: nothing left.
+      const gone = yield* Effect.scoped(listening(createServer()))
+      assert.deepStrictEqual(yield* sent(gone), ["locked", undefined])
     }).pipe(Effect.scoped),
   )
 
