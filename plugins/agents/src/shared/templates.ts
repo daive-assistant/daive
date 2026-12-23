@@ -364,7 +364,7 @@ export const TEMPLATES: ReadonlyArray<AgentTemplate> = [
       inputs: [
         input("channel", { target: CHANNEL }, "template.input.channel"),
         input("brief", "markdown", "template.input.brief", { required: false }),
-        input("read_to", "string", "template.input.readTo", { required: false }),
+        input("read_to", "date", "template.input.readTo", { required: false }),
       ],
       outputs: [
         output(
