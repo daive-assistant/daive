@@ -132,25 +132,26 @@ export const registerTools = (input: {
             fencedOf(held.map(({ page, database }) => aboutOf(page, database))),
           ].join("\n\n")
 
-    /** The reads I said yes to: a card is drawn on the very arguments its handler gets. */
-    const agreed = new WeakMap<object, string>()
+    /** The page each card named: it is drawn on the very arguments its handler gets. */
+    const onCard = new WeakMap<object, string>()
 
     yield* tools.register(NotionPlugin.tools.read_page, {
       everywhere: true,
       trust: "team",
       label: M.text("tool.read"),
       confirm: {
-        when: ({ page }) => {
-          const id = shown.find(page)
-          return id !== null && !shown.has(id)
-        },
+        when: ({ page }) =>
+          Effect.sync(() => {
+            const id = shown.find(page)
+            return id !== null && !shown.has(id)
+          }),
         preview: (args, call) =>
           Effect.gen(function* () {
             yield* nobodyAsked(call)
             const id = shown.find(args.page)
             if (id === null) return yield* refusedOf(M.text("state.notFound"), NAMES_NONE)
             const { title, icon } = yield* Effect.mapError(pages.title(id), unread)
-            agreed.set(args, id)
+            onCard.set(args, id)
             const name = words(title) || pageNameOf({ id, key: null })
             return {
               operation: NotionPlugin.tools.read_page.fullName,
@@ -170,7 +171,7 @@ export const registerTools = (input: {
       },
       handler: (args, call) =>
         Effect.gen(function* () {
-          const asked = agreed.get(args) ?? null
+          const asked = call.asked === true ? (onCard.get(args) ?? null) : null
           const id = asked ?? shown.find(args.page) ?? (yield* labelled(args.page))
           if (id === null) return yield* fail(NAMES_NONE)
           if (asked === null && !shown.has(id)) return yield* fail(ASK_AGAIN)
@@ -221,7 +222,7 @@ export const registerTools = (input: {
       trust: "team",
       label: M.text("tool.search"),
       confirm: {
-        when: ({ everywhere }) => everywhere === true,
+        when: ({ everywhere }) => Effect.succeed(everywhere === true),
         preview: (args, call) =>
           Effect.gen(function* () {
             yield* nobodyAsked(call)

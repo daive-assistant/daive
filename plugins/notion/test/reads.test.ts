@@ -245,13 +245,19 @@ const toolsOf = (all: World) =>
           } as unknown as Session,
           markOutside: Effect.sync(() => void all.state.marked++),
         }
-        if (tool.confirm !== undefined && tool.confirm.when?.(args) !== false) {
+        const asks =
+          tool.confirm !== undefined &&
+          (tool.confirm.when === undefined ||
+            (yield* Effect.mapError(tool.confirm.when(args, from), ({ reason }) => ({
+              message: reason,
+            }))))
+        if (tool.confirm !== undefined && asks) {
           const preview = yield* Effect.mapError(tool.confirm.preview(args, from), (failed) => ({
             message: `refused: ${failed.reason}`,
           }))
           if (options.answer === undefined) return yield* Effect.die("It asked me.")
           if ((yield* options.answer) === "no") return { preview, said: "declined" }
-          return { preview, said: String(yield* tool.handler(args, from)) }
+          return { preview, said: String(yield* tool.handler(args, { ...from, asked: true })) }
         }
         return { preview: null, said: String(yield* tool.handler(args, from)) }
       })
@@ -581,8 +587,11 @@ describe("the kind notion.page", () => {
       yield* all.setShown(RULES)
       yield* publishes((ids) => ids.length === 1 && ids[0] === RULES)
 
-      yield* kind.follow?.({ groups: ["board"], targets: [{ id: RULES, label: null }] }) ??
-        Effect.void
+      yield* kind.follow?.({
+        groups: ["board"],
+        views: [],
+        targets: [{ id: RULES, label: null }],
+      }) ?? Effect.void
       assert.deepStrictEqual(all.state.kept, [RULES])
       assert.strictEqual(kind.whoOf?.(task), "Ana")
       assert.deepStrictEqual(kind.stagesOf?.(task), ["doing"])
