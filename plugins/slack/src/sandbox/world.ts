@@ -1,0 +1,143 @@
+import { Schema } from "effect"
+import { scopesOf } from "../shared/manifest.ts"
+
+/**
+ * The fake Slack's world, kept by the sandbox in its home (`FakeStore`): the workspace Acme, where I
+ * am Ada, five channels (`#ops-secret` is private, `#acme-globex` shared with another organization,
+ * and I am not in `#random`), three people, and what they wrote.
+ */
+
+/** The made-up tokens the seed saves, and the ones the fake accepts. */
+export const FAKE_USER_TOKEN = "fake-user-token"
+export const FAKE_APP_TOKEN = "fake-app-token"
+
+/** The key of the world in the fake's store, and of the requests it was asked. */
+export const WORLD_KEY = "world"
+export const ASKED_KEY = "asked"
+
+export const ME = "U0ADA"
+
+export const FakeChannel = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  private: Schema.Boolean,
+  /** Shared with another organization. */
+  shared: Schema.Boolean,
+  /** I am in it. */
+  member: Schema.Boolean,
+})
+export type FakeChannel = typeof FakeChannel.Type
+
+export const FakeMessage = Schema.Struct({
+  channel: Schema.String,
+  /** When, as Slack writes it: `1766484000.000100`, its id in the channel. */
+  ts: Schema.String,
+  user: Schema.String,
+  text: Schema.String,
+  /** The `ts` of the message its thread starts from; `null` outside of a thread. */
+  thread: Schema.NullOr(Schema.String),
+})
+export type FakeMessage = typeof FakeMessage.Type
+
+export const FakeSlack = Schema.Struct({
+  space: Schema.Struct({ id: Schema.String, name: Schema.String, url: Schema.String }),
+  me: Schema.String,
+  users: Schema.Array(
+    Schema.Struct({ id: Schema.String, handle: Schema.String, name: Schema.String }),
+  ),
+  channels: Schema.Array(FakeChannel),
+  messages: Schema.Array(FakeMessage),
+  /** What the app was installed with. */
+  scopes: Schema.Array(Schema.String),
+  /** Slack revoked the token. */
+  revoked: Schema.Boolean,
+})
+export type FakeSlack = typeof FakeSlack.Type
+
+/** How many times each method was asked: what the tests count. */
+export const Asked = Schema.Record(Schema.String, Schema.Number)
+export type Asked = typeof Asked.Type
+
+/** The `ts` of a message written at `at` (epoch ms), the `n`th of its second. */
+export const tsOf = (at: number, n = 1): string =>
+  `${Math.floor(at / 1000)}.${String(n * 100).padStart(6, "0")}`
+
+const MINUTE = 60_000
+
+export const initialWorld = (now: number): FakeSlack => {
+  const ago = (minutes: number) => tsOf(now - minutes * MINUTE)
+  const channel = (id: string, name: string, more: Partial<FakeChannel> = {}): FakeChannel => ({
+    id,
+    name,
+    private: false,
+    shared: false,
+    member: true,
+    ...more,
+  })
+  const wrote = (
+    channel: string,
+    ts: string,
+    user: string,
+    text: string,
+    thread: string | null = null,
+  ): FakeMessage => ({ channel, ts, user, text, thread })
+  const outage = ago(27)
+  return {
+    space: { id: "T0ACME", name: "Acme", url: "https://acme.slack.com/" },
+    me: ME,
+    users: [
+      { id: ME, handle: "ada", name: "Ada Lovelace" },
+      { id: "U0ANA", handle: "ana", name: "Ana Diaz" },
+      { id: "U0LEO", handle: "leo", name: "Léo Martin" },
+    ],
+    channels: [
+      channel("C0INCIDENTS", "incidents"),
+      channel("C0BACKEND", "backend"),
+      channel("G0OPS", "ops-secret", { private: true }),
+      channel("C0GLOBEX", "acme-globex", { shared: true }),
+      channel("C0RANDOM", "random", { member: false }),
+    ],
+    messages: [
+      wrote("C0INCIDENTS", outage, "U0LEO", "Checkout errors since 13:40, I am looking."),
+      wrote("C0INCIDENTS", ago(25), "U0ANA", "Is it the export job?", outage),
+      wrote("C0INCIDENTS", ago(2), "U0LEO", "Rolled back, watching.", outage),
+      wrote("C0BACKEND", ago(40), ME, "The export job takes a lock now."),
+      wrote("C0BACKEND", ago(12), "U0LEO", "I saw two rows yesterday."),
+      wrote("G0OPS", ago(90), "U0ANA", "The certificates end next week."),
+      wrote("C0GLOBEX", ago(200), "U0ANA", "Hello from both sides."),
+      wrote("C0RANDOM", ago(5), "U0LEO", "Lunch?"),
+    ],
+    scopes: scopesOf({ private: true, direct: false, post: true }),
+    revoked: false,
+  }
+}
+
+/** Slack revokes the token. */
+export const revoked = (world: FakeSlack): FakeSlack => ({ ...world, revoked: true })
+
+/** The app loses `scope`. */
+export const withoutScope = (world: FakeSlack, scope: string): FakeSlack => ({
+  ...world,
+  scopes: world.scopes.filter((one) => one !== scope),
+})
+
+/** I leave every channel. */
+export const nowhere = (world: FakeSlack): FakeSlack => ({
+  ...world,
+  channels: world.channels.map((one) => ({ ...one, member: false })),
+})
+
+/** I am in `count` channels, and in none of those before. */
+export const inMany = (world: FakeSlack, count: number): FakeSlack => ({
+  ...world,
+  channels: [
+    ...nowhere(world).channels,
+    ...Array.from({ length: count }, (_, n) => ({
+      id: `C0MANY${n}`,
+      name: `many-${n}`,
+      private: false,
+      shared: false,
+      member: true,
+    })),
+  ],
+})

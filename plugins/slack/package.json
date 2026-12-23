@@ -1,0 +1,38 @@
+{
+  "name": "@daive/plugin-slack",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Slack channels I am in, as they move, read with a Slack app of my own.",
+  "type": "module",
+  "exports": {
+    "./shared": "./src/shared/index.ts",
+    "./server": "./src/server/index.ts",
+    "./web": "./src/web/index.tsx",
+    "./messages": "./src/messages.ts",
+    "./sandbox": "./src/sandbox/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@daive/sdk": "workspace:*",
+    "@effect/atom-react": "catalog:",
+    "effect": "catalog:",
+    "lucide-react": "catalog:",
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "@daive/sandbox": "workspace:*",
+    "@daive/sdk": "workspace:*",
+    "@effect/atom-react": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "effect": "catalog:",
+    "happy-dom": "catalog:",
+    "lucide-react": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  }
+}
