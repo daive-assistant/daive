@@ -3,23 +3,17 @@ import { coreClient, pluginClient, saveSecret, TestApp, until } from "@daive/san
 import {
   type CatalogSnapshot,
   dataSourceId,
-  isEnded,
-  plan,
-  type Run,
-  subjectKey,
   type TargetLookup,
   type TargetRef,
-  WORKSPACE_KIND,
-  type Workspace,
 } from "@daive/sdk/contracts"
-import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, FileSystem, SubscriptionRef } from "effect"
+import { Effect, SubscriptionRef } from "effect"
 import { commitsPushed, pipelineFails, pipelinePasses, pipelineRuns } from "../src/sandbox/cues.ts"
 import { FAKE_TOKEN } from "../src/sandbox/world.ts"
 import type { GitLabState } from "../src/shared/index.ts"
 import { GitLabPlugin } from "../src/shared/plugin.ts"
 import { fakeGitLab } from "./fakeGitLab.ts"
+import { withRefreshed } from "./refreshed.ts"
 
 /**
  * `pipeline_sha`, the commit the head pipeline of a merge request ran on: read by the sync from
@@ -28,8 +22,6 @@ import { fakeGitLab } from "./fakeGitLab.ts"
  */
 
 const PLUGIN = fileURLToPath(new URL("..", import.meta.url))
-/** Its action `refreshed` reads a merge request again and says what the catalog then resolves. */
-const CALLER = fileURLToPath(new URL("./fixtures/caller", import.meta.url))
 
 const SYNCED = dataSourceId("gitlab", "synced", "all")
 const KIND = "gitlab.merge_request"
@@ -151,55 +143,11 @@ describe("pipeline_sha, a field of the merge request kind", () => {
   )
 
   it.live("is what the catalog resolves right after a run read the row again", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "G-" }))
-      const home = `${root}/home`
-      yield* fs.makeDirectory(`${home}/user-home/api`, { recursive: true })
-      yield* Effect.gen(function* () {
+    withRefreshed((refreshed) =>
+      Effect.gen(function* () {
         const fake = yield* fakeGitLab
         yield* connect(fake.url)
-        const core = yield* coreClient
-        const { id: workspace } = yield* core.AddWorkspace({ path: "~/api" })
-        yield* until(core.WatchWorkspaces(), (all: ReadonlyArray<Workspace>) =>
-          all.some((one) => one.id === workspace),
-        )
         const first = yield* shaOfTarget()
-
-        const refreshed = (target: string) =>
-          Effect.gen(function* () {
-            const snapshot = yield* until(core.WatchCatalog(), (it: CatalogSnapshot) =>
-              it.launchables.some((one) => subjectKey(one.subject) === "caller:refreshed"),
-            )
-            const launchable = snapshot.launchables.find(
-              (one) => subjectKey(one.subject) === "caller:refreshed",
-            )
-            if (launchable === undefined) return yield* Effect.die("no refreshed")
-            const found = yield* core.ListTargets({
-              refs: [{ kind: WORKSPACE_KIND, id: workspace }],
-            })
-            const workspaces = yield* until(core.WatchWorkspaces(), () => true)
-            const planned = plan({
-              launchable,
-              targets: found.flatMap((it: TargetLookup) =>
-                it._tag === "Found" ? [it.snapshot] : [],
-              ),
-              kinds: snapshot.targetKinds,
-              workspaces,
-              reads: {},
-              choices: { inputs: { target }, workspace: null },
-            })
-            if (planned.request === null) return yield* Effect.die(JSON.stringify(planned.needs))
-            const { run } = yield* core.Launch({ request: planned.request })
-            const ended = yield* until(core.WatchRun({ id: run.id }), (it: Run) =>
-              isEnded(it.status),
-            )
-            assert.strictEqual(ended.status, "succeeded", JSON.stringify(ended.error))
-            return JSON.parse(String(ended.outputs.result)) as {
-              held: boolean
-              resolved: Record<string, unknown> | null
-            }
-          })
 
         // GitLab moved; the sync has not read it yet. The run reads the row, then resolves it.
         yield* fake.change((world, now) => pipelineRuns(commitsPushed(world, now), now))
@@ -214,7 +162,7 @@ describe("pipeline_sha, a field of the merge request kind", () => {
         // A row no instance holds: nothing is read, and the answer says so.
         const nothing = yield* refreshed("999999")
         assert.isFalse(nothing.held)
-      }).pipe(Effect.provide(TestApp({ home, plugins: [PLUGIN, CALLER] })))
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }),
+    ),
   )
 })

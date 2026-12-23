@@ -10,6 +10,7 @@ import {
   type ReadContext,
   type RemoteError,
   type Row,
+  type RowRef,
   SourceFailed,
   Store,
 } from "@daive/sdk/server"
@@ -52,6 +53,7 @@ import {
   type MergeRequestRow,
   mergeRequestRowOf,
   type ReadEntry,
+  rowsBatchOf,
 } from "../domain/rows.ts"
 import { stagesOf } from "../domain/stages.ts"
 import type { FullRead, Kept, Reader } from "./reader.ts"
@@ -72,6 +74,7 @@ import { readSettings } from "./settings.ts"
  *   most: the one read the longest ago is closed for a new one.
  *
  * Every instance reads in full what moved since its last read (`freshness.ts`), keeps the rest.
+ * One merge request may be read again alone (`readRows`): its own six requests, and no list.
  * What a read tells is decided by my role on each merge request, never by the query that brought
  * it: someone else's tells nothing.
  */
@@ -170,6 +173,19 @@ export const makeSources = (input: {
         }),
       )
 
+    /**
+     * The merge requests `rows` names, as the instance holds them; `null` when it takes a whole
+     * read to say: another kind of row, one that no longer decodes, or rows another account read.
+     */
+    const askedOf = (rows: ReadonlyArray<RowRef>, context: ReadContext, username: string) =>
+      Effect.map(knownOf(context), (byId) => {
+        const found = rows.flatMap(({ kind, id }) => {
+          const row = kind === "merge_request" ? byId.get(String(id)) : undefined
+          return row === undefined || row.me !== username ? [] : [{ id: String(id), row }]
+        })
+        return found.length === rows.length ? found : null
+      })
+
     /** Who I am: read again on a full read or while unknown. */
     const whoAmI = (gitlab: GitLabConnection, full: boolean) =>
       Effect.gen(function* () {
@@ -179,6 +195,32 @@ export const makeSources = (input: {
         yield* SubscriptionRef.set(me, user.username)
         return user.username
       })
+
+    /** What `synced` holds now: the queries that parse, and what my spaces follow. */
+    const heldBy = (params: SyncedParams, username: string) => {
+      const following = asked
+      // A query that no longer parses brings none: the settings refuse to save one.
+      const queries = [
+        ...params.queries,
+        ...following.projects.map((project) => `project:${project}`),
+      ].flatMap((query) => {
+        const parsed = parseFilter(query)
+        return parsed._tag === "Error"
+          ? []
+          : [{ query, filter: parsed.filter, scope: listScopeOf(parsed.filter, username) }]
+      })
+      const named = new Set(following.mergeRequests.map(referenceOf))
+      return {
+        queries,
+        mergeRequests: following.mergeRequests,
+        /** Whether a merge request, once read, is one of those. */
+        keeps: (mr: MergeRequest, settings: Parameters<typeof stagesOf>[1]) =>
+          named.has(referenceOf(mr)) ||
+          queries.some(({ filter }) =>
+            filterMatches(filter, subjectOf(mr, stagesOf(mr, settings)), username),
+          ),
+      }
+    }
 
     /**
      * A read of the synced merge requests: those the queries' lists give, each read in full
@@ -199,19 +241,8 @@ export const makeSources = (input: {
         const username = yield* whoAmI(gitlab, full)
         const rows = yield* knownOf(context)
         if ([...rows.values()].some((row) => row.me !== username)) silent.add(instance)
-        // A query that no longer parses brings none: the settings refuse to save one.
-        const following = asked
-        const queries = [
-          ...params.queries,
-          ...following.projects.map((project) => `project:${project}`),
-        ].flatMap((query) => {
-          const parsed = parseFilter(query)
-          return parsed._tag === "Error"
-            ? []
-            : [{ query, filter: parsed.filter, scope: listScopeOf(parsed.filter, username) }]
-        })
-        const listed = yield* reader.synced(gitlab, queries, following.mergeRequests)
-        const named = new Set(following.mergeRequests.map(referenceOf))
+        const holding = heldBy(params, username)
+        const listed = yield* reader.synced(gitlab, holding.queries, holding.mergeRequests)
         yield* SubscriptionRef.set(cut, listed.cut)
         const summaries = new Map(listed.items.map((item) => [String(item.id), summaryOf(item)]))
         if (full) outside.clear()
@@ -238,15 +269,10 @@ export const makeSources = (input: {
             )
           },
         })
-        const kept = (mr: MergeRequest) =>
-          named.has(referenceOf(mr)) ||
-          queries.some(({ filter }) =>
-            filterMatches(filter, subjectOf(mr, stagesOf(mr, settings)), username),
-          )
         const entries = reads.flatMap((read) => {
           if (isKept(read)) return []
           const id = read.mergeRequest.id
-          if (kept(read.mergeRequest)) {
+          if (holding.keeps(read.mergeRequest, settings)) {
             outside.delete(id)
             return [entryOf(read, summaries)]
           }
@@ -267,11 +293,87 @@ export const makeSources = (input: {
         })
       }).pipe(Effect.provideContext(services), Effect.mapError(failed))
 
+    /**
+     * Some synced merge requests read again, each in full and with no list: one that is no longer
+     * open, or that no query keeps any more, leaves as a read of the lists would have it leave.
+     */
+    const readSyncedRows = (
+      params: SyncedParams,
+      rows: ReadonlyArray<RowRef>,
+      context: ReadContext,
+    ) =>
+      Effect.gen(function* () {
+        const gitlab = yield* connection.current
+        const settings = yield* readSettings
+        const username = yield* whoAmI(gitlab, false)
+        const found = yield* askedOf(rows, context, username)
+        if (found === null) return null
+        const holding = heldBy(params, username)
+        const reads = yield* Effect.forEach(
+          found,
+          ({ id, row }) =>
+            reader
+              .readFull({
+                connection: gitlab,
+                project: row.project,
+                iid: row.iid,
+                me: username,
+                serviceAccounts: settings.serviceAccounts,
+              })
+              .pipe(
+                Effect.catchIf(
+                  (error) => error.reason === "missing",
+                  () => Effect.succeed(null),
+                ),
+                Effect.map((read) => ({ id, row, read })),
+              ),
+          { concurrency: 2 },
+        )
+        const entries: Array<ReadEntry> = []
+        const gone: Array<string> = []
+        for (const { id, row, read } of reads) {
+          const open = read?.mergeRequest.state === "opened"
+          if (read !== null && open && holding.keeps(read.mergeRequest, settings)) {
+            // The lists' summary stays the row's: this read does not know it.
+            entries.push({ ...read, summary: row.summary })
+            continue
+          }
+          gone.push(id)
+          if (read !== null && open) {
+            outside.set(id, { summary: row.summary, pipeline: read.mergeRequest.pipeline })
+          }
+        }
+        return rowsBatchOf({ reads: entries, gone, me: username })
+      }).pipe(Effect.provideContext(services), Effect.mapError(failed))
+
     const synced = yield* store.source<SyncedParams>("synced", {
       read: readSynced,
+      readRows: readSyncedRows,
       applied: (applied) =>
         told(applied, { added: true, gone: true }).pipe(Effect.andThen(closeListed)),
     })
+
+    /** The merge request `params` names, in full; `null` when it is gone, or out of the token's reach. */
+    const readOpened = (
+      gitlab: GitLabConnection,
+      params: OpenedParams,
+      username: string,
+      serviceAccounts: ReadonlyArray<string>,
+    ) =>
+      reader
+        .readFull({
+          connection: gitlab,
+          project: params.project,
+          iid: params.iid,
+          me: username,
+          serviceAccounts,
+        })
+        .pipe(
+          Effect.catchIf(
+            (error) => error.reason === "missing" || error.reason === "forbidden",
+            () => Effect.succeed(null),
+          ),
+        )
 
     const openedSource = yield* store.source<OpenedParams>("opened", {
       read: (params, context) =>
@@ -283,21 +385,7 @@ export const makeSources = (input: {
           if ([...rows.values()].some((row) => row.me !== username)) {
             silent.add(instanceOf("opened", context.key))
           }
-          const read = yield* reader
-            .readFull({
-              connection: gitlab,
-              project: params.project,
-              iid: params.iid,
-              me: username,
-              serviceAccounts: settings.serviceAccounts,
-            })
-            .pipe(
-              // Gone, or out of the token's reach: the instance holds nothing.
-              Effect.catchIf(
-                (error) => error.reason === "missing" || error.reason === "forbidden",
-                () => Effect.succeed(null),
-              ),
-            )
+          const read = yield* readOpened(gitlab, params, username, settings.serviceAccounts)
           // The lists' summary, as the row holds it: this read does not know it, and the row's
           // next list read must not find it moved.
           const stored =
@@ -310,6 +398,23 @@ export const makeSources = (input: {
             reads: read === null ? [] : [{ ...read, summary }],
             kept: [],
             known: rows,
+            me: username,
+          })
+        }).pipe(Effect.provideContext(services), Effect.mapError(failed)),
+      // The one merge request it holds: the same read, without asking who I am again.
+      readRows: (params, rows, context) =>
+        Effect.gen(function* () {
+          const gitlab = yield* connection.current
+          const settings = yield* readSettings
+          const username = yield* whoAmI(gitlab, false)
+          const [only, ...others] = (yield* askedOf(rows, context, username)) ?? []
+          if (only === undefined || others.length > 0) return null
+          const read = yield* readOpened(gitlab, params, username, settings.serviceAccounts)
+          // The reference may name another merge request by now: a whole read holds that one.
+          if (read !== null && read.mergeRequest.id !== only.id) return null
+          return rowsBatchOf({
+            reads: read === null ? [] : [{ ...read, summary: only.row.summary }],
+            gone: read === null ? [only.id] : [],
             me: username,
           })
         }).pipe(Effect.provideContext(services), Effect.mapError(failed)),

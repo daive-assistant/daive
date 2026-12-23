@@ -1,7 +1,7 @@
 import { type ActionDef, literal, type Value, WORKSPACE_KIND } from "@daive/sdk/contracts"
 import { definePlugin } from "@daive/sdk/plugin"
 import { Catalog, defineServerPlugin, type RunScope } from "@daive/sdk/server"
-import { Effect, Layer, Stream } from "effect"
+import { Effect, Layer, Option, Stream } from "effect"
 
 /**
  * A test plugin for GitLab's functions: the action kind `caller` calls the function `function` on
@@ -11,7 +11,8 @@ import { Effect, Layer, Stream } from "effect"
  * `cancelled`.
  *
  * The action `refreshed` reads the merge request `target` again (`stores.refreshRow`) and says, as
- * `result`, whether an instance held it and the values the catalog then resolves it to.
+ * `result`, whether an instance held it, the values the catalog then resolves it to, and what the
+ * store held of it `before` and `after`: its row and the rows it owns.
  */
 
 const definitionOf = (name: string): ActionDef => ({
@@ -78,12 +79,21 @@ const body = (scope: RunScope) =>
 const refreshBody = (catalog: Catalog["Service"]) => (scope: RunScope) =>
   Effect.gen(function* () {
     const id = inputOf(scope, "target")
+    const stored = Effect.gen(function* () {
+      const row = yield* scope.stores.get("gitlab.merge_request", id)
+      if (Option.isNone(row)) return null
+      const owned = yield* Effect.forEach(["gitlab.discussion", "gitlab.pipeline"], (kind) =>
+        scope.stores.rows({ kind, where: { mergeRequest: id } }),
+      )
+      return { data: row.value.data, owned: owned.flat().map((one) => one.data) }
+    }).pipe(Effect.orDie)
+    const before = yield* stored
     const held = yield* scope.stores.refreshRow("gitlab.merge_request", id).pipe(Effect.orDie)
     const resolved = yield* catalog.resolve({ kind: "gitlab.merge_request", id }).pipe(
       Effect.map((snapshot) => snapshot.values),
       Effect.catch(() => Effect.succeed(null)),
     )
-    yield* scope.output("result", JSON.stringify({ held, resolved }))
+    yield* scope.output("result", JSON.stringify({ held, resolved, before, after: yield* stored }))
   })
 
 export default defineServerPlugin(definePlugin("caller", {}), {
