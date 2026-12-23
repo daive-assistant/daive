@@ -5,7 +5,7 @@
 A script is a program that runs on my machine as me. There is no operating system sandbox around it. It can:
 
 - read and write my files, wherever my user can;
-- read `.daive/secrets.json` of the project (it is mine, readable by me);
+- read a secret I keep outside Daive's vault: a `.env`, `~/.aws`, my SSH keys. The vault's own file is encrypted;
 - reach the network, any address;
 - start any program I could start.
 
@@ -25,10 +25,14 @@ The code of a workflow's step ([code in a step](../../../workflows/docs/en/code.
 | Its environment | The essentials only (`PATH`, `HOME`, the language and the like), plus a few `DAIVE_` variables that say where its run is. No secret from the vault, no setting of a plugin, no input as a variable. |
 | Its time | Its `timeout` counts while it works; the time its calls wait on Daive (a confirmation, a child run, a question to Claude) is left out. That time is left out for 24 hours at most in all: past its `timeout` plus 24 hours by the clock, whatever its calls still hold, Daive stops it as on timeout. One `runs.wait` holds ten minutes at most. |
 | Its calls to Daive | A private socket of the run, closed with it. What it asks Daive for is judged under the same guards as a session's. It holds 8 calls at once at most, 2 of them questions to Claude: a call past them is refused at once. A call carries 1 MiB at most. An answer with rows of a store carries 8 MiB at most, whatever their number: past that the call rejects and says to ask for fewer. The other answers have no size limit of their own. It cannot wait for its own run nor for a run it is a step of, and it cannot launch a script that runs above it. |
-| Its log and results | The log is read line by line and cleaned of any vault value before it is kept (and before its start is cut, past 1 MiB); every string it returns is cleaned the same way. |
-| What it passes on | What it keeps (its state), the inputs of a run it launches, the inputs of a function it calls (and so that function's preview) and the questions it asks Claude are cleaned of any vault value the same way. |
+| Its log and results | The log is read line by line and cleaned of the tokens Daive knows (those of Claude Code's settings, and what looks like one) before it is kept (and before its start is cut, past 1 MiB); every string it returns is cleaned the same way. |
+| What it passes on | What it keeps (its state), the inputs of a run it launches, the inputs of a function it calls (and so that function's preview) and the questions it asks Claude are cleaned the same way. |
 | What it reads | Every answer Daive gives it (a target, a row of a store, what a function returns) is cleaned the same way. |
 | `isolated: true` | A `HOME` of its own in a temporary folder and no SSH agent. Nothing more: it still has my files and my network. |
+
+## Secrets
+
+It never has one of the vault's: it names it, and the vault makes the request, for the addresses I accepted. See [Using a secret](secrets.md).
 
 ## Writes
 

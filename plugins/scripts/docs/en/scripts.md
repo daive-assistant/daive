@@ -56,6 +56,7 @@ This one labels a merge request for review and says in a comment which others of
 | `workspaces` | Optional: the only workspaces it is offered and launched in, each by its repository or its name: `[{ "repo": "gitlab.example.com/team/api", "name": "api" }]`. All of them without it. |
 | `placement` | Where it runs: the main folder (the default), an isolated copy, or the target's branch. |
 | `writes` | Optional: the functions that write it may call without asking me, once I approved its folder (`["gitlab.add_labels"]`). Every other write asks. See below. |
+| `secrets` | Optional: the names of the secrets of my vault its requests use (`["ACME_TOKEN"]`), never a value. See [Using a secret](secrets.md). |
 | `effects` | `read` (it changes nothing), `local` (it changes files here) or `external` (it reaches other services). Told to me before a launch. |
 | `timeout` | Seconds, 1 to 3,600; 120 without one. |
 | `isolated` | `true` gives it a `HOME` of its own and no SSH agent. It is not a sandbox: see [What a script may and may not do](limits.md). |
@@ -73,6 +74,8 @@ A function that writes asks me before each call, with exactly what it sends. A s
 Each is a function's name as the catalog has it: the plugin, a dot, the name. The comment of the function in the editor gives it. They leave without asking only when I approved the folder that declares them, and the list is part of that folder: adding a name is a change I approve like a change of the code. See [Automations and what runs alone](automations.md).
 
 A name that is no function of this Daive, or a function that only reads, is a problem of the script: it saves, since another project may have that plugin, but the save approves nothing, and it does not launch here.
+
+A request made with a secret is named by its method and address, `POST https://api.acme.com/deploys`: see [Using a secret](secrets.md).
 
 ## Types {#types}
 

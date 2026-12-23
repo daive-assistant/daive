@@ -35,10 +35,18 @@ setting does not offer) reads as the default. A name mistyped is an error of `pn
 
 ## Secrets
 
-A field of type `secret` is written to the vault, from the web, and never read back: the page shows
-whether it is set and its last four characters. It is declared with `setting.secret`, and a plugin
-reads it by its reference in the handle, such as `settings.secret(Tracker.settings.token)`, which
-gives the redacted value or `null`; `settings.read` leaves secrets out. It never reaches `process.env`, a log, an event or an error.
+A field of type `secret` is typed on the page of the [vault](/daive/docs/concepts/secrets/), never in
+Daive's own, and never read back: the settings show whether it is set. Its declaration says where the
+plugin sends it, an address or the name of the setting that holds one, which the vault suggests as
+its destination:
+
+```ts
+token: setting.secret({ label: M.text("token"), required: true, sentTo: "url" }),
+```
+
+A plugin never has the value. `settings.secret(Tracker.settings.token)` gives a handle on it, or
+`null` when it is not set, and the helpers of a remote service take the handle as they would a
+token: the vault makes the request. `settings.read` leaves secrets out.
 
 ## Fixed by the project
 

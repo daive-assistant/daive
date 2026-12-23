@@ -5,7 +5,7 @@ Settings › Plugins › GitLab. The page of merge requests asks for the address
 | Setting | What it is | Default |
 |---|---|---|
 | Instance address | The address of my GitLab, with no path (`https://gitlab.example.com`). | none |
-| Token | A personal access token with the `read_api` scope, or `api` to write on GitLab. It goes to the vault, is never shown again (only whether it is set and its last four characters), and never reaches the environment, a log, an event or a notification. | none |
+| Token | A personal access token with the `read_api` scope, or `api` to write on GitLab. It is typed on the vault's page, which sends it to my GitLab's address once I accepted it, and is never shown again. The plugin never has it. | none |
 | Read every | How often Daive reads GitLab while one of its pages is shown, in seconds, between 15 and 3600. It reads less often when no page is shown. | 60 |
 | Merge requests to sync | The queries that say which open merge requests Daive reads, one per item of the list (Enter adds one). | `author:@me`, `assignee:@me`, `reviewer:@me` |
 | Review label | The label that says a merge request waits for its review. | `RFR` |
