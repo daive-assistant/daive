@@ -10,12 +10,13 @@ const ON = `${SlackPlugin.id}.channel.message`
  * The rule of `watch`: someone else writes in the channel, and once it is quiet its agent reads it.
  * It names the folder the agent works in, though the channel gives it: another folder is another
  * thing to say yes to. `name` is the channel's. Quiet: the channel's page and the notice of a
- * proposed reply say what came of a reading.
+ * proposed reply say what came of a reading. Off while I paused it, and while its agent cannot
+ * follow a channel (`fits`): it was changed since I picked it.
  */
-export const ruleOf = (watch: Watch, name: string): RuleSpec => ({
+export const ruleOf = (watch: Watch, name: string, fits = true): RuleSpec => ({
   id: watch.channel,
   name,
-  enabled: watch.paused !== true,
+  enabled: watch.paused !== true && fits,
   on: [ON],
   where: { channel: watch.channel, mine: false },
   subject: { kind: "agent", name: watch.agent },
@@ -54,8 +55,10 @@ export const rulesOf = (input: {
   readonly saved: ReadonlyArray<Rule>
   /** The channel's name, when it is known. */
   readonly nameOf: (channel: string) => string | undefined
+  /** Whether the agent `name` can follow a channel, as far as Daive knows. */
+  readonly fits: (name: string) => boolean
 }): ReadonlyArray<RuleSpec> => {
-  const { unreadable, saved, nameOf } = input
+  const { unreadable, saved, nameOf, fits } = input
   const savedOf = (id: string) => saved.find((rule) => rule.id === id)
   const watches = [...input.watches]
   return [
@@ -64,6 +67,7 @@ export const rulesOf = (input: {
       return ruleOf(
         watch,
         name === undefined ? (savedOf(watch.channel)?.name ?? watch.channel) : `#${name}`,
+        fits(watch.agent),
       )
     }),
     ...unreadable.flatMap((id) => {

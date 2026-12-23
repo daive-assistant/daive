@@ -6,6 +6,7 @@ import { stateOf, type ThreadView, threadIdOf, threadOfLink } from "../../shared
 import type { SlackConnection } from "../adapters/web.ts"
 import { feedOf } from "../domain/feed.ts"
 import {
+  channelIn,
   channelOfThreadId,
   isOpen,
   type Known,
@@ -30,6 +31,11 @@ const QUIET = "200 millis"
 export interface Threads {
   /** Whether Claude may read the thread `id` now. */
   readonly isOpen: (id: string) => Effect.Effect<boolean>
+  /**
+   * The thread `text` names by its id or its address in Slack, when Claude may read it. A text that
+   * names none costs nothing: the catalog asks it of every address someone writes, again and again.
+   */
+  readonly named: (text: string) => Effect.Effect<string | null>
   readonly now: Effect.Effect<ReadonlyArray<Thread>>
   /** At once, then on every change. */
   readonly changes: Stream.Stream<ReadonlyArray<Thread>>
@@ -79,6 +85,15 @@ export const makeThreads = (parts: {
       followed: workspacesOf(channels),
     })),
   )
+
+  const named: Threads["named"] = (text) =>
+    Effect.gen(function* () {
+      const typed = text.trim()
+      const { place } = yield* feed.now
+      const link = place === null ? null : threadOfLink(typed, place.space)
+      const id = link?._tag === "Thread" ? threadIdOf(link.channel, link.ts) : typed
+      return channelIn(id) !== null && isOpen(yield* known, id) ? id : null
+    })
 
   const open: Threads["open"] = (link) =>
     Effect.gen(function* () {
@@ -183,6 +198,7 @@ export const makeThreads = (parts: {
 
   return {
     isOpen: (id) => Effect.map(known, (now) => isOpen(now, id)),
+    named,
     now: Effect.map(known, threadsOf),
     changes: knowns.pipe(Stream.debounce(QUIET), Stream.map(threadsOf), Stream.changesWith(same)),
     open,

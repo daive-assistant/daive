@@ -53,6 +53,7 @@ export const watching = (more: Partial<WatchView> = {}): WatchView => ({
   name: "incidents",
   paused: false,
   brief: null,
+  unread: 0,
   replies: [],
   ...more,
 })

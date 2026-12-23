@@ -25,6 +25,7 @@ const around = (more: Partial<WatchAround> = {}): WatchAround => ({
   firings: [],
   runs: [],
   queue: null,
+  problem: null,
   placed: true,
   now: NOW,
   ...more,
@@ -47,6 +48,23 @@ describe("where a channel I follow stands", () => {
   it("has no agent any more once its rule sees none", () => {
     const rule = ruleOf({ sight: null, standing: "unknown" })
     expect(statusOf(watching(), around({ rule }))).toEqual({ _tag: "AgentGone" })
+  })
+
+  it("has one that cannot follow it any more once it was changed", () => {
+    const status = statusOf(watching(), around({ problem: "agentReplies", runs: [queued] }))
+    expect(status).toEqual({ _tag: "AgentUnfit", problem: "agentReplies" })
+  })
+
+  it("is not up to date while messages are in no brief and nothing holds them", () => {
+    const status = { _tag: "Unread", count: 12 }
+    // I stopped the reading they were in, or they came during a pause.
+    const runs = [runOf("c", "cancelled")]
+    expect(statusOf(watching({ unread: 12 }), around({ runs }))).toEqual(status)
+    expect(statusOf(watching({ unread: 12 }), around())).toEqual(status)
+    const rule = ruleOf({ held: 12 })
+    expect(statusOf(watching({ unread: 12 }), around({ rule }))).toMatchObject({
+      _tag: "Gathering",
+    })
   })
 
   it("counts what is held until the channel is quiet, and what is being read", () => {

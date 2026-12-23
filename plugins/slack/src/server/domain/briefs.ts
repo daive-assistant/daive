@@ -2,6 +2,7 @@ import type { Run } from "@daive/sdk/contracts"
 import { Option, Schema } from "effect"
 import { msOfTs, REPLIES_MAX, type Watch, type WatchReply } from "../../shared/index.ts"
 import type { Reference } from "./feed.ts"
+import { withoutUnseen } from "./inert.ts"
 
 /** What a run of a channel's agent changes of my watch of it (pure). */
 
@@ -31,6 +32,15 @@ const wroteSince = (
 export const hasMoved = (reply: WatchReply, heard: ReadonlyArray<Reference>): boolean =>
   wroteSince(reply, heard, false)
 
+/** How many messages of `heard`, none of mine, the brief of `watch` was not made from. */
+export const unreadOf = (
+  { brief }: Pick<Watch, "brief">,
+  heard: ReadonlyArray<Reference>,
+): number =>
+  new Set(
+    heard.filter((one) => !one.mine && msOfTs(one.ts) > (brief?.readTo ?? 0)).map((one) => one.ts),
+  ).size
+
 /** Without the replies proposed to threads I answered since. The same watch when there is none. */
 export const withoutAnswered = (watch: Watch, heard: ReadonlyArray<Reference>): Watch => {
   const replies = watch.replies.filter(
@@ -47,11 +57,15 @@ export const withDismissed = (watch: Watch, id: string, now: number): Watch => (
   ),
 })
 
-/** The replies the run proposes to threads of the channel, one per thread. */
+/**
+ * The replies the run proposes to threads of the channel, one per thread, without the characters I
+ * could not see in the field.
+ */
 const proposedBy = (channel: string, run: EndedRun): ReadonlyArray<WatchReply> => {
   const all = Option.getOrElse(decodeProposed(run.outputs.replies), () => [])
   const seen = new Set<string>()
-  return all.flatMap(({ thread, body, why }, n) => {
+  return all.flatMap(({ thread, body: written, why }, n) => {
+    const body = withoutUnseen(written)
     if (THREAD_ID.exec(thread)?.[1] !== channel || body.trim() === "" || seen.has(thread)) return []
     seen.add(thread)
     return [

@@ -11,7 +11,7 @@ import {
 import { Clock, Effect, Schema, type Scope, Semaphore, Stream, SubscriptionRef } from "effect"
 import { SlackMessages as M } from "../../messages.ts"
 import { msOfTs, threadIdOf, tsOfThreadId } from "../../shared/index.ts"
-import type { SlackConnection } from "../adapters/web.ts"
+import { InBackground, type SlackConnection } from "../adapters/web.ts"
 import { KEPT_MS } from "../domain/thread.ts"
 import { channelOfThreadId, type OpenedThread, type ThreadRead } from "../domain/threads.ts"
 import type { SlackFeed } from "./feed.ts"
@@ -138,7 +138,10 @@ export const makeOpened = (parts: {
             })
           }
           if (!place.channels.has(channelOfThreadId(key))) return yield* forget(key)
-          const answer = yield* Effect.result(read(slack, key))
+          const answer = yield* read(slack, key).pipe(
+            Effect.provideService(InBackground, true),
+            Effect.result,
+          )
           if (answer._tag === "Failure") {
             return answer.failure.reason === "missing"
               ? yield* forget(key)

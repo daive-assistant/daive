@@ -5,12 +5,12 @@ import {
   type SecretHandle,
   sendRemote,
 } from "@daive/sdk/server"
-import { Clock, Effect, Schema } from "effect"
+import { Clock, Context, Effect, Schema } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import type { CursorRow } from "../../shared/index.ts"
 import { AuthAnswer, Envelope, NextPage, scopesOfHeader } from "../domain/answers.ts"
 import { codeOf, reasonOfError } from "../domain/errors.ts"
-import { turnOf } from "../domain/pace.ts"
+import { BACKGROUND_PER_MINUTE, PER_MINUTE, turnOf } from "../domain/pace.ts"
 import type { SlackWrite } from "../domain/writes.ts"
 
 /**
@@ -30,6 +30,14 @@ export interface SlackConnection {
   readonly url: string
   readonly token: SecretHandle
 }
+
+/**
+ * Whether what is asked of Slack is Daive's own doing, a channel or a thread read again, and leaves
+ * turns to what I ask for.
+ */
+export const InBackground = Context.Reference<boolean>("@daive/plugin-slack/InBackground", {
+  defaultValue: () => false,
+})
 
 /** The reads the plugin may make, a closed list, and how each is sent. */
 const READS = {
@@ -90,14 +98,21 @@ const unexpected = (status: number) => new RemoteError({ reason: "unexpected", s
 export const makeWeb: Effect.Effect<SlackWeb, never, HttpClient.HttpClient> = Effect.gen(
   function* () {
     const client = yield* HttpClient.HttpClient
-    /** When the last requests of each method left, or will. */
+    /** When the last requests of each method left. */
     const sent = new Map<string, ReadonlyArray<number>>()
 
     const turn = (method: string) =>
-      Effect.flatMap(Clock.currentTimeMillis, (now) => {
-        const next = turnOf(sent.get(method) ?? [], now)
-        sent.set(method, next.sent)
-        return next.at > now ? Effect.sleep(next.at - now) : Effect.void
+      Effect.gen(function* () {
+        const most = (yield* InBackground) ? BACKGROUND_PER_MINUTE : PER_MINUTE
+        while (true) {
+          const now = yield* Clock.currentTimeMillis
+          const next = turnOf(sent.get(method) ?? [], now, most)
+          if (next.at <= now) {
+            sent.set(method, next.sent)
+            return
+          }
+          yield* Effect.sleep(next.at - now)
+        }
       })
 
     /** Sends `request` once, in its turn: its body once Slack said `ok`, and its headers. */

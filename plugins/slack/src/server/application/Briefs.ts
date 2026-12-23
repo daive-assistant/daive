@@ -1,12 +1,12 @@
 import type { RunSummary } from "@daive/sdk/contracts"
-import { Journal, Rules, Runs } from "@daive/sdk/server"
+import { Rules, Runs } from "@daive/sdk/server"
 import { Clock, Effect, type Scope, Stream } from "effect"
 import { SlackPlugin, type Watch, type WatchesView, type WatchView } from "../../shared/index.ts"
-import { hasMoved, newlyProposed, withBrief, withoutAnswered } from "../domain/briefs.ts"
-import { referencesOf } from "../domain/feed.ts"
+import { hasMoved, newlyProposed, unreadOf, withBrief, withoutAnswered } from "../domain/briefs.ts"
+import { type Reference, referencesOf } from "../domain/feed.ts"
 import type { SlackFeed } from "./feed.ts"
 import type { Notices } from "./notices.ts"
-import { toldOf } from "./told.ts"
+import type { Told } from "./told.ts"
 import type { Watches } from "./Watches.ts"
 
 /**
@@ -25,19 +25,31 @@ const isProposing = (watch: Watch) => watch.replies.some((one) => one.state === 
 export const makeBriefs = (parts: {
   readonly watches: Watches
   readonly feed: SlackFeed
+  readonly told: Told
   readonly notices: Pick<Notices, "proposed">
-}): Effect.Effect<Briefs, never, Journal | Rules | Runs | Scope.Scope> =>
+}): Effect.Effect<Briefs, never, Rules | Runs | Scope.Scope> =>
   Effect.gen(function* () {
-    const { watches, feed, notices } = parts
-    const journal = yield* Journal
+    const { watches, feed, told, notices } = parts
     const rules = yield* Rules
     const runs = yield* Runs
 
-    /** What was written in the channel, as far as Daive knows. */
+    /** What was last known to be written in each channel. */
+    const lastHeard = new Map<string, ReadonlyArray<Reference>>()
+
+    /**
+     * What was written in the channel, as far as Daive knows: the very same list while nothing more
+     * was, since a message anywhere in Slack asks for that of every channel I follow.
+     */
     const heardIn = (channel: string) =>
-      Effect.zipWith(feed.now, toldOf(journal, channel), (state, told) =>
-        referencesOf(state, channel, told),
-      )
+      Effect.zipWith(feed.now, told.of(channel), (state, kept) => {
+        const next = referencesOf(state, channel, kept)
+        const before = lastHeard.get(channel)
+        if (before?.length === next.length && next.every((one, n) => one === before[n])) {
+          return before
+        }
+        lastHeard.set(channel, next)
+        return next
+      })
 
     /**
      * Changes the watch of `channel`, and whether it did; one that cannot be written stays, and is
@@ -102,6 +114,9 @@ export const makeBriefs = (parts: {
         }
       })
 
+    /** What the replies of each channel were last looked at with: the same again changes nothing. */
+    const looked = new Map<string, readonly [Watch, ReadonlyArray<Reference>]>()
+
     /** The replies to threads I answered leave. */
     const leaveAnswered = Effect.suspend(() =>
       Effect.forEach(
@@ -109,23 +124,45 @@ export const makeBriefs = (parts: {
         (watch) =>
           Effect.gen(function* () {
             const heard = yield* heardIn(watch.channel)
-            if (withoutAnswered(watch, heard) === watch) return
+            const [watchBefore, heardBefore] = looked.get(watch.channel) ?? []
+            if (watchBefore === watch && heardBefore === heard) return
+            if (withoutAnswered(watch, heard) === watch) {
+              looked.set(watch.channel, [watch, heard])
+              return
+            }
             yield* update(watch.channel, (held) => withoutAnswered(held, heard))
           }),
         { discard: true },
       ),
     )
 
+    /** The last view of each channel, and what it was made of. */
+    const views = new Map<
+      string,
+      {
+        readonly watch: Watch
+        readonly heard: ReadonlyArray<Reference>
+        readonly view: WatchView
+      }
+    >()
+
     const viewOf = (watch: Watch, name: string | null): Effect.Effect<WatchView> =>
       Effect.gen(function* () {
         const { version: _, paused, replies, ...rest } = watch
-        const heard = replies.length === 0 ? [] : yield* heardIn(watch.channel)
-        return {
+        const heard = yield* heardIn(watch.channel)
+        const last = views.get(watch.channel)
+        if (last?.watch === watch && last.heard === heard && last.view.name === name) {
+          return last.view
+        }
+        const view: WatchView = {
           ...rest,
           name,
           paused: paused === true,
+          unread: unreadOf(watch, heard),
           replies: replies.map((one) => ({ ...one, moved: hasMoved(one, heard) })),
         }
+        views.set(watch.channel, { watch, heard, view })
+        return view
       })
 
     const view = Effect.gen(function* () {

@@ -6,6 +6,7 @@ import {
   CircleSlash,
   Hand,
   Hourglass,
+  Inbox,
   LoaderCircle,
   type LucideIcon,
   OctagonX,
@@ -21,6 +22,7 @@ const LOOKS: Readonly<
 > = {
   Left: { tone: "warning", icon: Unplug },
   AgentGone: { tone: "danger", icon: UserX },
+  AgentUnfit: { tone: "danger", icon: UserX },
   Reading: { tone: "working", icon: LoaderCircle },
   Held: { tone: "neutral", icon: Hourglass },
   Cut: { tone: "warning", icon: Scissors },
@@ -28,6 +30,7 @@ const LOOKS: Readonly<
   Skipped: { tone: "warning", icon: CircleSlash },
   Failed: { tone: "danger", icon: OctagonX },
   Gathering: { tone: "neutral", icon: Hourglass },
+  Unread: { tone: "neutral", icon: Inbox },
   UpToDate: { tone: "success", icon: Check },
 }
 
@@ -46,6 +49,8 @@ export const StatusMark = ({ status }: { readonly status: WatchStatus }) => {
           : t("status.ReadingOf", { count: status.count })
       case "Gathering":
         return t("status.Gathering", { count: status.count })
+      case "Unread":
+        return t("status.Unread", { count: status.count })
       case "Held":
         return t(status.forMe ? "status.HeldForMe" : "status.Held")
       default:

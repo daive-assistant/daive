@@ -27,9 +27,12 @@ export const isScope = (text: Text): boolean => {
 export const Trouble = ({
   slack,
   obstacle,
+  onShowManifest,
 }: {
   readonly slack: SlackState
   readonly obstacle: Obstacle | null
+  /** On the page that connects Slack itself, which the ways out then do not lead to. */
+  readonly onShowManifest?: () => void
 }): ReactNode => {
   const t = useT(SlackMessages)
   const statuses = useAtomValue(syncAtom)
@@ -40,15 +43,20 @@ export const Trouble = ({
       <ObstacleBanner
         obstacle={obstacle}
         url={slack.url}
-        manifest={{ href: `${CONNECT_HREF}?manifest` }}
+        manifest={
+          onShowManifest === undefined
+            ? { href: `${CONNECT_HREF}?manifest` }
+            : { onClick: onShowManifest }
+        }
       />
     )
   if (obstacle !== null && isBlocking(obstacle)) return inTheWay
-  const connection = (
-    <Button size="sm" href={CONNECT_HREF}>
-      {t("feed.connection")}
-    </Button>
-  )
+  const connection =
+    onShowManifest !== undefined ? undefined : (
+      <Button size="sm" href={CONNECT_HREF}>
+        {t("feed.connection")}
+      </Button>
+    )
   const failing = statuses.find((one) => one.state === "failing" && one.message !== null)
   if (failing?.message != null) {
     if (obstacle?._tag === "ScopeMissing" && isScope(failing.message)) return inTheWay

@@ -24,10 +24,10 @@ Each message is `{ thread, at, from, text }`, the oldest first, with `mine`, `fo
 `post_reply` replies as me in a thread `read_thread` may read, and nowhere else.
 
 - The setting `allowWrites` must be on. Off, the call is refused before any card, and again when it runs.
-- A card shows the exact text, who will see it and the thread, and waits for my yes, at every call, whatever the session's mode. A script's stops asking only when its `script.json` declares `slack.post_reply` in its `writes`, in a folder I approved.
+- A card shows the exact text, to the letter, who will see it and the thread, and waits for my yes, at every call, whatever the session's mode. A script's stops asking only when its `script.json` declares `slack.post_reply` in its `writes`, in a folder I approved.
 - In a session nobody is behind, it is refused before any card. An agent that has `slack.post_reply` among its tools cannot follow a channel.
 - It leaves from the account the card named, or not at all: when the token has become someone else's since, nothing is sent.
-- The text is made inert: no mention notifies anybody. 4,000 characters at most.
+- The text is made inert: no mention notifies anybody. 4,000 characters at most, and none that does not show.
 - It is sent once, never again. When Slack does not answer, the call says so: the thread is to be read before anything else is sent.
 
 ## From a script

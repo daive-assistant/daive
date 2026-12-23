@@ -63,8 +63,17 @@ export type WatchSettings = typeof WatchSettings.Type
 export const isRhythm = ({ quietMs, atMostMs }: Pick<WatchSettings, "quietMs" | "atMostMs">) =>
   quietMs <= atMostMs
 
+/** The agent `name` among what can be launched. */
+export const agentIn = (
+  launchables: ReadonlyArray<Launchable>,
+  name: string,
+): Launchable | undefined =>
+  launchables.find(({ subject }) => subject.kind === "agent" && subject.name === name)
+
 /** The tool that replies in Slack, as a session has it. */
 const REPLY_TOOL = operationToolName("slack.post_reply")
+
+export type FollowProblem = "agentUnfit" | "agentReplies"
 
 /**
  * Why `agent` cannot follow a channel, `null` when it can: it takes one, gives its brief back, and
@@ -73,7 +82,7 @@ const REPLY_TOOL = operationToolName("slack.post_reply")
  */
 export const followProblemOf = (
   agent: Pick<Launchable, "bindings" | "outputs" | "tools">,
-): "agentUnfit" | "agentReplies" | null => {
+): FollowProblem | null => {
   const isFit =
     agent.bindings.some(({ kind }) => kind === CHANNEL_KIND) &&
     agent.outputs.some(({ name }) => name === "summary")
@@ -100,6 +109,8 @@ export const WatchView = Schema.Struct({
   name: Schema.NullOr(Schema.String),
   paused: Schema.Boolean,
   brief: Schema.NullOr(WatchBrief),
+  /** How many messages, none of mine, are known to be written there since the brief was read to. */
+  unread: Schema.Number,
   /** The newest first, those I sent or dismissed too. */
   replies: Schema.Array(
     Schema.Struct({

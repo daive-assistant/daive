@@ -12,7 +12,7 @@ import type { SlackConnection, SlackWeb } from "../adapters/web.ts"
 import { PostedAnswer } from "../domain/answers.ts"
 import { MISSING_SCOPE } from "../domain/errors.ts"
 import type { Place } from "../domain/feed.ts"
-import { inertOf } from "../domain/inert.ts"
+import { inertOf, withoutUnseen } from "../domain/inert.ts"
 import { saidIn } from "../domain/message.ts"
 import { plainOf } from "../domain/plain.ts"
 import { channelIn, messagesIn } from "../domain/threads.ts"
@@ -87,7 +87,14 @@ export const checkBody = (body: string): Effect.Effect<void, WriteFailed> =>
             `The reply is longer than ${REPLY_MAX} characters.`,
           ),
         )
-      : Effect.void
+      : withoutUnseen(body) !== body
+        ? Effect.fail(
+            refusal(
+              M.text("write.unseen"),
+              "The reply holds characters nobody can see (controls, marks of direction, zero-width characters or tags): write it without them.",
+            ),
+          )
+        : Effect.void
 
 /** Whether Slack may have taken a reply it did not answer: nothing, or a failure on its side. */
 const isUnanswered = (error: RemoteError): boolean =>
