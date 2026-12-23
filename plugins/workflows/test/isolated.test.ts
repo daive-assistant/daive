@@ -57,7 +57,7 @@ describe("an Isolated workflow tried twice", () => {
             })
           const one = yield* tried()
           const two = yield* tried(from(one.id))
-          assert.notStrictEqual(one.placement.checkout._tag, "Main", JSON.stringify(one.placement))
+          assert.notStrictEqual(one.placement.checkout?._tag, "Main", JSON.stringify(one.placement))
           assert.strictEqual(two.placement.path, one.placement.path)
         }),
       ),

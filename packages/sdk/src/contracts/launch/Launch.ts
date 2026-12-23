@@ -11,7 +11,12 @@ import { Issue } from "../values/Issue.ts"
 import { Text } from "../values/Text.ts"
 import { Trust } from "../values/Trust.ts"
 import { LabelledRef, Value } from "../values/Value.ts"
-import { type Checkout, type Placement, PlannedPlacement } from "../workspaces/Placement.ts"
+import {
+  type Checkout,
+  type Placement,
+  PlannedPlacement,
+  type WorkspacePlacement,
+} from "../workspaces/Placement.ts"
 import { type Workspace, WorkspaceId } from "../workspaces/Workspace.ts"
 
 /**
@@ -45,7 +50,7 @@ export const adoptedRunOf = (reuse: Reuse | null | undefined): string | null =>
  * The place of an adopted run, for `PlanInput.adopted`: its folder as one that exists (`Existing`,
  * no new worktree), or the main folder of its workspace. Pure.
  */
-export const adoptedPlaceOf = (placement: PlannedPlacement): Placement => ({
+export const adoptedPlaceOf = (placement: WorkspacePlacement): Placement => ({
   workspace: placement.workspace,
   checkout:
     placement.checkout._tag === "Main"
@@ -59,7 +64,10 @@ export const adoptedPlaceOf = (placement: PlannedPlacement): Placement => ({
  */
 export const LaunchRequest = Schema.Struct({
   subject: Subject,
-  /** By role. `{}` never reaches the server: the dialog asks for a target first. */
+  /**
+   * By role. No target only for an action that takes none (`needsNoTarget`): for any other, the
+   * dialog asks for one first.
+   */
   targets: Schema.Record(Schema.String, Schema.Array(TargetRef)),
   /** Only what the person typed or picked. Never a secret (there is no secret input type). */
   inputs: Schema.Record(Schema.String, Value),
@@ -213,7 +221,7 @@ export type PlannedInput = typeof PlannedInput.Type
 
 /** What the planner says of a launch: what the dialog shows, and the request once nothing is needed. */
 export const LaunchPlan = Schema.Struct({
-  /** The binding used, by its role; `null` when not offered. */
+  /** The binding used, by its role (the default one without a target); `null` when not offered. */
   role: Schema.NullOr(Schema.String),
   inputs: Schema.Array(PlannedInput),
   placement: Schema.NullOr(PlannedPlacement),

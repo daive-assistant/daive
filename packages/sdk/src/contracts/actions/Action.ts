@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { Checks } from "../checks/Check.ts"
+import { ANY_KIND } from "../values/FieldType.ts"
 import { fingerprint } from "../values/fingerprint.ts"
 import { Issue } from "../values/Issue.ts"
 import { literal, Text } from "../values/Text.ts"
@@ -58,6 +59,9 @@ export type Source = typeof Source.Type
  *   switch of a new session).
  * - `TargetBranch`: the target's branch (built-in `branch`), checked out in a worktree. Not
  *   offered on kinds without a branch.
+ * - `NoWorkspace`: in no workspace: an empty folder of the run's own, which nobody is asked for and
+ *   which goes with the run. Of the whole action, never of one binding, and only of a kind whose
+ *   runs can (`ActionKind.withoutWorkspace`).
  */
 export const PlacementRule = Schema.TaggedUnion({
   Here: {},
@@ -73,6 +77,7 @@ export const PlacementRule = Schema.TaggedUnion({
     branch: Schema.optionalKey(Schema.Union([InputName, Schema.Literal("target")])),
   },
   TargetBranch: {},
+  NoWorkspace: {},
 })
 export type PlacementRule = typeof PlacementRule.Type
 
@@ -137,9 +142,31 @@ export const roleOf = (binding: Binding): string => binding.role ?? DEFAULT_ROLE
 /** The binding an action without any has: launched on a workspace, picked in the dialog. */
 export const IMPLICIT_BINDING: Binding = { kind: "workspace" }
 
-/** `bindings`, or the implicit one when there are none: `{ kind: "workspace" }` (launched on a workspace, picked in the dialog). */
-export const effectiveBindings = (bindings: ReadonlyArray<Binding>): ReadonlyArray<Binding> =>
-  bindings.length === 0 ? [IMPLICIT_BINDING] : bindings
+/** What says where an action works and on what: a `Launchable`, an `ActionDef`, a file of mine. */
+export interface Placed {
+  readonly bindings: ReadonlyArray<Binding>
+  readonly placement?: PlacementRule | undefined
+}
+
+/** Whether `action` works in no workspace (`PlacementRule.NoWorkspace`). */
+export const isOutsideWorkspaces = ({ placement }: Pick<Placed, "placement">): boolean =>
+  placement?._tag === "NoWorkspace"
+
+/**
+ * The bindings of `action`, or the implicit one when it has none: `{ kind: "workspace" }` (launched
+ * on a workspace, picked in the dialog). None at all for an action that works in no workspace.
+ */
+export const effectiveBindings = (action: Placed): ReadonlyArray<Binding> =>
+  action.bindings.length === 0 && !isOutsideWorkspaces(action)
+    ? [IMPLICIT_BINDING]
+    : action.bindings
+
+/**
+ * Whether `action` is launched on nothing when no target is named, and nobody is asked for one: it
+ * works in no workspace, and plugs onto no kind of target of its own (none, or any).
+ */
+export const needsNoTarget = (action: Placed): boolean =>
+  isOutsideWorkspaces(action) && action.bindings.every((binding) => binding.kind === ANY_KIND)
 
 /**
  * What the next-step button shows: its label and its icon (`both`, the default), its label alone,
@@ -249,7 +276,7 @@ export const ActionDef = Schema.Struct({
   outputs: Schema.Array(OutputSpec),
   /** How its outputs are made and shown (`OutputForm`); none: outputs as they are. */
   output: Schema.optionalKey(OutputForm),
-  /** `[]`: launched on a workspace (`effectiveBindings`). */
+  /** `[]`: launched on a workspace, or on nothing when it works in none (`effectiveBindings`). */
   bindings: Schema.Array(Binding),
   /** Default `Here`. */
   placement: Schema.optionalKey(PlacementRule),
@@ -338,6 +365,8 @@ export const ActionKindInfo = Schema.Struct({
    * never run apart (`core_find_actions`, `core_launch`, `@run-`), only through `@agent-`.
    */
   subagents: Schema.optionalKey(Schema.Boolean),
+  /** Its runs can work in no workspace (`ActionKind.withoutWorkspace`). */
+  withoutWorkspace: Schema.optionalKey(Schema.Boolean),
 })
 export type ActionKindInfo = typeof ActionKindInfo.Type
 

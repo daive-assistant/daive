@@ -9,6 +9,7 @@ import {
   labelOn,
   launchableIn,
   type MenuContext,
+  needsNoTarget,
   opensSessionOf,
   pageField,
   plan as planLaunch,
@@ -330,6 +331,10 @@ const LaunchBody = ({
   // The run it adopts: its folder is where it runs, as the server plans it.
   const adoptedRead = useAtomValue(holderRunAtom(adoptedRunOf(reuse)))
   const adoptedPlacement = AsyncResult.isSuccess(adoptedRead) ? adoptedRead.value.placement : null
+  const adopted =
+    adoptedPlacement === null || adoptedPlacement.workspace === null
+      ? undefined
+      : adoptedPlaceOf(adoptedPlacement)
 
   const planned = useMemo(
     () =>
@@ -340,7 +345,7 @@ const LaunchBody = ({
         workspaces: context.workspaces,
         reads,
         choices,
-        ...(adoptedPlacement === null ? {} : { adopted: adoptedPlaceOf(adoptedPlacement) }),
+        ...(adopted === undefined ? {} : { adopted }),
       }),
     [launchable, snapshots, context, reads, choices, adoptedPlacement],
   )
@@ -581,7 +586,13 @@ const LaunchBody = ({
       title={title}
       description={
         snapshots.length === 0 || pick !== null ? (
-          <span>{session ? t("sessionAnywhere") : t("launchedFromDaive")}</span>
+          <span>
+            {session
+              ? t("sessionAnywhere")
+              : needsNoTarget(launchable)
+                ? t("launchedNowhere")
+                : t("launchedFromDaive")}
+          </span>
         ) : (
           // What it runs on, once: "team/api!42 · Fix login redirect", or for a session on a
           // workspace "api · its folder". The tile says the kind.
@@ -749,19 +760,21 @@ const LaunchBody = ({
                 {/* A session's preview says where it works: the folder alone, under the picker. */}
                 {session && pick !== null ? null : (
                   <span className="text-body font-medium text-primary">
-                    {where.workspace} · <TextView text={where.checkout} />
+                    {where.workspace ?? t("noneNeeded")} · <TextView text={where.checkout} />
                   </span>
                 )}
-                <span className="group/path flex min-w-0 items-center gap-1">
-                  <MiddleTruncate
-                    text={where.path}
-                    className="min-w-0 font-mono text-mono-sm text-tertiary"
-                  />
-                  <CopyButton
-                    value={where.path}
-                    className="opacity-0 transition-opacity group-hover/path:opacity-100 focus-within:opacity-100"
-                  />
-                </span>
+                {where.path === "" ? null : (
+                  <span className="group/path flex min-w-0 items-center gap-1">
+                    <MiddleTruncate
+                      text={where.path}
+                      className="min-w-0 font-mono text-mono-sm text-tertiary"
+                    />
+                    <CopyButton
+                      value={where.path}
+                      className="opacity-0 transition-opacity group-hover/path:opacity-100 focus-within:opacity-100"
+                    />
+                  </span>
+                )}
               </>
             )}
             {launchable.effects === "external" ? <LaunchNote>{t("actsOutside")}</LaunchNote> : null}

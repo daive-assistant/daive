@@ -283,9 +283,9 @@ describe("a launch that starts again from kept steps (`reuse`)", () => {
           ME,
         )
         const kept = yield* runEnded(copy.id)
-        assert.strictEqual(kept.placement.checkout._tag, "Isolated")
+        assert.strictEqual(kept.placement.checkout?._tag, "Isolated")
         const branch =
-          kept.placement.checkout._tag === "Isolated" ? kept.placement.checkout.branch : ""
+          kept.placement.checkout?._tag === "Isolated" ? kept.placement.checkout?.branch : ""
         const adopted = {
           workspace: "api",
           checkout: { _tag: "Existing", branch, path: kept.placement.path },

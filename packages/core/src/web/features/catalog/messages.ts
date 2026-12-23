@@ -50,6 +50,7 @@ export const CatalogWebMessages = defineMessages("web.catalog", {
     launchTitle: "Launch an action",
     pickAction: "I pick the action to launch.",
     where: "Where",
+    noneNeeded: "No workspace",
     whereLater: "Chosen once the fields are filled in.",
     whereTarget: "The target's, from its menu.",
     ready: "Ready to launch",
@@ -156,6 +157,7 @@ export const CatalogWebMessages = defineMessages("web.catalog", {
     "need.reading": (p: { input: string }) => `Reading “${p.input}”.`,
     "need.changed": "What would run changed since I opened this: I review it before launching.",
     "checkout.main": "main folder",
+    "checkout.own": "an empty folder of its own",
     "checkout.existing": (p: { branch: string }) => `worktree ${p.branch}`,
     "checkout.isolated": (p: { branch: string }) => `new worktree ${p.branch}`,
     "checkout.isolatedFrom": (p: { branch: string; base: string }) =>
@@ -175,6 +177,7 @@ export const CatalogWebMessages = defineMessages("web.catalog", {
     "group.fromTarget": "From the target",
     "group.toFill": "To fill in",
     launchedFromDaive: "Launched from Daive, on the workspace I pick.",
+    launchedNowhere: "Launched from Daive. It needs no workspace.",
     sessionAnywhere: "A conversation with Claude Code, in a workspace I pick.",
     actsOutside:
       "Acts outside this machine (a forge, an API): what it writes is written for real. Each write asks me first, unless the action as I approved it declares it.",
@@ -197,6 +200,7 @@ export const CatalogWebMessages = defineMessages("web.catalog", {
     "draft.launching": "Launching",
     "draft.deny": "Don't launch",
     "draft.denyWhy": "Tell Claude why (optional)",
+    "draft.nowhere": "Runs in no workspace, in an empty folder of its own.",
     "draft.here": "Runs in this session's folder.",
     "draft.hereFiles": (p: { count: number }, f: Formatters) =>
       `Runs in this session's folder: ${f.plural(p.count, {

@@ -94,6 +94,7 @@ const placementText = (
 ): Text | null => {
   const checkout = placement?.checkout
   if (checkout === undefined) return null
+  if (checkout === null) return CatalogWebMessages.text("draft.nowhere")
   switch (checkout._tag) {
     case "Main":
     case "Existing":

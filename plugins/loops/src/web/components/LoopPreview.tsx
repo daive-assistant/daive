@@ -47,7 +47,7 @@ interface Place {
 
 const placeOf = (plan: ActionPreviewProps["plan"]): Place | null => {
   const placement = plan.placement
-  if (placement === null) return null
+  if (placement === null || placement.workspace === null) return null
   const tag = placement.checkout._tag
   const shared = tag === "Main" || tag === "Existing"
   return { workspace: placement.workspace, path: shared ? placement.path : ".", shared }

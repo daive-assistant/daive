@@ -404,7 +404,7 @@ describe("Launcher.launch", () => {
           name: "AMP-12",
           isolated: true,
         })
-        assert.strictEqual(copy.placement?.checkout._tag, "Isolated")
+        assert.strictEqual(copy.placement?.checkout?._tag, "Isolated")
       }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
     }),
   )

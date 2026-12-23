@@ -8,6 +8,7 @@ import {
   isRequired,
   literal,
   modelSchemaOf,
+  needsNoTarget,
   someType,
   TARGET_WORDS,
   type Text,
@@ -17,12 +18,14 @@ import { Schema } from "effect"
 import { modelNameOf, type ToolDocument } from "./tool.ts"
 
 /** What of a script makes a tool's parameters. */
-export type ToolScript = Pick<MyScript, "inputs" | "bindings">
+export type ToolScript = Pick<MyScript, "inputs" | "bindings" | "placement">
 
 /** The kinds of target a script works on, a workspace aside: the session's own is taken for it. */
-export const targetKindsOf = (script: Pick<ToolScript, "bindings">): ReadonlyArray<string> => [
+export const targetKindsOf = (
+  script: Pick<ToolScript, "bindings" | "placement">,
+): ReadonlyArray<string> => [
   ...new Set(
-    effectiveBindings(script.bindings)
+    effectiveBindings(script)
       .map((binding) => binding.kind)
       .filter((kind) => kind !== WORKSPACE_KIND),
   ),
@@ -30,7 +33,7 @@ export const targetKindsOf = (script: Pick<ToolScript, "bindings">): ReadonlyArr
 
 /**
  * The parameter that names what a script works on: `target`, `works_on` when an input of the
- * script has that name already; `null` for a script that works on a workspace alone.
+ * script has that name already; `null` for a script that works on a workspace alone, or on nothing.
  */
 export const targetParameterOf = (script: ToolScript): string | null => {
   if (targetKindsOf(script).length === 0) return null
@@ -57,8 +60,10 @@ const targetInput = (name: string, script: ToolScript): InputSpec => {
     type: one ? { target: only } : "string",
     label: literal("Target"),
     help: literal(one ? what : `${what} A reference or a URL.`),
-    // Without one, a script that works on a workspace too takes the session's.
-    ...(effectiveBindings(script.bindings).some((binding) => binding.kind === WORKSPACE_KIND)
+    // Without one, a script that works on a workspace too takes the session's, and one that works
+    // in none runs on nothing.
+    ...(needsNoTarget(script) ||
+    effectiveBindings(script).some((binding) => binding.kind === WORKSPACE_KIND)
       ? { required: false }
       : {}),
   }
@@ -66,7 +71,9 @@ const targetInput = (name: string, script: ToolScript): InputSpec => {
 
 /** The inputs the target fills by itself, whichever it is: Claude may leave them out. */
 const filledByTarget = (script: ToolScript, name: string): boolean => {
-  const bindings = effectiveBindings(script.bindings)
+  // One that may run on no target at all has nothing to take them from.
+  if (needsNoTarget(script)) return false
+  const bindings = effectiveBindings(script)
   return bindings.every((binding) => Object.hasOwn(binding.inputs ?? {}, name))
 }
 

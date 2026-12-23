@@ -43,6 +43,7 @@ import {
   withInput,
   withoutInput,
   withSubject,
+  worksNowhere,
 } from "./editor.ts"
 
 const MR = "forge.merge_request"
@@ -402,6 +403,19 @@ describe("an automation that starts at a time", () => {
   it("runs in a workspace, whatever its events", () => {
     expect(entitiesOf(scheduled, kinds)).toEqual([null])
     expect(entitiesOf({ ...scheduled, trigger: "event" }, kinds)).toEqual([MR])
+  })
+
+  it("asks for no workspace when its action works in none", () => {
+    const anywhere: Launchable = {
+      ...onWorkspace,
+      bindings: [],
+      placement: { _tag: "NoWorkspace" },
+    }
+    const nowhere = { ...scheduled, workspace: null }
+    expect(worksNowhere(nowhere, [anywhere])).toBe(true)
+    expect(worksNowhere(nowhere, [onWorkspace])).toBe(false)
+    expect(worksNowhere(nowhere, null)).toBe(false)
+    expect(editorIssues(nowhere, { ...context, launchables: [anywhere] })).toEqual([])
   })
 
   it("needs a workspace and a moment that happens, never an event", () => {

@@ -175,7 +175,7 @@ const inOrder = (inputs: ReadonlyArray<InputSpec>): ReadonlyArray<InputSpec> => 
 
 /**
  * What it runs: the kind of action as cards (a session, an agent, a script, a workflow), which one,
- * then the values it starts with. Only what can run in a workspace is offered.
+ * then the values it starts with. Only what can run in a workspace, or in none, is offered.
  */
 export const WhatSection = ({
   document,

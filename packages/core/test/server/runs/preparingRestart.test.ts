@@ -52,7 +52,7 @@ describe("a run cut while its worktree was prepared", () => {
           assert.strictEqual(started?.state, "preparing")
           return yield* onDisk(home, run.id, (it) => it.status === "preparing")
         }).pipe(Effect.provide(runsApp(home, [], { real: Stuck })), Effect.scoped)
-        assert.strictEqual(cut.placement.checkout._tag, "Isolated")
+        assert.strictEqual(cut.placement.checkout?._tag, "Isolated")
 
         yield* Effect.gen(function* () {
           const workspace = yield* (yield* Workspaces).get("api")

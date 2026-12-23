@@ -122,9 +122,12 @@ export const harnessAnswerOf = (text: string): HarnessAnswer => {
 /** Where a run of a script happens, for its `DAIVE_*` variables. */
 export interface ScriptPlace {
   readonly runId: string
-  /** The workspace's main folder. */
-  readonly workspaceDir: string
-  /** The checkout the run is placed in (its cwd): a worktree, or the main folder. */
+  /** The workspace's main folder; `null`: it works in no workspace. */
+  readonly workspaceDir: string | null
+  /**
+   * The checkout the run is placed in (its cwd): a worktree, or the main folder; in no workspace,
+   * the empty folder of the run.
+   */
   readonly checkoutDir: string
 }
 
@@ -147,7 +150,7 @@ export const scriptEnvOf = (
 ): Readonly<Record<string, string>> => ({
   TERM: "dumb",
   DAIVE_RUN_ID: place.runId,
-  DAIVE_WORKSPACE_DIR: place.workspaceDir,
+  ...(place.workspaceDir === null ? {} : { DAIVE_WORKSPACE_DIR: place.workspaceDir }),
   DAIVE_CHECKOUT_DIR: place.checkoutDir,
   DAIVE_INPUT: files.input,
   DAIVE_TOOLS: files.tools,

@@ -1,7 +1,11 @@
 import {
   type Binding,
+  DEFAULT_ROLE,
   effectiveBindings,
+  isOutsideWorkspaces,
   type Launchable,
+  needsNoTarget,
+  type Placed,
   type PlacementRule,
   roleOf,
   type Source,
@@ -9,7 +13,8 @@ import {
 } from "../actions/Action.ts"
 import { type InputSpec, isRequired } from "../actions/Specs.ts"
 import { isEnded } from "../runs/Run.ts"
-import { fieldValueOf, type TargetSnapshot } from "../targets/Target.ts"
+import { WORKSPACE_KIND } from "../targets/coreKinds.ts"
+import { fieldValueOf, type TargetKindInfo, type TargetSnapshot } from "../targets/Target.ts"
 import { ANY_KIND } from "../values/FieldType.ts"
 import { fingerprint } from "../values/fingerprint.ts"
 import { issueOf } from "../values/Issue.ts"
@@ -17,7 +22,11 @@ import { ValueMessages } from "../values/messages.ts"
 import type { Text } from "../values/Text.ts"
 import { lowered, type Trust } from "../values/Trust.ts"
 import { checkValue, type Value, valueIssues } from "../values/Value.ts"
-import type { Checkout, PlannedPlacement } from "../workspaces/Placement.ts"
+import {
+  type Checkout,
+  OUTSIDE_WORKSPACES,
+  type PlannedPlacement,
+} from "../workspaces/Placement.ts"
 import {
   branchFor,
   branchSlugOf,
@@ -72,8 +81,10 @@ const isBlank = (value: Value): boolean =>
   value === null || (typeof value === "string" && value.trim() === "")
 
 /** The binding a target of `kind` plugs into: its own kind first, then `*`. */
-export const bindingFor = (launchable: Launchable, kind: string): Binding | undefined => {
-  const bindings = effectiveBindings(launchable.bindings)
+export const bindingFor = (launchable: Placed, kind: string): Binding | undefined => {
+  // One that works in no workspace is on none either, not even by a binding of any kind.
+  if (kind === WORKSPACE_KIND && isOutsideWorkspaces(launchable)) return undefined
+  const bindings = effectiveBindings(launchable)
   return (
     bindings.find((binding) => binding.kind === kind) ?? bindings.find((b) => b.kind === ANY_KIND)
   )
@@ -103,11 +114,23 @@ export const placementRuleOf = (launchable: Launchable, binding: Binding): Place
 /** How many targets a launch takes: one. */
 const TARGETS_AT_MOST = 1
 
+/** The target a launch is on, its kind and the binding it plugs into. */
+interface OnTarget {
+  readonly first: TargetSnapshot
+  readonly kindInfo: TargetKindInfo
+  readonly binding: Binding
+}
+
 /** What a source gave: a value, a read to wait for, or nothing (with why). */
 type Resolved =
   | { readonly _tag: "Value"; readonly value: Value; readonly trust: Trust }
   | { readonly _tag: "Reading"; readonly trust: Trust }
   | { readonly _tag: "None"; readonly trust: Trust; readonly note: Text | null }
+
+/** A source with nothing to read: the input is typed, or keeps its default. */
+const NOTHING_GIVEN: Resolved = { _tag: "None", trust: "own", note: null }
+
+const NO_CHOSEN_WORKSPACE = { chosen: null, fromChoice: false } as const
 
 const WORKSPACE_FIELDS = {
   id: (ws: Workspace) => ws.id,
@@ -150,11 +173,13 @@ export const plan = (input: PlanInput): LaunchPlan => {
     only: (launchable.workspaces ?? []).map((one) => one.name),
   })
   const allowed = new Set(workspacesFor(launchable, workspaces).map((one) => one.id))
+  /** It works in no workspace: none is chosen, asked for or missing. */
+  const outside = isOutsideWorkspaces(launchable)
 
   // 2. Binding.
-  const bindings = effectiveBindings(launchable.bindings)
+  const bindings = effectiveBindings(launchable)
   const [first] = targets
-  if (first === undefined) {
+  if (first === undefined && !needsNoTarget(launchable)) {
     const binding = bindings.find((b) => b.kind === "workspace") ?? bindings[0]
     if (binding === undefined) return stop(null)
     const kind = binding.kind === ANY_KIND ? "workspace" : binding.kind
@@ -165,42 +190,45 @@ export const plan = (input: PlanInput): LaunchPlan => {
     needs.push({ _tag: "Target", role: roleOf(binding), kind })
     return stop(roleOf(binding))
   }
-  const other = targets.find((target) => target.ref.kind !== first.ref.kind)
-  if (other !== undefined) {
-    needs.push({ _tag: "NotOffered", kind: other.ref.kind })
-    return stop(null)
-  }
-  const kind = first.ref.kind
-  const kindInfo = kinds.find((info) => info.kind === kind)
-  const binding = bindingFor(launchable, kind)
-  if (binding === undefined || kindInfo === undefined) {
-    needs.push({ _tag: "NotOffered", kind })
-    return stop(null)
-  }
-  // An action made for some targets of the kind only (`Binding.ids`).
-  const only = binding.ids
-  if (only !== undefined && targets.some((target) => !only.includes(target.ref.id))) {
-    needs.push({ _tag: "NotOffered", kind })
-    return stop(null)
-  }
-  const role = roleOf(binding)
-  const rule = placementRuleOf(launchable, binding)
-  if (rule._tag === "TargetBranch" && !kindInfo.hasBranch) {
-    needs.push({ _tag: "NotOffered", kind })
-    return stop(null)
-  }
+  let on: OnTarget | null = null
+  if (first !== undefined) {
+    const other = targets.find((target) => target.ref.kind !== first.ref.kind)
+    if (other !== undefined) {
+      needs.push({ _tag: "NotOffered", kind: other.ref.kind })
+      return stop(null)
+    }
+    const kind = first.ref.kind
+    const kindInfo = kinds.find((info) => info.kind === kind)
+    const binding = bindingFor(launchable, kind)
+    if (binding === undefined || kindInfo === undefined) {
+      needs.push({ _tag: "NotOffered", kind })
+      return stop(null)
+    }
+    // An action made for some targets of the kind only (`Binding.ids`).
+    const only = binding.ids
+    if (only !== undefined && targets.some((target) => !only.includes(target.ref.id))) {
+      needs.push({ _tag: "NotOffered", kind })
+      return stop(null)
+    }
+    if (placementRuleOf(launchable, binding)._tag === "TargetBranch" && !kindInfo.hasBranch) {
+      needs.push({ _tag: "NotOffered", kind })
+      return stop(null)
+    }
 
-  // Restricted to some workspaces: every target must be able to run in one of them.
-  if (
-    isRestricted(launchable) &&
-    targets.some((target) => {
-      const where = workspaceIdsOf(target)
-      return where.length > 0 && !where.some((id) => allowed.has(id))
-    })
-  ) {
-    needs.push(elsewhere(kind))
-    return stop(role)
+    // Restricted to some workspaces: every target must be able to run in one of them.
+    if (
+      isRestricted(launchable) &&
+      targets.some((target) => {
+        const where = workspaceIdsOf(target)
+        return where.length > 0 && !where.some((id) => allowed.has(id))
+      })
+    ) {
+      needs.push(elsewhere(kind))
+      return stop(roleOf(binding))
+    }
+    on = { first, kindInfo, binding }
   }
+  const role = on === null ? DEFAULT_ROLE : roleOf(on.binding)
 
   // One run at a time on a target: a live run of this subject holding it.
   if (launchable.exclusive === true) needs.push(...busyNeeds(launchable, targets, input.runs ?? []))
@@ -211,14 +239,16 @@ export const plan = (input: PlanInput): LaunchPlan => {
   }
 
   // 4. Workspace.
-  const workspace = chooseWorkspace(targets, workspaces, choices, needs, (id) =>
-    isRestricted(launchable) ? allowed.has(id) : true,
-  )
+  const workspace = outside
+    ? NO_CHOSEN_WORKSPACE
+    : chooseWorkspace(targets, workspaces, choices, needs, (id) =>
+        isRestricted(launchable) ? allowed.has(id) : true,
+      )
   const ws = workspace.chosen
 
   // 5. Inputs, in declared order.
   // A target whose text came from outside lowers its `team` fields to `outside`.
-  const fieldTrust = (field: string | undefined): Trust =>
+  const fieldTrust = ({ first, kindInfo }: OnTarget, field: string | undefined): Trust =>
     field === undefined
       ? "own"
       : lowered(kindInfo.fields.find((f) => f.name === field)?.trust ?? "own", first.outside)
@@ -235,7 +265,9 @@ export const plan = (input: PlanInput): LaunchPlan => {
   }
 
   const fromTarget = (field: string | undefined): Resolved => {
-    const trust = fieldTrust(field)
+    if (on === null) return NOTHING_GIVEN
+    const { first } = on
+    const trust = fieldTrust(on, field)
     if (field === undefined) {
       return {
         _tag: "Value",
@@ -252,9 +284,11 @@ export const plan = (input: PlanInput): LaunchPlan => {
   }
 
   const fromWorkspace = (field: keyof typeof WORKSPACE_FIELDS): Resolved =>
-    ws === null
-      ? { _tag: "Reading", trust: "own" }
-      : { _tag: "Value", value: WORKSPACE_FIELDS[field](ws), trust: "own" }
+    ws !== null
+      ? { _tag: "Value", value: WORKSPACE_FIELDS[field](ws), trust: "own" }
+      : outside
+        ? NOTHING_GIVEN
+        : { _tag: "Reading", trust: "own" }
 
   const resolve = (source: Source): Resolved => {
     switch (source.from) {
@@ -270,7 +304,7 @@ export const plan = (input: PlanInput): LaunchPlan => {
   const tagOf = (source: Source): InputSourceTag => source.from
 
   const inputs = launchable.inputs.map((spec): PlannedInput => {
-    const src = binding.inputs?.[spec.name]
+    const src = on?.binding.inputs?.[spec.name]
     const typed = Object.hasOwn(choices.inputs, spec.name)
     const isPick = src?.from === "target" && src.pick === true
 
@@ -355,13 +389,17 @@ export const plan = (input: PlanInput): LaunchPlan => {
 
   /** An input that waits for a read, or for the workspace (whose own need explains it). */
   function reading(spec: InputSpec, trust: Trust): PlannedInput {
-    if (ws !== null) needs.push({ _tag: "Reading", name: spec.name })
+    if (ws !== null || outside) needs.push({ _tag: "Reading", name: spec.name })
     return { name: spec.name, value: null, source: "none", state: "reading", trust, note: null }
   }
 
   // 6. Placement, once the workspace is known.
-  const placement =
-    ws === null ? null : placementOf(rule, ws, targets, inputs, needs, input.here, input.adopted)
+  const rule = on === null ? launchable.placement : placementRuleOf(launchable, on.binding)
+  const placement = outside
+    ? OUTSIDE_WORKSPACES
+    : ws === null
+      ? null
+      : placementOf(rule, ws, targets, inputs, needs, input.here, input.adopted)
 
   // 7. Seen.
   const anyReading = inputs.some((it) => it.state === "reading")
@@ -395,7 +433,7 @@ export const plan = (input: PlanInput): LaunchPlan => {
         ? null
         : {
             subject: launchable.subject,
-            targets: { [role]: targets.map((target) => target.ref) },
+            targets: on === null ? {} : { [role]: targets.map((target) => target.ref) },
             inputs: typedInputs,
             workspace: workspace.fromChoice ? choices.workspace : null,
             seen,
@@ -649,6 +687,9 @@ const placementOf = (
       }
       return place({ _tag: "Branch", branch })
     }
+    // Planned before any workspace: never here.
+    case "NoWorkspace":
+      return OUTSIDE_WORKSPACES
   }
 }
 
@@ -658,8 +699,8 @@ const placementOf = (
  */
 const seenOf = (
   digest: string,
-  workspace: string,
-  checkout: Checkout,
+  workspace: string | null,
+  checkout: Checkout | null,
   inputs: ReadonlyArray<PlannedInput>,
 ): string =>
   fingerprint({

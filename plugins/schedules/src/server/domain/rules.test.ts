@@ -58,7 +58,11 @@ const kept = (
   here,
 })
 
-const context = { workspaces: [api], dryRunsOf: (kind: string) => kind === "script" }
+const context = {
+  workspaces: [api],
+  anywhereOf: () => false,
+  dryRunsOf: (kind: string) => kind === "script",
+}
 
 /** The rule the core keeps of `spec`, as `Rules.list` gives it. */
 const savedOf = (spec: RuleSpec): Rule => {
@@ -75,7 +79,13 @@ const savedOf = (spec: RuleSpec): Rule => {
 
 describe("the rule of a schedule", () => {
   it("launches its action at its moment, in the folder its hint finds, from when it may ring", () => {
-    expect(ruleOf(kept("weekly-digest", onHere()), { workspaces: [api], dryRuns: true })).toEqual({
+    expect(
+      ruleOf(kept("weekly-digest", onHere()), {
+        workspaces: [api],
+        anywhere: false,
+        dryRuns: true,
+      }),
+    ).toEqual({
       id: "weekly-digest",
       name: "Weekly digest",
       enabled: true,
@@ -159,6 +169,25 @@ describe("the rule of a schedule", () => {
       },
     )
     expect(rulesOf([elsewhere], [], context).map((one) => one.workspace)).toEqual(["api"])
+  })
+
+  it("names no workspace when its action needs none, and keeps none while the catalog lacks it", () => {
+    const { workspace: _, ...document } = digest
+    const entry = kept("weekly-digest", onHere(), document)
+    expect(rulesOf([entry], [], context)).toEqual([])
+    const [made] = rulesOf([entry], [], { ...context, anywhereOf: () => true })
+    expect(made?.enabled).toBe(true)
+    expect(made).not.toHaveProperty("workspace")
+    // One its file still names is not given either: the core would refuse the launch.
+    const [named] = rulesOf([kept("weekly-digest", onHere())], [], {
+      ...context,
+      anywhereOf: () => true,
+    })
+    expect(named).not.toHaveProperty("workspace")
+    if (made === undefined) throw new Error("no rule")
+    const [unread] = rulesOf([entry], [savedOf(made)], { ...context, anywhereOf: () => null })
+    expect(unread).toMatchObject({ enabled: true })
+    expect(unread).not.toHaveProperty("workspace")
   })
 
   it("comes in the order of the names, whatever the order of the files", () => {

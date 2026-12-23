@@ -5,7 +5,7 @@
 **New schedule** (`n`) opens its form, in four steps:
 
 1. **Name and time**: its name, and when it rings: once, at intervals, every day, some days, every month, or a cron expression. Under it, its next five times, and the last week it would have had (see [Last week in Daive](late.md)).
-2. **What it runs**: a new session with its message, an agent, a script, or another action of the project that needs no target, with the values it starts with. What I leave empty is said: its default, or that the run asks me. Then its workspace, among those its action works in.
+2. **What it runs**: a new session with its message, an agent, a script, or another action of the project that needs no target, with the values it starts with. What I leave empty is said: its default, or that the run asks me. Then its workspace, among those its action works in; nothing is asked for a script that needs none.
 3. **How it runs**: what it does with a time missed, and how it starts.
 4. **Review**: what each step holds, in a line, with **Edit** to go back to it.
 

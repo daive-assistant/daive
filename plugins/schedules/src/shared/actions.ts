@@ -1,5 +1,7 @@
 import {
   type CatalogSnapshot,
+  type Launchable,
+  needsNoTarget,
   opensSessionOf,
   parseSubjectKey,
   type WorkspaceHint,
@@ -11,7 +13,14 @@ export interface ActionInfo {
   readonly opensSession: boolean
   /** The only workspaces it runs in; absent: in every one. */
   readonly workspaces?: ReadonlyArray<WorkspaceHint> | undefined
+  /** It runs without a workspace (`runsAnywhere`). */
+  readonly anywhere?: boolean | undefined
 }
+
+/** Whether a schedule of `action` needs no workspace: it works in none, and on no target. */
+export const runsAnywhere = (
+  action: Pick<Launchable, "bindings" | "placement"> | null | undefined,
+): boolean => action != null && needsNoTarget(action)
 
 /** What a schedule's check reads of `action`; `null` when it is unknown now. */
 export const actionInfoOf = (
@@ -28,5 +37,6 @@ export const actionInfoOf = (
     : {
         opensSession: opensSessionOf(catalog.actionKinds, subject.kind),
         workspaces: known.workspaces,
+        anywhere: runsAnywhere(known),
       }
 }

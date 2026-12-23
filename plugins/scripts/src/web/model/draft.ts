@@ -151,9 +151,15 @@ export const slugOf = (words: string): string =>
 /** The file with its inputs become `inputs`: what fills one, or is named after it, follows it. */
 export const withInputs = (file: ScriptFile, inputs: ReadonlyArray<InputSpec>): ScriptFile => {
   const changes = nameChanges(file.inputs, inputs)
+  const { example, ...rest } = file
+  const kept = Object.entries(example ?? {}).flatMap(([name, value]) => {
+    const now = changes.renamed.find((one) => one.from === name)?.to ?? name
+    return inputs.some((input) => input.name === now) ? [[now, value] as const] : []
+  })
   return {
-    ...file,
+    ...rest,
     inputs,
+    ...(kept.length === 0 ? {} : { example: Object.fromEntries(kept) }),
     bindings: bindingsFollowing(file.bindings, changes),
     ...(file.placement === undefined
       ? {}
@@ -164,6 +170,7 @@ export const withInputs = (file: ScriptFile, inputs: ReadonlyArray<InputSpec>): 
 /**
  * The placement: `Here`, the default, is kept out of the file; `Isolated` is named after an input
  * (`name`), keeping what it already says (`base`, `when`, `branch`) when it was isolated already.
+ * `NoWorkspace` is of the whole script, and takes with it all that says which workspace.
  */
 export const withPlacement = (
   file: ScriptFile,
@@ -174,6 +181,16 @@ export const withPlacement = (
   switch (tag) {
     case "Here":
       return rest
+    case "NoWorkspace": {
+      // Nothing is left of where it worked: neither the workspaces it was kept to nor a location of
+      // one kind of target, which the editor no longer shows.
+      const { workspaces: _, ...anywhere } = rest
+      return {
+        ...anywhere,
+        bindings: rest.bindings.map(({ placement: _, ...binding }) => binding),
+        placement: { _tag: "NoWorkspace" },
+      }
+    }
     case "Isolated": {
       const kept = current?._tag === "Isolated" ? current : { _tag: "Isolated" as const }
       const { name: _, ...others } = kept

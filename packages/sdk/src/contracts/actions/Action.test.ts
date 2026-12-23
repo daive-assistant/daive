@@ -142,7 +142,7 @@ describe("the button of a file", () => {
 
 describe("bindings", () => {
   it("default to a workspace, role target", () => {
-    assert.deepStrictEqual(effectiveBindings([]), [{ kind: "workspace" }])
+    assert.deepStrictEqual(effectiveBindings({ bindings: [] }), [{ kind: "workspace" }])
     assert.strictEqual(roleOf({ kind: "x" }), "target")
     assert.strictEqual(roleOf({ kind: "x", role: "mr" }), "mr")
   })

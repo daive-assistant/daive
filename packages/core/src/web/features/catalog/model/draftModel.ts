@@ -97,7 +97,7 @@ export const uncommittedOf = (
   git: WorkspaceGit | null,
 ): number | null => {
   const checkout = placement?.checkout
-  if (git === null || checkout === undefined) return null
+  if (git === null || checkout == null) return null
   switch (checkout._tag) {
     case "Main":
       return git.status?.files.length ?? null

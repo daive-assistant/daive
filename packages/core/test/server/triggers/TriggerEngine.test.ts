@@ -1209,15 +1209,16 @@ describe("the firing engine", () => {
 const DAILY = { kind: "clocky", name: "daily" } as const
 
 /** The action kind `clocky`, whose one action, `daily`, runs `body` in a workspace. */
-const registerDaily = (body: ActionKind["start"]) =>
+const registerDaily = (body: ActionKind["start"], patch: Partial<ActionDef> = {}) =>
   Effect.flatMap(Catalog, (catalog) =>
     catalog.registerActionKind("clocky", {
       kind: "clocky",
       label: literal("Clocky"),
       definitions: Stream.concat(
-        Stream.make([{ ...triage, name: "daily", bindings: [{ kind: WORKSPACE_KIND }] }]),
+        Stream.make([{ ...triage, name: "daily", bindings: [{ kind: WORKSPACE_KIND }], ...patch }]),
         Stream.never,
       ),
+      withoutWorkspace: true,
       start: body,
     }),
   )
@@ -1373,6 +1374,7 @@ describe("a rule that starts at a time", () => {
     withHome((home, folder) =>
       Effect.gen(function* () {
         const rules = yield* Rules
+        yield* registerDaily(() => Effect.void)
         const { workspace: _, ...nowhere } = daily()
         const refused = yield* Effect.flip(rules.save("core", nowhere))
         assert.strictEqual(keyOf(refused.message), "core.triggers.refused.scheduleWorkspace")
@@ -1391,6 +1393,26 @@ describe("a rule that starts at a time", () => {
           }),
         )
         assert.isAbove(moved.since, saved.since)
+      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+    ),
+  )
+  it.live("needs no workspace for an action that works in none, nor for one not there yet", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        const rules = yield* Rules
+        const { workspace: _, ...nowhere } = daily()
+        // Its plugin is not loaded yet: a rule kept before is not refused for it.
+        assert.isUndefined((yield* rules.save("core", nowhere)).workspace)
+        yield* registerDaily(() => Effect.void, {
+          bindings: [],
+          placement: { _tag: "NoWorkspace" },
+        })
+        yield* saveAlone("core", nowhere)
+        const fired = yield* firingOf(yield* dueRing(NINE), "daily", "core")
+        assert.strictEqual(fired.outcome, "started")
+        const run = yield* waitStatus(fired.run ?? "", "succeeded")
+        assert.isNull(run.placement.workspace)
+        assert.deepStrictEqual(run.targets, {})
       }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
     ),
   )

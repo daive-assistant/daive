@@ -14,7 +14,7 @@ import { CatalogRegistry, formatters } from "@daive/sdk/i18n"
 import { authorSessions, Sessions, SessionTools, Workspaces } from "@daive/sdk/server"
 import { Clock, Effect, Layer } from "effect"
 import { ScheduleMessages } from "../../messages.ts"
-import { actionInfoOf } from "../../shared/actions.ts"
+import { actionInfoOf, runsAnywhere } from "../../shared/actions.ts"
 import { FREQUENCY, scheduleIssues } from "../../shared/document.ts"
 import { SchedulesPlugin } from "../../shared/plugin.ts"
 import { draftRoute, PLUGIN_ID } from "../../shared/routes.ts"
@@ -42,7 +42,7 @@ export const SCHEDULE_REFERENCE = `The document (version 1):
   { "_tag": "Cron", "expression": "0 9 * * 1-5" } (only when none of the others says it).
 - action: what it runs: "<kind>:<name>" as ${toolOf("find_actions")} gives it, or "session:new" for a new session of Claude Code with a message.
 - inputs: the values of the action's inputs, by name. For "session:new": { "message": "<the whole task, as the person would write it>" }.
-- workspace: { "repo": "<host/path>" or null, "name": "<name>" }, exactly as ${toolOf("find_workspaces")} gives it; one of the action's \`onlyIn\` when it has some.
+- workspace: { "repo": "<host/path>" or null, "name": "<name>" }, exactly as ${toolOf("find_workspaces")} gives it; one of the action's \`onlyIn\` when it has some. Leave it out for an action that says \`noWorkspace\`: it needs none.
 - late: { "run": "once", "within": 720 } (a time missed while Daive was not running runs once when it opens, within that many minutes; null: however late), or { "run": "skip", "within": null }. Leave it out for the default (once, within 12 hours).
 
 A new session runs at most ${FREQUENCY.newSession} times a day; an action that opens Claude, at most every 15 minutes.
@@ -104,6 +104,7 @@ export const AuthorTools = Layer.effectDiscard(
                   required: isRequired(input),
                 })),
                 ...(one.workspaces === undefined ? {} : { onlyIn: one.workspaces }),
+                ...(runsAnywhere(one) ? { noWorkspace: true } : {}),
                 problems: one.issues.length,
               },
             ]

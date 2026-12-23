@@ -2,6 +2,7 @@ import {
   bindingFor,
   type LabelledRef,
   type Launchable,
+  needsNoTarget,
   type RunSummary,
   type Session,
   type Subject,
@@ -67,6 +68,10 @@ export const sessionTargetsOf = (
   })
 }
 
+/** Whether `choice` starts from the session as it is: on what it works on, or on nothing. */
+const startsHere = ({ launchable, on }: RunChoice): boolean =>
+  on !== null || needsNoTarget(launchable)
+
 /** How many of `runs` each action launched, by `subjectKey`: what "the most used" counts. */
 export const usesOf = (
   runs: ReadonlyArray<Pick<RunSummary, "subject">>,
@@ -80,8 +85,8 @@ export const usesOf = (
 }
 
 /**
- * The actions `@run-` offers, best first: those that take something the session works on first,
- * then the most used, then the catalog's order; what I type ranks them again, in this order within
+ * The actions `@run-` offers, best first: those that take something the session works on, or need
+ * no target, first, then the most used, then the catalog's order; what I type ranks them again, in this order within
  * a rank. `launchables` holds only listed actions: an unlisted one (a script's test) is never
  * offered.
  */
@@ -99,7 +104,7 @@ export const runChoicesOf = (
     }))
     .toSorted(
       (a, b) =>
-        Number(b.on !== null) - Number(a.on !== null) || b.uses - a.uses || a.index - b.index,
+        Number(startsHere(b)) - Number(startsHere(a)) || b.uses - a.uses || a.index - b.index,
     )
     .map(({ launchable, on }) => ({ launchable, on }))
 

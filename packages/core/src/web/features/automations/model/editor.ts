@@ -7,6 +7,7 @@ import {
   DEFAULT_LATE,
   type EventKind,
   isLiteral,
+  isOutsideWorkspaces,
   type Launchable,
   launchableOf,
   type OnSchedule,
@@ -307,7 +308,7 @@ export const entityKindsOf = (
 
 /**
  * The kinds of entity a launch of what the editor holds is on: its events' (`entityKindsOf`), or
- * none at a time (it runs in a workspace). Pure.
+ * none at a time (it runs in a workspace, or in none). Pure.
  */
 export const entitiesOf = (
   editing: Editing,
@@ -318,6 +319,15 @@ export const entitiesOf = (
 /** Whether one of its events happens to no entity: it then runs in a workspace. Pure. */
 export const watchesUntargeted = (entities: ReadonlyArray<string | null>): boolean =>
   entities.includes(null)
+
+/** Whether what it launches works in no workspace: nothing to pick then. Pure. */
+export const worksNowhere = (
+  { subject }: Pick<Editing, "subject">,
+  launchables: ReadonlyArray<Launchable> | null,
+): boolean => {
+  const action = subject === null ? undefined : launchableOf(launchables ?? [], subject)
+  return action !== undefined && isOutsideWorkspaces(action)
+}
 
 // ——— The action ———
 
@@ -400,7 +410,9 @@ export const editorIssues = (
     const wrong =
       clock === undefined ? null : whenIssue(editing.schedule.when, clock.zone, clock.now)
     if (wrong !== null) found.push(issue("events", wrong))
-    if (editing.workspace === null) found.push(issue("where", text("issue.scheduleWorkspace")))
+    if (editing.workspace === null && !worksNowhere(editing, context.launchables)) {
+      found.push(issue("where", text("issue.scheduleWorkspace")))
+    }
   } else {
     if (editing.events.length === 0) found.push(issue("events", text("issue.events")))
     if (

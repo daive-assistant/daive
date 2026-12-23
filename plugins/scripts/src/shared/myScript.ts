@@ -5,6 +5,7 @@ import {
   Issue,
   type OperationInfo,
   OutputSpec,
+  PlacementRule,
   Text,
 } from "@daive/sdk/contracts"
 import { Schema } from "effect"
@@ -29,8 +30,10 @@ export const MyScript = Schema.Struct({
    * (records and lists of records among them). What it returns beside goes to its log alone.
    */
   outputs: Schema.Array(OutputSpec),
-  /** The kinds of target it plugs onto; none: launched on a workspace. */
+  /** The kinds of target it plugs onto; none: launched on a workspace, or on nothing (`placement`). */
   bindings: Schema.Array(Binding),
+  /** Where it runs; `NoWorkspace`: it needs none. */
+  placement: Schema.optionalKey(PlacementRule),
   effects: Effects,
   /** The writes it declares: once it is approved, each leaves without asking me. */
   writes: Schema.Array(DeclaredWrite),
@@ -60,6 +63,7 @@ export const myScriptOf = (
   inputs: script.file.inputs,
   outputs: script.file.outputs,
   bindings: script.file.bindings,
+  ...(script.file.placement === undefined ? {} : { placement: script.file.placement }),
   effects: script.file.effects,
   writes: declaredWritesOf(script.file, functions),
   timeoutSeconds: timeoutOf(script.file),

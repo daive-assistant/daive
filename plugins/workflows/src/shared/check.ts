@@ -1,8 +1,8 @@
 import {
   assignable,
+  bindingFor,
   type CatalogSnapshot,
   checkValue,
-  effectiveBindings,
   type FieldType,
   type InputSpec,
   type Issue,
@@ -336,9 +336,7 @@ export const issuesOf = (
         // Its target and its inputs are those of the step whose session it takes up.
         if (step.session !== undefined) break
         const kind = checkTarget(known, step.target, at)
-        const bindings = effectiveBindings(found.action.bindings)
-        const binding =
-          kind === null ? undefined : bindings.find((one) => one.kind === kind || one.kind === "*")
+        const binding = kind === null ? undefined : bindingFor(found.action, kind)
         if (step.target !== undefined && kind !== null && binding === undefined) {
           add(text("issue.targetKind", { action: step.action, kind }), `${at}.target`)
         }

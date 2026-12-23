@@ -8,6 +8,7 @@ import {
   type Workspace,
   whenWordsOf,
 } from "@daive/sdk/contracts"
+import { runsAnywhere } from "../../shared/actions.ts"
 import {
   DOCUMENT_VERSION,
   LABEL_AT_MOST,
@@ -40,7 +41,10 @@ export interface Proposal {
   /** The action asked for names none this project has: its name as Claude wrote it. */
   readonly unknownAction: string | null
   readonly inputs: Readonly<Record<string, Value>>
-  /** The folder it runs in; `null`: none named that fits, and more than one is known. */
+  /**
+   * The folder it runs in; `null`: none named that fits, and more than one is known, or its action
+   * needs none.
+   */
   readonly workspace: Workspace | null
   /** The workspace asked for names none here: its name as Claude wrote it. */
   readonly unknownWorkspace: string | null
@@ -129,6 +133,8 @@ export const proposalOf = (input: ProposeScheduleInput, context: ProposalContext
   const named = launchableNamed(asked, context.launchables, context.labelOf)
   return {
     ...base,
+    // It works in none: whichever was named, or the only one known, is left out.
+    ...(runsAnywhere(named) ? { workspace: null, unknownWorkspace: null } : {}),
     action: named === null ? asked : subjectKey(named.subject),
     unknownAction: named === null ? asked : null,
     inputs: input.inputs ?? {},
@@ -136,14 +142,14 @@ export const proposalOf = (input: ProposeScheduleInput, context: ProposalContext
   }
 }
 
-/** The file this proposal would be, when it is whole: a moment, a name, an action and a folder. */
+/** The file this proposal would be, when it is whole: a moment, a name, an action, and a folder unless it needs none. */
 export const documentOf = (proposal: Proposal): ScheduleDocument | null => {
   const { when, workspace } = proposal
   if (
     when === null ||
     when._tag === "Once" ||
     proposal.label === "" ||
-    workspace === null ||
+    (workspace === null && !runsAnywhere(proposal.launchable)) ||
     proposal.unknownAction !== null ||
     parseSubjectKey(proposal.action) === null ||
     (proposal.action === NEW_SESSION && typeof proposal.inputs.message !== "string")
@@ -156,7 +162,7 @@ export const documentOf = (proposal: Proposal): ScheduleDocument | null => {
     when,
     action: proposal.action,
     inputs: proposal.inputs,
-    workspace: hintOfWorkspace(workspace),
+    ...(workspace === null ? {} : { workspace: hintOfWorkspace(workspace) }),
   }
 }
 

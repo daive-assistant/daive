@@ -70,6 +70,20 @@ describe("a tool's parameters", () => {
     expect(parametersOf(works)[0]?.type).toEqual({ target: "x.thing" })
   })
 
+  it("are the script's alone when it needs no workspace: nothing fills them for Claude", () => {
+    const anywhere = script({ placement: { _tag: "NoWorkspace" }, inputs: [input("a")] })
+    expect(parametersOf(anywhere).map((one) => [one.name, mustGive(one)])).toEqual([["a", true]])
+    const any = script({
+      placement: { _tag: "NoWorkspace" },
+      bindings: [{ kind: "*", inputs: { a: { from: "target", field: "title" } } }],
+      inputs: [input("a")],
+    })
+    expect(parametersOf(any).map((one) => [one.name, mustGive(one)])).toEqual([
+      ["target", false],
+      ["a", true],
+    ])
+  })
+
   it("leave out an optional file, which Claude cannot give", () => {
     const files = script({ inputs: [input("shot", { type: "file", required: false })] })
     expect(parametersOf(files)).toEqual([])

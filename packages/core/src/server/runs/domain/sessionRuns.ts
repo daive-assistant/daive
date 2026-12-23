@@ -130,11 +130,11 @@ export const launchableFromSession = (
  * when the action works on one and the session is in one; else `null`.
  */
 export const workspaceTargetOf = (
-  launchable: Pick<Launchable, "bindings">,
+  launchable: Pick<Launchable, "bindings" | "placement">,
   session: Pick<Session, "workspace">,
 ): TargetRef | null =>
   session.workspace !== null &&
-  effectiveBindings(launchable.bindings).some((binding) => binding.kind === WORKSPACE_KIND)
+  effectiveBindings(launchable).some((binding) => binding.kind === WORKSPACE_KIND)
     ? { kind: WORKSPACE_KIND, id: session.workspace }
     : null
 

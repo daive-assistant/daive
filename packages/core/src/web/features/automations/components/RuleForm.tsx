@@ -44,6 +44,7 @@ import {
   sectionAnchor,
   specOf,
   watchesUntargeted,
+  worksNowhere,
 } from "../model/editor.ts"
 import { EventsSection } from "./EventsSection.tsx"
 import { MODE_ICONS } from "./looks.ts"
@@ -349,7 +350,7 @@ export interface RuleFormProps {
 
 /**
  * The editor of an automation, one step at a time: its name and when, what it launches (and where,
- * only when one of its events happens to no target), how it starts, then "What will happen", which
+ * only when one of its events happens to no target and it works in a workspace), how it starts, then "What will happen", which
  * is beside the other steps.
  */
 export const RuleForm = ({
@@ -379,7 +380,12 @@ export const RuleForm = ({
   }, [noDryRun, editing.start])
   const entities =
     editing.trigger === "schedule" ? [null] : kinds === null ? [] : entitiesOf(editing, kinds)
-  const untargeted = watchesUntargeted(entities)
+  const nowhere = worksNowhere(editing, launchables)
+  // It works in no workspace: one picked for another action is forgotten.
+  useEffect(() => {
+    if (nowhere && editing.workspace !== null) setEditing({ ...editing, workspace: null })
+  }, [nowhere, editing.workspace])
+  const untargeted = watchesUntargeted(entities) && !nowhere
   const sections: ReadonlyArray<SectionId> = [
     "identity",
     "events",

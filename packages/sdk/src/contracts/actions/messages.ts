@@ -73,6 +73,16 @@ export const PlacementIssueMessages = defineMessages("core.placement", {
       `The placement names the input ${p.input}, which is missing or not text.`,
     whenUnknown: (p: { input: string }) =>
       `The placement depends on the input ${p.input}, which is missing or not a switch.`,
+    noWorkspaceKind: "An action of this kind always works in a workspace.",
+    noWorkspaceBinding:
+      "Working in no workspace is said for the whole action, not for one kind of target.",
+    noWorkspaceTarget:
+      "It works in no workspace, so it cannot be launched on one: remove this kind from its targets.",
+    noWorkspaceRestricted:
+      "It works in no workspace, so it cannot be kept to some: remove the workspaces it works in.",
+    noWorkspaceSource: (p: { input: string }) =>
+      `It works in no workspace, so none can fill the input ${p.input}.`,
+    noWorkspaceChecks: "Its checks run in a workspace, and it works in none.",
   },
 })
 

@@ -435,6 +435,7 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     "sight.input": (p: { name: string; value: string }) => `${p.name} = ${p.value}`,
     "sight.noInput": "No input fixed here: each comes from the target or its default.",
     "sight.onTarget": "Where each event happens",
+    "sight.noWorkspace": "In no workspace: it needs none",
     "sight.workspaceGone": (p: { id: string }) => `${p.id}, a workspace Daive does not know now`,
     "sight.yes": "yes",
     "sight.no": "no",

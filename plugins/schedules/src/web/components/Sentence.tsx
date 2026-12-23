@@ -4,6 +4,7 @@ import { Button, Input } from "@daive/sdk/ui"
 import { Clock, CornerDownLeft, Folder, Sparkles, Zap } from "lucide-react"
 import { type RefObject, useState } from "react"
 import { ScheduleMessages } from "../../messages.ts"
+import { runsAnywhere } from "../../shared/actions.ts"
 import { NEW_SESSION } from "../../shared/document.ts"
 import {
   type KnownAction,
@@ -76,7 +77,10 @@ export const SentenceField = ({
   const read: Sentence =
     taken === null ? raw : { ...raw, action: taken.key, inputs: {}, label: taken.label }
   const near = taken === null ? nearActionsOf(text, context) : []
-  const workspace = context.workspaces.find((one) => one.id === read.workspace)
+  // Said only for what runs in one.
+  const workspace = runsAnywhere(world.launchableOf(read.action))
+    ? undefined
+    : context.workspaces.find((one) => one.id === read.workspace)
   const message = typeof read.inputs.message === "string" ? read.inputs.message : ""
   const named = context.launchables.find((one) => one.key === read.action)
   const submit = () => {

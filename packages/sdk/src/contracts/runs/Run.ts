@@ -12,7 +12,7 @@ import { TargetRef, TargetSummary, targetKey } from "../targets/Target.ts"
 import { Text } from "../values/Text.ts"
 import { Trust } from "../values/Trust.ts"
 import { LabelledRef, Value } from "../values/Value.ts"
-import { PlannedPlacement } from "../workspaces/Placement.ts"
+import { branchOfPlacement, PlannedPlacement } from "../workspaces/Placement.ts"
 import { WorkspaceId } from "../workspaces/Workspace.ts"
 import { AskAnswer, AskForm } from "./Ask.ts"
 import { RunResult } from "./RunResult.ts"
@@ -170,7 +170,7 @@ export type Hold = typeof Hold.Type
 
 /** What a run takes while its family lives. Fixed when it is planned: the gate needs no catalog. */
 export const Claims = Schema.Struct({
-  /** `<workspace>` or `<workspace>#<branch>`; `null`: it changes no file. */
+  /** `<workspace>` or `<workspace>#<branch>`; `null`: it changes no file of a workspace. */
   folder: Schema.NullOr(Schema.String),
   /** `<subjectKey>@<targetKey>` of an `exclusive` action, or `null`. */
   target: Schema.NullOr(Schema.String),
@@ -185,12 +185,14 @@ export const NO_CLAIMS: Claims = { folder: null, target: null, claude: false }
 /**
  * The folder a placement writes in, as the queue keys it: `<workspace>` for its own folder,
  * `<workspace>#<branch>` for a checkout of a branch. `Existing`, `Branch` and `Isolated` of the same
- * branch give the same key.
+ * branch give the same key. `null` in no workspace: its folder is its own, nobody else's to wait for.
  */
-export const folderKeyOf = (placement: Pick<PlannedPlacement, "workspace" | "checkout">): string =>
-  placement.checkout._tag === "Main"
-    ? placement.workspace
-    : `${placement.workspace}#${placement.checkout.branch}`
+export const folderKeyOf = (
+  placement: Pick<PlannedPlacement, "workspace" | "checkout">,
+): string | null => {
+  const branch = branchOfPlacement(placement)
+  return branch === null ? placement.workspace : `${placement.workspace}#${branch}`
+}
 
 /**
  * What a run of `launchable` placed at `placement` on `targets` takes while its family lives: its
@@ -407,7 +409,8 @@ export const RunIndexLine = Schema.Struct({
   id: Schema.String,
   subject: Subject,
   targets: Schema.Array(TargetRef),
-  workspace: WorkspaceId,
+  /** `null`: it works in none. */
+  workspace: Schema.NullOr(WorkspaceId),
   /** The branch of its checkout, `null` for `Main`: the worktree end of its `produced` links. */
   branch: Schema.NullOr(Schema.String),
   launchedBy: LaunchedBy,

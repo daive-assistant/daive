@@ -1,4 +1,5 @@
 import {
+  branchOfPlacement,
   canAbandon,
   canPause,
   type FieldType,
@@ -127,8 +128,8 @@ const wordsOf = (run: RunSummary, labelOf: (run: RunSummary) => string): string 
     ...Object.values(run.targets)
       .flat()
       .map((ref) => ref.label),
-    run.placement.workspace,
-    run.placement.checkout._tag === "Main" ? "" : run.placement.checkout.branch,
+    run.placement.workspace ?? "",
+    branchOfPlacement(run.placement) ?? "",
   ].join(" ")
 
 /** The top runs of the kind filter and the action filter, before status and search. */

@@ -1,4 +1,5 @@
 import {
+  branchOfPlacement,
   canMove,
   type DrawnOutput,
   type Hold,
@@ -55,18 +56,8 @@ export const sameList = (a: ReadonlyArray<RunSummary>, b: ReadonlyArray<RunSumma
     return keys.length === Object.keys(other).length && keys.every((key) => run[key] === other[key])
   })
 
-/** The checkout's branch, `null` for the main folder: the worktree end of its `produced` links. */
-export const branchOf = (run: Run): string | null => {
-  const checkout = run.placement.checkout
-  switch (checkout._tag) {
-    case "Main":
-      return null
-    case "Existing":
-    case "Isolated":
-    case "Branch":
-      return checkout.branch
-  }
-}
+/** The checkout's branch, `null` for the main folder and in no workspace: the worktree end of its `produced` links. */
+export const branchOf = (run: Run): string | null => branchOfPlacement(run.placement)
 
 /** The line of `runs.json`: ids, refs, states and times only, never text. */
 export const indexLineOf = (run: Run): RunIndexLine => ({

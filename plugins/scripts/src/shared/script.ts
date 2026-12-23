@@ -11,6 +11,7 @@ import {
   PlacementRule,
   type SecretUse,
   secretWriteOf,
+  Value,
   WorkspaceHint,
 } from "@daive/sdk/contracts"
 import { Schema } from "effect"
@@ -127,15 +128,23 @@ export const ScriptFile = Schema.Struct({
   /** Its next-step button: a shorter label, an icon, a color. */
   button: Schema.optionalKey(ButtonFile),
   inputs: Schema.Array(InputSpec),
+  /**
+   * Example data, by input: what "Test" starts with. An input it does not name, or whose value no
+   * longer fits, gets one made up from its type. No launch reads it.
+   */
+  example: Schema.optionalKey(Schema.Record(Schema.String, Value)),
   /** What its default export returns is read as these. */
   outputs: Schema.Array(OutputSpec),
-  /** The kinds of target it plugs onto; none: launched on a workspace. */
+  /** The kinds of target it plugs onto; none: launched on a workspace, or on nothing (`placement`). */
   bindings: Schema.Array(Binding),
   /** The only workspaces it works in, as each machine finds them; every one without it. */
   workspaces: Schema.optionalKey(Schema.Array(WorkspaceHint)),
   /** `false`: its targets do not offer it in their menus; it is launched from anywhere else. */
   inMenus: Schema.optionalKey(Schema.Boolean),
-  /** `Here` without one. */
+  /**
+   * `Here` without one. `NoWorkspace`: it needs no workspace, so none is asked for, and it runs in
+   * an empty folder of its run's own.
+   */
   placement: Schema.optionalKey(PlacementRule),
   effects: Effects,
   /**

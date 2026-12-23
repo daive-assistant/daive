@@ -26,7 +26,7 @@ const takes = (binding: Binding, target: LabelledRef): boolean =>
  * binding wins over any. `null`: none takes it.
  */
 const bindingFor = (launchable: Launchable, target: LabelledRef): Binding | null => {
-  const bindings = effectiveBindings(launchable.bindings)
+  const bindings = effectiveBindings(launchable)
   return (
     bindings.find((one) => one.kind === target.kind && takes(one, target)) ??
     bindings.find((one) => takes(one, target)) ??
@@ -58,7 +58,7 @@ export const subagentChoicesOf = (
 
 /**
  * Where an action placed by `placement` would work as a run: on its target's branch (`target`),
- * and in a worktree of its own (`apart`). An `Isolated` placement with a `when` switch is apart
+ * and in a folder of its own, a worktree or none of a workspace's (`apart`). An `Isolated` placement with a `when` switch is apart
  * only when switched on, which a subagent never is.
  */
 export const placementWants = (
@@ -67,6 +67,8 @@ export const placementWants = (
   switch (placement._tag) {
     case "Here":
       return { target: false, apart: false }
+    case "NoWorkspace":
+      return { target: false, apart: true }
     case "TargetBranch":
       return { target: true, apart: true }
     case "Isolated":

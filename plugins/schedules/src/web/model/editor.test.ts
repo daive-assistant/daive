@@ -19,6 +19,7 @@ import {
   SECTIONS,
   STEP_IDS,
   STEPS,
+  savedOf,
   sectionOf,
   stepOf,
   withAction,
@@ -56,15 +57,35 @@ describe("the editor of a schedule", () => {
     expect(emptyDocument([api]).workspace?.name).toBe("api")
     expect(emptyDocument([api, web]).workspace).toBeUndefined()
     const empty = emptyDocument([])
-    expect(isFilled(empty, "identity")).toBe(false)
-    expect(isFilled(empty, "what")).toBe(false)
-    expect(isFilled(empty, "where")).toBe(false)
-    expect(isFilled(empty, "when")).toBe(true)
+    expect(isFilled(empty, "identity", false)).toBe(false)
+    expect(isFilled(empty, "what", false)).toBe(false)
+    expect(isFilled(empty, "where", false)).toBe(false)
+    expect(isFilled(empty, "when", false)).toBe(true)
   })
 
   it("puts what is missing in its section", () => {
     expect(new Set(sections(emptyDocument([])))).toEqual(new Set(["identity", "what", "where"]))
     expect(sections(DOCUMENT)).toEqual([])
+  })
+
+  it("asks for no workspace when its action needs none, and saves none", () => {
+    const catalog = {
+      launchables: [
+        {
+          subject: { kind: "script", name: "count" },
+          inputs: [],
+          bindings: [],
+          placement: { _tag: "NoWorkspace" },
+          issues: [],
+        },
+      ],
+      actionKinds: [],
+    } as unknown as CatalogSnapshot
+    const { workspace: _, ...document } = { ...DOCUMENT, action: "script:count", inputs: {} }
+    expect(editorIssues(document, catalog, "UTC", NOW)).toEqual([])
+    expect(isFilled(document, "where", true)).toBe(true)
+    expect(savedOf({ ...DOCUMENT, label: " Digest " }, true)).not.toHaveProperty("workspace")
+    expect(savedOf({ ...DOCUMENT, label: " Digest " }, false)).toEqual(DOCUMENT)
   })
 
   it("says an object given to its action with a field still empty", () => {

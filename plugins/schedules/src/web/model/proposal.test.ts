@@ -11,7 +11,12 @@ const workspace = (id: string, name: string, remote: string | null = null): Work
   ({ id, name, path: `/home/${name}`, remote }) as Workspace
 
 const launchable = (kind: string, name: string, label: string): Launchable =>
-  ({ subject: { kind, name }, label: { literal: label }, issues: [] }) as unknown as Launchable
+  ({
+    subject: { kind, name },
+    label: { literal: label },
+    bindings: [],
+    issues: [],
+  }) as unknown as Launchable
 
 const API = workspace("api", "api")
 const DIGEST = launchable("script", "weekly-digest", "Weekly digest")
@@ -77,6 +82,24 @@ describe("what Claude proposes, read as the page reads a sentence", () => {
       proposalOf({ ...friday, workspace: "WEB" }, context(two)).workspace?.id,
       "web",
     )
+  })
+
+  it("needs no workspace for an action that works in none, whichever is named", () => {
+    const anywhere = {
+      ...DIGEST,
+      bindings: [],
+      placement: { _tag: "NoWorkspace" },
+    } as unknown as Launchable
+    const two = { ...context([API, workspace("web", "web")]), launchables: [anywhere, SESSION] }
+    for (const named of [undefined, "api", "billing"]) {
+      const { workspace: _, ...rest } = { ...friday, action: "weekly-digest" }
+      const proposal = proposalOf(named === undefined ? rest : { ...rest, workspace: named }, two)
+      assert.isNull(proposal.workspace)
+      assert.isNull(proposal.unknownWorkspace)
+      const document = documentOf(proposal)
+      assert.isNotNull(document)
+      assert.notProperty(document, "workspace")
+    }
   })
 
   it("reads no moment from words that say none, and makes no file of it", () => {

@@ -1,4 +1,5 @@
 import {
+  bindingFor,
   type CatalogSnapshot,
   effectiveBindings,
   type FieldType,
@@ -39,7 +40,6 @@ export const targetGivenOf = (
   const subject = parseSubjectKey(step.action)
   const action = subject === null ? null : launchableIn(catalog, subject)
   if (action === null) return NOTHING
-  const bindings = effectiveBindings(action.bindings)
   const named = step.target === undefined ? null : loneRef(step.target)
   const kind =
     step.target === undefined
@@ -47,10 +47,9 @@ export const targetGivenOf = (
       : named === null
         ? null
         : kindOf(knownRef(known, named)?.type)
-  const binding =
-    kind === null ? undefined : bindings.find((one) => one.kind === kind || one.kind === "*")
+  const binding = kind === null ? undefined : bindingFor(action, kind)
   return {
-    kind: binding?.kind ?? bindings[0]?.kind ?? null,
+    kind: binding?.kind ?? effectiveBindings(action)[0]?.kind ?? null,
     filled:
       binding === undefined
         ? new Set()
