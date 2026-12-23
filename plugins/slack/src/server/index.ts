@@ -8,15 +8,19 @@ import { makeFeed } from "./application/feed.ts"
 import { makeHistory } from "./application/history.ts"
 import { makeFollowed, registerKind } from "./application/kind.ts"
 import { makeLive } from "./application/live.ts"
+import { makeOpened, makeReadThread } from "./application/opened.ts"
 import { registerReads } from "./application/reads.ts"
 import { readConnection } from "./application/settings.ts"
 import { makeState } from "./application/state.ts"
+import { registerThreadKind } from "./application/threadKind.ts"
+import { makeThreads } from "./application/threads.ts"
 import { makeWatches } from "./application/Watches.ts"
 
 /**
  * The plugin's parts, built once: the client of Slack's Web API, the connection and its "Test
  * connection", the channels I follow, what is heard in memory, the source `live` that writes it, the
- * live connection that tells it, the kind and the reads of the catalog, and what the page reads.
+ * live connection that tells it, the threads I opened, the kinds and the reads of the catalog, and
+ * what the pages read.
  */
 const Live = Layer.unwrap(
   Effect.gen(function* () {
@@ -49,10 +53,19 @@ const Live = Layer.unwrap(
     yield* store.channel(SOCKET, socket)
     const followed = yield* makeFollowed(watches)
     yield* registerKind({ followed, source: live.source })
-    yield* registerReads({ connection, feed, history, followed })
+    const read = makeReadThread(feed, history)
+    const opened = yield* makeOpened({ connection, feed, read })
+    const threads = makeThreads({ connection, feed, opened, followed, read })
+    yield* registerThreadKind({ threads, followed })
+    yield* registerReads({ connection, feed, history, threads })
     const state = yield* makeState(connection)
     return SlackRpcs.toLayer(
-      Effect.succeed({ WatchSlack: () => state, WatchFeed: () => feed.changes }),
+      Effect.succeed({
+        WatchSlack: () => state,
+        WatchFeed: () => feed.changes,
+        WatchThread: ({ id }) => threads.watch(id),
+        OpenThread: ({ link }) => threads.open(link),
+      }),
     )
   }),
 )

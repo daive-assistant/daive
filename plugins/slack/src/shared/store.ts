@@ -13,8 +13,9 @@ import { SlackMessages as M } from "../messages.ts"
  * - `cursor`: one row, `CURSOR_ID`: the space, me, and until when Slack was heard (`CursorRow`).
  *
  * The source `live`, one instance (`LIVE_KEY`): what I am in and what happens there. The source
- * `opened`, one instance per thread I opened by its link. The channel `socket` says what happens as
- * it happens, for `live`.
+ * `opened`, one instance per thread I opened by its link, reads its messages, which stay in memory:
+ * the row of one that concerns me is written by `live`, as any other. The channel `socket` says what
+ * happens as it happens, for `live`.
  */
 export const SLACK_STORE = defineStore({
   version: 1,
@@ -54,6 +55,10 @@ export const SLACK_STORE = defineStore({
 
 /** The kind of the channels, of the store and of the catalog (`slack.channel`). */
 export const CHANNEL = "channel"
+
+/** The kind of the threads, of the store and of the catalog (`slack.thread`). */
+export const THREAD = "thread"
+export const THREAD_KIND = "slack.thread"
 
 /** The one instance of the source `live`. */
 export const LIVE_KEY = "all"

@@ -27,8 +27,10 @@ export type Given = {
   readonly files?: ReadonlyArray<string>
 }
 
-/** The people the names of whom are needed to give `messages`. */
-export const namedIn = (messages: ReadonlyArray<Written>): ReadonlyArray<string> => [
+/** The people the names of whom are needed to give, or to show, `messages`. */
+export const namedIn = (
+  messages: ReadonlyArray<Pick<Written, "from" | "text">>,
+): ReadonlyArray<string> => [
   ...new Set(
     messages.flatMap(({ from, text }) => [...(from === null ? [] : [from]), ...mentionsOf(text)]),
   ),

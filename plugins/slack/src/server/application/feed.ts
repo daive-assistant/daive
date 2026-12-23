@@ -14,6 +14,7 @@ import {
   ChannelRow,
   CursorRow,
   type Feed,
+  type FeedMessage,
   PersonRow,
   ThreadRow,
   threadIdOf,
@@ -31,11 +32,12 @@ import {
   opened,
   type Place,
   placed,
+  threadRead,
   withoutIntents,
   withoutPastThreads,
 } from "../domain/feed.ts"
+import { namedIn } from "../domain/given.ts"
 import { saidIn, type Written } from "../domain/message.ts"
-import { mentionsOf } from "../domain/reason.ts"
 
 /**
  * What happens in Slack, in memory: what the live connection says is shown at once (`changes`), and
@@ -46,6 +48,8 @@ export interface SlackFeed {
   /** What is in memory at once, then on every change; one who reads slowly skips to the last. */
   readonly changes: Stream.Stream<Feed>
   readonly now: Effect.Effect<FeedState>
+  /** `now` at once, then on every change of what a page shows; skips to the last, as `changes`. */
+  readonly states: Stream.Stream<FeedState>
   /** The connection opened. */
   readonly opened: Effect.Effect<void>
   /** Slack said something, whatever it was. */
@@ -57,6 +61,11 @@ export interface SlackFeed {
    * says, once each. Whether the store has something to learn of it.
    */
   readonly caughtUp: (said: ReadonlyArray<Written>) => Effect.Effect<boolean>
+  /** The whole thread `id` was read: its messages, as a page shows them. Nothing of it is told. */
+  readonly threadRead: (
+    id: string,
+    said: ReadonlyArray<Written>,
+  ) => Effect.Effect<ReadonlyArray<FeedMessage>>
   /** The names of `ids`, asked of Slack when nobody knows them; one it does not give is left out. */
   readonly named: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyMap<string, string>>
   /** Slack said where I am: what the feed holds by then, without the threads that are past. */
@@ -141,19 +150,21 @@ export const makeFeed = (parts: {
       })
 
     /**
-     * Has the names of who wrote `said` and of who it names read, beside what is heard: a name is
-     * waited for by no one. What was dropped names nobody the page shows.
+     * Has the names of who wrote `messages` and of who they name read, beside what is heard: a name
+     * is waited for by no one.
      */
+    const nameIn = (messages: Parameters<typeof namedIn>[0]) =>
+      Effect.gen(function* () {
+        const ids = yield* unnamed(namedIn(messages))
+        yield* Effect.forEach(ids, (id) => Effect.forkIn(askName(id), scope), { discard: true })
+      })
+
+    /** Those of `said`: what was dropped names nobody the page shows. */
     const nameThoseOf = (said: ReadonlyArray<Written>) =>
       Effect.gen(function* () {
         const { messages } = yield* SubscriptionRef.get(state)
         const shown = new Set(messages.map((one) => one.id))
-        const ids = said
-          .filter((one) => shown.has(threadIdOf(one.channel, one.ts)))
-          .flatMap((one) => [...(one.from === null ? [] : [one.from]), ...mentionsOf(one.text)])
-        yield* Effect.forEach(yield* unnamed(ids), (id) => Effect.forkIn(askName(id), scope), {
-          discard: true,
-        })
+        yield* nameIn(said.filter((one) => shown.has(threadIdOf(one.channel, one.ts))))
       })
 
     const onNow = (f: (held: FeedState, now: number) => FeedState) =>
@@ -161,12 +172,14 @@ export const makeFeed = (parts: {
         SubscriptionRef.update(state, (held) => f(held, now)),
       )
 
+    const states = SubscriptionRef.changes(state).pipe(
+      Stream.changesWith(isSameFeed),
+      Stream.buffer({ capacity: 1, strategy: "sliding" }),
+    )
+
     return {
-      changes: SubscriptionRef.changes(state).pipe(
-        Stream.changesWith(isSameFeed),
-        Stream.buffer({ capacity: 1, strategy: "sliding" }),
-        Stream.map(feedOf),
-      ),
+      states,
+      changes: Stream.map(states, feedOf),
       now: SubscriptionRef.get(state),
       opened: onNow(opened),
       alive: onNow(alive),
@@ -190,6 +203,13 @@ export const makeFeed = (parts: {
           const after = said.reduce((before, one) => heard(before, one, followed()).state, held)
           return [after.intents !== held.intents, after]
         }).pipe(Effect.tap(() => nameThoseOf(said))),
+      threadRead: (id, said) =>
+        Effect.flatMap(Clock.currentTimeMillis, (now) =>
+          SubscriptionRef.modify(state, (held) => {
+            const after = threadRead(held, id, said, now)
+            return [after.messages, after.state]
+          }),
+        ).pipe(Effect.tap(nameIn)),
       named: (ids) =>
         Effect.gen(function* () {
           yield* Effect.forEach(yield* unnamed(ids), askName, {
