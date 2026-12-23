@@ -1,4 +1,5 @@
 export * from "./document.ts"
+export * from "./forges.ts"
 export * from "./issues.ts"
 export * from "./plugin.ts"
 export * from "./rpcs.ts"

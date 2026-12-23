@@ -8,31 +8,15 @@ import {
 } from "@daive/sdk/contracts"
 import { AgentMessages } from "../messages.ts"
 import { type AgentDocument, DEFAULT_AUTONOMY, DOCUMENT_VERSION } from "./document.ts"
+import { FORGES, type Forge } from "./forges.ts"
 
 /**
- * The kind of target of a GitLab merge request. Named as text, never imported: the agents plugin
- * does not depend on the GitLab plugin, and a template whose kind the project lacks is hidden
- * (`availableTemplates`).
- */
-export const MERGE_REQUEST = "gitlab.merge_request"
-/** The operation of the GitLab plugin that reads a merge request: its description, pipeline, threads. */
-export const READ_MERGE_REQUEST = "gitlab.read_merge_request"
-/**
- * The operation of the GitLab plugin that posts a review on a merge request. A write: every call
- * shows the person each comment and waits for a yes.
- */
-export const POST_REVIEW = "gitlab.post_review"
-/**
- * The kind of target of a Linear issue, named as text like `MERGE_REQUEST`: a template that names
+ * The kind of target of a Linear issue, named as text like a forge's: a template that names
  * it is hidden when the project has no such kind.
  */
 export const ISSUE = "linear.issue"
 /** The operation of the Linear plugin that reads an issue: its properties, description, blockers, comments. */
 export const READ_ISSUE = "linear.read_issue"
-/** The event of the GitLab plugin that tells a merge request now conflicts with its target branch. */
-const HAS_CONFLICTS = "gitlab.merge_request.conflicts"
-/** The agent a template offers when its session hears a conflict: the template `rebase`, by its name. */
-const REBASE_AGENT = "rebase"
 
 /**
  * A ready-made agent the person copies and makes their own. Its words are `Text`s of this plugin's
@@ -56,15 +40,21 @@ const input = (
   more: Partial<Omit<InputSpec, "name" | "type" | "label">> = {},
 ): InputSpec => ({ name, type, label: AgentMessages.text(label), ...more })
 
-const mergeRequest = input("mr", { target: MERGE_REQUEST }, "template.input.mr")
+/** The input that holds the change under review. */
+const changeInput = (forge: Forge): InputSpec => ({
+  name: forge.input,
+  type: { target: forge.kind },
+  label: forge.labels.item,
+})
 
-const onMergeRequest = (
+const onChange = (
+  forge: Forge,
   inputs: NonNullable<Binding["inputs"]>,
   recommendAt: ReadonlyArray<string>,
 ): Binding => ({
-  kind: MERGE_REQUEST,
-  role: "mr",
-  inputs: { mr: { from: "target" }, ...inputs },
+  kind: forge.kind,
+  role: forge.input,
+  inputs: { [forge.input]: { from: "target" }, ...inputs },
   recommendAt,
 })
 
@@ -80,16 +70,16 @@ const onIssue = (
   recommendAt,
 })
 
-/** The templates, in the order of the gallery. */
-export const TEMPLATES: ReadonlyArray<AgentTemplate> = [
+/** What is done with a change under review, for a forge. */
+const changeTemplates = (forge: Forge): ReadonlyArray<AgentTemplate> => [
   {
-    id: "review",
-    label: AgentMessages.text("template.review.label"),
-    description: AgentMessages.text("template.review.description"),
-    kinds: [MERGE_REQUEST],
+    id: `review${forge.suffix}`,
+    label: forge.labels.reviewLabel,
+    description: forge.labels.reviewDescription,
+    kinds: [forge.kind],
     document: {
       instructions: [
-        "Review the merge request {{ mr }}. Read it first with the tool that reads a merge request: its description, pipeline and unresolved threads.",
+        `Review the ${forge.words.item} {{ ${forge.input} }}. Read it first with the tool that reads a ${forge.words.item}: its description, ${forge.words.checks} and unresolved threads.`,
         "",
         "Its author describes it as follows:",
         "{{ description }}",
@@ -102,23 +92,23 @@ export const TEMPLATES: ReadonlyArray<AgentTemplate> = [
       effort: "high",
       limits: { turns: 40 },
       inputs: [
-        mergeRequest,
+        changeInput(forge),
         input("description", "markdown", "template.input.description", { required: false }),
       ],
-      bindings: [onMergeRequest({ description: { from: "target", field: "description" } }, [])],
+      bindings: [onChange(forge, { description: { from: "target", field: "description" } }, [])],
       placement: { _tag: "TargetBranch" },
       effects: "external",
-      tools: [READ_MERGE_REQUEST, POST_REVIEW],
+      tools: [forge.tools.read, forge.tools.review],
     },
   },
   {
-    id: "fix-ci",
-    label: AgentMessages.text("template.fixCi.label"),
-    description: AgentMessages.text("template.fixCi.description"),
-    kinds: [MERGE_REQUEST],
+    id: `fix-ci${forge.suffix}`,
+    label: forge.labels.fixCiLabel,
+    description: forge.labels.fixCiDescription,
+    kinds: [forge.kind],
     document: {
       instructions: [
-        "The pipeline of {{ mr }} failed on branch {{ branch }}.",
+        `The ${forge.words.checks} of {{ ${forge.input} }} failed on branch {{ branch }}.`,
         "Failed jobs:",
         "{{ failed_jobs }}",
         "",
@@ -128,60 +118,110 @@ export const TEMPLATES: ReadonlyArray<AgentTemplate> = [
       effort: "medium",
       limits: { turns: 60 },
       inputs: [
-        mergeRequest,
+        changeInput(forge),
         input("branch", "branch", "template.input.branch"),
         input("failed_jobs", "markdown", "template.input.failedJobs"),
       ],
       bindings: [
-        onMergeRequest(
+        onChange(
+          forge,
           {
             branch: { from: "target", field: "source_branch" },
             failed_jobs: { from: "target", field: "failed_jobs" },
           },
-          ["pipelineFailed"],
+          [forge.stages.failed],
         ),
       ],
       placement: { _tag: "TargetBranch" },
       effects: "external",
-      tools: [READ_MERGE_REQUEST],
-      // While its session is active, a conflict on its merge request reaches Claude, who may offer
+      tools: [forge.tools.read],
+      // While its session is active, a conflict on its change reaches Claude, who may offer
       // the agent `rebase`: with no agent of that name, the subscription is cut alone and the
       // agent starts as it would without it (`subscriptionProblems`).
       subscriptions: [
         {
-          on: HAS_CONFLICTS,
+          on: forge.conflicts,
           say: "{{ target }} now conflicts with its target branch. Finish what you are doing, then offer to rebase it before you push again.",
-          offer: REBASE_AGENT,
+          offer: `rebase${forge.suffix}`,
         },
       ],
     },
   },
   {
-    id: "address-threads",
-    label: AgentMessages.text("template.threads.label"),
-    description: AgentMessages.text("template.threads.description"),
-    kinds: [MERGE_REQUEST],
+    id: `address-threads${forge.suffix}`,
+    label: forge.labels.threadsLabel,
+    description: forge.labels.threadsDescription,
+    kinds: [forge.kind],
     document: {
       instructions: [
-        "Address the unresolved threads I picked on {{ mr }}:",
+        `Address the unresolved threads I picked on {{ ${forge.input} }}:`,
         "{{ threads }}",
         "",
-        "For each thread, change the code when the reviewer is right, then commit and push on this branch. When you disagree, draft a reply that explains why and give it to me in your answer: post nothing on the merge request.",
+        `For each thread, change the code when the reviewer is right, then commit and push on this branch. When you disagree, draft a reply that explains why and give it to me in your answer: post nothing on the ${forge.words.item}.`,
       ].join("\n"),
       autonomy: DEFAULT_AUTONOMY,
       effort: "medium",
       limits: { turns: 60 },
-      inputs: [mergeRequest, input("threads", { list: "markdown" }, "template.input.threads")],
+      inputs: [
+        changeInput(forge),
+        input("threads", { list: "markdown" }, "template.input.threads"),
+      ],
       bindings: [
-        onMergeRequest({ threads: { from: "target", field: "unresolved_threads", pick: true } }, [
-          "threads",
+        onChange(forge, { threads: { from: "target", field: "unresolved_threads", pick: true } }, [
+          forge.stages.threads,
         ]),
       ],
       placement: { _tag: "TargetBranch" },
       effects: "external",
-      tools: [READ_MERGE_REQUEST],
+      tools: [forge.tools.read],
     },
   },
+]
+
+/** Its branch, rebased: a worktree's too. */
+const rebaseTemplate = (forge: Forge): AgentTemplate => ({
+  id: `rebase${forge.suffix}`,
+  label: forge.labels.rebaseLabel,
+  description: forge.labels.rebaseDescription,
+  kinds: [forge.kind, WORKTREE_KIND],
+  document: {
+    instructions: [
+      "Rebase the branch {{ branch }} onto {{ onto }}.",
+      "Fetch first. Resolve each conflict by keeping the intent of both sides, run the tests after the rebase, then push with --force-with-lease. If a conflict is not clear, stop and ask me.",
+    ].join("\n"),
+    autonomy: DEFAULT_AUTONOMY,
+    effort: "medium",
+    limits: { turns: 40 },
+    inputs: [
+      input("branch", "branch", "template.input.branch"),
+      input("onto", "branch", "template.input.onto"),
+    ],
+    bindings: [
+      {
+        kind: forge.kind,
+        inputs: {
+          branch: { from: "target", field: "source_branch" },
+          onto: { from: "target", field: "target_branch" },
+        },
+        recommendAt: [forge.stages.conflicts],
+        placement: { _tag: "TargetBranch" },
+      },
+      {
+        kind: WORKTREE_KIND,
+        inputs: {
+          branch: { from: "target", field: "branch" },
+          onto: { from: "workspace", field: "default_branch" },
+        },
+      },
+    ],
+    placement: { _tag: "Here" },
+    effects: "external",
+  },
+})
+
+/** The templates, in the order of the gallery. */
+export const TEMPLATES: ReadonlyArray<AgentTemplate> = [
+  ...FORGES.flatMap(changeTemplates),
   {
     id: "implement",
     label: AgentMessages.text("template.implement.label"),
@@ -208,45 +248,7 @@ export const TEMPLATES: ReadonlyArray<AgentTemplate> = [
       effects: "local",
     },
   },
-  {
-    id: "rebase",
-    label: AgentMessages.text("template.rebase.label"),
-    description: AgentMessages.text("template.rebase.description"),
-    kinds: [MERGE_REQUEST, WORKTREE_KIND],
-    document: {
-      instructions: [
-        "Rebase the branch {{ branch }} onto {{ onto }}.",
-        "Fetch first. Resolve each conflict by keeping the intent of both sides, run the tests after the rebase, then push with --force-with-lease. If a conflict is not clear, stop and ask me.",
-      ].join("\n"),
-      autonomy: DEFAULT_AUTONOMY,
-      effort: "medium",
-      limits: { turns: 40 },
-      inputs: [
-        input("branch", "branch", "template.input.branch"),
-        input("onto", "branch", "template.input.onto"),
-      ],
-      bindings: [
-        {
-          kind: MERGE_REQUEST,
-          inputs: {
-            branch: { from: "target", field: "source_branch" },
-            onto: { from: "target", field: "target_branch" },
-          },
-          recommendAt: ["conflicts"],
-          placement: { _tag: "TargetBranch" },
-        },
-        {
-          kind: WORKTREE_KIND,
-          inputs: {
-            branch: { from: "target", field: "branch" },
-            onto: { from: "workspace", field: "default_branch" },
-          },
-        },
-      ],
-      placement: { _tag: "Here" },
-      effects: "external",
-    },
-  },
+  ...FORGES.map(rebaseTemplate),
   {
     id: "work-on-issue",
     label: AgentMessages.text("template.workOnIssue.label"),

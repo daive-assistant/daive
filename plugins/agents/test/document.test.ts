@@ -15,10 +15,10 @@ import {
   documentOfTemplate,
   emptyDocument,
   environmentIssues,
+  GITLAB,
   ISSUE,
   READ_ISSUE as ISSUE_READ,
   isEnvironmentIssue,
-  MERGE_REQUEST,
   modeOf,
   NO_CATALOG,
   nameOf,
@@ -351,15 +351,19 @@ describe("words and names", () => {
 describe("the templates", () => {
   const render = (text: Text) => ("literal" in text ? text.literal : text.key)
 
-  it("are seven, each a valid agent with no problem", () => {
+  it("are eleven, each a valid agent with no problem", () => {
     assert.deepStrictEqual(
       TEMPLATES.map((one) => one.id),
       [
         "review",
         "fix-ci",
         "address-threads",
+        "review-pull-request",
+        "fix-ci-pull-request",
+        "address-threads-pull-request",
         "implement",
         "rebase",
+        "rebase-pull-request",
         "work-on-issue",
         "refine-issue",
       ],
@@ -379,7 +383,7 @@ describe("the templates", () => {
     for (const template of TEMPLATES) {
       assert.strictEqual(template.document.autonomy, "ask", template.id)
       for (const tool of template.document.tools ?? []) {
-        assert.isTrue(tool === "linear.read_issue" || tool.startsWith("gitlab."), tool)
+        assert.isTrue(tool === "linear.read_issue" || /^(gitlab|github)\./.test(tool), tool)
       }
     }
   })
@@ -434,7 +438,7 @@ describe("the templates", () => {
   it("are offered only when the project has every kind they plug onto", () => {
     const ids = (templates: ReadonlyArray<AgentTemplate>) => templates.map((one) => one.id)
     assert.deepStrictEqual(ids(availableTemplates(["workspace", "worktree"])), ["implement"])
-    assert.deepStrictEqual(ids(availableTemplates(["workspace", "worktree", MERGE_REQUEST])), [
+    assert.deepStrictEqual(ids(availableTemplates(["workspace", "worktree", GITLAB.kind])), [
       "review",
       "fix-ci",
       "address-threads",
@@ -452,7 +456,7 @@ describe("the templates", () => {
       "refine-issue",
     ])
     assert.notInclude(
-      ids(availableTemplates(["workspace", "worktree", MERGE_REQUEST])),
+      ids(availableTemplates(["workspace", "worktree", GITLAB.kind])),
       "refine-issue",
     )
   })

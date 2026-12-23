@@ -588,12 +588,20 @@ export const AgentMessages = defineMessages("agents", {
     "template.threads.label": "Address threads",
     "template.threads.description":
       "Handles the unresolved threads I pick: changes the code or drafts an answer.",
+    "template.reviewPr.label": "Review a pull request",
+    "template.reviewPr.description":
+      "Reads the pull request, writes me a review, and posts it only once I approve each comment.",
+    "template.fixChecks.label": "Fix the checks",
+    "template.fixChecks.description":
+      "Finds why the checks of the pull request failed, fixes it on the branch and pushes.",
+    "template.threadsPr.label": "Address the threads of a pull request",
     "template.implement.label": "Implement from a description",
     "template.implement.description":
       "Implements what I describe in an isolated copy of the workspace, with tests.",
     "template.rebase.label": "Rebase a branch",
     "template.rebase.description":
       "Rebases the branch onto its target, resolves conflicts and pushes.",
+    "template.rebasePr.label": "Rebase a pull request",
     "template.workOnIssue.label": "Work on an issue",
     "template.workOnIssue.description":
       "Implements the issue in an isolated copy of the workspace, with tests, and commits.",
@@ -608,6 +616,7 @@ export const AgentMessages = defineMessages("agents", {
     "template.input.base.help":
       "The branch of the open issue that blocks it, else the default branch.",
     "template.input.mr": "Merge request",
+    "template.input.pr": "Pull request",
     "template.input.description": "Description",
     "template.input.branch": "Branch",
     "template.input.failedJobs": "Failed jobs",
