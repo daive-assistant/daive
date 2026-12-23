@@ -94,7 +94,8 @@ describe("the collision radar", () => {
 
           yield* client.SendToSession({ id: fix.id, text: "/conversation clash-a" })
           yield* client.SendToSession({ id: sso.id, text: "/conversation clash-b" })
-          const collision = yield* collisionWhen()
+          // Read while they still write, it holds the first file alone.
+          const collision = yield* collisionWhen((it) => it.files.length === 2)
           assert.strictEqual(collision.workspace, "api")
           const sides = [collision.a, collision.b]
           assert.sameMembers(
