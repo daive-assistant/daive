@@ -11,11 +11,14 @@ import { type DataSourceStatus, dataSourceId, type RemoteFaultError } from "@dai
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { LIVE_KEY, SlackPlugin } from "../src/shared/index.ts"
+import { follow, temporaryHome, told, turnOn, watchOf } from "./home.ts"
 
 /**
- * What a plugin of a remote service proves, on the sandbox of the example: the cases of
- * `remoteConformance` that ask for no event. The proof itself also wants a change told by a
- * notice, which the plugin has not yet.
+ * What a plugin of a remote service proves, on the sandbox of the example: the seven cases of
+ * `remoteConformance`, by hand. The proof itself wants one change that gives one event and one
+ * notice with nothing set, and that a restart does not lose. Here the notices of a thread are off
+ * until I turn them on, and what is said while Daive is away is read again in the channels I follow
+ * alone, where a message is an event of its own.
  */
 
 /** The project of the example, whose sandbox these tests run (on homes of their own). */
@@ -46,6 +49,9 @@ const setup = Effect.gen(function* () {
     statusWhen((one) => one.state === "ok" && (one.readAt ?? 0) > (readAt ?? 0))
   return { core, slack, first, statusWhen, readAfter, refresh, fault, happen, check }
 })
+
+/** Text written outside, as `remoteConformance` has it: markup, a mention, a command, a reversed line. */
+const OUTSIDE = "<img src=x onerror=alert(1)> @all /close \u202e"
 
 const keyOf = (status: DataSourceStatus) => textKeyOf(status.message)
 
@@ -128,5 +134,85 @@ describe("slack, as a remote plugin", () => {
       const many = yield* statusWhen((one) => one.rows > 0)
       assert.strictEqual(many.rows, 250)
     }).pipe(Effect.scoped, Effect.provide(app)),
+  )
+
+  it.live("tells a change once, and never what someone wrote", () =>
+    Effect.gen(function* () {
+      const { core, statusWhen, refresh, happen } = yield* setup
+      yield* statusWhen((one) => one.live)
+      yield* turnOn(["mentioned", "replied"])
+      yield* happen("mentioned", { text: OUTSIDE })
+      const [notice, ...others] = yield* told((all) => all.length > 0)
+      assert.deepStrictEqual(others, [])
+      assert.deepStrictEqual(notice?.title, {
+        key: "slack.told.mentioned.title",
+        params: { channel: "backend" },
+      })
+      assert.strictEqual(notice?.href, `/p/slack/thread/${notice?.entity?.id}`)
+      yield* refresh
+      yield* refresh
+      const after = yield* told(() => true)
+      assert.deepStrictEqual(
+        after.map(({ id, at }) => [id, at]),
+        [[notice?.id, notice?.at]],
+      )
+      const { events } = yield* until(core.WatchEvents({ filter: { owner: "slack" } }), () => true)
+      assert.deepStrictEqual(
+        events.map((one) => one.name),
+        ["slack.thread.mentioned"],
+      )
+      const text = JSON.stringify([events, after])
+      for (const piece of ["onerror", "@all", "/close", "\u202e", "Ana"]) {
+        assert.notInclude(text, piece)
+      }
+    }).pipe(Effect.scoped, Effect.provide(app)),
+  )
+
+  it.live(
+    "keeps its rows across a restart, tells what it missed in a channel I follow, once",
+    () =>
+      Effect.gen(function* () {
+        const home = yield* temporaryHome
+        yield* follow(home, watchOf("C0INCIDENTS"))
+        const started = SandboxTestApp({ project: PROJECT, home, seed: "ready", vault: "file" })
+        const before = yield* Effect.gen(function* () {
+          const { happen, statusWhen } = yield* setup
+          const { rows } = yield* statusWhen((one) => one.live)
+          yield* turnOn(["mentioned", "replied"])
+          assert.deepStrictEqual(yield* told(() => true), [])
+          const missed = { channel: "C0INCIDENTS", text: "<@U0ADA> are you there?", unheard: true }
+          yield* happen("message", missed)
+          return rows
+        }).pipe(Effect.scoped, Effect.provide(started))
+
+        const first = yield* Effect.gen(function* () {
+          const { first: held } = yield* setup
+          assert.isAtLeast(held.rows, before)
+          return yield* told((all) => all.length > 0)
+        }).pipe(Effect.scoped, Effect.provide(started))
+        assert.deepStrictEqual(
+          first.map((one) => one.kind),
+          ["mentioned"],
+        )
+
+        yield* Effect.gen(function* () {
+          const { core, refresh, statusWhen } = yield* setup
+          yield* statusWhen((one) => one.live)
+          yield* refresh
+          assert.deepStrictEqual(
+            (yield* told(() => true)).map(({ id, at }) => [id, at]),
+            first.map(({ id, at }) => [id, at]),
+          )
+          const { events } = yield* until(
+            core.WatchEvents({ filter: { owner: "slack" } }),
+            () => true,
+          )
+          assert.lengthOf(
+            events.filter((one) => one.name === "slack.thread.mentioned"),
+            1,
+          )
+        }).pipe(Effect.scoped, Effect.provide(started))
+      }).pipe(Effect.scoped),
+    60_000,
   )
 })

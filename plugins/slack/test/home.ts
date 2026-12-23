@@ -1,6 +1,8 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { coreClient, until } from "@daive/sandbox/testing"
+import { type Notification, noticeKey } from "@daive/sdk/contracts"
 import { Effect } from "effect"
 import { type FakeMessage, initialWorld, WORLD_KEY } from "../src/sandbox/world.ts"
 import type { Watch } from "../src/shared/index.ts"
@@ -58,6 +60,25 @@ export const openedBefore = (
     const folder = join(home, "data", "slack")
     await mkdir(folder, { recursive: true })
     await writeFile(join(folder, "opened.json"), JSON.stringify({ version: 1, threads }))
+  })
+
+/** I turn on the notices `kinds` of the plugin, off at first, as in Settings › Notifications. */
+export const turnOn = (kinds: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const core = yield* coreClient
+    const unmuted = kinds.map((kind) => noticeKey("slack", kind))
+    yield* core.SetPreferences({
+      patch: { notifications: { browser: false, muted: [], unmuted } },
+    })
+  })
+
+/** What the plugin told me, the last first, once it is as `are` says. */
+export const told = (are: (all: ReadonlyArray<Notification>) => boolean) =>
+  Effect.gen(function* () {
+    const core = yield* coreClient
+    const ofSlack = (all: ReadonlyArray<Notification>) =>
+      all.filter((one) => one.source === "slack")
+    return ofSlack(yield* until(core.WatchNotifications(), (all) => are(ofSlack(all))))
   })
 
 /** Has the fake Slack of `home` hold `messages` too, before it first starts. */

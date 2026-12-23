@@ -1,8 +1,16 @@
-import { event, field } from "@daive/sdk/plugin"
+import { event, field, notice } from "@daive/sdk/plugin"
 import { SlackMessages as M } from "../messages.ts"
 
 /** Who, by their id in Slack, and whether the channel is a private one: never a word. */
 const fields = { from: field.optional(field.string()), private: field.boolean() }
+
+/** The notice of what asks me something: off until I turn it on, since Slack rings already. */
+const told = (name: "mentioned" | "replied") => ({
+  level: "attention" as const,
+  label: M.text(`told.${name}`),
+  help: M.text(`told.${name}.help`),
+  defaultOn: false,
+})
 
 /**
  * What happens in Slack, by references only: `slack.channel.message`, about the row `channel`, in
@@ -31,11 +39,13 @@ export const EVENTS = {
       description:
         "Someone mentioned me in a channel I am in. `from` is who wrote it. A mention of everyone (@here, @channel, a group) is not one of me.",
       fields,
+      notice: told("mentioned"),
     }),
     replied: event({
       label: M.text("event.replied"),
       description: "Someone replied in a thread I wrote in. `from` is who wrote it.",
       fields,
+      notice: told("replied"),
     }),
     answered: event({
       label: M.text("event.answered"),
@@ -44,6 +54,15 @@ export const EVENTS = {
       fields,
     }),
   },
+}
+
+/** What I am told without an event of its own: a run that ended well proposes a reply. */
+export const NOTICES = {
+  replyProposed: notice({
+    level: "attention",
+    label: M.text("told.proposed"),
+    help: M.text("told.proposed.help"),
+  }),
 }
 
 /** The name of an event about a thread. */

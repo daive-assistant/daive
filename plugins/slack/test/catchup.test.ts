@@ -131,7 +131,7 @@ const setup = (since: (asked: Asked) => ReturnType<SlackHistory["since"]>) =>
       connection,
       followed: () => new Set(following.keys()),
     }).pipe(Effect.provideService(Store, store))
-    const live = yield* makeLive({ ...parts, feed }).pipe(
+    const live = yield* makeLive({ ...parts, feed, notices: { asked: () => Effect.void } }).pipe(
       Effect.provideService(Store, store),
       Effect.provideService(Journal, journal),
     )

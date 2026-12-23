@@ -2,9 +2,10 @@ import type { RunSummary } from "@daive/sdk/contracts"
 import { Journal, Rules, Runs } from "@daive/sdk/server"
 import { Clock, Effect, type Scope, Stream } from "effect"
 import { SlackPlugin, type Watch, type WatchesView, type WatchView } from "../../shared/index.ts"
-import { hasMoved, withBrief, withoutAnswered } from "../domain/briefs.ts"
+import { hasMoved, newlyProposed, withBrief, withoutAnswered } from "../domain/briefs.ts"
 import { referencesOf } from "../domain/feed.ts"
 import type { SlackFeed } from "./feed.ts"
+import type { Notices } from "./notices.ts"
 import { toldOf } from "./told.ts"
 import type { Watches } from "./Watches.ts"
 
@@ -24,9 +25,10 @@ const isProposing = (watch: Watch) => watch.replies.some((one) => one.state === 
 export const makeBriefs = (parts: {
   readonly watches: Watches
   readonly feed: SlackFeed
+  readonly notices: Pick<Notices, "proposed">
 }): Effect.Effect<Briefs, never, Journal | Rules | Runs | Scope.Scope> =>
   Effect.gen(function* () {
-    const { watches, feed } = parts
+    const { watches, feed, notices } = parts
     const journal = yield* Journal
     const rules = yield* Rules
     const runs = yield* Runs
@@ -37,12 +39,18 @@ export const makeBriefs = (parts: {
         referencesOf(state, channel, told),
       )
 
-    /** Changes the watch of `channel`; one that cannot be written stays, and is tried again. */
+    /**
+     * Changes the watch of `channel`, and whether it did; one that cannot be written stays, and is
+     * tried again.
+     */
     const update = (channel: string, f: (watch: Watch) => Watch) =>
       watches.update(channel, f).pipe(
-        Effect.asVoid,
+        Effect.map((written) => written !== null),
         Effect.catch(({ message }) =>
-          Effect.logWarning("A channel I follow could not be brought up to date", message),
+          Effect.as(
+            Effect.logWarning("A channel I follow could not be brought up to date", message),
+            false,
+          ),
         ),
       )
 
@@ -55,7 +63,13 @@ export const makeBriefs = (parts: {
         const taken = (watch: Watch) => withBrief(watch, { id, startedAt, outputs }, heard, now)
         const watch = watches.now().watches.get(channel)
         if (watch === undefined || taken(watch) === null) return
-        yield* update(channel, (current) => taken(current) ?? current)
+        let news = 0
+        const isWritten = yield* update(channel, (current) => {
+          const next = taken(current) ?? current
+          news = newlyProposed(current, next, heard).length
+          return next
+        })
+        if (isWritten && news > 0) yield* notices.proposed(channel, news)
       }).pipe(
         // The run is gone meanwhile: a later one says more.
         Effect.catch(({ message }) =>

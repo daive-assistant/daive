@@ -351,6 +351,23 @@ export const SlackMessages = defineMessages("slack", {
     "event.replied": "Someone replied in a thread of mine",
     "event.answered": "I answered a thread that waited for me",
 
+    "told.mentioned": "Someone mentions me",
+    "told.mentioned.help":
+      "In a channel I am in, never a direct message. Off at first: Slack tells me already.",
+    "told.mentioned.title": (p: { channel: string }) => `Someone mentioned me in #${p.channel}`,
+    "told.replied": "Someone replies in a thread of mine",
+    "told.replied.help": "In a thread I wrote in. Off at first: Slack tells me already.",
+    "told.replied.title": (p: { channel: string }) =>
+      `Someone replied in a thread of mine in #${p.channel}`,
+    "told.proposed": "A reply is proposed",
+    "told.proposed.help":
+      "In a channel I follow, once the agent that reads it proposes one. Nothing leaves until I send it.",
+    "told.proposed.title": (p: { channel: string; count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: `A reply is proposed in #${p.channel}`,
+        other: `${f.number(p.count)} replies are proposed in #${p.channel}`,
+      }),
+
     "kind.channel": "Slack channel",
     "kind.channels": "Slack channels",
     "kind.notFollowed": "I do not follow this channel.",

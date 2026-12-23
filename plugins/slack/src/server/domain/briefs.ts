@@ -60,6 +60,25 @@ const proposedBy = (channel: string, run: EndedRun): ReadonlyArray<WatchReply> =
   })
 }
 
+/**
+ * The replies `after` proposes that I was not told of with `before`: one to a thread where a reply
+ * was proposed already, and nobody wrote since, says nothing new.
+ */
+export const newlyProposed = (
+  before: Watch,
+  after: Watch,
+  heard: ReadonlyArray<Reference>,
+): ReadonlyArray<WatchReply> => {
+  const known = before.replies.filter((one) => one.state === "proposed")
+  return after.replies.filter(
+    (one) =>
+      one.state === "proposed" &&
+      !known.some(
+        (held) => held.id === one.id || (held.thread === one.thread && !hasMoved(held, heard)),
+      ),
+  )
+}
+
 /** `replies`, at most those a watch keeps: those I am done with go first, then the oldest. */
 const kept = (replies: ReadonlyArray<WatchReply>): ReadonlyArray<WatchReply> => {
   const isProposed = (one: WatchReply) => one.state === "proposed"
