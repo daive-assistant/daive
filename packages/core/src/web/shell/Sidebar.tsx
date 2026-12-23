@@ -7,6 +7,7 @@ import {
   KeyCombo,
   SegmentedControl,
   Tooltip,
+  useMediaQuery,
 } from "@daive/sdk/ui"
 import {
   hrefOf,
@@ -62,7 +63,7 @@ import {
   sidebarOverlayAtom,
 } from "./state.ts"
 import { useToggleSidebar } from "./useToggleSidebar.ts"
-import { useMediaQuery, WIDE } from "./useWide.ts"
+import { WIDE } from "./useWide.ts"
 
 /** The full sidebar, or the rail of icons. */
 type Mode = "full" | "rail"

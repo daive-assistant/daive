@@ -40,6 +40,8 @@ import { SessionsMessages } from "./sessions/messages.ts"
 import { SessionRpcs } from "./sessions/SessionRpcs.ts"
 import { SettingsMessages } from "./settings/messages.ts"
 import { SettingsRpcs } from "./settings/SettingsRpcs.ts"
+import { SpacesMessages } from "./spaces/messages.ts"
+import { SpaceRpcs } from "./spaces/SpaceRpcs.ts"
 import { StoreMessages } from "./store/messages.ts"
 import { StoreRpcs } from "./store/StoreRpcs.ts"
 import { TargetsMessages } from "./targets/messages.ts"
@@ -186,6 +188,9 @@ export * from "./settings/messages.ts"
 export * from "./settings/Settings.ts"
 export * from "./settings/SettingsRpcs.ts"
 export * from "./shadow/WouldDo.ts"
+export * from "./spaces/messages.ts"
+export * from "./spaces/Space.ts"
+export * from "./spaces/SpaceRpcs.ts"
 export * from "./store/DataSource.ts"
 export * from "./store/Declared.ts"
 export * from "./store/Entity.ts"
@@ -262,6 +267,7 @@ export const CoreRpcs = PlatformRpcs.merge(
   RadarRpcs,
   SchemaRpcs,
   VariableRpcs,
+  SpaceRpcs,
 )
 
 /** The core's message catalogs, to register in the web's and the server's `CatalogRegistry`. */
@@ -296,4 +302,5 @@ export const coreCatalogs: ReadonlyArray<AnyCatalog> = [
   RadarMessages,
   SchemasMessages,
   VariablesMessages,
+  SpacesMessages,
 ]

@@ -16,6 +16,7 @@ import type {
   OutputSpec,
   ResolvedInput,
   StageInfo,
+  TargetGroup,
   TargetMissing,
   TargetRef,
   TargetSessionPolicy,
@@ -163,6 +164,31 @@ export interface TargetKind<E> {
    * reads them. Pure, given the filters of the moment.
    */
   readonly filtersOf?: (entity: E) => ReadonlyArray<string>
+  /**
+   * What its targets are gathered by (a project, a repository): a space of the Focus mode follows
+   * one whole.
+   */
+  readonly groups?: {
+    readonly label: Text
+    readonly plural: Text
+    /** The groups there are, at once and then on every change. */
+    readonly offered: Stream.Stream<ReadonlyArray<TargetGroup>>
+    /** The ids of the groups it is in now. Pure. */
+    readonly of: (entity: E) => ReadonlyArray<string>
+  }
+  /** Who has it, as its source names them: a merge request's author, an issue's assignee. Pure. */
+  readonly whoOf?: (entity: E) => string | null
+  /**
+   * What the spaces follow of the kind now, called at once and on every change: the kind keeps
+   * reading these groups whole, and these targets, whoever they belong to, and publishes them
+   * among its targets. A target comes with the label I picked it by, when I named it myself: its
+   * source may know it by that alone after a restart. Its links are read again after it.
+   * Left out: a kind that publishes them all anyway.
+   */
+  readonly follow?: (asked: {
+    readonly groups: ReadonlyArray<string>
+    readonly targets: ReadonlyArray<{ readonly id: string; readonly label: string | null }>
+  }) => Effect.Effect<void>
   /**
    * How it plugs into actions others define ("Start" is the core's `session:isolated` on an
    * issue, with its branch, base and stage). Wins over their `"*"`.

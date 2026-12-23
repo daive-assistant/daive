@@ -298,6 +298,7 @@ export {
   shownGraph as shownGraphOf,
 } from "./graph/index.ts"
 export { isText, type TextOrNode } from "./internal/text.tsx"
+export { useMediaQuery } from "./internal/useMediaQuery.ts"
 export { serverNow, setNowOffset, useNow } from "./internal/useNow.ts"
 export { useReducedMotion } from "./internal/useReducedMotion.ts"
 export { AsyncContent, type AsyncContentProps, Loadable } from "./layout/AsyncContent.tsx"

@@ -8,12 +8,13 @@ import {
   QuotaPill,
   useQuotaReached,
 } from "../features/sessions/index.ts"
+import { ModeSwitch } from "../features/spaces/index.ts"
 import { appInfoAtom } from "./appInfo.ts"
 
 /**
  * The bar above the page, on the canvas, aligned right: what is up next in the queue, my active
  * sessions, the hold of automatic work, my Claude quotas (the trigger of the menu of Claude's
- * limit), then the name of the project this Daive runs.
+ * limit), then the name of the project this Daive runs, and the switch to the Focus mode.
  */
 export const Header = () => {
   const info = useAtomValue(appInfoAtom)
@@ -29,6 +30,7 @@ export const Header = () => {
           {info.value.project.name}
         </span>
       ) : null}
+      <ModeSwitch />
     </header>
   )
 }

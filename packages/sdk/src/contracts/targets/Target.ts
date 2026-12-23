@@ -96,6 +96,24 @@ export const ViewInfo = Schema.Struct({
 })
 export type ViewInfo = typeof ViewInfo.Type
 
+/** One group of targets of a kind, as its plugin offers it: a project, a repository. */
+export const TargetGroup = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+})
+export type TargetGroup = typeof TargetGroup.Type
+
+/**
+ * What the targets of a kind are gathered by, for a space of the Focus mode to follow one whole:
+ * `label` names one ("Project"), `plural` several, `items` are those there are now.
+ */
+export const TargetGroups = Schema.Struct({
+  label: Text,
+  plural: Text,
+  items: Schema.Array(TargetGroup),
+})
+export type TargetGroups = typeof TargetGroups.Type
+
 /** What the web knows of a kind of target. */
 export const TargetKindInfo = Schema.Struct({
   kind: Schema.String,
@@ -127,6 +145,8 @@ export const TargetKindInfo = Schema.Struct({
    * step of the targets that pass one, wherever they show.
    */
   filters: Schema.optionalKey(Schema.Array(FilterInfo)),
+  /** What its targets are gathered by; absent when its plugin offers none. */
+  groups: Schema.optionalKey(TargetGroups),
   /** What a session opened on one of them may use. */
   session: Schema.optionalKey(TargetSessionPolicy),
 })
@@ -240,6 +260,10 @@ export const TargetSummary = Schema.Struct({
   views: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The filters of its kind it passes now (`FilterInfo.id`), when its kind says. */
   filters: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The groups of its kind it is in now (`TargetGroup.id`), when its kind says. */
+  groups: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Who has it, as its source names them (an author, an assignee); absent for nobody. */
+  who: Schema.optionalKey(Schema.String),
 })
 export type TargetSummary = typeof TargetSummary.Type
 
@@ -280,6 +304,8 @@ export const summaryOf = (snapshot: TargetSnapshot): TargetSummary => ({
   stages: snapshot.stages,
   ...(snapshot.views === undefined ? {} : { views: snapshot.views }),
   ...(snapshot.filters === undefined ? {} : { filters: snapshot.filters }),
+  ...(snapshot.groups === undefined ? {} : { groups: snapshot.groups }),
+  ...(snapshot.who === undefined ? {} : { who: snapshot.who }),
 })
 
 /** The value of field `field` in `snapshot`: built-ins from its top-level fields, others from `values`. `undefined`: not in the snapshot (a lazy field). */

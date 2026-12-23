@@ -26,6 +26,7 @@ import { Catalog, Planner } from "../../catalog/index.ts"
 import { grantOf } from "../domain/grants.ts"
 import { englishReader, LAUNCH_TEXTS, needsEnglish } from "../domain/launchTexts.ts"
 import { cardAsks, launchableFromSession, workspaceTargetOf } from "../domain/sessionRuns.ts"
+import { LaunchAlone } from "../ports/LaunchAlone.ts"
 import { LinkedSessions } from "../ports/LinkedSessions.ts"
 import { Launcher } from "./Launcher.ts"
 import { namedInputs } from "./namedInputs.ts"
@@ -60,6 +61,9 @@ const refusedCard = (message: Text) => new LaunchRefused({ needs: [], message })
  *   that nobody else answers it meanwhile: `Launch` launches every request with `launchAll`, from
  *   the session, its grant narrowed for Claude, `tell: "wake"`; a card whose runs exist already
  *   (a restart at the wrong moment) gives those, never a second launch. `Decline` launches nothing.
+ * - `alone`: launches a draft with no card when I let the session do so (`LaunchAlone`, Buddy in
+ *   its space): every run planned, none missing, `rule` behind them. A refusal of the launcher
+ *   falls back on the card, which says why.
  * - `taken`: what my yes launched for a call that still waits, read once by its handler.
  * - `launchMine`: my own launch from the session's composer (`Launch` with `tell`): a root from the
  *   session (`by: "me"`, no card), my grant, owing it `tell`.
@@ -76,6 +80,7 @@ export class SessionLaunches extends Context.Service<
       card: string,
       answer: LaunchAnswer,
     ) => Effect.Effect<ReadonlyArray<Run>, LaunchRefused | Refused>
+    readonly alone: (draft: LaunchDraft, session: string, card: string) => Effect.Effect<boolean>
     readonly taken: (card: string) => Effect.Effect<Launched | undefined>
     readonly launchMine: (
       request: LaunchRequest,
@@ -91,6 +96,7 @@ export class SessionLaunches extends Context.Service<
       const sessions = yield* LinkedSessions
       const launcher = yield* Launcher
       const store = yield* RunStore
+      const allowed = yield* LaunchAlone
       const english = englishReader()
       /** What my yes launched, by card, for a call that still waits for it. */
       const kept = new Map<string, Launched>()
@@ -255,6 +261,36 @@ export class SessionLaunches extends Context.Service<
         )
       })
 
+      const alone = Effect.fn("runs.SessionLaunches.alone")(function* (
+        draft: LaunchDraft,
+        session: string,
+        card: string,
+      ) {
+        const wanted = Math.max(1, draft.asked.targets.length)
+        if (draft.planned.length !== wanted || draft.unapproved === true) return false
+        const held = yield* Effect.option(sessions.get(session))
+        if (Option.isNone(held)) return false
+        if (!(yield* allowed.take(held.value, draft))) return false
+        const launched = yield* launcher
+          .launchAll(
+            draft.planned.map(({ request }) => ({ ...request, session })),
+            { _tag: "Session", session, toolUse: card, by: "claude" },
+            {
+              tell: "wake",
+              outside: held.value.readOutside,
+              grant: grantOf({
+                _tag: "ClaudeAlone",
+                session: held.value.grant,
+                mode: held.value.permissionMode,
+              }),
+            },
+          )
+          .pipe(Effect.option)
+        if (Option.isNone(launched)) return false
+        kept.set(card, { runs: launched.value, changed: [] })
+        return true
+      })
+
       const launchMine = Effect.fn("runs.SessionLaunches.launchMine")(function* (
         request: LaunchRequest,
         tell: "wake" | "next",
@@ -275,6 +311,7 @@ export class SessionLaunches extends Context.Service<
       return SessionLaunches.of({
         draftOf,
         answer,
+        alone,
         launchMine,
         taken: Effect.fn("runs.SessionLaunches.taken")((card: string) =>
           Effect.sync(() => {

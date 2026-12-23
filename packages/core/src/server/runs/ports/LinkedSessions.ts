@@ -20,6 +20,10 @@ export interface LaunchTool<P extends Schema.Struct.Fields> extends SessionTool<
     args: Schema.Struct.Type<P>,
     call: SessionCall,
   ) => Effect.Effect<LaunchDraft, { readonly message: string }>
+  readonly alone?: (
+    draft: LaunchDraft,
+    call: SessionCall & { readonly toolUse: string },
+  ) => Effect.Effect<boolean>
   readonly unlaunched?: {
     readonly parked: string
     readonly declined: (reason: string) => string

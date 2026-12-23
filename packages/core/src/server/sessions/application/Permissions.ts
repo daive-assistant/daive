@@ -173,6 +173,11 @@ export const guarded = (guard: GuardedCall): Effect.Effect<unknown, { readonly m
       const draft = yield* core.draft(guard.args, call)
       // The card's id is the call's, so that it stands under its line; drawn when there is none.
       const card = call.toolUse ?? guard.requestId
+      const alone = { ...call, toolUse: card, markOutside: guard.markOutside }
+      // The person let this session launch it alone: no card, and the call goes on as after a yes.
+      if (core.alone !== undefined && (yield* core.alone(draft, alone))) {
+        return yield* tool.handler(guard.args, alone)
+      }
       const outcome = yield* guard.ask(
         launchRequestOf({ id: card, name: guard.name, args: guard.args, launch: draft }),
       )

@@ -7,7 +7,7 @@ import { EventsMessages } from "./messages.ts"
 
 /**
  * The owner of the core's own events: `core.run.*`, `core.session.*`, `core.workspace.*`,
- * `core.clock.*`.
+ * `core.space.*`, `core.clock.*`.
  */
 export const CORE_EVENTS_OWNER = CORE_SOURCE
 
@@ -119,6 +119,12 @@ const COLLISION_REQUIRED = ["collision", "workspace", "a", "b", "files"]
 
 const COLLISION_COMMON = `Data: collision (its id), workspace, a and b (the lead session of each side), files (how many files clash), paths (at most ${COLLISION_EVENT_PATHS} of them, as git gives them). One event per collision, never one per side. Its key is <collision>@<since>:started or :cleared.`
 
+/** What the events of a space say: which space, which target, its stage now. */
+const SPACE: Fields = { space: "string", target: { target: "*" }, stage: "string" }
+const SPACE_REQUIRED = ["space", "target"]
+const SPACE_COMMON =
+  "Data: space (its id), target, stage (the id of its most urgent stage, absent when it has none)."
+
 export const CORE_EVENT_KINDS: ReadonlyArray<EventKind> = [
   run("queued", "A run was launched and waits for its turn."),
   run("started", "A run left the queue: it prepares its place, then runs."),
@@ -209,6 +215,24 @@ export const CORE_EVENT_KINDS: ReadonlyArray<EventKind> = [
     `A collision of two worktrees ended. ${COLLISION_COMMON} Also reason: resolved (the lines no longer clash) or gone (a side has no worktree or no session left).`,
     { ...COLLISION, reason: { choice: ["resolved", "gone"] } },
     [...COLLISION_REQUIRED, "reason"],
+  ),
+  kindOf(
+    "space.arrived",
+    `A target arrived in a space of the Focus mode. ${SPACE_COMMON}`,
+    SPACE,
+    SPACE_REQUIRED,
+  ),
+  kindOf(
+    "space.moved",
+    `A target of a space moved to another stage. ${SPACE_COMMON} Also was (the stage before).`,
+    { ...SPACE, was: "string" },
+    SPACE_REQUIRED,
+  ),
+  kindOf(
+    "space.left",
+    `A target left a space: closed, merged, or no longer followed. ${SPACE_COMMON}`,
+    SPACE,
+    SPACE_REQUIRED,
   ),
   kindOf(
     "clock.slept",

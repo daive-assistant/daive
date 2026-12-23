@@ -11,8 +11,28 @@ const set = (next: LaunchInput | null) => {
   for (const listener of listeners) listener()
 }
 
+/** Told each run launched while a surface shows them in place; `null`: a launch opens its page. */
+let surface: ((run: string) => void) | null = null
+
+/**
+ * While `told` is there (until the returned function is called), a launch that does not say where
+ * it goes stays on the page, which shows the run itself: a space of the Focus mode, whatever
+ * button of whichever plugin opened the dialog.
+ */
+export const showLaunchesHere = (told: (run: string) => void): (() => void) => {
+  surface = told
+  return () => {
+    if (surface === told) surface = null
+  }
+}
+
 /** `Host.launch`: opens the launch dialog on these targets (and subject, and prefill). */
-export const launch = (input: LaunchInput): void => set(input)
+export const launch = (input: LaunchInput): void =>
+  set(
+    surface === null || input.after !== undefined || input.onLaunched !== undefined
+      ? input
+      : { ...input, after: "stay", onLaunched: surface },
+  )
 
 /**
  * "New session": the launch dialog of the core's session, on `workspace`, or picking one (the

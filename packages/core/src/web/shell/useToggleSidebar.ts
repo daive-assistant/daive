@@ -1,7 +1,8 @@
+import { useMediaQuery } from "@daive/sdk/ui"
 import { useAtom, useAtomSet } from "@effect/atom-react"
 import { useCallback } from "react"
 import { keepCollapsed, sidebarCollapsedAtom, sidebarOverlayAtom } from "./state.ts"
-import { useMediaQuery, WIDE } from "./useWide.ts"
+import { WIDE } from "./useWide.ts"
 
 /**
  * `Mod+B`, the collapse button and the palette's command: on a wide screen, folds the
