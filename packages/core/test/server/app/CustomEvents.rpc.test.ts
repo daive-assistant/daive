@@ -7,6 +7,7 @@ import {
   type CustomEventDocument,
   type CustomEventEntry,
   type DaiveEvent,
+  DEFAULT_AUTOMATIONS,
   type EventKind,
   issueText,
   literal,
@@ -189,7 +190,8 @@ const BRANCH: ActionDef["inputs"] = [
 
 /**
  * The kind `probe`: `tell` records `build_finished` (twice under one name), `wrong` records what is
- * refused, `chain` records again on the branch it was given.
+ * refused, `chain` records again on the branch it was given, `claude` has its session record one,
+ * `quiet` does nothing.
  */
 const probeKind: ActionKind = {
   kind: "probe",
@@ -201,6 +203,8 @@ const probeKind: ActionKind = {
       definition("wrong"),
       definition("borrow"),
       definition("tried"),
+      definition("claude", BRANCH),
+      definition("quiet", BRANCH),
       definition("overheard"),
       definition("chain", BRANCH),
     ]),
@@ -230,6 +234,18 @@ const probeKind: ActionKind = {
           yield* record("build_finished", { branch: "main" }, { checkOnly: true })
           return yield* record("build_finished", { branch: 3 }, { checkOnly: true })
         })
+      case "claude":
+        return Effect.gen(function* () {
+          const session = yield* Effect.orDie(scope.openSession({}))
+          yield* Effect.orDie(session.send("/conversation record"))
+          yield* session.watch.pipe(
+            Stream.takeUntil(({ event }) => event._tag === "TurnFinished"),
+            Stream.runDrain,
+            Effect.orDie,
+          )
+        })
+      case "quiet":
+        return Effect.void
       case "overheard":
         return record("build_finished", { branch: "theirs" }, { trust: "outside" })
       case "borrow":
@@ -491,6 +507,79 @@ describe("an automation on an event of mine", () => {
         assert.deepStrictEqual(
           events.map((one) => one.data.branch),
           events.map((_, index) => `main${"+".repeat(index)}`),
+        )
+      }),
+    ),
+  )
+
+  it.live(
+    "alone on what a session recorded: what it read outside, the chain and the caps hold",
+    () =>
+      withApp((workspace, folder) =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          yield* saveAlone(rule({ workspace, subject: { kind: "probe", name: "claude" } }))
+          const session = yield* (yield* HeldSessions).create({
+            cwd: folder,
+            workspace,
+            grant: ME_GRANT,
+            readOutside: true,
+          })
+          yield* client.SendToSession({ id: session.id, text: "/conversation record" })
+          const firings = yield* firingsWhen((view) =>
+            view.firings.some((one) => one.status === "skipped"),
+          )
+          const events = yield* recorded(firings.length)
+          // Mine, then those of the sessions the rule's runs opened: one deeper each time, until the
+          // guards stop the chain, and never trusted again on the way.
+          assert.deepStrictEqual(
+            events.map((one) => [one.scope?.depth ?? 0, one.trust]),
+            events.map((_, index) => [index, "outside"]),
+          )
+          assert.isTrue(events.slice(1).every((one) => one.scope?.cause !== undefined))
+          const alone = firings.filter((one) => one.status === "launched")
+          assert.isAbove(alone.length, 0)
+          for (const firing of alone) {
+            const run = yield* first(client.WatchRun({ id: firing.run ?? "" }))
+            assert.strictEqual(run.grant.behind, "rule")
+            assert.isTrue(run.readOutside)
+            assert.deepStrictEqual(
+              run.inputs.map((one) => [one.value, one.trust]),
+              [["main", "outside"]],
+            )
+          }
+        }),
+      ),
+  )
+
+  it.live("alone, past its cap of the day, waits for me on what a session records", () =>
+    withApp((workspace, folder) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        yield* client.SetPreferences({
+          patch: { automations: { ...DEFAULT_AUTOMATIONS, perRuleDay: 1 } },
+        })
+        yield* saveAlone(rule({ workspace, subject: { kind: "probe", name: "quiet" } }))
+        const session = yield* (yield* HeldSessions).create({
+          cwd: folder,
+          workspace,
+          grant: ME_GRANT,
+        })
+        yield* client.SendToSession({ id: session.id, text: "/conversation record" })
+        const [once] = yield* firingsWhen((view) => view.firings[0]?.status === "launched")
+        yield* first(client.WatchRun({ id: once?.run ?? "" }), ended)
+        yield* client.SendToSession({ id: session.id, text: "/conversation record" })
+        const firings = yield* firingsWhen(
+          (view) => view.firings.length === 2 && view.firings.every((one) => one.run !== null),
+        )
+        const twice = firings.find((one) => one.id !== once?.id)
+        assert.deepStrictEqual(
+          [once?.mode, twice?.mode, keyOf(twice?.note)],
+          ["alone", "ask", "core.triggers.note.capReached"],
+        )
+        assert.strictEqual(
+          (yield* first(client.WatchRun({ id: twice?.run ?? "" }))).status,
+          "queued",
         )
       }),
     ),
