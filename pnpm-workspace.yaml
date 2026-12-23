@@ -38,6 +38,8 @@ catalog:
 
 allowBuilds:
   # esbuild's postinstall only verifies its platform binary, which pnpm already installs as an optional dependency.
+  # agent-browser's postinstall links or downloads its binary, which pnpm already installs as an optional dependency; Daive runs that one.
+  agent-browser: false
   esbuild: false
 
 minimumReleaseAgeExclude:

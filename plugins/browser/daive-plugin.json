@@ -1,0 +1,6 @@
+{
+  "id": "browser",
+  "name": "Browser",
+  "description": "A web page Claude reads, clicks and types in, beside the conversation.",
+  "category": "tooling"
+}
