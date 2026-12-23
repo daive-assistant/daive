@@ -62,6 +62,8 @@ When Notion does not answer, the draft stays and says the note may be there alre
 
 With `allowWrites` on (off by default), Claude may **propose** a change to a shown page, and each one asks me on a card of exactly what leaves.
 
+As for every plugin, only a session that was given these tools has them: one opened by an agent whose operations (`What Claude can call`, in its editor) list them, such as `notion_edit_page`. A session I open by hand reads my pages and writes nothing in Notion.
+
 | Operation | What it does |
 |---|---|
 | `edit_page` | Replaces one exact passage with another; refused when it is gone or there twice |
