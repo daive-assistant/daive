@@ -5,6 +5,7 @@ import { clashA, clashB } from "./clash.ts"
 import { demo } from "./demo.ts"
 import { echo } from "./echo.ts"
 import { editAndTest } from "./editAndTest.ts"
+import { eventAuthor } from "./eventAuthor.ts"
 import { longTurn } from "./longTurn.ts"
 import { planTwice } from "./planTwice.ts"
 import { checkPiped, editAfterCheck, lintAfterEdit, subagentAfter } from "./receipts.ts"
@@ -19,6 +20,7 @@ export { CLASH_SETTLE, clashA, clashB } from "./clash.ts"
 export { demo } from "./demo.ts"
 export { echo, HANG_CUE } from "./echo.ts"
 export { editAndTest } from "./editAndTest.ts"
+export { EVENT_REQUEST, eventAuthor } from "./eventAuthor.ts"
 export { longTurn } from "./longTurn.ts"
 export { FIRST_PLAN, planTwice, SECOND_PLAN } from "./planTwice.ts"
 export { checkPiped, editAfterCheck, lintAfterEdit, subagentAfter } from "./receipts.ts"
@@ -45,7 +47,8 @@ export { writing } from "./writing.ts"
  * `work-under-way` runs tasks of every kind, in the background and in the foreground;
  * `review-loop` writes, then answers a review of three notes; `plan-twice` proposes a plan, and
  * another once kept planning; `clash-a` and `clash-b`, in two worktrees, change the same lines
- * for the collision radar; `schema-author` writes a new schema with me, beside its editor.
+ * for the collision radar; `schema-author` and `event-author` write a new schema and a new event with me,
+ * beside their editors.
  */
 export const CORE_CONVERSATIONS: ReadonlyArray<AnyConversation> = [
   echo,
@@ -65,4 +68,5 @@ export const CORE_CONVERSATIONS: ReadonlyArray<AnyConversation> = [
   clashA,
   clashB,
   schemaAuthor,
+  eventAuthor,
 ]

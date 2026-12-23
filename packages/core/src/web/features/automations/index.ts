@@ -6,4 +6,4 @@
  */
 export { allowAloneAtom, automationsAtom, waitingBadgeAtom } from "./data/automations.ts"
 export { AutomationsWebMessages } from "./messages.ts"
-export { NEW_RULE_ROUTE } from "./model/editor.ts"
+export { NEW_RULE_ROUTE, newRuleRouteOn } from "./model/editor.ts"

@@ -35,6 +35,7 @@ import {
   type EditorIssue,
   entitiesOf,
   issuesIn,
+  kindsWatched,
   launchableOf,
   type RuleTrigger,
   type SectionId,
@@ -474,6 +475,7 @@ export const RuleForm = ({
             launchables={launchables}
             failed={catalogFailed}
             entities={entities}
+            events={kinds === null ? [] : kindsWatched(editing, kinds)}
             hasEvents={editing.events.length > 0}
             issues={issuesOf("action")}
             kindLabel={kindLabel}

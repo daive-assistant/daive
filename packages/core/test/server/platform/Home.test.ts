@@ -253,6 +253,7 @@ describe("Home.authoredOf", () => {
           "src",
           "schemas",
           "variables",
+          "events",
           ".git",
           ".daive",
         ]) {
@@ -274,6 +275,7 @@ describe("isReservedFolder", () => {
       "src",
       "schemas",
       "variables",
+      "events",
       ".",
       "..",
       ".git",

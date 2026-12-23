@@ -3,6 +3,7 @@ import {
   type ActionKindInfo,
   builtinFields,
   type CatalogSnapshot,
+  CUSTOM_OWNER,
   type DeclaredStore,
   type EventKind,
   effectiveBindings,
@@ -402,6 +403,7 @@ const snapshotOfRegistry = (
     stores,
     schemas,
     variables,
+    events: events.filter((kind) => kind.owner === CUSTOM_OWNER),
     tools: sessionToolsOf(tools, [...registry.operations.keys()]),
     launchables: actionKinds.flatMap(({ kind, definitions }) =>
       definitions.map((def) => launchableOfDef(kind, def)),

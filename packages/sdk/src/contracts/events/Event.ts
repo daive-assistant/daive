@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { EntityRef, entityKindOf } from "../store/Entity.ts"
-import { FlatRecordType, RecordFieldType } from "../values/FieldType.ts"
+import { FieldAbout, FieldShape, RecordFieldType } from "../values/FieldType.ts"
 import { Text } from "../values/Text.ts"
 import { Trust } from "../values/Trust.ts"
 import { Value } from "../values/Value.ts"
@@ -11,8 +11,9 @@ import { Value } from "../values/Value.ts"
  * its data what it is about, its source who dispatched it. Kept 30 days, then gone.
  *
  * Every event is recorded by its owner only: a plugin its own namespace `<plugin>.*`, and anything
- * acting for the person `custom.*`. A kind of event is declared in advance (`EventKind`): its data
- * is checked against it when it is recorded. An undeclared custom event is recorded untyped. An
+ * acting for the person `custom.*`. A kind of event is declared in advance (`EventKind`), by its
+ * plugin, or by me for a custom one (`CustomEventDocument`): its data is checked against it when it
+ * is recorded. A custom event nobody declares, which a plugin alone may record, is untyped. An
  * event carries data someone wrote, said by its `trust`.
  */
 
@@ -137,6 +138,18 @@ export type EventCursor = typeof EventCursor.Type
 export const cursorOf = (event: DaiveEvent): EventCursor => ({ at: event.at, id: event.id })
 
 /**
+ * What the data of a kind of event is: named fields, those in `required` always there, and in words
+ * what each is (`about`). A plugin's are a scalar or a list of one each (`EventDeclaration`); those
+ * of an event of mine are of any type.
+ */
+export const EventDataType = Schema.Struct({
+  record: Schema.Record(Schema.String, FieldShape),
+  required: Schema.optionalKey(Schema.Array(Schema.String)),
+  about: Schema.optionalKey(Schema.Record(Schema.String, FieldAbout)),
+})
+export type EventDataType = typeof EventDataType.Type
+
+/**
  * A kind of event, declared in advance by its owner: its full name, what it is for people
  * (`label`) and for Claude (`description`, English), the fields of its data, and the kind of
  * entity it happens to, if any. A published kind only gains optional fields; `version` counts them.
@@ -147,8 +160,7 @@ export const EventKind = Schema.Struct({
   owner: Schema.String,
   label: Text,
   description: Schema.String,
-  /** Its data: named fields, a scalar or a list of one each; those in `required` must be there. */
-  data: FlatRecordType,
+  data: EventDataType,
   /** The kind of entity it happens to, whole (`forge.merge_request`), when it happens to one. */
   entity: Schema.optionalKey(Schema.String),
   version: Schema.Number,

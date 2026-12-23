@@ -10,7 +10,13 @@ import {
   type Planner,
 } from "../catalog/index.ts"
 import { type Alarms, AlarmsLive, type LocalZone } from "../clock/index.ts"
-import { type EventKinds, type Events, EventsLive } from "../events/index.ts"
+import {
+  type CustomEventAuthor,
+  type CustomEventDrafts,
+  CustomEventEditingLive,
+  CustomEventStore,
+} from "../customEvents/index.ts"
+import { type EventKinds, type EventRecorder, type Events, EventsLive } from "../events/index.ts"
 import {
   type NoticeKinds,
   type NotificationCenter,
@@ -106,6 +112,7 @@ import { ConditionsLive } from "./ConditionsLive.ts"
 import { CoreEventKinds } from "./CoreEventKinds.ts"
 import { CoreRpcServer } from "./CoreRpcServer.ts"
 import { DevReloads } from "./DevReloads.ts"
+import { EventTools } from "./EventTools.ts"
 import { FirstTurnLive } from "./FirstTurnLive.ts"
 import { LaunchAloneLive } from "./LaunchAloneLive.ts"
 import { LinkedSessionsLive } from "./LinkedSessionsLive.ts"
@@ -182,6 +189,7 @@ export type CoreServices =
   | DataSources
   | Events
   | EventKinds
+  | EventRecorder
   | Alarms
   | LocalZone
   | NotificationCenter
@@ -208,6 +216,9 @@ export type CoreServices =
   | VariableStore
   | SchemaDrafts
   | SchemaAuthor
+  | CustomEventStore
+  | CustomEventDrafts
+  | CustomEventAuthor
   | SpaceStore
   | Spaces
 
@@ -299,7 +310,10 @@ export const makeApp = <E1, E2>(
         SessionEventsOfCore,
         SessionSleepTool,
         SecretTools,
-        SchemaEditingLive.pipe(Layer.provide(SchemaSessionsLive)),
+        EventTools,
+        Layer.merge(SchemaEditingLive, CustomEventEditingLive).pipe(
+          Layer.provide(SchemaSessionsLive),
+        ),
       ),
     ),
     // What each space of mine holds, and its Buddy: from the catalog, the runs and the sessions.
@@ -342,6 +356,8 @@ export const makeApp = <E1, E2>(
         Layer.provideMerge(
           VariableStore.layer.pipe(
             Layer.provide(SchemasNowLive),
+            // The events I write are declared before anything reads the kinds of event.
+            Layer.provideMerge(CustomEventStore.layer),
             Layer.provideMerge(SchemaStore.layer),
           ),
         ),

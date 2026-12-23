@@ -1,6 +1,6 @@
 import { Plus, TriangleExclamationPoint, X } from "lucide-react"
 import { useEffect, useState } from "react"
-import type { RecordFieldType } from "../contracts/index.ts"
+import type { FieldType } from "../contracts/index.ts"
 import { useT } from "../i18n/react.tsx"
 import { Button, IconButton, Input, Select, Switch } from "../ui/index.ts"
 import { eventTypeWordOf } from "./eventGroups.ts"
@@ -55,7 +55,7 @@ export const NumberValue = ({
 
 export interface ConditionValueProps {
   /** The field's type; `undefined` for a field its kind no longer declares (typed as text). */
-  readonly type: RecordFieldType | undefined
+  readonly type: FieldType | undefined
   readonly value: ConditionScalar
   readonly onChange: (value: ConditionScalar) => void
   /** Its accessible name ("Value of targetBranch"). */
@@ -87,7 +87,7 @@ export const ConditionValue = ({
       />
     )
   }
-  if (type === "number") {
+  if (type === "number" || type === "integer") {
     return (
       <NumberValue
         value={typeof value === "number" ? value : 0}

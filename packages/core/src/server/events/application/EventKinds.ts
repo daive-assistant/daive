@@ -1,4 +1,4 @@
-import type { EventKind } from "@daive/sdk/contracts"
+import { CUSTOM_OWNER, type EventKind } from "@daive/sdk/contracts"
 import { Context, Effect, Layer, type Scope, Stream, SubscriptionRef } from "effect"
 import { declarationProblem } from "../domain/events.ts"
 
@@ -12,8 +12,8 @@ const allOf = (declared: Declared): ReadonlyArray<EventKind> => declared.flatMap
 
 /**
  * Every kind of event declared now, as `Events` checks what is recorded against: each plugin's
- * `events` while it is loaded (the app turns its declarations into kinds with `eventKindOf`). A
- * `custom.*` name has no kind: an event of the person's is recorded untyped.
+ * `events` while it is loaded (the app turns its declarations into kinds with `eventKindOf`), and
+ * the events I write (`custom.*`), as their files say them now.
  */
 export class EventKinds extends Context.Service<
   EventKinds,
@@ -23,6 +23,8 @@ export class EventKinds extends Context.Service<
       owner: string,
       kinds: ReadonlyArray<EventKind>,
     ) => Effect.Effect<void, never, Scope.Scope>
+    /** The events I write, all of them, in place of those given before: their files changed. */
+    readonly custom: (kinds: ReadonlyArray<EventKind>) => Effect.Effect<void>
     /** The kind named `name`, now; `null` when no one declares it. */
     readonly find: (name: string) => Effect.Effect<EventKind | null>
     /** Every kind, now, then on every change. */
@@ -52,12 +54,22 @@ export class EventKinds extends Context.Service<
         )
       })
 
+      const custom = Effect.fn("events.EventKinds.custom")(function* (
+        kinds: ReadonlyArray<EventKind>,
+      ) {
+        yield* SubscriptionRef.update(held, (now) => [
+          ...now.filter((one) => one.owner !== CUSTOM_OWNER),
+          { owner: CUSTOM_OWNER, kinds },
+        ])
+      })
+
       const find = Effect.fn("events.EventKinds.find")(function* (name: string) {
         return allOf(yield* SubscriptionRef.get(held)).find((kind) => kind.name === name) ?? null
       })
 
       return EventKinds.of({
         declare,
+        custom,
         find,
         changes: SubscriptionRef.changes(held).pipe(Stream.map(allOf)),
       })

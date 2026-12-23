@@ -128,7 +128,14 @@ const LaunchWords = ({ sight }: { readonly sight: AloneSight }) => {
   const t = useT(SdkWebMessages)
   const action = useActionWords()(sight.subject)
   const valueWords = useValueWords()
-  const inputs = Object.entries(sight.inputs).toSorted(([a], [b]) => a.localeCompare(b))
+  const taken = sight.inputsFrom ?? {}
+  // One taken from the event wins over its fixed value, which is then what it falls back on.
+  const inputs = [
+    ...Object.entries(sight.inputs).map(([name, value]) => [name, valueWords(value)] as const),
+    ...Object.entries(taken).map(
+      ([name, field]) => [name, t("sight.fromEvent", { field })] as const,
+    ),
+  ].toSorted(([a], [b]) => a.localeCompare(b))
   return (
     <span className="flex flex-col gap-0.5">
       <span className="flex flex-wrap items-center gap-1.5">
@@ -157,7 +164,7 @@ const LaunchWords = ({ sight }: { readonly sight: AloneSight }) => {
               .map(([name, value]) =>
                 t("sight.input", {
                   name: action.inputs.get(name) ?? name,
-                  value: valueWords(value),
+                  value,
                 }),
               )
               .join(" · ")}

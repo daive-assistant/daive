@@ -3,6 +3,7 @@ import {
   type FieldType,
   fieldsIn,
   isRecordType,
+  issueOf,
   schemaOf,
   TYPE_LIMITS,
 } from "../contracts/index.ts"
@@ -30,6 +31,8 @@ export interface SchemaEditorProps {
   readonly name: string
   /** Its whole name in the catalog, so that it is not offered in itself; `null` for a new one. */
   readonly schema: string | null
+  /** It stays an object (the data of an event): no other shape is offered, nor read by hand. */
+  readonly fieldsOnly?: boolean | undefined
 }
 
 /** The fields whose words differ between two printed types; empty when they are not both objects. */
@@ -49,7 +52,14 @@ const fieldsChanged = (from: string, to: string): string => {
  * One named schema, edited as fields or as its JSON Schema: the rows and the rules of `SpecsEditor`,
  * for the type of a schema instead of a list of inputs or outputs.
  */
-export const SchemaEditor = ({ type, onChange, place, name, schema }: SchemaEditorProps) => {
+export const SchemaEditor = ({
+  type,
+  onChange,
+  place,
+  name,
+  schema,
+  fieldsOnly = false,
+}: SchemaEditorProps) => {
   const t = useT(SdkWebMessages)
   const printed = printType(type)
   const key = typeKeyOf(type)
@@ -63,8 +73,13 @@ export const SchemaEditor = ({ type, onChange, place, name, schema }: SchemaEdit
       refusal={null}
       read={(text) => {
         const read = readType(text)
-        return read._tag === "Problems"
-          ? read
+        if (read._tag === "Problems") return read
+        return fieldsOnly && !isRecordType(read.type)
+          ? {
+              _tag: "Problems",
+              problems: [{ line: 1, issue: issueOf(SdkWebMessages.text("schemas.fieldsOnly")) }],
+              twice: false,
+            }
           : {
               _tag: "Read",
               said: printType(read.type),
@@ -78,7 +93,7 @@ export const SchemaEditor = ({ type, onChange, place, name, schema }: SchemaEdit
     >
       <EditedSchema value={schema}>
         <div className="flex min-w-0 flex-col gap-4">
-          {schemaOf(type) === null ? (
+          {schemaOf(type) === null && !fieldsOnly ? (
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
               <SegmentedControl
                 aria-label={t("schemas.shape")}
@@ -108,6 +123,7 @@ export const SchemaEditor = ({ type, onChange, place, name, schema }: SchemaEdit
             depth={0}
             room={TYPE_LIMITS.fields - fieldsIn(type)}
             onChange={onChange}
+            none={fieldsOnly ? t("schemas.noFieldsOnly") : undefined}
           />
         </div>
       </EditedSchema>

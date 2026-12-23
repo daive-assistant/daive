@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest"
 import { literal } from "../values/Text.ts"
 import type { Launchable } from "./Action.ts"
 import {
+  eventFieldsFor,
   fixedControlOf,
   inputOriginOf,
   launchableOf,
+  lostInputsFrom,
   offeredLaunchables,
   startValueOf,
   unfitInputs,
   withInput,
+  withInputFrom,
   withoutInput,
   withSubject,
 } from "./actionInputs.ts"
@@ -90,5 +93,38 @@ describe("what an action field edits", () => {
     const control = fixedControlOf(input("n", { type: "number" }))
     expect(control).toEqual({ _tag: "Number" })
     expect(control && startValueOf(input("n", { type: "number" }), control)).toBe(0)
+  })
+})
+
+describe("the inputs taken from the event", () => {
+  const events = [
+    { data: { record: { branch: "string", failures: "number", files: { list: "string" } } } },
+    { data: { record: { branch: "string", failures: "string" } } },
+  ] as const
+
+  it("offers the fields every event has whose values the input accepts", () => {
+    expect(eventFieldsFor(events, "string")).toEqual(["branch"])
+    expect(eventFieldsFor([events[0]], "number")).toEqual(["failures"])
+    expect(eventFieldsFor([], "string")).toEqual([])
+  })
+
+  it("are fixed or taken, never both, and go with the action that declares them", () => {
+    const action = { subject: null, inputs: { branch: "main", note: "x" }, inputsFrom: {} }
+    const taken = withInputFrom(action, "branch", "branch")
+    expect([taken.inputs, taken.inputsFrom]).toEqual([{ note: "x" }, { branch: "branch" }])
+    expect(withInputFrom(taken, "branch", null).inputsFrom).toEqual({})
+    const fixed = withInput(taken, "branch", "dev")
+    expect([fixed.inputs, fixed.inputsFrom]).toEqual([{ branch: "dev", note: "x" }, {}])
+    const other = launchable("other", [], [input("note")])
+    expect(withSubject(taken, other.subject, other).inputsFrom).toEqual({})
+  })
+
+  it("tells those an event no longer gives", () => {
+    const action = launchable("tell", [], [input("branch"), input("count", { type: "number" })])
+    expect(
+      lostInputsFrom(action, { branch: "branch", count: "failures" }, events).map(
+        (one) => one.field,
+      ),
+    ).toEqual(["failures"])
   })
 })

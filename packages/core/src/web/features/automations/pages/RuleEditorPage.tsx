@@ -21,6 +21,7 @@ import {
   navigate,
   type PageProps,
   usePageContext,
+  useQuery,
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit } from "effect"
@@ -54,6 +55,7 @@ import {
   sectionAnchor,
   specOf,
   stepOf,
+  withEventNames,
 } from "../model/editor.ts"
 import { isMine, ruleNameOf } from "../model/rules.ts"
 
@@ -129,11 +131,14 @@ const DeleteRule = ({ rule }: { readonly rule: Rule }) => {
 const Editor = ({
   rule,
   taken,
+  on = null,
 }: {
   /** The automation it changes, `null` for a new one. */
   readonly rule: RuleView | null
   /** The ids of my automations: a new one never takes one of them. */
   readonly taken: ReadonlyArray<string>
+  /** The event a new one starts with, picked where I came from; `null`: none. */
+  readonly on?: string | null
 }) => {
   const t = useT(AutomationsWebMessages)
   const data = useEditorData()
@@ -143,7 +148,9 @@ const Editor = ({
   const [initial, setInitial] = useState<Editing>(() =>
     rule === null ? newEditing() : editingOf(rule),
   )
-  const [editing, setEditing] = useState<Editing>(initial)
+  const [editing, setEditing] = useState<Editing>(() =>
+    on === null ? initial : withEventNames(initial, [on]),
+  )
   const [shown, setShown] = useState(false)
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState<ReactNode>(null)
@@ -309,12 +316,13 @@ const Editor = ({
 }
 
 /**
- * `#/automations/new` and `#/automations/:id`: the editor of an automation of mine, once the rules
+ * `#/automations/new` (`?on=<event>`) and `#/automations/:id`: the editor of an automation of mine, once the rules
  * are read (a new one needs their ids). A rule a plugin saved is edited in that plugin, never here.
  */
 const RuleEditorPage = ({ params }: PageProps) => {
   const t = useT(AutomationsWebMessages)
   const id = params.id ?? NEW_RULE_ID
+  const on = useQuery().get("on")
   const automations = useAtomValue(automationsAtom)
   usePageContext({
     owner: "core",
@@ -343,7 +351,7 @@ const RuleEditorPage = ({ params }: PageProps) => {
   if (!AsyncResult.isSuccess(automations)) return <Loading />
   const mine = automations.value.rules.filter(isMine)
   if (id === NEW_RULE_ID) {
-    return <Editor key={NEW_RULE_ID} rule={null} taken={mine.map((one) => one.id)} />
+    return <Editor key={NEW_RULE_ID} rule={null} taken={mine.map((one) => one.id)} on={on} />
   }
   const rule = mine.find((one) => one.id === id && one.owner === CORE_RULES_OWNER)
   if (rule === undefined) {

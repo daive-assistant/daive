@@ -1,7 +1,9 @@
-import { Lock, TriangleAlert } from "lucide-react"
+import { Lock, Radio, TriangleAlert } from "lucide-react"
 import { useId } from "react"
 import {
   type ActionValue,
+  type EventKind,
+  eventFieldsFor,
   type FixedControl,
   fixedControlOf,
   type InputOrigin,
@@ -17,6 +19,7 @@ import {
   type Text,
   type Value,
   withInput,
+  withInputFrom,
   withoutInput,
   withSubject,
 } from "../contracts/index.ts"
@@ -118,12 +121,14 @@ const InputRow = <T extends ActionValue>({
   input,
   launchable,
   entities,
+  events,
   action,
   onChange,
 }: {
   readonly input: InputSpec
   readonly launchable: Launchable
   readonly entities: ReadonlyArray<string | null>
+  readonly events: ReadonlyArray<EventKind>
   readonly action: T
   readonly onChange: (next: T) => void
 }) => {
@@ -133,12 +138,16 @@ const InputRow = <T extends ActionValue>({
   const control = fixedControlOf(input)
   const origin = inputOriginOf(input, launchable, entities, action.inputs)
   const fixed = input.name in action.inputs
+  const from = action.inputsFrom?.[input.name] ?? null
+  const fields = eventFieldsFor(events, input.type)
   return (
     <li className="flex min-w-0 flex-col gap-2 px-4 py-3">
       <div className="flex min-w-0 items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="text-small font-medium text-primary">{label}</span>
-          <span className="text-[12px] text-tertiary">{t(ORIGIN_KEYS[origin])}</span>
+          <span className="text-[12px] text-tertiary">
+            {t(from === null ? ORIGIN_KEYS[origin] : "actionField.inputs.fromEvent")}
+          </span>
         </div>
         {control === null ? (
           <span className="flex items-center gap-1 text-[12px] text-tertiary">
@@ -170,6 +179,33 @@ const InputRow = <T extends ActionValue>({
           onChange={(value) => onChange(withInput(action, input.name, value))}
         />
       )}
+      {fixed || (from === null && fields.length === 0) ? null : (
+        <Select<string>
+          size="sm"
+          aria-label={t("actionField.inputs.fieldOf", { input: label })}
+          value={from}
+          placeholder={t("actionField.inputs.noField")}
+          options={[
+            { value: "", label: t("actionField.inputs.noField") },
+            ...fields.map((field) => ({ value: field, label: field, icon: Radio })),
+            // The one it takes, that its events no longer give: shown, not picked.
+            ...(from === null || fields.includes(from)
+              ? []
+              : [
+                  {
+                    value: from,
+                    label: from,
+                    icon: TriangleAlert,
+                    disabledReason: t("actionField.inputs.fieldGone"),
+                  },
+                ]),
+          ]}
+          onChange={(field) =>
+            onChange(withInputFrom(action, input.name, field === "" ? null : field))
+          }
+          className="w-full max-w-md"
+        />
+      )}
       {input.help === undefined ? null : (
         <p className="text-[12px] text-tertiary">
           <TextView text={input.help} />
@@ -182,8 +218,8 @@ const InputRow = <T extends ActionValue>({
 /**
  * The action an automation or a schedule launches, among those that plug onto the target of each
  * event picked (a workspace for none), then its inputs: each comes from the target or its default,
- * unless its value is fixed here. It edits what `ActionValue` holds and gives back the same shape
- * (what else the value carries is kept).
+ * unless its value is fixed here or taken from a field of the event. It edits what `ActionValue`
+ * holds and gives back the same shape (what else the value carries is kept).
  */
 export const ActionField = <T extends ActionValue>({
   value,
@@ -191,6 +227,7 @@ export const ActionField = <T extends ActionValue>({
   launchables,
   failed,
   entities,
+  events = [],
   hasEvents,
   issues,
   kindLabel,
@@ -202,6 +239,8 @@ export const ActionField = <T extends ActionValue>({
   readonly failed: boolean
   /** The kinds of entity its events happen to (`null`: none). */
   readonly entities: ReadonlyArray<string | null>
+  /** The kinds of the events it starts on, whose fields its inputs may take; none: at a time. */
+  readonly events?: ReadonlyArray<EventKind> | undefined
   /** Whether an event is picked: without one, its help says to pick it first. */
   readonly hasEvents: boolean
   readonly issues: ReadonlyArray<Text>
@@ -302,6 +341,7 @@ export const ActionField = <T extends ActionValue>({
                     input={input}
                     launchable={chosen}
                     entities={entities}
+                    events={events}
                     action={value}
                     onChange={onChange}
                   />
