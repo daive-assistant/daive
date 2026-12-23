@@ -1,9 +1,13 @@
 import {
+  ANY_KIND,
   isEnded,
+  type LabelledRef,
   literal,
+  type OperationInfo,
   type Run,
   type SecretUse,
   type Subject,
+  sampleValueOf,
   type TargetRef,
   type Trust,
   type Value,
@@ -87,6 +91,8 @@ export interface CallsOf {
   readonly secrets: SecretUse | null
   /** It is a trial (a test): each of its writes with a secret asks me, whatever I approved. */
   readonly trial?: boolean
+  /** The made-up target it is tried on: what is asked of it is made up too, and never leaves. */
+  readonly example?: LabelledRef | null
   /** What its notices and its questions to Claude call it; `script` without one. */
   readonly title?: string
   /** What the runs it launches are steps of, `<step>#<n>`: `script` without one. */
@@ -112,6 +118,7 @@ interface Calling {
   readonly writes: ReadonlySet<string>
   readonly secrets: SecretUse | null
   readonly trial: boolean
+  readonly example: LabelledRef | null
   /** What its notices and its questions to Claude call it. */
   readonly title: string
   /** What the runs it launches are steps of: `<step>#<n>`. */
@@ -135,6 +142,17 @@ const fail = (message: string) => Effect.fail(message)
 const NO_SECRETS =
   'Only a script that declares secrets makes such a request: "secrets": ["ACME_TOKEN"] in script.json. The code of a workflow\'s step cannot: call a script.'
 
+/** Whether a call of `info` on `target` (`null`: the run's own) is on the made-up target of a test. */
+const isOnExample = (
+  example: LabelledRef | null,
+  info: Pick<OperationInfo, "kind" | "targetless">,
+  target: string | null,
+): boolean =>
+  example !== null &&
+  info.targetless !== true &&
+  (info.kind === example.kind || info.kind === ANY_KIND) &&
+  (target === null || target === example.label)
+
 /** What a call past the most a script holds at once is answered. */
 const CALLS_AT_ONCE = `A script makes ${SCRIPT_LIMITS.callsAtOnce} calls to Daive at once at most: await one before making another.`
 const ASKS_AT_ONCE = `A script asks Claude ${SCRIPT_LIMITS.asksAtOnce} questions at once at most: await one before asking another.`
@@ -147,7 +165,8 @@ const ASKS_AT_ONCE = `A script asks Claude ${SCRIPT_LIMITS.asksAtOnce} questions
  * - a plugin's function goes to `RunScope.call`, here and nowhere else (`test/doors.test.ts`): the
  *   core asks me before every write, on the function's own preview, whoever is behind the run, but
  *   for the writes the kind hands over with the run (`writes`): those the folder declared when I
- *   approved it. Nothing the script says, nor its `script.json` since, adds one;
+ *   approved it. Nothing the script says, nor its `script.json` since, adds one. On the made-up
+ *   target of a test it goes nowhere: `exampleCall`;
  * - a request that names a secret goes to `RunScope.fetch`, as what the folder judged at the start
  *   declares: the vault has the values and says what leaves by itself, the core asks me the rest;
  * - a launch goes to `RunScope.children.launch`: a step of this run, its grant narrowed, marked as it is;
@@ -398,9 +417,32 @@ export class ScriptCalls extends Context.Service<
 
       // --- the plugins' functions ---------------------------------------------------------------
 
+      /**
+       * A function called on the made-up target of a test: its plugin is never asked, since the
+       * target exists nowhere. A read gives values made up from its outputs' types; a write is
+       * refused, before any card: there is nothing to write to.
+       */
+      const exampleCall = (scope: RunScope, info: OperationInfo) =>
+        info.effect === "write"
+          ? fail(
+              `${info.id} was asked to write on the made-up target of this test: nothing was written. Test it on a real target to see its card.`,
+            )
+          : Effect.as(
+              scope.log(`${info.id}: made-up values, since the target of this test is made up.`),
+              Object.fromEntries(
+                info.outputs.map((output) => [
+                  output.name,
+                  sampleValueOf(output.type, output.name),
+                ]),
+              ),
+            )
+
       const callFunction = (calling: Calling, args: FunctionArgs) =>
         Effect.gen(function* () {
           const info = (yield* snapshotNow).functions.find((one) => one.id === args.id)
+          if (info !== undefined && isOnExample(calling.example, info, args.target)) {
+            return yield* exampleCall(calling.scope, info)
+          }
           const target =
             args.target === null || info?.targetless === true
               ? undefined
@@ -621,6 +663,7 @@ export class ScriptCalls extends Context.Service<
           writes: new Set(of.writes),
           secrets: of.secrets,
           trial: of.trial === true,
+          example: of.example ?? null,
           steps: yield* Ref.make(0),
           held: yield* Ref.make<Held>({ calls: 0, asks: 0 }),
           // A copy is read once, at its first use, as the script's state is then.

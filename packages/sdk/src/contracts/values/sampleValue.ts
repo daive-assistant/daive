@@ -1,10 +1,5 @@
-import {
-  ANY_KIND,
-  type FieldType,
-  isListType,
-  isRecordType,
-  type Value,
-} from "../contracts/index.ts"
+import { ANY_KIND, type FieldModel as FieldType, isListType, isRecordType } from "./FieldShape.ts"
+import type { Value } from "./Value.ts"
 
 const SAMPLES = {
   text: "A few lines of text.",

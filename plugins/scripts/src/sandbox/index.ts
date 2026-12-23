@@ -237,8 +237,8 @@ export const seededScripts = (): ReadonlyArray<SeededScript> => [
 
 /**
  * « Count my open merge requests », as Claude writes it with me in a draft (`AUTHOR_CONVERSATION`):
- * it reads the GitLab plugin's store, calls nothing and writes nothing. Not seeded: I test it from
- * the editor, then save it under this name.
+ * it reads the GitLab plugin's store, calls nothing and writes nothing, so it needs no workspace. Not
+ * seeded: I test it from the editor, then save it under this name.
  */
 export const COUNT_OPEN: SeededScript = {
   name: "count-open",
@@ -256,6 +256,7 @@ export const COUNT_OPEN: SeededScript = {
       },
     ],
     bindings: [],
+    placement: { _tag: "NoWorkspace" },
     effects: "read",
   },
   code: [

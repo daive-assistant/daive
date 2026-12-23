@@ -473,7 +473,7 @@ export interface ActionInfo {
   readonly description: string
   /** Its inputs: their names, and whether a launch must give them. */
   readonly inputs: ReadonlyArray<{ readonly name: string; readonly required: boolean }>
-  /** The kinds of targets it is launched on; empty: on a workspace. */
+  /** The kinds of targets it is launched on; empty: on a workspace, or on nothing. */
   readonly targetKinds: ReadonlyArray<string>
   /** Why it cannot be launched now, in English; empty when it can. */
   readonly issues: ReadonlyArray<string>

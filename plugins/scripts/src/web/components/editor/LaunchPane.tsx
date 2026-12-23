@@ -1,6 +1,12 @@
-import { type PlacementRule, recommendable, restrictedTo, withInMenus } from "@daive/sdk/contracts"
+import {
+  isOutsideWorkspaces,
+  type PlacementRule,
+  recommendable,
+  restrictedTo,
+  withInMenus,
+} from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
-import { RadioGroup, Select } from "@daive/sdk/ui"
+import { RadioGroup, Select, Switch } from "@daive/sdk/ui"
 import { BindingsEditor, InMenusSwitch, RecommendedStages, WorkspacesField } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
@@ -89,7 +95,7 @@ const PlacementField = ({ draft, change, errorAt }: PaneProps) => {
 /**
  * Launch: a card per kind of target with its switch, the table that fills each input from the
  * target, then the stages where it is the next step (the same editor as an agent's), and where
- * it runs.
+ * it runs: in which workspaces and in which folder of theirs, or in none at all.
  */
 export const LaunchPane = (panes: PaneProps) => {
   const { draft, change } = panes
@@ -99,7 +105,12 @@ export const LaunchPane = (panes: PaneProps) => {
   const { bindings, inputs } = draft.file
   const setBindings = (next: typeof bindings) =>
     change((current) => ({ ...current, file: { ...current.file, bindings: next } }))
+  const anywhere = isOutsideWorkspaces(draft.file)
   const issues = panes.errorAt("bindings")
+  // Said where the switch is: with it on, neither the workspaces nor the location are shown.
+  const placementIssues = anywhere
+    ? (panes.errorAt("placement") ?? panes.errorAt("workspaces"))
+    : undefined
   const staged = bindings.some((binding) => recommendable(binding, kinds))
   return (
     <div className="flex flex-col gap-5">
@@ -111,7 +122,7 @@ export const LaunchPane = (panes: PaneProps) => {
           kinds={kinds}
           onChange={setBindings}
           sentence={(kind) => t("editor.targetSentence", { kind })}
-          none={t("editor.noTargets")}
+          none={t(anywhere ? "editor.noTargetsAnywhere" : "editor.noTargets")}
           noInputs={t("editor.noInputsToFill")}
         />
         {issues === undefined ? null : <p className="text-small text-danger">{issues}</p>}
@@ -122,12 +133,31 @@ export const LaunchPane = (panes: PaneProps) => {
           change((current) => ({ ...current, file: withInMenus(current.file, inMenus) }))
         }
       />
-      <WorkspacesField
-        value={draft.file.workspaces ?? []}
-        onChange={(workspaces) =>
-          change((current) => ({ ...current, file: restrictedTo(current.file, workspaces) }))
-        }
-      />
+      <section className="flex flex-col gap-3" aria-label={t("editor.workspaceHeading")}>
+        <SubHeading>{t("editor.workspaceHeading")}</SubHeading>
+        <Switch
+          checked={anywhere}
+          onChange={(on) =>
+            change((current) => ({
+              ...current,
+              file: withPlacement(current.file, on ? "NoWorkspace" : "Here"),
+            }))
+          }
+          label={t("editor.needsNoWorkspace")}
+          description={t("editor.needsNoWorkspaceHelp")}
+        />
+        {placementIssues === undefined ? null : (
+          <p className="text-small text-danger">{placementIssues}</p>
+        )}
+      </section>
+      {anywhere ? null : (
+        <WorkspacesField
+          value={draft.file.workspaces ?? []}
+          onChange={(workspaces) =>
+            change((current) => ({ ...current, file: restrictedTo(current.file, workspaces) }))
+          }
+        />
+      )}
       {staged ? (
         <section className="flex flex-col gap-3" aria-label={t("editor.recommendHeading")}>
           <SubHeading>{t("editor.recommendHeading")}</SubHeading>
@@ -135,7 +165,7 @@ export const LaunchPane = (panes: PaneProps) => {
           <p className="text-small text-secondary">{t("editor.recommendHint")}</p>
         </section>
       ) : null}
-      <PlacementField {...panes} />
+      {anywhere ? null : <PlacementField {...panes} />}
     </div>
   )
 }

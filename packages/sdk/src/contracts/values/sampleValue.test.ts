@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { type FieldType, TEXT_TYPES, valueIssues } from "../contracts/index.ts"
+import { type FieldType, TEXT_TYPES, valueIssues } from "../index.ts"
 import { sampleValueOf } from "./sampleValue.ts"
 
 describe("the sample of a type", () => {

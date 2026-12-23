@@ -367,7 +367,8 @@ export class ScriptRpcs extends RpcGroup.make(
    * otherwise it is offered as an action of its own that only I launch, by hand, whose `subject`
    * the web opens the launch dialog on. Its run is a real run of the script, titled as a test: it
    * approves nothing, every write it makes asks me, declared or not, and it reads the script's
-   * state without ever writing it.
+   * state without ever writing it. With `example`, a script launched on targets is tested on a
+   * made-up one, in no workspace: I pick neither.
    */
   Rpc.make("TestScript", {
     payload: {
@@ -375,6 +376,7 @@ export class ScriptRpcs extends RpcGroup.make(
       draft: Schema.NullOr(DraftId),
       file: ScriptFile,
       code: Schema.String,
+      example: Schema.optionalKey(Schema.Boolean),
     },
     success: Schema.Struct({ subject: Subject }),
     error: Refused,
