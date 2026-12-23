@@ -30,7 +30,7 @@ export const GROUPS = ["todo", "doing", "done"] as const
 export const Group = Schema.Literals(GROUPS)
 export type Group = typeof Group.Type
 
-/** Someone, as Notion names them. */
+/** Someone, as Notion names them: `name` is `""` when it does not say. */
 export const Person = Schema.Struct({ id: Schema.String, name: Schema.String })
 export type Person = typeof Person.Type
 
@@ -213,7 +213,10 @@ export const PageComment = Schema.Struct({
   id: Schema.String,
   /** The thread it belongs to: what an answer names. */
   discussion: Schema.String,
+  /** Its name, `""` when Notion does not give it. */
   author: Schema.String,
+  /** Its id, `null` when Notion does not give it: who a write may name. */
+  authorId: Schema.NullOr(Schema.String),
   text: Schema.String,
   at: Schema.String,
 })

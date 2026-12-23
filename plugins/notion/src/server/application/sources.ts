@@ -31,6 +31,11 @@ import type { Work } from "./work.ts"
  *   or watched, every hour otherwise; `OPENED_AT_MOST` at most, those followed or watched kept
  *   first, then the latest opened.
  * - another account's token empties the store, never what I follow.
+ *
+ * The key of a `followed` instance is `Follow.id`, and it is opened again as soon as
+ * `follows.changes` tells, so that the store drops the rows of the view before. `api.page` gives
+ * every property: only those of `propertiesOf` are kept, or `opened` and `followed` would write two
+ * different rows of one page.
  */
 
 /** Which account a token is, as `follows.json` keeps it: no name. */
@@ -65,7 +70,7 @@ export interface Sources {
   readonly rows: (follow: string) => Effect.Effect<ReadonlyArray<HeldPage>>
   /** A source the copy holds. */
   readonly database: (source: string) => Effect.Effect<DatabaseInfo | null>
-  /** Everyone the copy names (in a property, a comment), and me: who a write may name. */
+  /** Everyone the copy names (in a property, a comment), and me, those without a name left out. */
   readonly people: Effect.Effect<ReadonlyArray<Person>>
   /**
    * What the catalog holds: of each followed database, the rows not done and those opened, 500 at

@@ -13,6 +13,9 @@ import type { Work } from "./work.ts"
 /**
  * What the pages of Daive show of the copy, my gestures on a page, and the one read of a page for
  * Claude, shown or not: who may ask for it is the tools' and the kind's to check, never this.
+ *
+ * `shown.open` checks nothing: `open` calls it once Notion gave the page, or the copy holds it. A
+ * page that does not exist is refused with `state.notFound`, the key the web knows it by.
  */
 
 /** A page read whole. */

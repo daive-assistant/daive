@@ -16,6 +16,10 @@ import type { Writer } from "./writer.ts"
  * tells Claude to leave it empty unless I asked. Claude's text goes through `inertOf` for the card
  * and for what leaves, the same way. The card says who is notified, who was made plain text, that
  * followers and automations may still be told, and that a page is locked.
+ *
+ * `inertOf` takes `sources.people`: a name in `notify` that is not among them is refused; a comment
+ * says `comment: true`. `edit_page` is refused when `wakesUp` says so (`write.wakes`), before the
+ * card and again as it leaves. `after` is the title of a heading, with or without its `#`.
  */
 export const registerOperations = (_input: {
   readonly follows: Follows

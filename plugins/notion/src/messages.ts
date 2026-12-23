@@ -69,6 +69,8 @@ export const NotionMessages = defineMessages("notion", {
     "state.notFound": "This page does not exist, or you cannot see it.",
     "state.unreadable": "Notion cannot be read.",
     "state.locked": "This page is locked in Notion.",
+    "state.openVault": "Open the vault",
+    "state.loadFailed": "Notion cannot be shown.",
     "source.followed": "A database I follow",
     "source.opened": "A page I follow or opened",
     "sync.at": (p: { when: string }) => `Synced ${p.when}`,
@@ -80,6 +82,7 @@ export const NotionMessages = defineMessages("notion", {
     // ——— Following ———
     "follow.title": "Follow",
     "follow.edit": "Change what I follow",
+    "follow.edit.one": (p: { name: string }) => `Change how I follow ${p.name}`,
     "follow.address": "Address",
     "follow.description":
       "Paste the address of a Notion database, of one of its views, or of a page.",
@@ -110,6 +113,7 @@ export const NotionMessages = defineMessages("notion", {
     "follow.workspace": "Goes to",
     "follow.workspace.help": "The folder its work runs in",
     "follow.workspace.pick": "I pick it at each start",
+    "follow.workspace.missing": (p: { name: string }) => `${p.name}, not on this machine`,
     "follow.notes": "My notes go here",
     "follow.notes.moved": (p: { name: string }) => `My notes go to ${p.name} now`,
     "follow.outside": "People outside my company write here",
@@ -118,6 +122,7 @@ export const NotionMessages = defineMessages("notion", {
     "follow.save": "Follow",
     "follow.change": "Save",
     "follow.remove": "Stop following",
+    "follow.remove.confirm": "Stop following it?",
     "follow.removed": (p: { name: string }) => `${p.name} is not followed any more`,
     "follow.saved": (p: { name: string }) => `Following ${p.name}`,
     "follow.followIt": "Follow it",
@@ -128,6 +133,8 @@ export const NotionMessages = defineMessages("notion", {
     "follow.refused.twice": (p: { name: string }) => `You follow this already: ${p.name}.`,
     "follow.refused.tooMany": (p: { max: number }, f: Formatters) =>
       `Daive reads ${f.number(p.max)} pages one by one at most. Close one first.`,
+    "follow.refused.filter":
+      "Notion refuses the filter of this view. Pick another view, or the whole database.",
     "follow.refused.property": "This property is not in the database any more. Pick another.",
     cancel: "Cancel",
 
@@ -183,6 +190,7 @@ export const NotionMessages = defineMessages("notion", {
     "page.openInNotion": "Open in Notion",
     "page.close": "Close",
     "page.untitled": "Untitled",
+    "page.someone": "Someone",
     "page.working": "Working",
     "page.waiting": "Waits for me",
     "page.held": "Held",
@@ -279,6 +287,8 @@ export const NotionMessages = defineMessages("notion", {
     "write.nothing": "Nothing to write.",
     "write.oldMissing": "The text to replace is not in the page any more. Nothing was written.",
     "write.oldTwice": "The text to replace is there more than once. Nothing was written.",
+    "write.wakes":
+      "This would turn a text of the page into a live mention or image. Nothing was written.",
     "write.headingMissing": (p: { heading: string }) =>
       `The page has no heading “${p.heading}”. Nothing was written.`,
     "write.moved": (p: { property: string }) =>
@@ -385,6 +395,22 @@ export const NotionMessages = defineMessages("notion", {
     "field.editedAt": "Edited",
     "field.text": "Text",
     "field.comments": "Comments",
+
+    // ——— The sandbox ———
+    "cue.pageEdited": (p: { page: string }) => `Ana edits the text of ${p.page} in Notion.`,
+    "cue.statusMoved": (p: { page: string }) => `Ana moves ${p.page} to another status in Notion.`,
+    "cue.rowTrashed": (p: { page: string }) => `Ana throws ${p.page} away in Notion.`,
+    "cue.propertyRemoved": "Ana removes the property Status of Tasks.",
+    "cue.propertyRenamed": "Ana renames the property Status of Tasks to Progress.",
+    "cue.unshared": "I can no longer see Tasks in Notion, or the page named.",
+    "cue.limited": "Notion asks to wait a minute: rate limited, or overloaded.",
+    "cue.unanswered": "Notion saves the next write, but answers that it is unavailable.",
+    "cue.down": "Notion cannot be reached.",
+    "cue.up": "Notion answers again.",
+    "cue.many": "Sprint board gets more rows than Daive keeps, or as many as I say.",
+    "cue.empty": "Sprint board has no row any more.",
+    "cue.change": (p: { page: string }) =>
+      `Ana changes the title and the text of ${p.page}, which a session has read.`,
   },
 })
 

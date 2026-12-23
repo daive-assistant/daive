@@ -26,6 +26,11 @@ import type { Sources } from "./sources.ts"
  *    read again, and is done when it is there, `unknown` otherwise;
  * 5. `drifts.wrote`, so that Daive's own write is no drift, and the copy reads the page again.
  *
+ * A write `requestOf` gives `null` for is refused, nothing sent. The answer may name no page (`id`
+ * `null`: not sure) nor its address (`url` `null`: `addressOf(id)`). A heading to insert after is
+ * found in the page read again: Notion takes its whole line (`## Decisions`). A title set is told
+ * to `drifts.wrote` too.
+ *
  * Whose text leaves is not its concern: Claude's is made inert before it gets here (`inertOf`),
  * mine leaves as I wrote it.
  */

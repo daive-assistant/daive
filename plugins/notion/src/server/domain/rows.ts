@@ -1,6 +1,7 @@
 import type { BatchRow, Row } from "@daive/sdk/server"
 import { Schema } from "effect"
 import {
+  addressOf,
   DatabaseInfo,
   type FollowedDatabase,
   type FollowUse,
@@ -9,6 +10,8 @@ import {
   type PageText,
   PropertyValue,
 } from "../../shared/index.ts"
+import { propertyValueOf } from "./properties.ts"
+import { plainOf, rawOf, rawsOf, stringOf } from "./raw.ts"
 
 /**
  * The rows of the store, and what is read from them. Pure. A page is kept as Notion gave it, its
@@ -91,7 +94,7 @@ export const pageOf = (row: PageRow, use: FollowUse = NO_USE): NotionPage => {
     key: key?._tag === "Text" && key.text !== "" ? key.text : null,
     status: status?._tag === "Status" ? status.name : null,
     group: status?._tag === "Status" ? status.group : null,
-    person: person?._tag === "People" ? (person.people[0]?.name ?? null) : null,
+    person: person?._tag === "People" ? person.people[0]?.name || null : null,
     due: due?._tag === "Date" ? due.start : null,
     properties: row.properties,
     editedAt: row.editedAt,
@@ -121,7 +124,33 @@ export const propertiesOf = (
  * every one when left out.
  */
 export const pageRowFrom = (
-  _raw: unknown,
-  _database: DatabaseInfo | null,
-  _only?: ReadonlyArray<string>,
-): PageRow | null => null
+  raw: unknown,
+  database: DatabaseInfo | null,
+  only?: ReadonlyArray<string>,
+): PageRow | null => {
+  const page = rawOf(raw)
+  const id = stringOf(page?.id)
+  const editedAt = stringOf(page?.last_edited_time)
+  if (page === null || page.object !== "page" || page.in_trash === true) return null
+  if (id === null || editedAt === null) return null
+  const icon = rawOf(page.icon)
+  const given = rawsOf(Object.values(rawOf(page.properties) ?? {}))
+  const properties: Record<string, PropertyValue> = {}
+  for (const property of given) {
+    const own = stringOf(property.id)
+    if (own === null || (only !== undefined && !only.includes(own))) continue
+    const info = database?.properties.find((one) => one.id === own) ?? null
+    const value = propertyValueOf(property, info)
+    if (value !== null) properties[own] = value
+  }
+  return {
+    id,
+    title: plainOf(given.find((property) => property.type === "title")?.title),
+    url: stringOf(page.url) ?? addressOf(id),
+    icon: icon?.type === "emoji" ? stringOf(icon.emoji) : null,
+    source: stringOf(rawOf(page.parent)?.data_source_id),
+    editedAt,
+    locked: page.is_locked === true,
+    properties,
+  }
+}
