@@ -1,4 +1,3 @@
-import type { NavCategory } from "@daive/sdk/contracts"
 import { Atom } from "effect/reactivity"
 import { FOLDED_KEY, readFolded } from "../nav/sidebar.ts"
 
@@ -62,7 +61,7 @@ export const keepOpenRows = (keys: ReadonlyArray<string>): void => {
   }
 }
 
-const readFoldedCategories = (): ReadonlyArray<NavCategory> => {
+const readFoldedCategories = (): ReadonlyArray<string> => {
   try {
     return readFolded(localStorage.getItem(FOLDED_KEY))
   } catch {
@@ -70,11 +69,11 @@ const readFoldedCategories = (): ReadonlyArray<NavCategory> => {
   }
 }
 
-/** The categories of the sidebar I folded; Contributing until I choose, kept in this browser. */
+/** The groups of the sidebar I folded; Contributing until I choose, kept in this browser. */
 export const sidebarFoldedAtom = Atom.make(readFoldedCategories()).pipe(Atom.keepAlive)
 
 /** Keeps the folded categories for the next load. */
-export const keepFolded = (folded: ReadonlyArray<NavCategory>): void => {
+export const keepFolded = (folded: ReadonlyArray<string>): void => {
   try {
     localStorage.setItem(FOLDED_KEY, JSON.stringify(folded))
   } catch {

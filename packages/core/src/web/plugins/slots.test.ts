@@ -1,5 +1,6 @@
 import type { LoadedPlugin, WebPlugin } from "@daive/sdk/web"
 import { assert, describe, it } from "@effect/vitest"
+import { Atom } from "effect/reactivity"
 import { mergeSlots } from "./slots.ts"
 
 const Icon = () => null
@@ -190,6 +191,26 @@ describe("mergeSlots", () => {
       ["acme:acme.promote", "zeta:zeta"],
     )
     assert.strictEqual(told.length, 1)
+  })
+
+  it("keeps the sidebar's sections and the pages of targets in the plugin's namespace", () => {
+    const section = (id: string) => ({ id, label: text(id), entries: Atom.make([]) })
+    const pages = (id: string) => ({ id, label: text(id), pages: Atom.make([]) })
+    const { slots, told } = merged([
+      plugin("acme", {
+        navigationSections: [section("acme"), section("work")],
+        targetPages: [pages("acme.pages"), pages("zeta.steal")],
+      }),
+    ])
+    assert.deepStrictEqual(
+      slots.navigationSections.map(({ value }) => value.id),
+      ["acme"],
+    )
+    assert.deepStrictEqual(
+      slots.targetPages.map(({ value }) => value.id),
+      ["acme.pages"],
+    )
+    assert.strictEqual(told.length, 2)
   })
 
   it("keeps the strips of sessions and the actions of runs in the plugin's namespace", () => {

@@ -1,4 +1,9 @@
-import { NAV_CATEGORIES, type NavCategory, type Text } from "@daive/sdk/contracts"
+import {
+  FALLBACK_CATEGORY,
+  NAV_CATEGORIES,
+  type NavCategory,
+  type Text,
+} from "@daive/sdk/contracts"
 import {
   type Contributed,
   type CoreNavEntry,
@@ -7,6 +12,7 @@ import {
   type NavAction,
   type NavBadge,
   type NavigationEntry,
+  type NavigationSection,
   pluginRoute,
 } from "@daive/sdk/web"
 import type { Atom } from "effect/reactivity"
@@ -55,6 +61,20 @@ export const entryCategory = (
 /** A plugin's entry without an `order` comes after those that give one. */
 const DEFAULT_ORDER = 100
 
+/** An entry of the plugin `plugin`, as the sidebar draws it. */
+export const pluginEntry = (plugin: string, value: NavigationEntry): SidebarEntry => {
+  const path = pluginRoute(plugin, value.path)
+  return {
+    key: `${plugin}:${value.path ?? "/"}`,
+    label: value.label,
+    icon: value.icon,
+    path,
+    match: value.match === undefined ? path : pluginRoute(plugin, value.match),
+    ...(value.badge === undefined ? {} : { badge: value.badge }),
+    plugin,
+  }
+}
+
 /**
  * The entries of each place: the core's and the plugins' of the same category together, the
  * lowest `order` first, the core's first for the same order (a plugin's 25 goes between the core's
@@ -85,17 +105,7 @@ export const sidebarSections = (
     plugins
       .filter((one) => entryCategory(one, categoryOf) === place)
       .map(({ plugin, value }) => {
-        const path = pluginRoute(plugin, value.path)
-        const entry: SidebarEntry = {
-          key: `${plugin}:${value.path ?? "/"}`,
-          label: value.label,
-          icon: value.icon,
-          path,
-          match: value.match === undefined ? path : pluginRoute(plugin, value.match),
-          ...(value.badge === undefined ? {} : { badge: value.badge }),
-          plugin,
-        }
-        return { order: value.order ?? DEFAULT_ORDER, entry }
+        return { order: value.order ?? DEFAULT_ORDER, entry: pluginEntry(plugin, value) }
       })
   // A stable sort: the core's come first for the same order, then the plugins' as given.
   const of = (place: SidebarPlace): ReadonlyArray<SidebarEntry> =>
@@ -111,44 +121,66 @@ export const sidebarSections = (
 export const isCurrent = (match: string, path: string): boolean =>
   match === "/" ? path === "/" : path === match || path.startsWith(`${match}/`)
 
+/**
+ * The entry of a section to light at `path`: of those that match, the closest one. The page that
+ * lists the others (`/p/pages`) is so lit on its own address, not on theirs.
+ */
+export const currentIn = (
+  entries: ReadonlyArray<SidebarEntry>,
+  path: string,
+): SidebarEntry | null =>
+  entries
+    .filter((entry) => isCurrent(entry.match, path))
+    .toSorted((a, b) => b.match.length - a.match.length)
+    .at(0) ?? null
+
+/** The plugins' own sections that come after `category`; `work` for one that names no category. */
+export const sectionsAfter = (
+  sections: ReadonlyArray<Contributed<NavigationSection>>,
+  category: NavCategory,
+): ReadonlyArray<Contributed<NavigationSection>> =>
+  sections.filter(
+    ({ value }) => (isCategory(value.after) ? value.after : FALLBACK_CATEGORY) === category,
+  )
+
 /** The categories folded until I unfold them: Contributing, for Daive's contributors. */
 export const FOLDED_BY_DEFAULT: ReadonlyArray<NavCategory> = ["contributing"]
 
-/** Where this browser keeps which categories I folded. */
+/** Where this browser keeps which categories, and which sections of a plugin, I folded. */
 export const FOLDED_KEY = "daive.sidebar.folded"
 
 /**
- * The categories folded, as this browser kept them: `FOLDED_BY_DEFAULT` until I fold or unfold
- * one, then exactly my choice; a category it does not know is left out.
+ * The groups folded, as this browser kept them (a category by its name, a plugin's section by its
+ * id): `FOLDED_BY_DEFAULT` until I fold or unfold one, then exactly my choice. One of a plugin that
+ * does not run now is kept for when it does.
  */
-export const readFolded = (raw: string | null): ReadonlyArray<NavCategory> => {
+export const readFolded = (raw: string | null): ReadonlyArray<string> => {
   if (raw === null) return FOLDED_BY_DEFAULT
   try {
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return FOLDED_BY_DEFAULT
-    return NAV_CATEGORIES.filter((category) => parsed.includes(category))
+    return parsed.filter((one) => typeof one === "string")
   } catch {
     return FOLDED_BY_DEFAULT
   }
 }
 
-/** The folded categories once `category` is folded or unfolded, in the core's order. */
+/** The folded groups once `group` is folded or unfolded. */
 export const toggleFolded = (
-  folded: ReadonlyArray<NavCategory>,
-  category: NavCategory,
-): ReadonlyArray<NavCategory> =>
-  NAV_CATEGORIES.filter((one) => (one === category ? !folded.includes(one) : folded.includes(one)))
+  folded: ReadonlyArray<string>,
+  group: string,
+): ReadonlyArray<string> =>
+  folded.includes(group) ? folded.filter((one) => one !== group) : [...folded, group]
 
 /**
- * What a category shows of its entries: all of them unfolded; folded, only the one I am on, so the
+ * What a group shows of its entries: all of them unfolded; folded, only the one I am on, so the
  * page I am on stays in sight.
  */
 export const shownEntries = (
   entries: ReadonlyArray<SidebarEntry>,
   folded: boolean,
-  path: string,
-): ReadonlyArray<SidebarEntry> =>
-  folded ? entries.filter((entry) => isCurrent(entry.match, path)) : entries
+  current: (entry: SidebarEntry) => boolean,
+): ReadonlyArray<SidebarEntry> => (folded ? entries.filter(current) : entries)
 
 /**
  * How many entries the plugins put in each category: what the sidebar keeps room for next time.

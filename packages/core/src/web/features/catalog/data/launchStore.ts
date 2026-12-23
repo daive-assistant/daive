@@ -1,14 +1,66 @@
 import { WORKSPACE_KIND } from "@daive/sdk/contracts"
-import { type LaunchInput, NEW_SESSION } from "@daive/sdk/web"
+import {
+  type LaunchInput,
+  type LaunchNowInput,
+  type LaunchOutcome,
+  NEW_SESSION,
+} from "@daive/sdk/web"
 import { useSyncExternalStore } from "react"
 
 /** The launch the dialog shows, or `null` when it is closed. One dialog for the app. */
 let current: LaunchInput | null = null
 const listeners = new Set<() => void>()
 
-const set = (next: LaunchInput | null) => {
-  current = next
+/** Told when the dialog shown closes or gives way to another; after a launch, it changes nothing. */
+let closed: (() => void) | null = null
+
+const tell = () => {
   for (const listener of listeners) listener()
+}
+
+const set = (next: LaunchInput | null, onClosed: (() => void) | null = null) => {
+  const before = closed
+  current = next
+  closed = onClosed
+  before?.()
+  tell()
+}
+
+/** A launch asked by `launchNow`, until it is known how it went. */
+export interface PendingLaunch {
+  readonly id: number
+  readonly input: LaunchInput
+  /** Whether the dialog may ask me what is missing. */
+  readonly ask: boolean
+  /** Said once: what comes after is not heard. */
+  readonly done: (outcome: LaunchOutcome) => void
+}
+
+let pending: ReadonlyArray<PendingLaunch> = []
+let asked = 0
+
+/** `Host.launchNow`: launches at once when nothing is missing, and says how it went. */
+export const launchNow = ({ ask = true, ...input }: LaunchNowInput): Promise<LaunchOutcome> =>
+  new Promise((resolve) => {
+    const id = ++asked
+    const done = (outcome: LaunchOutcome) => {
+      pending = pending.filter((one) => one.id !== id)
+      resolve(outcome)
+      tell()
+    }
+    pending = [...pending, { id, input: { ...input, after: "stay" }, ask, done }]
+    tell()
+  })
+
+/**
+ * What a pending launch lacks is asked of me in the dialog: launched from there, or closed. It is
+ * the dialog's from now on, and pending no more.
+ */
+export const askForLaunch = ({ id, input, done }: PendingLaunch): void => {
+  pending = pending.filter((one) => one.id !== id)
+  set({ ...input, onLaunched: (run) => done({ _tag: "Launched", run }) }, () =>
+    done({ _tag: "NotLaunched" }),
+  )
 }
 
 /** Told each run launched while a surface shows them in place; `null`: a launch opens its page. */
@@ -50,11 +102,13 @@ export const newSession = (workspace?: string | null): void =>
 /** Closes the dialog. */
 export const closeLaunch = (): void => set(null)
 
+const subscribe = (listener: () => void) => {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
 export const useLaunchInput = (): LaunchInput | null =>
-  useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
-    () => current,
-  )
+  useSyncExternalStore(subscribe, () => current)
+
+export const usePendingLaunches = (): ReadonlyArray<PendingLaunch> =>
+  useSyncExternalStore(subscribe, () => pending)

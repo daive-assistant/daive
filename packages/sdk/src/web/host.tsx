@@ -63,6 +63,24 @@ export interface LaunchInput {
   readonly reuse?: Reuse | null
 }
 
+/** What `Host.launchNow` launches: one action whose inputs a page already has. */
+export interface LaunchNowInput extends Pick<LaunchInput, "targets" | "prefill" | "reuse"> {
+  readonly subject: Subject
+  /**
+   * What to do when something is missing (a workspace to pick, a value): the launch dialog asks me
+   * (the default); `false`: nothing is launched, for a launch that is not the answer to a click.
+   */
+  readonly ask?: boolean
+}
+
+/** How `Host.launchNow` went: the run is followed with `runAtom`, what it asks with `RunWaits`. */
+export type LaunchOutcome =
+  | { readonly _tag: "Launched"; readonly run: string }
+  /** The server refused it, with why. */
+  | { readonly _tag: "Refused"; readonly message: Text }
+  /** Something was missing, and I closed the dialog, left the page, or was not asked. */
+  | { readonly _tag: "NotLaunched" }
+
 /** A toast: references and states only, never what someone wrote. */
 export interface HostToast {
   readonly title: Text
@@ -236,6 +254,13 @@ export interface Host {
   readonly RecentRuns: ComponentType<{ readonly kind: string }>
   /** Opens the launch dialog; never launches by itself. */
   readonly launch: (input: LaunchInput) => void
+  /**
+   * Launches without the dialog when nothing is missing, as `LaunchButton` does, for a page whose
+   * own control is the launch (a form's submit). It is my launch, planned and checked by the core
+   * as any other: call it from my gesture alone, or with `ask: false` for what a page reads by
+   * itself. The page stays; a second call while one is under way is a second launch.
+   */
+  readonly launchNow: (input: LaunchNowInput) => Promise<LaunchOutcome>
   /**
    * The core's launch button, the one a plugin places instead of a « Launch » of its own: it says
    * on what it launches and what is kept (from `input.reuse`); a click launches at once when the
@@ -413,6 +438,9 @@ export const LaunchButton: Host["LaunchButton"] = (props) => {
 
 /** Opens the launch dialog: `useLaunch()({ targets, subject })`. Never launches by itself. */
 export const useLaunch = (): ((input: LaunchInput) => void) => useHost().launch
+
+/** Launches at once when nothing is missing (`Host.launchNow`). */
+export const useLaunchNow = (): Host["launchNow"] => useHost().launchNow
 
 /** A link to a session, by its name. */
 export const SessionLink: Host["SessionLink"] = (props) => {

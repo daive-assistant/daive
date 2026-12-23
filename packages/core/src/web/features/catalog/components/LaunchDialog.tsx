@@ -90,7 +90,7 @@ import {
   targetsAtom,
 } from "../data/catalog.ts"
 import { lastWorkspace, rememberWorkspace } from "../data/lastWorkspace.ts"
-import { closeLaunch, useLaunchInput } from "../data/launchStore.ts"
+import { closeLaunch, useLaunchInput, usePendingLaunches } from "../data/launchStore.ts"
 import { useMenuContext, useTargets } from "../data/useCatalog.ts"
 import { CatalogWebMessages } from "../messages.ts"
 import {
@@ -124,6 +124,7 @@ import {
   useLaunchReads,
   WorkspaceNeedSelect,
 } from "./LaunchForm.tsx"
+import { LaunchNow } from "./LaunchNow.tsx"
 import { LaunchTargets } from "./LaunchTargets.tsx"
 import { SubjectTile } from "./SubjectTile.tsx"
 
@@ -1004,14 +1005,19 @@ const LaunchDialog = ({ input }: { readonly input: LaunchInput }) => {
   )
 }
 
+/** Another action, or other targets: another dialog, which keeps nothing of the one before. */
+const dialogKey = (input: LaunchInput) =>
+  `${refsKey(input.targets)}|${input.subject === undefined ? "" : subjectKey(input.subject)}|${input.batch === true ? "batch" : ""}|${input.reuse == null ? "" : JSON.stringify(input.reuse)}`
+
 /**
  * The one launch dialog of the app, opened by `Host.launch`: the action and its targets read
  * again, what it needs asked, what will run shown, and `Launch` once nothing is missing. It
  * launches nothing by itself. A refusal says why in the dialog; a stale plan reads everything
- * again. Mounted once by the shell.
+ * again. Beside it, the launches asked without it (`Host.launchNow`). Mounted once by the shell.
  */
 export const LaunchHost = () => {
   const input = useLaunchInput()
+  const pending = usePendingLaunches()
   const path = usePath()
   const [openedAt, setOpenedAt] = useState(path)
   // The dialog belongs to the page it was opened from: leaving the page closes it.
@@ -1019,9 +1025,15 @@ export const LaunchHost = () => {
     if (input === null) setOpenedAt(path)
     else if (path !== openedAt) closeLaunch()
   }, [input, path, openedAt])
-  if (input === null) return null
-  const key = `${refsKey(input.targets)}|${input.subject === undefined ? "" : subjectKey(input.subject)}|${input.batch === true ? "batch" : ""}|${input.reuse == null ? "" : JSON.stringify(input.reuse)}`
-  return <LaunchDialog key={key} input={input} />
+  // One tree with and without the dialog: a launch under way is never mounted twice.
+  return (
+    <>
+      {pending.map((one) => (
+        <LaunchNow key={one.id} pending={one} />
+      ))}
+      {input === null ? null : <LaunchDialog key={dialogKey(input)} input={input} />}
+    </>
+  )
 }
 
 /**

@@ -1,15 +1,19 @@
 import type { NavCategory } from "@daive/sdk/contracts"
 import type { CoreNavEntry, NavigationEntry } from "@daive/sdk/web"
 import { assert, describe, it } from "@effect/vitest"
+import { Atom } from "effect/reactivity"
 import { coreNav } from "./sections.ts"
 import {
+  currentIn,
   FOLDED_BY_DEFAULT,
   isCurrent,
   navShapeOf,
   pendingRows,
+  pluginEntry,
   readFolded,
   readNavShape,
   type SidebarEntry,
+  sectionsAfter,
   shownEntries,
   sidebarSections,
   toggleFolded,
@@ -114,14 +118,14 @@ describe("the folded categories", () => {
     assert.deepStrictEqual(readFolded(null), FOLDED_BY_DEFAULT)
     assert.deepStrictEqual(FOLDED_BY_DEFAULT, ["contributing"])
     assert.deepStrictEqual(readFolded("[]"), [])
-    assert.deepStrictEqual(readFolded('["work","weather","claude"]'), ["claude", "work"])
+    assert.deepStrictEqual(readFolded('["work","todo.lists",3]'), ["work", "todo.lists"])
     assert.deepStrictEqual(readFolded("not json"), FOLDED_BY_DEFAULT)
     assert.deepStrictEqual(readFolded('{"work":true}'), FOLDED_BY_DEFAULT)
   })
 
-  it("fold and unfold one at a time, in the core's order", () => {
+  it("fold and unfold one at a time", () => {
     assert.deepStrictEqual(toggleFolded(["contributing"], "contributing"), [])
-    assert.deepStrictEqual(toggleFolded(["contributing"], "work"), ["work", "contributing"])
+    assert.deepStrictEqual(toggleFolded(["contributing"], "work"), ["contributing", "work"])
     assert.deepStrictEqual(toggleFolded(["work", "contributing"], "work"), ["contributing"])
   })
 
@@ -131,14 +135,45 @@ describe("the folded categories", () => {
       [plugin("debug"), plugin("devmode", { category: "contributing" })],
       categoryOf,
     ).contributing
-    assert.deepStrictEqual(paths(shownEntries(entries, false, "/p/debug")), [
+    assert.deepStrictEqual(paths(shownEntries(entries, false, () => false)), [
       "/p/debug",
       "/p/devmode",
     ])
-    assert.deepStrictEqual(paths(shownEntries(entries, true, "/p/devmode/sessions/1")), [
+    assert.deepStrictEqual(paths(shownEntries(entries, true, (one) => one.path === "/p/devmode")), [
       "/p/devmode",
     ])
-    assert.deepStrictEqual(paths(shownEntries(entries, true, "/sessions")), [])
+    assert.deepStrictEqual(paths(shownEntries(entries, true, () => false)), [])
+  })
+})
+
+describe("the sections a plugin brings", () => {
+  const section = (id: string, after?: NavCategory) => ({
+    plugin: id,
+    value: {
+      id,
+      label: text(id),
+      entries: Atom.make([]),
+      ...(after === undefined ? {} : { after }),
+    },
+  })
+
+  it("come after the category they name, Work without one", () => {
+    const all = [section("a"), section("b", "claude"), section("c", "nowhere" as NavCategory)]
+    const ids = (category: NavCategory) => sectionsAfter(all, category).map(({ value }) => value.id)
+    assert.deepStrictEqual(ids("work"), ["a", "c"])
+    assert.deepStrictEqual(ids("claude"), ["b"])
+    assert.deepStrictEqual(ids("tooling"), [])
+  })
+
+  it("light the closest row: the list on its own address, a page on the page's", () => {
+    const entries = [
+      pluginEntry("pages", { label: text("Board"), icon: Icon, path: "/v/board" }),
+      pluginEntry("pages", { label: text("All pages"), icon: Icon }),
+    ]
+    assert.strictEqual(currentIn(entries, "/p/pages/v/board")?.path, "/p/pages/v/board")
+    assert.strictEqual(currentIn(entries, "/p/pages")?.path, "/p/pages")
+    assert.strictEqual(currentIn(entries, "/p/pages/d/1")?.path, "/p/pages")
+    assert.isNull(currentIn(entries, "/sessions"))
   })
 })
 

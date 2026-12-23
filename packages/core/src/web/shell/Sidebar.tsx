@@ -4,7 +4,9 @@ import { BrandMark, CountBadge, IconButton, KeyCombo, Tooltip, useMediaQuery } f
 import {
   hrefOf,
   Link,
+  type NavAction,
   type NavBadge,
+  type NavigationSection,
   PluginBoundary,
   routeOf,
   usePath,
@@ -34,13 +36,16 @@ import { ShellMessages } from "../messages.ts"
 import { coreNav } from "../nav/sections.ts"
 import {
   type CategoryOf,
+  currentIn,
   isCurrent,
   NAV_SHAPE_KEY,
   type NavShape,
   navShapeOf,
   pendingRows,
+  pluginEntry,
   readNavShape,
   type SidebarEntry,
+  sectionsAfter,
   shownEntries,
   sidebarSections,
   toggleFolded,
@@ -158,11 +163,12 @@ const BadgeCount = ({ atom }: { readonly atom: Atom.Atom<NavBadge | null> }) => 
 
 const Entry = ({
   entry,
-  path,
+  current,
   mode,
 }: {
   readonly entry: SidebarEntry
-  readonly path: string
+  /** The page it leads to, or one under it, is the one shown. */
+  readonly current: boolean
   readonly mode: Mode
 }) => {
   const t = useT(ShellMessages)
@@ -170,7 +176,6 @@ const Entry = ({
   const rowsId = useId()
   const [openRows, setOpenRows] = useAtom(sidebarOpenRowsAtom)
   const label = text(entry.label)
-  const current = isCurrent(entry.match, path)
   const foldable = mode === "full" && entry.children !== undefined
   const open = foldable && openRows.includes(entry.key)
   const toggleRows = () => {
@@ -373,21 +378,25 @@ const useWaiting = (entries: ReadonlyArray<SidebarEntry>): number => {
 }
 
 /**
- * A category of the sidebar: in the full sidebar, its title as the button that folds it,
- * kept in this browser; folded, it shows only the entry I am on, and the count of what waits for
- * me behind the others. The rail shows every entry, between rules.
+ * A group of entries: in the full sidebar, its title as the button that folds it (`id`, kept in
+ * this browser), and the button of the group beside it; folded, it shows only the entry I am on,
+ * and the count of what waits for me behind the others. The rail shows every entry, between rules.
  */
-const Category = ({
-  category,
+const Group = ({
+  id,
+  title,
   entries,
-  pending,
-  path,
+  current,
+  pending = 0,
+  action,
   mode,
 }: {
-  readonly category: NavCategory
+  readonly id: string
+  readonly title: string
   readonly entries: ReadonlyArray<SidebarEntry>
-  readonly pending: number
-  readonly path: string
+  readonly current: (entry: SidebarEntry) => boolean
+  readonly pending?: number
+  readonly action?: NavAction | undefined
   readonly mode: Mode
 }) => {
   const t = useT(ShellMessages)
@@ -395,42 +404,54 @@ const Category = ({
   const listId = useId()
   const [folded, setFolded] = useAtom(sidebarFoldedAtom)
   const waiting = useWaiting(entries)
-  const title = text(categoryTitle(category))
   const full = mode === "full"
-  const isFolded = full && folded.includes(category)
-  const shown = shownEntries(entries, isFolded, path)
+  const isFolded = full && folded.includes(id)
+  const shown = shownEntries(entries, isFolded, current)
   const toggle = () => {
-    const next = toggleFolded(folded, category)
+    const next = toggleFolded(folded, id)
     keepFolded(next)
     setFolded(next)
   }
+  const label = (
+    <button
+      type="button"
+      aria-expanded={!isFolded}
+      aria-controls={listId}
+      aria-label={
+        isFolded && waiting > 0 ? t("categoryWaiting", { category: title, count: waiting }) : title
+      }
+      onClick={toggle}
+      className={CATEGORY_LABEL}
+    >
+      <span className="min-w-0 flex-1 truncate">{title}</span>
+      {isFolded && waiting > 0 ? <CountBadge count={waiting} tone="waiting" label="" /> : null}
+      <ChevronDown
+        aria-hidden
+        className={`size-3.5 shrink-0 transition-[transform,opacity] duration-fast ${
+          isFolded
+            ? "-rotate-90"
+            : "opacity-0 group-hover/category:opacity-100 group-focus-visible/category:opacity-100"
+        }`}
+      />
+    </button>
+  )
   return (
-    <div className="flex flex-col" data-category={category}>
-      {full ? (
-        <button
-          type="button"
-          aria-expanded={!isFolded}
-          aria-controls={listId}
-          aria-label={
-            isFolded && waiting > 0
-              ? t("categoryWaiting", { category: title, count: waiting })
-              : title
-          }
-          onClick={toggle}
-          className={CATEGORY_LABEL}
-        >
-          <span className="min-w-0 flex-1 truncate">{title}</span>
-          {isFolded && waiting > 0 ? <CountBadge count={waiting} tone="waiting" label="" /> : null}
-          <ChevronDown
-            aria-hidden
-            className={`size-3.5 shrink-0 transition-[transform,opacity] duration-fast ${
-              isFolded
-                ? "-rotate-90"
-                : "opacity-0 group-hover/category:opacity-100 group-focus-visible/category:opacity-100"
-            }`}
+    <div className="flex flex-col" data-category={id}>
+      {!full ? null : action === undefined ? (
+        label
+      ) : (
+        // Beside the title, never inside it: a button holds no other.
+        <div className="flex items-start gap-1 pr-1.5">
+          {label}
+          <IconButton
+            icon={action.icon}
+            label={text(action.label)}
+            size="sm"
+            href={hrefOf(action.to)}
+            className="-my-0.5 text-tertiary hover:bg-default/60 hover:text-secondary"
           />
-        </button>
-      ) : null}
+        </div>
+      )}
       <ul
         id={listId}
         aria-label={title}
@@ -439,11 +460,47 @@ const Category = ({
         className="flex flex-col gap-0.5"
       >
         {shown.map((entry) => (
-          <Entry key={entry.key} entry={entry} path={path} mode={mode} />
+          <Entry key={entry.key} entry={entry} current={current(entry)} mode={mode} />
         ))}
         {isFolded ? null : <PendingRows count={pending} mode={mode} />}
       </ul>
     </div>
+  )
+}
+
+/** A rule before a group, in the rail alone. */
+const RailRule = ({ mode }: { readonly mode: Mode }) =>
+  mode === "full" ? null : <hr aria-hidden className="w-6 border-default" />
+
+/** A section a plugin brings (`navigationSections`): its rows followed, the closest one lit. */
+const PluginSection = ({
+  plugin,
+  section,
+  path,
+  mode,
+}: {
+  readonly plugin: string
+  readonly section: NavigationSection
+  readonly path: string
+  readonly mode: Mode
+}) => {
+  const text = useText()
+  const rows = useAtomValue(section.entries)
+  const entries = useMemo(() => rows.map((one) => pluginEntry(plugin, one)), [plugin, rows])
+  const lit = currentIn(entries, path)
+  if (entries.length === 0) return null
+  return (
+    <>
+      <RailRule mode={mode} />
+      <Group
+        id={section.id}
+        title={text(section.label)}
+        entries={entries}
+        current={(entry) => entry === lit}
+        action={section.action}
+        mode={mode}
+      />
+    </>
   )
 }
 
@@ -486,8 +543,9 @@ const Foot = ({
  */
 const Panel = ({ mode, quota = true }: { readonly mode: Mode; readonly quota?: boolean }) => {
   const t = useT(ShellMessages)
+  const text = useText()
   const path = routeOf(usePath())
-  const { loading = false } = useSlots()
+  const { loading = false, navigationSections } = useSlots()
   const navigation = useNavigation()
   const categoryOf = useCategoryOf()
   const sections = sidebarSections(coreNav, navigation, categoryOf)
@@ -495,10 +553,7 @@ const Panel = ({ mode, quota = true }: { readonly mode: Mode; readonly quota?: b
   const remembered = useNavShape(navigation, categoryOf, loading)
   const pending = (category: NavCategory) =>
     loading ? pendingRows(remembered, navigation, category, categoryOf) : 0
-  // An empty category is hidden; one whose plugins are still loading keeps their rows.
-  const shown = NAV_CATEGORIES.filter(
-    (category) => sections[category].length + pending(category) > 0,
-  )
+  const current = (entry: SidebarEntry) => isCurrent(entry.match, path)
   const full = mode === "full"
   return (
     <div
@@ -549,20 +604,31 @@ const Panel = ({ mode, quota = true }: { readonly mode: Mode; readonly quota?: b
         {sections.top.length === 0 ? null : (
           <ul className={`flex flex-col gap-0.5 ${full ? "" : "items-center"}`}>
             {sections.top.map((entry) => (
-              <Entry key={entry.key} entry={entry} path={path} mode={mode} />
+              <Entry key={entry.key} entry={entry} current={current(entry)} mode={mode} />
             ))}
           </ul>
         )}
-        {shown.map((category) => (
+        {NAV_CATEGORIES.map((category) => (
           <Fragment key={category}>
-            {full ? null : <hr aria-hidden className="w-6 border-default" />}
-            <Category
-              category={category}
-              entries={sections[category]}
-              pending={pending(category)}
-              path={path}
-              mode={mode}
-            />
+            {/* An empty category is hidden; one whose plugins still load keeps their rows. */}
+            {sections[category].length + pending(category) === 0 ? null : (
+              <>
+                <RailRule mode={mode} />
+                <Group
+                  id={category}
+                  title={text(categoryTitle(category))}
+                  entries={sections[category]}
+                  current={current}
+                  pending={pending(category)}
+                  mode={mode}
+                />
+              </>
+            )}
+            {sectionsAfter(navigationSections, category).map(({ plugin, value }) => (
+              <PluginBoundary key={value.id} plugin={plugin}>
+                <PluginSection plugin={plugin} section={value} path={path} mode={mode} />
+              </PluginBoundary>
+            ))}
           </Fragment>
         ))}
       </div>
@@ -573,8 +639,8 @@ const Panel = ({ mode, quota = true }: { readonly mode: Mode; readonly quota?: b
 
 /**
  * The sidebar: Daive and the search at the top, my active sessions and the queue under it; the
- * core's top entries, then the core's and the plugins' entries in their categories, each under a
- * small uppercase label that folds it; the menu (Plugins, Settings, the theme) and my Claude
+ * core's top entries, then the core's and the plugins' entries in their categories, and the
+ * sections a plugin brings after them, each under a small uppercase label that folds it; the menu (Plugins, Settings, the theme) and my Claude
  * quotas at the foot. From 1280 px it is full unless I fold it (`Mod+B`,
  * kept in this browser); below, a rail of icons whose names show in tooltips, and `Mod+B` shows
  * the full sidebar over the page until I go somewhere.

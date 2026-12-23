@@ -8,6 +8,7 @@ import {
   type Launchable,
   type LaunchRequest,
   literal,
+  Refused,
   type Reuse,
   type Run,
   type TargetLookup,
@@ -20,11 +21,13 @@ import { componentsCatalogs } from "@daive/sdk/ui"
 import { DaiveClient, type LaunchInput, sdkWebCatalogs } from "@daive/sdk/web"
 import { RegistryProvider } from "@effect/atom-react"
 import { Effect, Layer, Stream } from "effect"
-import { act } from "react"
+import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, describe, expect, it } from "vitest"
 import { LaunchButton } from "./components/LaunchButton.tsx"
-import { closeLaunch, useLaunchInput } from "./data/launchStore.ts"
+import { LaunchHost } from "./components/LaunchDialog.tsx"
+import { LaunchNow } from "./components/LaunchNow.tsx"
+import { closeLaunch, launchNow, useLaunchInput, usePendingLaunches } from "./data/launchStore.ts"
 import { CatalogWebMessages } from "./messages.ts"
 
 declare global {
@@ -137,11 +140,24 @@ const runs: Readonly<Record<string, Run>> = {
 /** What the dialog would show: the input `Host.launch` opened it with. */
 const Opened = () => {
   const input = useLaunchInput()
-  return <output data-testid="opened">{input === null ? "" : JSON.stringify(input)}</output>
+  const pending = usePendingLaunches()
+  return (
+    <>
+      {pending.map((one) => (
+        <LaunchNow key={one.id} pending={one} />
+      ))}
+      <output data-testid="opened">{input === null ? "" : JSON.stringify(input)}</output>
+    </>
+  )
 }
 
 /** The button on a fake server that keeps every `Launch`, and answers it with a queued run. */
-const mount = async (input: LaunchInput, launched: Array<LaunchRequest>) => {
+const mount = async (
+  input: LaunchInput,
+  launched: Array<LaunchRequest>,
+  refusal?: Refused,
+  shown: ReactNode = <Opened />,
+) => {
   const client = (tag: string, payload: unknown) => {
     switch (tag) {
       case "WatchCatalog":
@@ -156,6 +172,7 @@ const mount = async (input: LaunchInput, launched: Array<LaunchRequest>) => {
         return Effect.succeed([found])
       case "Launch":
         launched.push((payload as { request: LaunchRequest }).request)
+        if (refusal !== undefined) return Effect.fail(refusal)
         return Effect.succeed({ run: { id: "new", status: "queued" } })
       default:
         return tag.startsWith("Watch") ? Stream.never : Effect.succeed([])
@@ -179,7 +196,7 @@ const mount = async (input: LaunchInput, launched: Array<LaunchRequest>) => {
       >
         <I18nProvider language="en" registry={catalogs}>
           <LaunchButton input={input} label={literal("Run to here")} shortcut="mod+enter" />
-          <Opened />
+          {shown}
         </I18nProvider>
       </RegistryProvider>,
     ),
@@ -255,5 +272,76 @@ describe("Host.LaunchButton", () => {
     expect(container.querySelector('[data-testid="launch-button-says"]')?.textContent).toBe(
       "api · Keeps the steps of “Review, then fix” · First item of each list",
     )
+  })
+})
+
+describe("Host.launchNow", () => {
+  const idle: LaunchInput = { targets: [], subject: trial.subject }
+  const input = {
+    targets: [target],
+    subject: trial.subject,
+    prefill: { inputs: { goal: "green" } },
+  }
+  const opened = (container: HTMLElement) =>
+    container.querySelector('[data-testid="opened"]')?.textContent
+
+  it("launches once, without the dialog, and says which run", async () => {
+    const launched: Array<LaunchRequest> = []
+    const container = await mount(idle, launched)
+    const outcome = launchNow(input)
+    await settle()
+    expect(await outcome).toEqual({ _tag: "Launched", run: "new" })
+    expect(launched).toHaveLength(1)
+    expect(launched[0]?.inputs).toEqual({ goal: "green" })
+    expect(opened(container)).toBe("")
+  })
+
+  it("gives the refusal of the server back, for the page to say it", async () => {
+    await mount(idle, [], new Refused({ message: literal("Not now") }))
+    const outcome = launchNow(input)
+    await settle()
+    expect(await outcome).toEqual({ _tag: "Refused", message: literal("Not now") })
+  })
+
+  it("asks what is missing in the dialog; closed, nothing was launched", async () => {
+    const launched: Array<LaunchRequest> = []
+    const container = await mount(idle, launched)
+    const outcome = launchNow({ ...input, prefill: {} })
+    await settle()
+    expect(opened(container)).toContain("trial")
+    await act(async () => closeLaunch())
+    expect(await outcome).toEqual({ _tag: "NotLaunched" })
+    expect(launched).toEqual([])
+  })
+
+  it("says which run the dialog launched, once I gave what was missing", async () => {
+    const launched: Array<LaunchRequest> = []
+    await mount(idle, launched, undefined, <LaunchHost />)
+    const outcome = launchNow({ ...input, prefill: {} })
+    await settle()
+    const goal = document.querySelector<HTMLInputElement>('[role="dialog"] input')
+    const write = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set
+    await act(async () => {
+      write?.call(goal, "green")
+      goal?.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await settle()
+    const launch = [...document.querySelectorAll("[role='dialog'] button")].find((one) =>
+      one.textContent?.startsWith("Launch"),
+    ) as HTMLButtonElement | undefined
+    await act(async () => launch?.click())
+    await settle()
+    expect(await outcome).toEqual({ _tag: "Launched", run: "new" })
+    expect(launched.map((one) => one.inputs)).toEqual([{ goal: "green" }])
+  })
+
+  it("launches nothing and opens nothing when it may not ask", async () => {
+    const launched: Array<LaunchRequest> = []
+    const container = await mount(idle, launched)
+    const outcome = launchNow({ ...input, prefill: {}, ask: false })
+    await settle()
+    expect(await outcome).toEqual({ _tag: "NotLaunched" })
+    expect(opened(container)).toBe("")
+    expect(launched).toEqual([])
   })
 })

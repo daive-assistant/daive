@@ -15,9 +15,8 @@ import { inNamespace } from "./loaded.ts"
 
 /**
  * The contributions of `plugins` merged into the slots the shell and the features read. Ids of
- * palette groups, `@` shortcuts, `/` sources, session sides and strips and run actions outside the
- * plugin's namespace are
- * left out and told to `report`, as is a tool card another plugin gave first, and a `@` prefix
+ * sidebar sections, target pages, palette groups, `@` shortcuts, `/` sources, session sides and
+ * strips and run actions outside the plugin's namespace are left out and told to `report`, as is a tool card another plugin gave first, and a `@` prefix
  * that is not one or that starts like one given first. Pure: `PluginsProvider` calls it as
  * plugins come and go.
  */
@@ -87,9 +86,11 @@ export const mergeSlots = (
     ...lookSlotsOf(plugins, report),
     pages: all(({ web }) => web.pages),
     navigation: all(({ web }) => web.navigation),
+    navigationSections: namespaced("the sidebar section", (web) => web.navigationSections),
     toolCards,
     notificationCards,
     actionLinks: namespaced("the action link", (web) => web.actionLinks),
+    targetPages: namespaced("the target pages", (web) => web.targetPages),
     sessionPanels: all(({ web }) => web.sessionPanels),
     sessionSides: namespaced("the session side", (web) => web.sessionSides),
     sessionStrips: namespaced("the session strip", (web) => web.sessionStrips),
