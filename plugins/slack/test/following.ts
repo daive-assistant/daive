@@ -1,4 +1,5 @@
 import {
+  type AutomationsView,
   type GateRun,
   type Launchable,
   literal,
@@ -121,6 +122,26 @@ export const firingOf = (run: string, gathered: number) =>
     run,
     gathered,
   }) as never
+
+/** The firing the core refused to launch at `at`: the folder is gone. */
+export const skippedOf = (at: number): AutomationsView["firings"][number] => ({
+  id: `slack/${INCIDENTS}@skipped`,
+  owner: "slack",
+  rule: INCIDENTS,
+  ruleName: "#incidents",
+  event: { id: "e1", name: "slack.channel.message", at },
+  target: null,
+  root: null,
+  depth: 1,
+  subject: AGENT.subject,
+  mode: "alone",
+  status: "skipped",
+  run: null,
+  note: literal("The folder of this channel is gone."),
+  gathered: 3,
+  at,
+  settledAt: at,
+})
 
 /** The queue, where the run `run` waits as `hold` and `limits` say. */
 export const queueOf = (

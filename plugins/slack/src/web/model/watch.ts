@@ -7,6 +7,7 @@ import {
   type RuleView,
   type RunSummary,
   ruleKeyOf,
+  type Text,
 } from "@daive/sdk/contracts"
 import { type Feed, SlackPlugin, type WatchView } from "../../shared/index.ts"
 
@@ -32,6 +33,8 @@ export type WatchStatus =
   /** The last reading was cut: nothing more is read until I resume or stop it. */
   | { readonly _tag: "Cut"; readonly run: string }
   | { readonly _tag: "Paused" }
+  /** The core refused to start the last reading, for what `note` says: what came was not read. */
+  | { readonly _tag: "Skipped"; readonly note: Text | null }
   /** The last reading failed: the brief is the one before. */
   | { readonly _tag: "Failed"; readonly run: string }
   /** What came waits for the channel to be quiet. */
@@ -63,6 +66,9 @@ export const countOf = (firings: AutomationsView["firings"], run: string): numbe
   return firing === undefined ? null : (firing.gathered ?? 1)
 }
 
+const firedBy = ({ owner, rule }: AutomationsView["firings"][number]): string =>
+  ruleKeyOf({ owner, id: rule })
+
 /** `null` while it is not known. */
 export const statusOf = (
   watch: Pick<WatchView, "name" | "paused">,
@@ -72,7 +78,9 @@ export const statusOf = (
   if (rule === undefined || runs === undefined) return null
   if (rule !== null && rule.sight === null) return { _tag: "AgentGone" }
   const gathering = rule?.held ?? 0
-  const last = lastOf(runs)
+  // Those of a time I followed the channel before say nothing of now.
+  const since = rule?.createdAt ?? 0
+  const last = lastOf(runs.filter((one) => one.createdAt >= since))
   if (last !== undefined && !isEnded(last.status)) {
     const run = last.id
     if (last.status === "interrupted") return { _tag: "Cut", run }
@@ -90,6 +98,11 @@ export const statusOf = (
     }
   }
   if (watch.paused) return { _tag: "Paused" }
+  // The newest first.
+  const firing = firings.find((one) => rule !== null && ruleKeyOf(rule) === firedBy(one))
+  if (firing?.status === "skipped" && firing.at >= Math.max(since, last?.createdAt ?? 0)) {
+    return { _tag: "Skipped", note: firing.note }
+  }
   if (last?.status === "failed") return { _tag: "Failed", run: last.id }
   return gathering > 0 ? { _tag: "Gathering", count: gathering } : { _tag: "UpToDate" }
 }

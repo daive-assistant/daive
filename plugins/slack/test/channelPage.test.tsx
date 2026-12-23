@@ -51,6 +51,7 @@ import {
   REPLY,
   ruleOf,
   runOf,
+  skippedOf,
   watching,
 } from "./following.ts"
 
@@ -325,6 +326,16 @@ describe("the page of a channel I follow", () => {
     expect(page.asked).toEqual([["DismissReply", { channel: INCIDENTS, reply: "r2" }]])
   })
 
+  it("dismisses nothing by its key while a live message has the focus", async () => {
+    const page = await openChannel({ watches: [watching({ replies: [REPLY] })] })
+    const line = document.querySelector("[data-line]")?.closest<HTMLElement>("[data-list-key]")
+    await act(async () => line?.focus())
+    expect(document.activeElement).toBe(line)
+    await act(async () => page.shortcuts.get("slack.channel.dismiss")?.run())
+    await settle()
+    expect(page.asked).toEqual([])
+  })
+
   it("pauses, and goes on", async () => {
     const page = await openChannel()
     await press(named("Pause"))
@@ -375,6 +386,16 @@ describe("the page of a channel I follow", () => {
     expect(text()).toContain("The last reading failed. The brief is the one of")
     expect(named("Open the run")?.getAttribute("href")).toBe("#/runs/f")
     expect(document.querySelector("[data-brief] strong")?.textContent).toBe("down")
+  })
+
+  it("says why the last messages were not read, and where I change it", async () => {
+    await openChannel({ runs: [runOf("run-1", "succeeded")], firings: [skippedOf(NOW)] })
+    expect(text()).not.toContain("Up to date")
+    expect(text()).toContain("The last reading did not start")
+    expect(text()).toContain("The folder of this channel is gone.")
+    expect(named("Change how I follow it")?.getAttribute("href")).toBe(
+      `#${channelSettingsRoute(INCIDENTS)}`,
+    )
   })
 
   it("says its agent is gone, and where I pick another", async () => {

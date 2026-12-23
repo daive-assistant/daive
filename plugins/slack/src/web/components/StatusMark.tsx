@@ -3,6 +3,7 @@ import { StatusBadge, type Tone } from "@daive/sdk/ui"
 import {
   Check,
   CirclePause,
+  CircleSlash,
   Hand,
   Hourglass,
   LoaderCircle,
@@ -24,6 +25,7 @@ const LOOKS: Readonly<
   Held: { tone: "neutral", icon: Hourglass },
   Cut: { tone: "warning", icon: Scissors },
   Paused: { tone: "neutral", icon: CirclePause },
+  Skipped: { tone: "warning", icon: CircleSlash },
   Failed: { tone: "danger", icon: OctagonX },
   Gathering: { tone: "neutral", icon: Hourglass },
   UpToDate: { tone: "success", icon: Check },
