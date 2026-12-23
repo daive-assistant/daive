@@ -117,7 +117,7 @@ describe("the client of Slack's Web API", () => {
       // The replies of a thread are not in the history of its channel.
       assert.deepStrictEqual(
         history.messages.map((one) => one.user),
-        ["U0LEO"],
+        ["U0LEO", "U0ANA"],
       )
       const ts = history.messages[0]?.ts ?? ""
       const thread = yield* web.read(connection, "conversations.replies", { channel, ts }, Messages)

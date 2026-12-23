@@ -41,8 +41,8 @@ const between = (minimum: number, maximum: number) =>
 /** How long a channel may be quiet, or gathered, before it is read: 10 s to an hour. */
 const GatherMs = between(10_000, 60 * 60_000)
 
-export const Watch = Schema.Struct({
-  version: Schema.Literal(1),
+/** What I set of a channel I follow. */
+export const WatchSettings = Schema.Struct({
   /** Its id in Slack: a direct message is never followed. */
   channel: Schema.String.check(Schema.isPattern(/^[CG][A-Z0-9]{1,40}$/)),
   /** The name of the agent that reads it. */
@@ -54,7 +54,51 @@ export const Watch = Schema.Struct({
   atMostMs: GatherMs,
   /** At most this many times a day. */
   perDay: between(1, 100),
+})
+export type WatchSettings = typeof WatchSettings.Type
+
+/** Whether a channel is read at the latest once quiet: the core takes no rule otherwise. */
+export const isRhythm = ({ quietMs, atMostMs }: Pick<WatchSettings, "quietMs" | "atMostMs">) =>
+  quietMs <= atMostMs
+
+export const Watch = Schema.Struct({
+  version: Schema.Literal(1),
+  ...WatchSettings.fields,
+  /** I paused it: what is written there launches nothing. */
+  paused: Schema.optionalKey(Schema.Boolean),
   brief: Schema.NullOr(WatchBrief),
   replies: Schema.Array(WatchReply).check(Schema.isMaxLength(REPLIES_MAX)),
-})
+}).check(Schema.makeFilter((watch) => isRhythm(watch) || "quietMs is longer than atMostMs"))
 export type Watch = typeof Watch.Type
+
+/** A channel I follow, as its page shows it. */
+export const WatchView = Schema.Struct({
+  ...WatchSettings.fields,
+  /** Its name, without the `#`; `null` for a channel I am no longer in. */
+  name: Schema.NullOr(Schema.String),
+  paused: Schema.Boolean,
+  brief: Schema.NullOr(WatchBrief),
+  /** The newest first, those I sent or dismissed too. */
+  replies: Schema.Array(
+    Schema.Struct({
+      ...WatchReply.fields,
+      /** Someone wrote in its thread since the run that proposed it started. */
+      moved: Schema.Boolean,
+    }),
+  ),
+})
+export type WatchView = typeof WatchView.Type
+
+/** Every channel I follow, and the files that do not read. */
+export const WatchesView = Schema.Struct({
+  watches: Schema.Array(WatchView),
+  unreadable: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      file: Schema.String,
+      /** The detail, in English, for me to fix the file. */
+      reason: Schema.String,
+    }),
+  ),
+})
+export type WatchesView = typeof WatchesView.Type

@@ -1,0 +1,104 @@
+import type { Run } from "@daive/sdk/contracts"
+import { Option, Schema } from "effect"
+import { msOfTs, REPLIES_MAX, type Watch, type WatchReply } from "../../shared/index.ts"
+import type { Reference } from "./feed.ts"
+
+/** What a run of a channel's agent changes of my watch of it (pure). */
+
+/** A run of the agent that ended well, once it started. */
+export interface EndedRun {
+  readonly id: string
+  readonly startedAt: number
+  readonly outputs: Run["outputs"]
+}
+
+const Proposed = Schema.Array(
+  Schema.Struct({ thread: Schema.String, body: Schema.String, why: Schema.String }),
+)
+const decodeProposed = Schema.decodeUnknownOption(Proposed)
+
+const THREAD_ID = /^([A-Z0-9]+):\d+\.\d+$/
+
+/** Whether something was written in the thread of `reply` since it was proposed, by me or not. */
+const wroteSince = (
+  reply: Pick<WatchReply, "thread" | "at">,
+  heard: ReadonlyArray<Reference>,
+  mine: boolean,
+): boolean =>
+  heard.some((one) => one.mine === mine && one.thread === reply.thread && msOfTs(one.ts) > reply.at)
+
+/** Someone wrote in its thread since the run that proposed `reply` started. */
+export const hasMoved = (reply: WatchReply, heard: ReadonlyArray<Reference>): boolean =>
+  wroteSince(reply, heard, false)
+
+/** Without the replies proposed to threads I answered since. The same watch when there is none. */
+export const withoutAnswered = (watch: Watch, heard: ReadonlyArray<Reference>): Watch => {
+  const replies = watch.replies.filter(
+    (one) => one.state !== "proposed" || !wroteSince(one, heard, true),
+  )
+  return replies.length === watch.replies.length ? watch : { ...watch, replies }
+}
+
+/** The replies the run proposes to threads of the channel, one per thread. */
+const proposedBy = (channel: string, run: EndedRun): ReadonlyArray<WatchReply> => {
+  const all = Option.getOrElse(decodeProposed(run.outputs.replies), () => [])
+  const seen = new Set<string>()
+  return all.flatMap(({ thread, body, why }, n) => {
+    if (THREAD_ID.exec(thread)?.[1] !== channel || body.trim() === "" || seen.has(thread)) return []
+    seen.add(thread)
+    return [
+      { id: `${run.id}-${n}`, thread, body, why, at: run.startedAt, state: "proposed" as const },
+    ]
+  })
+}
+
+/** `replies`, at most those a watch keeps: those I am done with go first, then the oldest. */
+const kept = (replies: ReadonlyArray<WatchReply>): ReadonlyArray<WatchReply> => {
+  const isProposed = (one: WatchReply) => one.state === "proposed"
+  const stay = new Set(
+    [...replies.filter(isProposed), ...replies.filter((one) => !isProposed(one))].slice(
+      0,
+      REPLIES_MAX,
+    ),
+  )
+  return replies.filter((one) => stay.has(one))
+}
+
+/**
+ * The watch once `run` gave its brief, at `now`: the brief before it is kept to say what changed, and
+ * what was written since the run started is still to be read, even if the run did read it. A reply
+ * takes the place of the one proposed to the same thread; one I dismissed or sent does not come
+ * back while nobody wrote there. `null` when the run is not newer than the brief, or gave none.
+ */
+export const withBrief = (
+  watch: Watch,
+  run: EndedRun,
+  heard: ReadonlyArray<Reference>,
+  now: number,
+): Watch | null => {
+  const { brief, channel } = watch
+  const { summary } = run.outputs
+  if (typeof summary !== "string" || summary.trim() === "") return null
+  if (brief !== null && run.startedAt <= brief.readTo) return null
+  const isDone = (one: WatchReply) =>
+    watch.replies.some(
+      (held) => held.state !== "proposed" && held.thread === one.thread && !hasMoved(held, heard),
+    )
+  const proposed = proposedBy(channel, run).filter((one) => !isDone(one))
+  const threads = new Set(proposed.map((one) => one.thread))
+  const before = watch.replies.filter((one) => one.state !== "proposed" || !threads.has(one.thread))
+  return withoutAnswered(
+    {
+      ...watch,
+      brief: {
+        text: summary,
+        before: brief?.text ?? null,
+        at: now,
+        run: run.id,
+        readTo: run.startedAt,
+      },
+      replies: kept([...proposed, ...before]),
+    },
+    heard,
+  )
+}

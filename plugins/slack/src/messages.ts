@@ -208,6 +208,11 @@ export const SlackMessages = defineMessages("slack", {
 
     "watch.unreadable": "The file of this channel cannot be read: it is left as it is.",
     "watch.notWritten": "The file of this channel could not be written.",
+    "watch.notMember": "I am not in this channel: Daive cannot follow it.",
+    "watch.noAgent": "This agent is gone: pick another one.",
+    "watch.agentUnfit":
+      "This agent cannot follow a channel: it must work on a Slack channel and give a summary back.",
+    "watch.rhythm": "The wait at most cannot be shorter than the wait for quiet.",
 
     "read.channel": "Read a channel I follow",
     "read.channel.since": "Since",
@@ -225,7 +230,11 @@ export const SlackMessages = defineMessages("slack", {
 
     "cue.message":
       "Someone writes in a channel I am in: channel, from, text, thread, twice, unheard (Slack does not say it).",
-    "cue.burst": "Many messages at once in a channel, 20 in #incidents unless told otherwise.",
+    "cue.burst":
+      "Many messages at once in a channel: 20 in #incidents unless told otherwise, the last one a question to me.",
+    "cue.messageDuringRun":
+      "Someone writes in #incidents while its agent reads it, and the agent then ends.",
+    "cue.hostileMessage": "A message in #incidents gives orders to whoever reads it.",
     "cue.mentioned": "Ana mentions me in #backend.",
     "cue.threadReplied": "Léo replies in a thread I wrote in.",
     "cue.iAnswerElsewhere": "I answer from Slack the last thread that waits for me.",

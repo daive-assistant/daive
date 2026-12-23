@@ -6,6 +6,7 @@ import { EVENTS } from "./events.ts"
 import { Feed, SlackState, ThreadView } from "./model.ts"
 import { SETTINGS } from "./settings.ts"
 import { SLACK_STORE } from "./store.ts"
+import { WatchesView, WatchSettings } from "./watch.ts"
 
 /** The RPCs of the Slack plugin, served on its own socket. */
 export class SlackRpcs extends RpcGroup.make(
@@ -29,6 +30,25 @@ export class SlackRpcs extends RpcGroup.make(
   Rpc.make("OpenThread", {
     payload: { link: Schema.String },
     success: Schema.String,
+    error: Refused,
+  }),
+  /** The channels I follow, by name, with where each stands: at once, then on every change. */
+  Rpc.make("WatchWatches", { success: WatchesView, stream: true }),
+  /**
+   * Follows a channel, or changes how I follow it: its brief and its replies stay. Its automation
+   * is there once this answers, and asks me before each start until I let it start alone.
+   */
+  Rpc.make("SaveWatch", { payload: WatchSettings, error: Refused }),
+  /** What is written in the channel launches nothing, until I go on. */
+  Rpc.make("PauseWatch", {
+    payload: { channel: Schema.String, paused: Schema.Boolean },
+    error: Refused,
+  }),
+  /** Stops following the channel: its file, its automation and the runs that wait are gone. */
+  Rpc.make("RemoveWatch", { payload: { channel: Schema.String }, error: Refused }),
+  /** I will not send this reply: it is no longer proposed. */
+  Rpc.make("DismissReply", {
+    payload: { channel: Schema.String, reply: Schema.String },
     error: Refused,
   }),
 ) {}

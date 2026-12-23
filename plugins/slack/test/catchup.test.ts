@@ -74,6 +74,7 @@ const setup = (since: (asked: Asked) => ReturnType<SlackHistory["since"]>) =>
           told.push(key)
           return true
         }),
+      of: () => Effect.succeed([]),
     } as unknown as Journal["Service"]
 
     const slack = { url: "", token: {} } as unknown as SlackConnection

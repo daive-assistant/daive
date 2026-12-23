@@ -184,6 +184,41 @@ describe("what Claude reads of Slack", () => {
   )
 
   it.live(
+    "holds them still once Daive started again, long after they were heard",
+    () =>
+      Effect.gen(function* () {
+        const home = yield* temporaryHome
+        const now = Date.now()
+        const old = tsOf(now - 3 * 24 * 60 * 60_000)
+        const first = { channel: "C0INCIDENTS", ts: old, user: "U0LEO", thread: null }
+        yield* wroteBefore(home, [{ ...first, text: "The disk is slow." }])
+        yield* follow(home, watchOf("C0INCIDENTS"))
+        const app = () => SandboxTestApp({ project: PROJECT, home, seed: "ready", vault: "file" })
+        yield* Effect.gen(function* () {
+          const { core, happen } = yield* setup
+          const sandbox = yield* sandboxClient
+          const reply = { channel: "C0INCIDENTS", from: "U0ANA", thread: old }
+          yield* happen("message", { ...reply, text: "It is slow again." })
+          yield* until(core.WatchEvents({ filter: {} }), ({ events }) =>
+            events.some((one) => one.name === "slack.channel.message"),
+          )
+          yield* sandbox.Happen({ cue: "core/clock", args: { by: "3 hours" } })
+          // The channel is read again from here on: what was said before is not.
+          yield* core.RefreshDataSource({ id: LIVE })
+          yield* core.RefreshDataSource({ id: LIVE })
+        }).pipe(Effect.scoped, Effect.provide(app()))
+        yield* Effect.gen(function* () {
+          const { call } = yield* setup
+          const since = new Date(now - 60_000).toISOString()
+          const said = yield* call("slack_read_channel", { target: "#incidents", since })
+          assert.include(said, "It is slow again.")
+          assert.notInclude(said, "The disk is slow.")
+        }).pipe(Effect.scoped, Effect.provide(app()))
+      }).pipe(Effect.scoped),
+    60_000,
+  )
+
+  it.live(
     "is no channel I do not follow, no direct message, and no thread of elsewhere",
     () =>
       inSandbox(({ call, lookup, happen, feed }) =>
@@ -386,7 +421,7 @@ describe("what Claude reads of Slack", () => {
               url: "https://acme.slack.com/archives/C0INCIDENTS",
               href: "/p/slack/channel/C0INCIDENTS",
             })
-            assert.deepStrictEqual(snapshot.values, { read_to: "2025-12-23T10:00:00.000Z" })
+            assert.deepStrictEqual(snapshot.values, { read_to: "2025-12-23T09:58:00.000Z" })
             assert.isUndefined(snapshot.outside)
             assert.deepStrictEqual(snapshot.workspace, { _tag: "Found", workspace: "api" })
             const [brief] = yield* core.ListLaunchReads({

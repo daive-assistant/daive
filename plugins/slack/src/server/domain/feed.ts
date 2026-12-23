@@ -25,6 +25,12 @@ import { afterDeleted, afterWritten, KEPT_MS } from "./thread.ts"
 const GAPS_MAX = 20
 const GAP_MS = 30_000
 
+/**
+ * What waits for the store, at most: past it, the store has been out of reach for long (the vault
+ * is locked, Slack refuses the token), and the oldest goes.
+ */
+export const INTENTS_MAX = 2_000
+
 /** The messages deleted that are remembered, at most. */
 const DELETED_MAX = 500
 
@@ -74,6 +80,8 @@ export interface FeedState {
   readonly gaps: Feed["gaps"]
   readonly heardAt: number | null
   readonly intents: ReadonlyArray<Intent>
+  /** The gap of what will not be told, while the store is out of reach: one of `gaps`. */
+  readonly untold: Feed["gaps"][number] | null
 }
 
 export const NOTHING: FeedState = {
@@ -85,6 +93,7 @@ export const NOTHING: FeedState = {
   gaps: [],
   heardAt: null,
   intents: [],
+  untold: null,
 }
 
 /** Slack said something: until now, nothing was missed. */
@@ -128,18 +137,38 @@ export const withoutPastThreads = (state: FeedState, now: number): FeedState => 
   return threads.size === state.threads.size ? state : { ...state, threads }
 }
 
+/** A message of a channel, by reference: never a word of it. */
+export interface Reference {
+  /** The thread it is in, its own when it starts one. */
+  readonly thread: string
+  readonly ts: string
+  readonly mine: boolean
+}
+
 /**
- * The threads of `channel` known to have moved, the last to move first: those that concern me, and
- * those of the messages in memory. The channel's history says nothing of an old one.
+ * What is known to have been written in `channel`: what is in memory, and `told`, what the events
+ * kept of it, which outlive a restart.
+ */
+export const referencesOf = (
+  { messages }: Pick<FeedState, "messages">,
+  channel: string,
+  told: ReadonlyArray<Reference>,
+): ReadonlyArray<Reference> => [...told, ...messages.filter((one) => one.channel === channel)]
+
+/**
+ * The threads of `channel` known to have moved, the last to move first: those that concern me, those
+ * of the messages in memory, and those of `told`, what the events kept of the channel. Its history
+ * says nothing of an old one.
  */
 export const movedThreadsOf = (
   { threads, messages }: Pick<FeedState, "threads" | "messages">,
   channel: string,
+  told: ReadonlyArray<Reference>,
 ): ReadonlyArray<{ readonly ts: string; readonly lastTs: string }> => {
   const last = new Map<string, string>()
   for (const [id, row] of threads) if (row.channel === channel) last.set(id, row.lastTs)
-  for (const one of messages) {
-    if (one.channel !== channel || !one.reply) continue
+  for (const one of referencesOf({ messages }, channel, told)) {
+    if (one.thread === threadIdOf(channel, one.ts)) continue
     if (one.ts > (last.get(one.thread) ?? "")) last.set(one.thread, one.ts)
   }
   return Array.from(last, ([id, lastTs]) => ({ ts: tsOfThreadId(id), lastTs })).toSorted((a, b) =>
@@ -151,7 +180,34 @@ export const movedThreadsOf = (
 export const withoutIntents = (state: FeedState, written: ReadonlySet<Intent>): FeedState =>
   written.size === 0
     ? state
-    : { ...state, intents: state.intents.filter((one) => !written.has(one)) }
+    : { ...state, intents: state.intents.filter((one) => !written.has(one)), untold: null }
+
+/**
+ * The state with no more to write than `INTENTS_MAX`. What tells nothing goes first: its rows are
+ * written whole once the store is there again. Then the oldest goes, and the feed says so as a gap,
+ * one that grows: a channel I follow is read again from before it, and is told then; what happened
+ * elsewhere is not, though its thread still waits for me.
+ */
+export const bounded = (state: FeedState): FeedState => {
+  if (state.intents.length <= INTENTS_MAX) return state
+  const tells = (one: Intent) => one.message !== null || one.event !== null
+  const silent = state.intents.findIndex((one) => !tells(one))
+  const at = Math.max(silent, 0)
+  const gone = state.intents[at]
+  const intents = state.intents.toSpliced(at, 1)
+  const key = gone?.message?.key ?? gone?.event?.key
+  if (key === undefined) return { ...state, intents }
+  const { untold: before } = state
+  const when = msOfTs(tsOfThreadId(key))
+  const untold = {
+    from: Math.min(before?.from ?? when, when),
+    to: Math.max(before?.to ?? when, when),
+  }
+  const gaps = [untold, ...state.gaps.filter((one) => one !== before)]
+    .toSorted((a, b) => b.to - a.to)
+    .slice(0, GAPS_MAX)
+  return { ...state, intents, untold, gaps }
+}
 
 const withThread = (state: FeedState, id: string, row: ThreadRow | null): FeedState => {
   if (row === null && !state.threads.has(id)) return state

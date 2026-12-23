@@ -24,7 +24,8 @@ import { ChannelsAnswer, channelRowOf, channelTypesOf } from "../domain/answers.
 import { MISSING_SCOPE } from "../domain/errors.ts"
 import { type FeedState, type Intent, movedThreadsOf } from "../domain/feed.ts"
 import { feedChannelsOf, type SlackFeed } from "./feed.ts"
-import { type SlackHistory, THREADS_FROM_MS } from "./history.ts"
+import { CLOCKS_MS, type SlackHistory, THREADS_FROM_MS } from "./history.ts"
+import { toldOf } from "./told.ts"
 import type { Watches } from "./Watches.ts"
 
 /** How often Slack is asked for the channels I am in, and what was written in those I follow. */
@@ -35,9 +36,6 @@ const AGAIN_MS = 60_000
 
 /** How far back a channel I follow is read again, at most. */
 const CATCH_UP_MS = 7 * 24 * 60 * 60_000
-
-/** What this machine's clock and Slack's may disagree by: what is read twice is told once. */
-const CLOCKS_MS = 2 * 60_000
 
 /** The threads of a channel read again, at most: the last to move, and the older ones known. */
 const THREADS_MAX = 100
@@ -346,7 +344,7 @@ export const makeLive = (parts: {
         const isSafe = during?.alone === true && during.caughtUp.has(channel)
         const olderThreads = isSafe
           ? []
-          : movedThreadsOf(yield* feed.now, channel)
+          : movedThreadsOf(yield* feed.now, channel, yield* toldOf(journal, channel))
               .filter(({ ts }) => msOfTs(ts) <= since - THREADS_FROM_MS)
               .slice(0, OLDER_THREADS_MAX)
               .map(({ ts }) => ts)
