@@ -17,6 +17,7 @@ import {
   type Launchable,
   LaunchMessages,
   type Link,
+  type LinkCertainty,
   type LinkedEnd,
   type LinkedTarget,
   launchableIssues,
@@ -715,7 +716,8 @@ export class Catalog extends Context.Service<
           }
         })
 
-      const parse = Effect.fn("catalog.Catalog.parse")((text: string) =>
+      /** The targets `text` names; `guessed`, among those the plugins hold already. */
+      const parsed = (text: string, guessed: boolean) =>
         Effect.gen(function* () {
           const kinds = [...(yield* SubscriptionRef.get(registry)).targetKinds.values()]
           const refs = yield* Effect.forEach(
@@ -723,7 +725,7 @@ export class Catalog extends Context.Service<
             ({ kind }) =>
               kind.parse === undefined
                 ? Effect.succeed(null)
-                : kind.parse(text).pipe(
+                : kind.parse(text, { guessed }).pipe(
                     Effect.timeoutOption(READ_TIMEOUT),
                     Effect.map(Option.getOrNull),
                     Effect.catch(() => Effect.succeed(null)),
@@ -736,8 +738,9 @@ export class Catalog extends Context.Service<
             { concurrency: "unbounded" },
           )
           return found.flatMap((it) => (it._tag === "Found" ? [summaryOf(it.snapshot)] : []))
-        }),
-      )
+        })
+
+      const parse = Effect.fn("catalog.Catalog.parse")((text: string) => parsed(text, false))
 
       /**
        * The other end of a declared link named by reference: `parse`d once per text while it
@@ -745,25 +748,30 @@ export class Catalog extends Context.Service<
        * since, and then at most once an hour (`UNPARSED_RETRY`): the cost is one `parse` by every
        * kind per address nobody recognizes and per hour at most, which may be one read of a
        * source each (a forge's `parse` asks it for the id of what an address names).
+       *
+       * That of a guessed link reads no source, whoever wrote it: it finds what is held, and is
+       * looked for again each time its publication is indexed.
        */
       const parsedEnds = new Map<string, ParsedEnd>()
       // How many kinds that parse have registered so far.
       let parsers = 0
       const retryAfter = Duration.toMillis(UNPARSED_RETRY)
-      const endOf = (reference: string) =>
+      const endOf = (reference: string, certainty: LinkCertainty) =>
         Effect.gen(function* () {
           const known = parsedEnds.get(reference)
+          if (known !== undefined && known.ref !== null) return known.ref
+          const guessed = certainty === "guessed"
           const now = yield* Clock.currentTimeMillis
-          if (known !== undefined) {
-            if (known.ref !== null) return known.ref
+          if (known !== undefined && !guessed) {
             const noNewParser = known.parsers === parsers
             const retriedLately = known.retriedAt !== null && now - known.retriedAt < retryAfter
             if (noNewParser || retriedLately) return null
           }
           const counted = parsers
-          const found = yield* parse(reference)
+          const found = yield* parsed(reference, guessed)
           const [one] = found
           const ref = one !== undefined && found.length === 1 ? one.ref : null
+          if (ref === null && guessed) return null
           if (ref === null) {
             yield* Effect.logDebug("A declared link names no single target; it is dropped").pipe(
               Effect.annotateLogs({ matches: found.length }),
@@ -779,22 +787,32 @@ export class Catalog extends Context.Service<
 
       /** The publications with a link by reference that parsed to nothing, by kind (whole). */
       const unparsedIn = new Set<string>()
+      /** Those where it is the end of a guessed link: a target published since may be it. */
+      const unheldIn = new Set<string>()
 
       /** What the link index reads of a publication: snapshots and declared links. */
       const publishedTargetsOf = (registered: RegisteredTarget, held: ReadonlyArray<unknown>) =>
         Effect.gen(function* () {
           let unparsed = false
-          // The references nobody parsed yet, several at once: each may be one read of a source.
-          const references = new Set(
-            held.flatMap((entity) =>
-              (registered.kind.links?.(entity) ?? []).flatMap((link) =>
-                "reference" in link.to && !parsedEnds.has(link.to.reference)
-                  ? [link.to.reference]
-                  : [],
-              ),
+          let unheld = false
+          // Each reference once, several at once: each may be one read of a source, when it is
+          // the end of a certain link.
+          const references = new Map<string, LinkCertainty>()
+          for (const entity of held) {
+            for (const { to, certainty } of registered.kind.links?.(entity) ?? []) {
+              if ("reference" in to && references.get(to.reference) !== "certain") {
+                references.set(to.reference, certainty)
+              }
+            }
+          }
+          const ends = new Map(
+            yield* Effect.forEach(
+              references,
+              ([reference, certainty]) =>
+                Effect.map(endOf(reference, certainty), (ref) => [reference, ref] as const),
+              { concurrency: PARSED_AT_ONCE },
             ),
           )
-          yield* Effect.forEach(references, endOf, { concurrency: PARSED_AT_ONCE, discard: true })
           const published = yield* Effect.forEach(held, (entity) =>
             Effect.gen(function* () {
               const snapshot = yield* snapshotWith(registered, entity)
@@ -806,11 +824,12 @@ export class Catalog extends Context.Service<
                   ).pipe(Effect.annotateLogs({ plugin: registered.owner, relation: link.relation }))
                   continue
                 }
-                const to = "ref" in link.to ? link.to.ref : yield* endOf(link.to.reference)
+                const to = "ref" in link.to ? link.to.ref : (ends.get(link.to.reference) ?? null)
                 if (to !== null) {
                   declared.push({ relation: link.relation, to, certainty: link.certainty })
                 } else {
                   unparsed = true
+                  if (link.certainty === "guessed") unheld = true
                 }
               }
               return { snapshot, source: registered.owner, declared } satisfies PublishedTarget
@@ -818,6 +837,8 @@ export class Catalog extends Context.Service<
           )
           if (unparsed) unparsedIn.add(registered.whole)
           else unparsedIn.delete(registered.whole)
+          if (unheld) unheldIn.add(registered.whole)
+          else unheldIn.delete(registered.whole)
           return published
         })
 
@@ -847,6 +868,26 @@ export class Catalog extends Context.Service<
                 }),
               )
             }),
+          )
+        })
+
+      const publishedIds = (whole: string) =>
+        Effect.map(
+          SubscriptionRef.get(publishedKinds),
+          (held) => new Set((held.get(whole)?.targets ?? []).map(({ ref }) => ref.id)),
+        )
+
+      /** Indexes `whole`, then what holds a guess that one of its new targets may answer. */
+      const indexNew = (whole: string) =>
+        Effect.gen(function* () {
+          const before = yield* publishedIds(whole)
+          yield* index(whole)
+          const after = yield* publishedIds(whole)
+          if ([...after].every((id) => before.has(id))) return
+          yield* Effect.forEach(
+            [...unheldIn].filter((one) => one !== whole),
+            index,
+            { discard: true },
           )
         })
 
@@ -889,6 +930,7 @@ export class Catalog extends Context.Service<
                   Effect.sync(() => {
                     publishing.delete(whole)
                     unparsedIn.delete(whole)
+                    unheldIn.delete(whole)
                   }),
                 ),
               ),
@@ -908,7 +950,7 @@ export class Catalog extends Context.Service<
                         }
                       : current,
                   ),
-                  index(whole),
+                  indexNew(whole),
                 ),
               ),
             )

@@ -35,7 +35,8 @@ const TONES = { waiting: "warn", answered: "ok", quiet: "neutral" } as const sat
 
 /**
  * Its links, all guessed: anybody writes an address, and a certain link would have the plugin it
- * leads to follow its target on the word of a stranger. Pure.
+ * leads to read and follow its target on the word of a stranger. Guessed, it shows once that plugin
+ * holds the target for a reason of its own. Pure.
  */
 export const linksOf = ({ addresses }: Pick<Thread, "addresses">): ReadonlyArray<LinkDecl> =>
   addresses.map((reference) => ({

@@ -114,6 +114,8 @@ export class GitLab extends Context.Service<
      * as its page would). `null` when GitLab knows none, or while it is not configured.
      */
     readonly idOf: (ask: MergeRequestAsk) => Effect.Effect<string | null, RemoteFailed>
+    /** The same from the store alone: nothing is read nor followed. */
+    readonly heldIdOf: (ask: MergeRequestAsk) => Effect.Effect<string | null>
     /**
      * The references of the open merge requests of `project` from `branch` (`into` one, if
      * given), read now: a branch may have several, each into another one.
@@ -465,9 +467,13 @@ export class GitLab extends Context.Service<
           return mergeRequestRowOfRead({ ...found, summary: "" }, me)
         })
 
+        const heldIdOf = Effect.fn("gitlab.GitLab.heldIdOf")(function* (ask: MergeRequestAsk) {
+          return (yield* rowByReference(ask))?.found.mergeRequest.id ?? null
+        })
+
         const idOf = Effect.fn("gitlab.GitLab.idOf")(function* (ask: MergeRequestAsk) {
-          const held = yield* rowByReference(ask)
-          if (held !== null) return held.found.mergeRequest.id
+          const held = yield* heldIdOf(ask)
+          if (held !== null) return held
           if ((yield* connection.optional) === null) return null
           const read = yield* readNow(ask).pipe(
             Effect.map((one) => one.found.mergeRequest.id),
@@ -743,6 +749,7 @@ export class GitLab extends Context.Service<
           matches,
           entity,
           idOf,
+          heldIdOf,
           fromBranch,
           discussionsOf,
           pipelineOf: pipelineOfEntity,

@@ -7,6 +7,7 @@ import {
   until,
 } from "@daive/sandbox/testing"
 import {
+  dataSourceId,
   NO_CHOICES,
   plan,
   type Run,
@@ -22,13 +23,66 @@ import { follow, temporaryHome, watchOf } from "./home.ts"
 // The real app, two plugins and their fakes: slower than the default under load.
 vi.setConfig({ testTimeout: 60_000 })
 
-/** This plugin beside Linear. */
+/** This plugin beside Linear and GitLab. */
 const TEAM = fileURLToPath(new URL("./fixtures/team", import.meta.url))
 
 const ofThread = (view: SpaceView) =>
   view.targets.find((one) => one.target.ref.kind === THREAD_KIND)
 
 describe("a thread of Slack", () => {
+  it.live("has GitLab read and follow nothing on the word of who writes in it", () =>
+    Effect.gen(function* () {
+      const home = yield* temporaryHome
+      yield* follow(home, watchOf("C0INCIDENTS"))
+      yield* Effect.gen(function* () {
+        const core = yield* coreClient
+        const slack = yield* pluginClient(SlackPlugin)
+        const sandbox = yield* sandboxClient
+        yield* until(core.WatchDataSources(), (all) =>
+          all.some(
+            (one) => one.id === dataSourceId("gitlab", "synced", "all") && one.readAt !== null,
+          ),
+        )
+        // One GitLab's sync holds, and one it does not: it is not mine.
+        const [mine] = yield* core
+          .ListParsedTargets({ text: "team/api!42" })
+          .pipe(Effect.repeat({ until: (all) => all.length > 0 }), Effect.timeout("20 seconds"))
+        const url = mine?.url
+        if (mine === undefined || !url) return assert.fail("no merge request")
+        const opened = Effect.map(
+          until(core.WatchDataSources(), () => true),
+          (all) => all.map((one) => one.id).filter((id) => id.startsWith("gitlab.opened")),
+        )
+        assert.deepStrictEqual(yield* opened, [])
+        yield* until(slack.WatchSlack(), (one) => one.who !== null)
+        yield* sandbox.Happen({
+          cue: "slack/message",
+          args: {
+            channel: "C0INCIDENTS",
+            from: "U0ANA",
+            text: `<${url.replace("/42", "/50")}> goes with <${url}>.`,
+          },
+        })
+        const links = yield* core.ListLinks({ target: mine.ref }).pipe(
+          Effect.repeat({
+            until: (all) => all.some(({ link }) => link.relation === "slack.names"),
+          }),
+          Effect.timeout("20 seconds"),
+        )
+        const named = links.find(({ link }) => link.relation === "slack.names")
+        assert.strictEqual(named?.link.certainty, "guessed")
+        const thread = named?.other.ref ?? mine.ref
+        assert.strictEqual(thread.kind, THREAD_KIND)
+        const all = yield* core.ListLinks({ target: thread })
+        assert.lengthOf(
+          all.filter(({ link }) => link.relation === "slack.names"),
+          1,
+        )
+        assert.deepStrictEqual(yield* opened, [])
+      }).pipe(Effect.scoped, Effect.provide(SandboxTestApp({ project: TEAM, home, seed: "ready" })))
+    }).pipe(Effect.scoped),
+  )
+
   it.live("shows in the space of the issue it names, as a guess, and is worked on", () =>
     Effect.gen(function* () {
       const home = yield* temporaryHome

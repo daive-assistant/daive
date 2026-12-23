@@ -334,15 +334,17 @@ export const mergeRequestKind = (input: {
             : Effect.succeed(found),
         ),
       ),
-    parse: (text) =>
+    parse: (text, from) =>
       Effect.gen(function* () {
         const origin = yield* input.origin
         if (origin === null) return null
         const ref = parseReference(text) ?? parseMergeRequestUrl(text, originOf(origin))
         if (ref === null) return null
-        const id = yield* gitlab
-          .idOf({ project: ref.project, iid: ref.iid })
-          .pipe(Effect.mapError(unreachable))
+        const ask = { project: ref.project, iid: ref.iid }
+        // A guess is anybody's word: it has nothing read nor followed.
+        const id = yield* from?.guessed === true
+          ? gitlab.heldIdOf(ask)
+          : gitlab.idOf(ask).pipe(Effect.mapError(unreachable))
         return id === null ? null : { kind: MERGE_REQUEST_KIND, id }
       }),
     workspaceFor: (row, workspaces) => workspaceFor(row.mergeRequest, workspaces),
