@@ -27,6 +27,7 @@ import {
 } from "effect"
 import { HttpClient } from "effect/http"
 import { ChildProcessSpawner } from "effect/process"
+import { Socket } from "effect/socket"
 import {
   Catalog,
   catalogFacetOf,
@@ -58,11 +59,12 @@ import {
 import { brokered, Keeper, secretStatusOf, secretsStampOf } from "../secrets/index.ts"
 import { HeldSessions, ToolRegistry } from "../sessions/index.ts"
 import { PluginSettingsStore, Preferences, SettingsChecks } from "../settings/index.ts"
-import { DataSources, fingerprintTextOf, isOwnWrite, Stores } from "../store/index.ts"
+import { Channels, DataSources, fingerprintTextOf, isOwnWrite, Stores } from "../store/index.ts"
 import { Rules, rulesFacetOf, TriggerEngine, triggersFacetOf } from "../triggers/index.ts"
 import { Workspaces } from "../workspaces/index.ts"
 import { heldRequests } from "./heldRequests.ts"
 import { pluginSessionsOf } from "./pluginSessions.ts"
+import { pluginSockets } from "./pluginSockets.ts"
 import { sessionEditsOf } from "./sessionEdits.ts"
 
 /**
@@ -103,7 +105,8 @@ const strayEntityOf = (
  * local names; a target kind "of the store" is published by the catalog from its rows), the runs
  * (`Runs`, the same for every plugin, and `Triggers`, what it launches alone recorded under its
  * id), the `Redactor`, an `HttpClient` whose requests carry no trace header and that holds its
- * requests while a service asks to wait (`heldRequests`), the children's
+ * requests while a service asks to wait (`heldRequests`), what opens the connection of a channel
+ * (`WebSocketConstructor`, `pluginSockets`), the children's
  * environment (`ChildEnv`, isolated in the sandbox and the tests) with the platform's
  * `ChildProcessSpawner`, its doors on `127.0.0.1` (`LoopbackGate`, closed with its scope), its long
  * processes (`ServedProcess`, stopped with its scope), and the platform's `FileSystem` and `Path`. Several facets share a name
@@ -145,6 +148,7 @@ export const PluginEnvLive = Layer.effect(
     const events = yield* Events
     const stores = yield* Stores
     const dataSources = yield* DataSources
+    const channels = yield* Channels
     const catalog = yield* Catalog
     const rules = yield* Rules
     const engine = yield* TriggerEngine
@@ -186,10 +190,13 @@ export const PluginEnvLive = Layer.effect(
       })
     }
 
+    const sockets = pluginSockets(yield* Socket.WebSocketConstructor, info.mode)
+
     /** What every plugin is given as it is. */
     const shared = Context.make(FileSystem.FileSystem, fs).pipe(
       Context.add(Path.Path, path),
       Context.add(HttpClient.HttpClient, http),
+      Context.add(Socket.WebSocketConstructor, sockets),
       Context.add(Sdk.ChildEnv, childEnv),
       Context.add(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Context.add(Sdk.Redactor, {
@@ -483,6 +490,12 @@ export const PluginEnvLive = Layer.effect(
             )
           }),
         })
+        const settings = settingsOf(id)
+        /** Its token or its address may be another: its channels open again. */
+        const reconfigured = Stream.merge(
+          Stream.drop(settings.changes, 1),
+          Stream.drop(settings.secretsChanges, 1),
+        )
         return shared.pipe(
           // A plugin's own door: one that is limited holds no other.
           Context.add(
@@ -558,8 +571,11 @@ export const PluginEnvLive = Layer.effect(
             register: (rules) => registry.registerRules(id, rules),
             redirect: (rule) => registry.registerRedirect(id, rule),
           }),
-          Context.add(Sdk.PluginSettings, settingsOf(id)),
-          Context.add(Sdk.Store, yield* dataSources.facetOf(id)),
+          Context.add(Sdk.PluginSettings, settings),
+          Context.add(Sdk.Store, {
+            ...(yield* dataSources.facetOf(id)),
+            channel: (name, reader) => channels.channel(id, name, reader, reconfigured),
+          }),
           Context.add(Sdk.Events, eventsOf(id)),
           Context.add(Sdk.Journal, journalOf(id)),
           Context.add(Sdk.Notifications, notificationsOf(id)),

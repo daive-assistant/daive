@@ -183,6 +183,7 @@ const status = (more: Partial<DataSourceStatus> = {}): DataSourceStatus => ({
   message: null,
   nextAt: 2_000,
   rows: 3,
+  live: false,
   ...more,
 })
 

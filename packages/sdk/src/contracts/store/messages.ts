@@ -16,6 +16,11 @@ export const StoreMessages = defineMessages("core.store", {
     /** Its next read is due within the minute, or is waiting for its turn. */
     "source.limitedSoon": "Rate limited · next read soon",
     unknownSource: "No plugin reads this data source.",
+    unknownChannel: "No plugin opens this channel.",
+    /** Why a channel is not open, when the core says it and not its plugin. */
+    "channelLost.noAnswer": "The service did not open the connection in time.",
+    "channelLost.quiet": "The service went quiet: the connection is taken for dead.",
+    "channelLost.ends": "The service closes each connection soon after it opened.",
     /** What a run's body reads by a whole name (`RunScope.stores`) and no plugin declares. */
     unknownKind: (p: { kind: string }) =>
       `No plugin of this project keeps rows of ${p.kind}: give the whole name of a kind, as <plugin>.<kind>.`,
@@ -42,6 +47,9 @@ export const StoreMessages = defineMessages("core.store", {
     /** A bug of the plugin: every data source it reads is declared first. */
     undeclaredSource: (p: { owner: string; source: string }) =>
       `${p.owner} did not declare the data source ${p.source} in its store.`,
+    /** A bug of the plugin: every channel it opens is declared first. */
+    undeclaredChannel: (p: { owner: string; channel: string }) =>
+      `${p.owner} did not declare the channel ${p.channel} in its store.`,
     /** A bug of the plugin: a query is narrowed by the fields its kind declares. */
     undeclaredField: (p: { owner: string; kind: string; field: string }) =>
       `${p.owner} did not declare the field ${p.field} of ${p.kind} in its store.`,
@@ -58,7 +66,7 @@ export const StoreMessages = defineMessages("core.store", {
     "declaration.unreadable":
       "Its store is not declared as one is: kinds and data sources, each by its name.",
     "declaration.name": (p: { name: string }) =>
-      `“${p.name}” cannot name a kind or a data source: a lower-case letter, then lower-case letters, digits or _, 40 characters at most.`,
+      `“${p.name}” cannot name a kind, a data source or a channel: a lower-case letter, then lower-case letters, digits or _, 40 characters at most.`,
     "declaration.fieldName": (p: { kind: string; name: string }) =>
       `“${p.name}” cannot name a field of ${p.kind}, nor a value read on demand: a lower-case letter, then letters, digits or _, 40 characters at most.`,
     "declaration.unknownRef": (p: { kind: string; field: string; ref: string }) =>
@@ -75,6 +83,8 @@ export const StoreMessages = defineMessages("core.store", {
       `The data source ${p.source} lists ${p.kind}, which is not a kind of the store.`,
     "declaration.ownedSourceKind": (p: { source: string; kind: string; owner: string }) =>
       `The data source ${p.source} lists ${p.kind}, which ${p.owner} owns: its rows come under their owners.`,
+    "declaration.unknownChannelSource": (p: { channel: string; source: string }) =>
+      `The channel ${p.channel} speaks for ${p.source}, which is not a data source of the store.`,
   },
 })
 

@@ -14,7 +14,7 @@ import {
   type Schema,
   type SubscriptionRef,
 } from "effect"
-import type { HttpRouter } from "effect/http"
+import type { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import {
   type EntityRef,
   type FakeWrite,
@@ -81,6 +81,45 @@ export class FakeWrites extends Context.Service<
     readonly list: Effect.Effect<ReadonlyArray<FakeWrite>>
   }
 >()("@daive/sdk/sandbox/FakeWrites") {}
+
+/**
+ * The connections a plugin's fake remote holds open: what its channel (`Store.channel`) is tried on.
+ * The fake keeps two routes: one that checks the plugin's token and gives an address with a `ticket`,
+ * and one that answers with `accept`. Kept while the sandbox runs, and cut with the rest when its
+ * remote is made unreachable.
+ *
+ * A cue that has the service say something changes the fake world, then calls `push`; it does not
+ * read the sources again itself, which is what the channel is there for.
+ */
+export class FakePush extends Context.Service<
+  FakePush,
+  {
+    /** A ticket that opens one connection, once: to give in an address, as `?ticket=…`. */
+    readonly ticket: Effect.Effect<string>
+    /**
+     * Opens the WebSocket the request asks for, says `hello` to it first (`open`: how many are open,
+     * it included) and answers once it closed. Refused (401) without a ticket that was given.
+     */
+    readonly accept: (options: {
+      readonly hello: (open: number) => unknown
+    }) => Effect.Effect<
+      HttpServerResponse.HttpServerResponse,
+      never,
+      HttpServerRequest.HttpServerRequest
+    >
+    /**
+     * Says `message` (sent as JSON) to one of the open connections, each in its turn, as a service
+     * that shares its signals between them; `false` when none is open.
+     */
+    readonly push: (message: unknown) => Effect.Effect<boolean>
+    /** What the plugin said on its connections (what it acknowledged), the first first. */
+    readonly received: Effect.Effect<ReadonlyArray<unknown>>
+    /** How many connections are open. */
+    readonly open: Effect.Effect<number>
+    /** Cuts every connection, without a word. */
+    readonly drop: Effect.Effect<void>
+  }
+>()("@daive/sdk/sandbox/FakePush") {}
 
 /** What a cue may ask of the sandbox itself. */
 export class SandboxControl extends Context.Service<
@@ -172,7 +211,13 @@ export interface PastRun {
 }
 
 /** What a plugin's fake remote, seeds and cues are given. */
-export type SandboxEnv = FakeStore | FakeWrites | SandboxControl | FileSystem.FileSystem | Path.Path
+export type SandboxEnv =
+  | FakeStore
+  | FakeWrites
+  | FakePush
+  | SandboxControl
+  | FileSystem.FileSystem
+  | Path.Path
 
 /**
  * A real git repository the seed creates under `<home>/repos/<folder>`, with a bare remote under

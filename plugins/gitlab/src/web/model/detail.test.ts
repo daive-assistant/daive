@@ -383,6 +383,7 @@ describe("the reads of a merge request", () => {
       message: null,
       nextAt: null,
       rows: 0,
+      live: false,
     })
     expect(readSignalOf([], "gitlab")).toBe(null)
     expect(readSignalOf([status("gitlab", null)], "gitlab")).toBe(null)

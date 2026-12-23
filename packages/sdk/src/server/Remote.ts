@@ -14,6 +14,7 @@ import {
   secretRefusedText,
   type Text,
 } from "../contracts/index.ts"
+import { ChannelFailed } from "./Channel.ts"
 import { PluginSettings } from "./PluginSettings.ts"
 import { SourceFailed } from "./Store.ts"
 
@@ -215,6 +216,18 @@ export const retryRemote = <A, R>(
     }),
   )
 
+/** What becomes of a channel, by what went wrong talking to its service. */
+const CHANNEL_REASONS: Readonly<Record<RemoteError["reason"], ChannelFailed["reason"]>> = {
+  unreachable: "lost",
+  failed: "lost",
+  unexpected: "lost",
+  limited: "limited",
+  refused: "refused",
+  forbidden: "refused",
+  missing: "refused",
+  secret: "refused",
+}
+
 type Fact = CheckResult["facts"][number]
 
 /** What a plugin's probe learned of a working connection, for “Test connection”. */
@@ -265,6 +278,12 @@ export interface Connection<C> {
   readonly failedOf: (error: RemoteError, missing?: Text) => RemoteFailed
   /** A failure as a source tells it to the core: unreachable or limited is a transport failure. */
   readonly sourceFailedOf: (error: RemoteError) => SourceFailed
+  /**
+   * A failure as a channel tells it to the core, in the same sentence as a source: a token or a
+   * right that is not enough, or a vault that did not send it, is `refused`, which is not tried
+   * again by itself; a limit is waited for; anything else is `lost`.
+   */
+  readonly channelFailedOf: (error: RemoteError) => ChannelFailed
 }
 
 /**
@@ -347,6 +366,15 @@ export const makeConnection = <C>(
       })
     }
 
+    const channelFailedOf = (error: RemoteError): ChannelFailed => {
+      const { message, retryAfterMs } = sourceFailedOf(error)
+      return new ChannelFailed({
+        message,
+        reason: CHANNEL_REASONS[error.reason],
+        ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+      })
+    }
+
     const notConfigured = new RemoteFailed({
       message: say("read.notConfigured", { service }),
       reason: "notConfigured",
@@ -415,5 +443,6 @@ export const makeConnection = <C>(
       ),
       failedOf,
       sourceFailedOf,
+      channelFailedOf,
     } satisfies Connection<C>
   })

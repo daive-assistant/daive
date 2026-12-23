@@ -1,3 +1,4 @@
+import { NodeSocket } from "@effect/platform-node"
 import { Layer, type Redacted } from "effect"
 import type { HttpRouter } from "effect/http"
 import type { PluginSource } from "../../project/index.ts"
@@ -89,7 +90,13 @@ import {
   type Spaces,
   SpacesLive,
 } from "../spaces/index.ts"
-import { type DataSources, StoreLive, type StoreReads, type Stores } from "../store/index.ts"
+import {
+  type Channels,
+  type DataSources,
+  StoreLive,
+  type StoreReads,
+  type Stores,
+} from "../store/index.ts"
 import { type Rules, type TriggerEngine, TriggersLive } from "../triggers/index.ts"
 import { VariableStore } from "../variables/index.ts"
 import { type Work, WorkLive } from "../work/index.ts"
@@ -114,6 +121,7 @@ import {
   FillBusyRuns,
 } from "./BusyCheckouts.ts"
 import { CatalogSourcesLive } from "./CatalogSourcesLive.ts"
+import { ChannelsWakeLive } from "./ChannelsWakeLive.ts"
 import { ClaudeLimitLive } from "./ClaudeLimitLive.ts"
 import { ClockStart } from "./ClockStart.ts"
 import { ConditionsLive } from "./ConditionsLive.ts"
@@ -195,6 +203,7 @@ export type CoreServices =
   | Stores
   | StoreReads
   | DataSources
+  | Channels
   | Events
   | EventKinds
   | EventRecorder
@@ -281,7 +290,8 @@ export interface MakeAppOptions<E1, E2> {
  * `CatalogSourcesLive`, so that it knows neither the store nor the events; the body of a run reads
  * the stores through `RunStoreReadsLive`, and waits for a time on the clock through `RunClockLive`;
  * a rule's run that leaves alone is judged again on the rules of now through `AloneStillLive`;
- * whether a rule's plugin is here, through `RuleOwnersLive`.
+ * whether a rule's plugin is here, through `RuleOwnersLive`. The channels of the plugins open again
+ * when the machine wakes, which the clock records (`ChannelsWakeLive`).
  */
 export const makeApp = <E1, E2>(
   options: MakeAppOptions<E1, E2>,
@@ -313,7 +323,7 @@ export const makeApp = <E1, E2>(
       ),
     ),
     Layer.provideMerge(PluginsLive(options.plugins)),
-    Layer.provideMerge(PluginEnvLive),
+    Layer.provideMerge(PluginEnvLive.pipe(Layer.provide(NodeSocket.layerWebSocketConstructor))),
     Layer.provideMerge(
       Layer.mergeAll(
         ConditionsLive,
@@ -322,6 +332,7 @@ export const makeApp = <E1, E2>(
         SessionEventsOfCore,
         SessionSleepTool,
         SecretTools,
+        ChannelsWakeLive,
         EventTools,
         Layer.mergeAll(SchemaEditingLive, CustomEventEditingLive, SpaceEditingLive).pipe(
           Layer.provide(AuthorSessionsLive),

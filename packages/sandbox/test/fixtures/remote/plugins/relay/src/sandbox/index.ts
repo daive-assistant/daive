@@ -1,6 +1,7 @@
 import {
   defineCue,
   defineSandboxPlugin,
+  FakePush,
   FakeStore,
   FakeWrites,
   SandboxControl,
@@ -19,11 +20,27 @@ const world = Effect.gen(function* () {
   }))
 })
 
-/** The fake service: its items, a new one, and whether it is up. */
+/** The token its connections are opened with. */
+export const TOKEN = "relay-token"
+
+/** The world gets an item: its id. */
+const added = (title: string) =>
+  Effect.gen(function* () {
+    const { items } = yield* SubscriptionRef.updateAndGet(yield* world, (now) => ({
+      items: [...now.items, { id: String(now.items.length + 1), title }],
+    }))
+    return String(items.length)
+  })
+
+/**
+ * The fake service: its items, a new one, whether it is up, and its connections: the address of
+ * one, with its ticket, for the token alone, and the connection itself.
+ */
 const routes = Layer.unwrap(
   Effect.gen(function* () {
     const held = yield* world
     const writes = yield* FakeWrites
+    const push = yield* FakePush
     return Layer.mergeAll(
       // A write it takes: the world changes, and the sandbox records what the plugin sent.
       HttpRouter.add("POST", "/items", () =>
@@ -45,6 +62,20 @@ const routes = Layer.unwrap(
       ),
       HttpRouter.add("GET", "/items", () =>
         Effect.map(SubscriptionRef.get(held), (now) => HttpServerResponse.jsonUnsafe(now.items)),
+      ),
+      HttpRouter.add("POST", "/connections", (request) =>
+        Effect.map(push.ticket, (ticket) =>
+          request.headers.authorization === `Bearer ${TOKEN}`
+            ? HttpServerResponse.jsonUnsafe({
+                url: `ws://${request.headers.host}/socket?ticket=${ticket}`,
+              })
+            : HttpServerResponse.empty({ status: 401 }),
+        ),
+      ),
+      HttpRouter.add(
+        "GET",
+        "/socket",
+        push.accept({ hello: (connections) => ({ type: "hello", connections }) }),
       ),
       HttpRouter.add("GET", "/health", () => Effect.succeed(HttpServerResponse.text("up"))),
     )
@@ -70,10 +101,35 @@ export default defineSandboxPlugin(Relay, {
       args: Schema.Struct({ title: Schema.String }),
       run: ({ title }) =>
         Effect.gen(function* () {
-          yield* SubscriptionRef.update(yield* world, (now) => ({
-            items: [...now.items, { id: String(now.items.length + 1), title }],
-          }))
+          yield* added(title)
           yield* (yield* SandboxControl).refreshSources("relay")
+        }),
+    }),
+    defineCue({
+      name: "item-pushed",
+      description: "The service gets a new item, and says so on a connection (`told: false`: not)",
+      args: Schema.Struct({ title: Schema.String, told: Schema.optionalKey(Schema.Boolean) }),
+      run: ({ title, told }) =>
+        Effect.gen(function* () {
+          const item = yield* added(title)
+          if (told === false) return
+          yield* (yield* FakePush).push({ type: "changed", ack: `e${item}`, item })
+        }),
+    }),
+    defineCue({
+      name: "connection-cut",
+      description: "The connection of the plugin is cut, the service still up",
+      run: () =>
+        Effect.gen(function* () {
+          yield* (yield* FakePush).drop
+        }),
+    }),
+    defineCue({
+      name: "come-back",
+      description: "The service asks the plugin to come back on another connection",
+      run: () =>
+        Effect.gen(function* () {
+          yield* (yield* FakePush).push({ type: "bye" })
         }),
     }),
   ],

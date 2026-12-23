@@ -42,6 +42,11 @@ export const DataSourceStatus = Schema.Struct({
    * rows of its other kinds they name (projects, people), nor those they own.
    */
   rows: Schema.Number,
+  /**
+   * A channel speaks for it (`ChannelStatus`), is open and alone, and it was read since, and well:
+   * its service says what changes, and it is asked for less often.
+   */
+  live: Schema.Boolean,
 })
 export type DataSourceStatus = typeof DataSourceStatus.Type
 

@@ -30,13 +30,19 @@ export interface SourceDeclaration {
   readonly kinds: ReadonlyArray<string>
 }
 
+export interface ChannelDeclaration {
+  readonly label: Text
+  readonly sources: ReadonlyArray<string>
+}
+
 export interface StoreDeclaration {
   readonly version?: number
   readonly kinds: Readonly<Record<string, KindDeclaration>>
   readonly sources: Readonly<Record<string, SourceDeclaration>>
+  readonly channels?: Readonly<Record<string, ChannelDeclaration>>
 }
 
-/** What may name a kind or a data source, and a field or a value read on demand: the SDK's. */
+/** What may name a kind, a data source or a channel, and a field or a value read on demand: the SDK's. */
 export interface NamePatterns {
   readonly name: RegExp
   readonly field: RegExp
@@ -65,15 +71,28 @@ export interface SourceSchema {
   readonly kinds: ReadonlyArray<string>
 }
 
+/** A channel, once its declaration is checked. */
+export interface ChannelSchema {
+  readonly name: string
+  readonly label: Text
+  /** The data sources it speaks for, each once. */
+  readonly sources: ReadonlyArray<string>
+}
+
 /** A store, once its declaration is checked: what the writes and the reads go by. */
 export interface StoreSchema {
   /** By name, in the order they were declared. */
   readonly kinds: ReadonlyMap<string, KindSchema>
   readonly sources: ReadonlyMap<string, SourceSchema>
+  readonly channels: ReadonlyMap<string, ChannelSchema>
 }
 
 /** A store that declares nothing: what a plugin without one has. */
-export const EMPTY_SCHEMA: StoreSchema = { kinds: new Map(), sources: new Map() }
+export const EMPTY_SCHEMA: StoreSchema = {
+  kinds: new Map(),
+  sources: new Map(),
+  channels: new Map(),
+}
 
 const isRef = (field: FieldDeclaration): field is { readonly ref: string; readonly owner?: true } =>
   typeof field === "object"
@@ -83,8 +102,8 @@ const unique = (names: ReadonlyArray<string>): ReadonlyArray<string> => [...new 
 /**
  * The store `declaration` declares, or every reason it is not one, in the order of the
  * declaration: a name that cannot be one, a reference or an index to something not declared, more
- * than one level of ownership, a data source that lists what is not a kind or what is owned.
- * Pure.
+ * than one level of ownership, a data source that lists what is not a kind or what is owned, a
+ * channel that speaks for what is not a data source. Pure.
  */
 export const checkStore = (
   declaration: StoreDeclaration,
@@ -155,6 +174,18 @@ export const checkStore = (
     }
   }
 
+  const spoken = Object.entries(declaration.channels ?? {})
+  for (const [channel, spec] of spoken) {
+    if (!patterns.name.test(channel)) {
+      problems.push(StoreMessages.text("declaration.name", { name: channel }))
+    }
+    for (const source of spec.sources) {
+      if (!Object.hasOwn(declaration.sources, source)) {
+        problems.push(StoreMessages.text("declaration.unknownChannelSource", { channel, source }))
+      }
+    }
+  }
+
   if (problems.length > 0) return { _tag: "Refused", problems }
 
   const kinds = new Map<string, KindSchema>(
@@ -177,7 +208,13 @@ export const checkStore = (
       { name, label: spec.label, kinds: unique(spec.kinds) },
     ]),
   )
-  return { _tag: "Checked", schema: { kinds, sources } }
+  const channels = new Map<string, ChannelSchema>(
+    spoken.map(([name, spec]) => [
+      name,
+      { name, label: spec.label, sources: unique(spec.sources) },
+    ]),
+  )
+  return { _tag: "Checked", schema: { kinds, sources, channels } }
 }
 
 /**
@@ -208,8 +245,8 @@ export const declaredStoreOf = (owner: string, schema: StoreSchema): DeclaredSto
 /**
  * What of a declaration decides how rows are kept, as one text: two declarations that give the
  * same text keep their rows the same way, so what one wrote the other reads. Its digest is the
- * store's fingerprint. A data source's label is not in it: a sentence changes nothing of the
- * rows. Pure.
+ * store's fingerprint. A data source's label is not in it, nor a channel: neither changes anything
+ * of the rows. Pure.
  */
 export const fingerprintTextOf = (declaration: StoreDeclaration): string =>
   stableJson({

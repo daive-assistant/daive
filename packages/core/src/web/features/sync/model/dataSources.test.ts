@@ -21,6 +21,7 @@ const source = (
   message: null,
   nextAt: NOW + 60_000,
   rows: 3,
+  live: false,
   ...status,
 })
 

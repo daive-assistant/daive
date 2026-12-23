@@ -118,6 +118,41 @@ describe("a store's declaration, checked", () => {
   })
 })
 
+describe("a store's channels, checked", () => {
+  it("say the sources each speaks for, once", () => {
+    const checked = checkStore(
+      { ...FORGE, channels: { socket: { label: literal("Live"), sources: ["mine", "mine"] } } },
+      PATTERNS,
+    )
+    assert.strictEqual(checked._tag, "Checked")
+    if (checked._tag !== "Checked") return
+    assert.deepStrictEqual(checked.schema.channels.get("socket")?.sources, ["mine"])
+  })
+
+  it("are refused by a name that cannot be one, or for a source that is not declared", () => {
+    assert.deepStrictEqual(
+      problemsOf({
+        ...FORGE,
+        channels: {
+          "Web-Socket": { label: literal("Live"), sources: [] },
+          socket: { label: literal("Live"), sources: ["theirs"] },
+        },
+      }),
+      ["declaration.name", "declaration.unknownChannelSource"],
+    )
+  })
+
+  it("change nothing of how rows are kept", () => {
+    assert.strictEqual(
+      fingerprintTextOf({
+        ...FORGE,
+        channels: { socket: { label: literal("Live"), sources: ["mine"] } },
+      }),
+      fingerprintTextOf(FORGE),
+    )
+  })
+})
+
 describe("a store's fingerprint", () => {
   it("is the same for the same declaration, however it is written", () => {
     const again: StoreDeclaration = {

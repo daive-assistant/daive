@@ -8,7 +8,7 @@ import {
   HttpClientResponse,
 } from "effect/http"
 import { TestClock } from "effect/testing"
-import { isTextKey, literal, type Text } from "../contracts/index.ts"
+import { isTextKey, literal, SecretRefused, type Text } from "../contracts/index.ts"
 import { PluginSettings, type SettingsCheck } from "./PluginSettings.ts"
 import {
   decodeRemote,
@@ -398,6 +398,34 @@ describe("makeConnection", () => {
         120_000,
       )
       assert.isUndefined(connection.sourceFailedOf(remoteErrorOfStatus(429)).retryAfterMs)
+
+      const channelOf = (error: RemoteError) => {
+        const failed = connection.channelFailedOf(error)
+        return [failed.reason, keyOf(failed.message), failed.retryAfterMs]
+      }
+      // What waits for me is refused, what waits for its hour is limited, the rest is tried again.
+      assert.deepStrictEqual(
+        [401, 403, 404, 500, 503].map((status) => channelOf(remoteErrorOfStatus(status))),
+        [
+          ["refused", "core.connections.read.refused", undefined],
+          ["refused", "core.connections.read.forbidden", undefined],
+          ["refused", "core.connections.read.missing", undefined],
+          ["lost", "core.connections.read.failedStatus", undefined],
+          ["lost", "core.connections.read.unreachable", undefined],
+        ],
+      )
+      assert.deepStrictEqual(channelOf(remoteErrorOfStatus(429, 120_000)), [
+        "limited",
+        "core.connections.read.limited",
+        120_000,
+      ])
+      const locked = new RemoteError({
+        reason: "secret",
+        status: null,
+        code: null,
+        refusal: new SecretRefused({ code: "locked" }),
+      })
+      assert.deepStrictEqual(channelOf(locked), ["refused", "core.secrets.locked", undefined])
     }).pipe(Effect.scoped),
   )
 })

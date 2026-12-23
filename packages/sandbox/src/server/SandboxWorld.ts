@@ -36,6 +36,7 @@ import {
   type Cue,
   type CueContext,
   defineCue,
+  FakePush,
   FakeStore,
   FakeWrites,
   type PastRun,
@@ -71,6 +72,7 @@ import {
   remoteAddressOf,
   serveRemote,
 } from "./FakeRemotes.ts"
+import { makeFakePush } from "./fakePush.ts"
 import { advanceOf, type SandboxClock } from "./SandboxClock.ts"
 import { SandboxFaults } from "./SandboxFaults.ts"
 import { SANDBOX_FILE, SANDBOX_FILE_SPEC } from "./SandboxFile.ts"
@@ -427,6 +429,7 @@ export class SandboxWorld extends Context.Service<
             .pipe(Effect.orElseSucceed(() => false))
           const env = Context.make(FakeStore, pluginFakeStoreOf(store)).pipe(
             Context.add(FakeWrites, fakeWritesOf(store, plugin, kept)),
+            Context.add(FakePush, makeFakePush()),
             Context.add(SandboxControl, control),
             Context.add(FileSystem.FileSystem, fs),
             Context.add(Path.Path, path),

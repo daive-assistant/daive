@@ -46,6 +46,7 @@ import {
   paceOf,
   rebuildDueAt,
 } from "../domain/cadence.ts"
+import { CHANNEL_EVERY_MS } from "../domain/channel.ts"
 import {
   clearableBy,
   isMarked,
@@ -91,6 +92,11 @@ interface Instance {
    * a failure, and the next is due once it has passed. `null` after any other read.
    */
   limitedMs: number | null
+  /**
+   * When its last read started, among the steps of this server, when it succeeded; `null` when it
+   * did not, or while there was none.
+   */
+  readStep: number | null
   /** Raised when its store is emptied: a read started before is not written. */
   epoch: number
   /** The reads wanted now: taken by the next read, which answers them when it ends. */
@@ -174,6 +180,10 @@ const givenBy = (batch: Batch): ReadonlySet<string> => {
  * is done. Where an instance stood (its last read, what it holds) is the store's, so a restart
  * goes on from there.
  *
+ * While a channel speaks for a source (`spokenFor`), what its instances read since is kept fresh by
+ * its signals: each is asked for every 10 min only (`CHANNEL_EVERY_MS`), and again at the pace of
+ * now as soon as the channel falls. One that fails or is limited keeps its own spacing.
+ *
  * A plugin's own writes to its service are marked (`DataSourceHandle.writing`): while a row is,
  * its reader hears it as its own (`Applied.mine`), and what records an event about it during
  * that `applied` reads so (`AppliedOwnWrites`). The marks are kept while this server runs.
@@ -228,6 +238,17 @@ export class DataSources extends Context.Service<
       what?: { readonly key?: string; readonly rows?: ReadonlyArray<RowRef> },
     ) => Effect.Effect<void>
     /**
+     * A channel of the plugin `owner` opened, that speaks for its data sources `sources`: every open
+     * instance of them is read again in whole, a failing one included, since what the cut missed is
+     * not said again. When it is `alone` to be told, they are asked for less often from their
+     * next read on, until the scope closes.
+     */
+    readonly spokenFor: (
+      owner: string,
+      sources: ReadonlyArray<string>,
+      alone: boolean,
+    ) => Effect.Effect<void, never, Scope.Scope>
+    /**
      * What the open page `page` says of itself: shown, hidden, or leaving (`away`). A page says
      * it again every minute: one not heard from for `PRESENCE_TTL_MS` is gone.
      */
@@ -238,8 +259,11 @@ export class DataSources extends Context.Service<
      * declared no store.
      */
     readonly rebuild: (owner: string) => Effect.Effect<void, Refused>
-    /** The SDK's `Store` of the plugin `owner`: its own rows, sources and values, no other's. */
-    readonly facetOf: (owner: string) => Effect.Effect<Store["Service"]>
+    /**
+     * The SDK's `Store` of the plugin `owner`: its own rows, sources and values, no other's. Its
+     * channels are `Channels`'.
+     */
+    readonly facetOf: (owner: string) => Effect.Effect<Omit<Store["Service"], "channel">>
   }
 >()("@daive/core/server/store/DataSources") {
   /**
@@ -257,14 +281,22 @@ export class DataSources extends Context.Service<
         const registered = new Map<string, Registered>()
         /** The open pages of Daive, by the id each made when it loaded. */
         const pages = new Map<string, PagePresence>()
-        /** Counts the changes of pace a page made: what wakes the instances that wait. */
+        /** Counts the changes of pace, by a page or a channel: what wakes the instances that wait. */
         const paceChanges = yield* SubscriptionRef.make(0)
+        /**
+         * The open channels that speak alone for a data source (`sourceKey`), each by the step it
+         * opened at: an instance read since then is kept fresh by their signals.
+         */
+        const spoken = new Map<string, Set<{ readonly since: number }>>()
         const paceAt = (now: number) => paceOf(pages.values(), now)
         /** The rebuilds each plugin asked of its own store: how many, and the last one. */
         const rebuilds = new Map<string, { readonly count: number; readonly lastAt: number }>()
         /** The rows each plugin wrote itself (`writing`), by plugin. */
         const marks = new Map<string, Marks>()
-        /** Counts the ends of writes and the starts of reads, in their order (`ownWrites.ts`). */
+        /**
+         * Counts the ends of writes, the starts of reads and the openings of channels, in their
+         * order (`ownWrites.ts`).
+         */
         let steps = 0
         const nextStep = () => {
           steps += 1
@@ -379,11 +411,26 @@ export class DataSources extends Context.Service<
         const prettyOf = (cause: Cause.Cause<unknown>) =>
           Effect.map(redactor.scrubber, (scrub) => scrub(Cause.pretty(cause)))
 
+        /** Whether a channel says what changes of `instance`, which was read since it opened. */
+        const isLive = (source: Registered, instance: Instance) => {
+          const { readStep } = instance
+          if (readStep === null) return false
+          const channels = spoken.get(sourceKey(source.owner, source.name)) ?? []
+          return [...channels].some(({ since }) => since < readStep)
+        }
+
         /** When `instance` reads next, after the read that ended at `ended`, at the pace of `now`. */
-        const dueAfter = (instance: Instance, ended: number, now: number) =>
-          instance.limitedMs === null
-            ? nextReadAt(instance.cadence, instance.intervals[paceAt(now)], ended)
-            : nextReadAfterLimit(instance.intervals[paceAt(now)], instance.limitedMs, ended)
+        const dueAfter = (source: Registered, instance: Instance, ended: number, now: number) => {
+          const interval = instance.intervals[paceAt(now)]
+          if (instance.limitedMs !== null) {
+            return nextReadAfterLimit(interval, instance.limitedMs, ended)
+          }
+          return nextReadAt(
+            instance.cadence,
+            isLive(source, instance) ? Math.max(interval, CHANNEL_EVERY_MS) : interval,
+            ended,
+          )
+        }
 
         /**
          * Writes what a read of `instance` gave and tells its reader what it changed: `rowsOnly`
@@ -491,14 +538,16 @@ export class DataSources extends Context.Service<
               instance.cadence = afterSuccess(instance.cadence, at)
               instance.limitedMs = null
               instance.rowsLimitedUntil = null
+              instance.readStep = startedAt
               yield* setStatus(id, (status) => ({
                 ...status,
                 state: "ok",
                 readAt: at,
                 failingSince: null,
                 message: null,
-                nextAt: dueAfter(instance, at, at),
+                nextAt: dueAfter(source, instance, at, at),
                 rows,
+                live: isLive(source, instance),
               }))
               return at
             }
@@ -511,6 +560,7 @@ export class DataSources extends Context.Service<
             }
             // A sentence is by reference only; one that quotes what the service said is scrubbed.
             const message = scrubbedText(yield* redactor.scrubber, failureOf(cause))
+            instance.readStep = null
             const limit = limitOf(cause)
             if (limit !== null) {
               // The service goes well and gave an hour: not a failure, nothing doubles, and the
@@ -520,7 +570,8 @@ export class DataSources extends Context.Service<
                 ...status,
                 state: "limited",
                 message,
-                nextAt: dueAfter(instance, at, at),
+                nextAt: dueAfter(source, instance, at, at),
+                live: false,
               }))
               return at
             }
@@ -538,7 +589,8 @@ export class DataSources extends Context.Service<
               state: "failing",
               failingSince: since,
               message,
-              nextAt: dueAfter(instance, at, at),
+              nextAt: dueAfter(source, instance, at, at),
+              live: false,
             }))
             return at
           })
@@ -556,6 +608,7 @@ export class DataSources extends Context.Service<
             const at = yield* Clock.currentTimeMillis
             if (!isCurrent(source, instance)) return at
             instance.limitedMs = null
+            instance.readStep = null
             instance.cadence = afterFailure(instance.cadence, at)
             const since = instance.cadence.failingSince ?? at
             yield* setStatus(id, (status) => ({
@@ -563,7 +616,8 @@ export class DataSources extends Context.Service<
               state: "failing",
               failingSince: since,
               message: PlatformMessages.text("unexpected"),
-              nextAt: dueAfter(instance, at, at),
+              nextAt: dueAfter(source, instance, at, at),
+              live: false,
             }))
             return at
           })
@@ -687,11 +741,11 @@ export class DataSources extends Context.Service<
           Effect.gen(function* () {
             const id = idOf(source, instance)
             // What the read's own status said, unless the read counted for nothing.
-            let shown: number | null = dueAfter(instance, ended, ended)
+            let shown: number | null = dueAfter(source, instance, ended, ended)
             while (isCurrent(source, instance)) {
               const seen = yield* SubscriptionRef.get(paceChanges)
               const now = yield* Clock.currentTimeMillis
-              const due = dueAfter(instance, ended, now)
+              const due = dueAfter(source, instance, ended, now)
               // What is wanted is read where it is kept, never off the bell: a ring may be lost
               // to the race below, a wanted read may not.
               const { wanted } = instance
@@ -859,6 +913,7 @@ export class DataSources extends Context.Service<
                   readAt: state.readAt,
                 },
                 limitedMs: null,
+                readStep: null,
                 epoch: 0,
                 wanted: [],
                 rung: null,
@@ -881,6 +936,7 @@ export class DataSources extends Context.Service<
                 message: state.message,
                 nextAt: null,
                 rows: state.rows,
+                live: false,
               })
               yield* Effect.forkIn(supervised(source, instance), instance.scope)
             }),
@@ -1083,6 +1139,57 @@ export class DataSources extends Context.Service<
           }
         })
 
+        const spokenFor = Effect.fn("store.DataSources.spokenFor")(function* (
+          owner: string,
+          names: ReadonlyArray<string>,
+          alone: boolean,
+        ) {
+          const keys = names.map((name) => sourceKey(owner, name))
+          /** Their open instances, now: a source may get its reader after its channel opened. */
+          const open = () =>
+            keys.flatMap((key) => {
+              const source = registered.get(key)
+              return source === undefined
+                ? []
+                : [...source.instances.values()].map((instance) => ({ source, instance }))
+            })
+          if (alone) {
+            const channel = { since: nextStep() }
+            yield* Effect.acquireRelease(
+              Effect.sync(() => {
+                for (const key of keys) {
+                  const channels = spoken.get(key) ?? new Set()
+                  spoken.set(key, channels.add(channel))
+                }
+              }),
+              () =>
+                Effect.gen(function* () {
+                  for (const key of keys) {
+                    const channels = spoken.get(key)
+                    channels?.delete(channel)
+                    if (channels?.size === 0) spoken.delete(key)
+                  }
+                  for (const { source, instance } of open()) {
+                    const live = isLive(source, instance)
+                    yield* setStatus(idOf(source, instance), (status) => ({ ...status, live }))
+                  }
+                  // Each reads at the pace of now again: at once, when it is late by it.
+                  yield* SubscriptionRef.update(paceChanges, (count) => count + 1)
+                }),
+            )
+          }
+          const now = yield* Clock.currentTimeMillis
+          for (const { instance } of open()) {
+            // The service asked to wait: read once that passed, as a signal of the whole.
+            if (instance.limitedMs !== null) {
+              instance.rung = gathered(instance.rung, rungOf(null, now))
+              yield* Queue.offer(instance.bell, undefined)
+            } else {
+              yield* want(instance, { asked: false, rows: null, done: null })
+            }
+          }
+        })
+
         const setPresence = Effect.fn("store.DataSources.setPresence")(function* (
           page: string,
           presence: Presence,
@@ -1108,13 +1215,17 @@ export class DataSources extends Context.Service<
           )
           // Every read under way is stale before the store is emptied, none in between: what one
           // gave is not written into the emptied store as though it were no first read.
-          for (const { instance } of emptied) instance.epoch += 1
+          for (const { instance } of emptied) {
+            instance.epoch += 1
+            instance.readStep = null
+          }
           yield* stores.empty(owner)
           for (const { one, instance } of emptied) {
             yield* setStatus(idOf(one, instance), (status) => ({
               ...status,
               readAt: null,
               rows: 0,
+              live: false,
             }))
             yield* want(instance, { asked: false, rows: null, done: null })
           }
@@ -1141,7 +1252,7 @@ export class DataSources extends Context.Service<
           }).pipe(Effect.withSpan("store.Store.rebuild", { attributes: { owner } }))
 
         const facetOf = Effect.fn("store.DataSources.facetOf")(function* (owner: string) {
-          const facet: Store["Service"] = {
+          const facet: Omit<Store["Service"], "channel"> = {
             source: (name, reader) => source(owner, name, reader),
             get: (kind, id) => stores.get(owner, kind, id),
             rows: (query) => stores.rows(owner, query),
@@ -1161,6 +1272,7 @@ export class DataSources extends Context.Service<
           refreshOf,
           refreshRowOf,
           ring,
+          spokenFor,
           setPresence,
           rebuild,
           facetOf,

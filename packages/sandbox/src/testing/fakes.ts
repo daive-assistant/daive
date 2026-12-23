@@ -1,6 +1,12 @@
 import { createServer } from "node:http"
 import type { FakeWrite } from "@daive/sdk/contracts"
-import { FakeStore, FakeWrites, SandboxControl, type SandboxPlugin } from "@daive/sdk/sandbox"
+import {
+  FakePush,
+  FakeStore,
+  FakeWrites,
+  SandboxControl,
+  type SandboxPlugin,
+} from "@daive/sdk/sandbox"
 import { NodeHttpServer, NodeServices } from "@effect/platform-node"
 import {
   Clock,
@@ -14,6 +20,7 @@ import {
 } from "effect"
 import { type Headers, HttpRouter, HttpServer, HttpServerRequest } from "effect/http"
 import { FAKE_STORE_KEY, pluginFakeStoreOf } from "../server/FakeRemotes.ts"
+import { makeFakePush } from "../server/fakePush.ts"
 
 /** A request a served fake received, in the order it came. */
 export interface FakeReceived {
@@ -34,6 +41,8 @@ export interface ServedFake {
   readonly writes: ReadonlyArray<FakeWrite>
   /** Its world, in memory: `ref(key, …)` gives the very value its routes and cues hold. */
   readonly store: FakeStore["Service"]
+  /** The connections its routes accepted: a test has it say something, or cuts them. */
+  readonly push: FakePush["Service"]
 }
 
 /** A `FakeStore` in memory: one `SubscriptionRef` per key, gone with the test. */
@@ -69,6 +78,7 @@ export const serveFake = (entry: SandboxPlugin): Effect.Effect<ServedFake, never
       return yield* Effect.die(new Error(`The sandbox entry of ${entry.id} has no fake remote.`))
     }
     const store = pluginFakeStoreOf(memoryStore())
+    const push = makeFakePush()
     const requests: Array<FakeReceived> = []
     const writes: Array<FakeWrite> = []
     const services = yield* Layer.build(NodeServices.layer)
@@ -80,6 +90,7 @@ export const serveFake = (entry: SandboxPlugin): Effect.Effect<ServedFake, never
     const unavailable = (what: string) =>
       Effect.die(new Error(`A served fake has no sandbox to ${what}.`))
     const env = Context.make(FakeStore, store).pipe(
+      Context.add(FakePush, push),
       Context.add(
         FakeWrites,
         FakeWrites.of({
@@ -133,5 +144,5 @@ export const serveFake = (entry: SandboxPlugin): Effect.Effect<ServedFake, never
     ).pipe(Effect.orDie)
     const { address } = Context.get(built, HttpServer.HttpServer)
     const port = address._tag === "UnixPathAddress" ? 0 : address.port
-    return { url: `http://127.0.0.1:${port}`, requests, writes, store }
+    return { url: `http://127.0.0.1:${port}`, requests, writes, store, push }
   })
