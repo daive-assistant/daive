@@ -1,9 +1,21 @@
-import { Refused } from "@daive/sdk/contracts"
-import { type Connection, type FileTooNew, PluginFiles } from "@daive/sdk/server"
-import { Effect, Schema, type Scope, Stream } from "effect"
+import { randomUUID } from "node:crypto"
+import { Refused, type Text } from "@daive/sdk/contracts"
+import { type Connection, type FileTooNew, PluginFiles, type RemoteError } from "@daive/sdk/server"
+import { Effect, Schema, type Scope, Semaphore, Stream, SubscriptionRef } from "effect"
 import { NotionMessages as M } from "../../messages.ts"
-import { Follow, type FollowedDatabase, type FollowInput, type Looked } from "../../shared/index.ts"
-import type { NotionApi, NotionConnection } from "../adapters/rest.ts"
+import {
+  Follow,
+  type FollowedDatabase,
+  type FollowInput,
+  idOf,
+  type Looked,
+  OPENED_AT_MOST,
+  parseAddress,
+  USES,
+} from "../../shared/index.ts"
+import type { DatabaseSummary, NotionApi, NotionConnection } from "../adapters/rest.ts"
+import { goneOf, guessShow, guessUse } from "../domain/guess.ts"
+import { filterOfView } from "../domain/viewFilter.ts"
 
 /**
  * What I follow, kept in `follows.json` of the plugin's data: on this machine alone, never in git.
@@ -57,23 +69,261 @@ export interface Follows {
   readonly setAccount: (account: string) => Effect.Effect<void>
 }
 
-export const makeFollows = (_input: {
+/** The database `what` names, read the same way, or the page. */
+const sameTarget = (a: Follow["what"], b: Follow["what"]): boolean =>
+  a._tag === "Page"
+    ? b._tag === "Page" && a.page === b.page
+    : b._tag === "Database" && a.source === b.source && a.view === b.view
+
+const sameList = (a: ReadonlyArray<unknown>, b: ReadonlyArray<unknown>): boolean =>
+  a.length === b.length && a.every((one, at) => one === b[at])
+
+/** Whether the properties `now` names are those `before` named: nothing to ask Notion then. */
+const sameProperties = (before: FollowedDatabase, now: FollowedDatabase): boolean =>
+  USES.every((use) => before.use[use] === now.use[use]) && sameList(before.show, now.show)
+
+/** Why `follow` cannot be among `items`, `null` when it can. Pure. */
+export const problemOf = (items: ReadonlyArray<Follow>, follow: FollowInput): Text | null => {
+  const { id, name, what } = follow
+  if (name.trim() === "") return M.text("follow.refused.name")
+  const others = items.filter((one) => one.id !== id)
+  if (id !== null && others.length === items.length) return M.text("follow.refused.missing")
+  const twice = others.find((one) => sameTarget(one.what, what))
+  if (twice !== undefined) return M.text("follow.refused.twice", { name: twice.name })
+  const pages = others.filter((one) => one.what._tag === "Page").length
+  return what._tag === "Page" && pages >= OPENED_AT_MOST
+    ? M.text("follow.refused.tooMany", { max: OPENED_AT_MOST })
+    : null
+}
+
+/** What I follow once `follow` is saved, in its place: my notes go to it alone when it says so. Pure. */
+export const itemsWith = (items: ReadonlyArray<Follow>, follow: Follow): ReadonlyArray<Follow> => {
+  const takesNotes = isDatabase(follow) && follow.what.notes
+  const others = items.map((one) =>
+    takesNotes && one.id !== follow.id && isDatabase(one) && one.what.notes
+      ? { ...one, what: { ...one.what, notes: false } }
+      : one,
+  )
+  return others.some((one) => one.id === follow.id)
+    ? others.map((one) => (one.id === follow.id ? follow : one))
+    : [...others, follow]
+}
+
+/**
+ * Notion's answer for an id of the other sort (a page asked as a database) is that it does not
+ * exist (404), or that the request is wrong (400).
+ */
+const isAnotherSort = (error: RemoteError): boolean =>
+  error.reason === "missing" || error.status === 400
+
+const refuse = (message: Text) => Effect.fail(new Refused({ message }))
+const notFound = new Refused({ message: M.text("follow.refused.notFound") })
+
+/** An id as the web gave it, safe in the path of a request. */
+const idFrom = (text: string): Effect.Effect<string, Refused> => {
+  const id = idOf(text)
+  return id === null ? Effect.fail(notFound) : Effect.succeed(id)
+}
+
+export const makeFollows = ({
+  api,
+  connection,
+}: {
   readonly api: NotionApi
   readonly connection: Connection<NotionConnection>
 }): Effect.Effect<Follows, FileTooNew, PluginFiles | Scope.Scope> =>
   Effect.gen(function* () {
     const files = yield* PluginFiles
-    yield* files.file(FOLLOWS_FILE, { schema: FollowsFile, version: 1, empty: NO_FOLLOWS })
-    const refused = Effect.fail(new Refused({ message: M.text("state.unreadable") }))
+    const file = yield* files.file(FOLLOWS_FILE, {
+      schema: FollowsFile,
+      version: 1,
+      empty: NO_FOLLOWS,
+      mode: 0o600,
+    })
+    const held = yield* SubscriptionRef.make<FollowsFile>(yield* file.read)
+    const lock = yield* Semaphore.make(1)
+    const all = () => SubscriptionRef.getUnsafe(held).items
+    const byId = (id: string) => all().find((one) => one.id === id) ?? null
+
+    /** One change of the file at a time, whole: in memory first, so that what left is out at once. */
+    const change = <E>(f: (now: FollowsFile) => Effect.Effect<FollowsFile, E>) =>
+      lock
+        .withPermits(1)(
+          Effect.gen(function* () {
+            const before = yield* SubscriptionRef.get(held)
+            const after = yield* f(before)
+            if (after === before) return
+            yield* SubscriptionRef.set(held, after)
+            yield* file.write(after)
+          }),
+        )
+        .pipe(Effect.uninterruptible)
+
+    const connected = Effect.mapError(connection.current, ({ message }) => new Refused({ message }))
+    const said = (error: RemoteError): Refused =>
+      new Refused({ message: connection.failedOf(error, notFound.message).message })
+    const pageNamed = (notion: NotionConnection, id: string) =>
+      api
+        .page(notion, id)
+        .pipe(Effect.mapError((error) => (isAnotherSort(error) ? notFound : said(error))))
+
+    const lookAtDatabase = Effect.fnUntraced(function* (
+      notion: NotionConnection,
+      database: DatabaseSummary,
+      asked: {
+        readonly source: string | null
+        readonly view: string | null
+        readonly chosen: boolean
+      },
+    ) {
+      let view =
+        asked.view === null ? null : yield* api.view(notion, asked.view).pipe(Effect.mapError(said))
+      // An address may name the view of another database than the one it shows.
+      if (view !== null && view.database !== database.id) return yield* notFound
+      // Another source than the address's view: that view is not one of it.
+      if (view !== null && !asked.chosen && asked.source !== null && view.source !== asked.source) {
+        view = null
+      }
+      const id = view?.source ?? asked.source ?? database.sources[0]?.id
+      if (id === undefined) return yield* notFound
+      if (view === null && !database.sources.some((one) => one.id === id)) return yield* notFound
+      const { filter, carried } =
+        view === null ? ({ filter: null, carried: "none" } as const) : filterOfView(view)
+      const [source, views] = yield* Effect.all(
+        [api.source(notion, id), api.views(notion, database.id)],
+        { concurrency: "unbounded" },
+      ).pipe(Effect.mapError(said))
+      const rows = yield* api.rows(notion, { source, filter, properties: [], cursor: null }).pipe(
+        Effect.mapError((error) =>
+          // The filter of the view is the one part of that question Notion may not take.
+          filter !== null && error.status === 400
+            ? new Refused({ message: M.text("follow.refused.filter") })
+            : said(error),
+        ),
+      )
+      const use = guessUse(source.properties)
+      return {
+        _tag: "Database",
+        title: database.title,
+        sources: database.sources.some((one) => one.id === id)
+          ? database.sources
+          : [...database.sources, { id, title: source.title }],
+        source,
+        views: views.map((one) => ({ id: one.id, name: one.name })),
+        view: view?.id ?? null,
+        filter: carried,
+        rows: { count: rows.rows.length, more: rows.next !== null },
+        use,
+        show: guessShow(source.properties, use),
+      } satisfies Looked
+    })
+
+    const look = Effect.fn("notion.Follows.look")(function* (
+      input: Parameters<Follows["look"]>[0],
+    ) {
+      const address = parseAddress(input.address)
+      if (address === null) return yield* refuse(M.text("follow.refused.address"))
+      const source = input.source === undefined ? null : yield* idFrom(input.source)
+      const view =
+        input.view === undefined
+          ? address.view
+          : input.view === null
+            ? null
+            : yield* idFrom(input.view)
+      const notion = yield* connected
+      // The address does not say whether it is a database: one is asked for first.
+      const database = yield* api.database(notion, address.id).pipe(
+        Effect.catchIf(isAnotherSort, () => Effect.succeed(null)),
+        Effect.mapError(said),
+      )
+      if (database !== null) {
+        return yield* lookAtDatabase(notion, database, {
+          source,
+          view,
+          chosen: input.view !== undefined,
+        })
+      }
+      const page = yield* pageNamed(notion, address.id)
+      return { _tag: "Page", page: page.id, title: page.title, icon: page.icon } satisfies Looked
+    })
+
+    /** What I follow as Notion has it: read there, unless `before` was the same already. */
+    const checked = Effect.fnUntraced(function* (
+      what: Follow["what"],
+      before: Follow["what"] | null,
+    ) {
+      const same = before !== null && sameTarget(before, what)
+      if (what._tag === "Page") {
+        if (same) return what
+        const page = yield* pageNamed(yield* connected, yield* idFrom(what.page))
+        return { ...what, page: page.id }
+      }
+      if (same && before._tag === "Database" && sameProperties(before, what)) return what
+      const sourceId = yield* idFrom(what.source)
+      const viewId = what.view === null ? null : yield* idFrom(what.view)
+      const notion = yield* connected
+      const source = yield* api.source(notion, sourceId).pipe(Effect.mapError(said))
+      if (!same && viewId !== null) {
+        const view = yield* api.view(notion, viewId).pipe(Effect.mapError(said))
+        if (view.source !== source.id) return yield* notFound
+      }
+      const properties = new Set(source.properties.map((one) => one.id))
+      if (
+        what.show.some((id) => !properties.has(id)) ||
+        goneOf(source.properties, what.use).length > 0
+      ) {
+        return yield* refuse(M.text("follow.refused.property"))
+      }
+      return { ...what, source: source.id, view: viewId, show: [...new Set(what.show)] }
+    })
+
+    const save = Effect.fn("notion.Follows.save")(function* (input: FollowInput) {
+      const before = input.id === null ? null : byId(input.id)
+      // Said before Notion is asked, and again once it answered: another save may have come first.
+      const early = problemOf(all(), input)
+      if (early !== null) return yield* refuse(early)
+      const what = yield* checked(input.what, before?.what ?? null)
+      const follow: Follow = {
+        id: input.id ?? randomUUID(),
+        name: input.name.trim(),
+        what,
+        workspace: input.workspace,
+        outside: input.outside,
+      }
+      yield* change((now) => {
+        const problem = problemOf(now.items, { ...follow, id: input.id })
+        return problem === null
+          ? Effect.succeed({ ...now, items: itemsWith(now.items, follow) })
+          : refuse(problem)
+      })
+      return follow
+    })
+
+    const remove = Effect.fn("notion.Follows.remove")(function* (id: string) {
+      yield* change((now) => {
+        const items = now.items.filter((one) => one.id !== id)
+        return items.length === now.items.length
+          ? refuse(M.text("follow.refused.missing"))
+          : Effect.succeed({ ...now, items })
+      })
+    })
+
+    const setAccount = Effect.fn("notion.Follows.setAccount")(function* (account: string) {
+      yield* change((now) => Effect.succeed(now.account === account ? now : { ...now, account }))
+    })
+
     return {
-      all: () => [],
-      byId: () => null,
-      notes: () => null,
-      account: () => null,
-      changes: Stream.concat(Stream.make(undefined), Stream.never),
-      look: () => refused,
-      save: () => refused,
-      remove: () => refused,
-      setAccount: () => Effect.void,
+      all,
+      byId,
+      notes: () =>
+        all()
+          .filter(isDatabase)
+          .find((one) => one.what.notes) ?? null,
+      account: () => SubscriptionRef.getUnsafe(held).account,
+      changes: SubscriptionRef.changes(held).pipe(Stream.map(() => undefined)),
+      look,
+      save,
+      remove,
+      setAccount,
     }
   })
