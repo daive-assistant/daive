@@ -94,6 +94,10 @@ A merge request of mine is in the first stage that fits:
 
 The merge requests I review are in **To review**, **Waiting for the author** (a thread of mine is not resolved) or **Approved** (I approved it, it waits to be merged).
 
+## In a space
+
+A space of the Focus mode follows a whole project, a project only for what is linked to the rest of the space, or a merge request by its reference. The open merge requests of the projects my spaces follow are read whoever wrote them, besides those of the sync queries. They show in the space only: my views and my notifications stay about mine and those I review.
+
 ## Events and notifications
 
 Each change is recorded as an event about the merge request, `gitlab.merge_request.<name>`, and told with a notification of the same kind (but `pipelineFinished`, which is only recorded). Both carry states and references (`team/api!42`), never a title or a comment a colleague wrote. What is told follows my role on the merge request, never the query that brought it: someone else's merge request that a broad query syncs tells nothing, until I am asked to review it. A change seen by the sync and by a merge request opened by its reference is told once, and a new list of sync queries is read once without telling anything.

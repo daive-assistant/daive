@@ -1,5 +1,5 @@
 import { VALUE_LIMITS } from "@daive/sdk/contracts"
-import type { RemoteError } from "@daive/sdk/server"
+import type { RemoteError, RemoteParams } from "@daive/sdk/server"
 import { Clock, Effect, type Schema } from "effect"
 import type { ListScope } from "../../shared/filter.ts"
 import type {
@@ -10,7 +10,7 @@ import type {
   MergeRequestPipeline,
   SyncCut,
 } from "../../shared/model.ts"
-import { originOf } from "../../shared/reference.ts"
+import { type MergeRequestReference, originOf } from "../../shared/reference.ts"
 import type { Connection, GitLabRest } from "../adapters/rest.ts"
 import { linkOfInstance, mergeRequestUrlOf, projectSegment } from "../domain/links.ts"
 import {
@@ -126,7 +126,10 @@ export const makeReader = (rest: GitLabRest) => {
    * from a project, else a group of that path, else every one I can see; the most recently updated
    * first, five pages of 100 at most, with what GitLab says they total.
    */
-  const listOf = (connection: Connection, scope: ListScope) => {
+  const listOf = (
+    connection: Connection,
+    scope: { readonly path: string | null; readonly params: RemoteParams },
+  ) => {
     const params = {
       state: "opened",
       scope: "all",
@@ -151,25 +154,48 @@ export const makeReader = (rest: GitLabRest) => {
   }
 
   /**
-   * What the sync queries bring: one GitLab list per query, each merge request once, and the
-   * queries GitLab gave fewer of than it holds (`total` `null` when it does not say how many).
+   * What the sync queries bring: one GitLab list per query, and one per project of the merge
+   * requests `named` (those still open), each merge request once; and the queries GitLab gave fewer of than it holds (`total` `null` when it does not say how many).
    */
   const synced = (
     connection: Connection,
     queries: ReadonlyArray<{ readonly query: string; readonly scope: ListScope }>,
+    named: ReadonlyArray<MergeRequestReference> = [],
   ): Effect.Effect<
     { readonly items: ReadonlyArray<RestMergeRequest>; readonly cut: ReadonlyArray<SyncCut> },
     RemoteError
   > =>
-    Effect.forEach(
-      queries,
-      ({ query, scope }) => listOf(connection, scope).pipe(Effect.map((page) => ({ query, page }))),
-      { concurrency: 3 },
+    Effect.all(
+      {
+        lists: Effect.forEach(
+          queries,
+          ({ query, scope }) =>
+            listOf(connection, scope).pipe(Effect.map((page) => ({ query, page }))),
+          { concurrency: 3 },
+        ),
+        named: Effect.forEach(
+          [...new Set(named.map(({ project }) => project))],
+          (path) =>
+            Effect.map(
+              listOf(connection, {
+                path,
+                params: {
+                  "iids[]": named
+                    .filter(({ project }) => project === path)
+                    .map(({ iid }) => String(iid)),
+                },
+              }),
+              ({ items }) => items,
+            ),
+          { concurrency: 3 },
+        ),
+      },
+      { concurrency: "unbounded" },
     ).pipe(
-      Effect.map((lists) => {
+      Effect.map(({ lists, named }) => {
         const byId = new Map<number, RestMergeRequest>()
-        for (const { page } of lists) {
-          for (const item of page.items) if (!byId.has(item.id)) byId.set(item.id, item)
+        for (const item of [...lists.flatMap(({ page }) => page.items), ...named.flat()]) {
+          if (!byId.has(item.id)) byId.set(item.id, item)
         }
         return {
           items: [...byId.values()],

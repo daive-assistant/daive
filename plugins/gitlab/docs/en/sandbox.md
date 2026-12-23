@@ -24,6 +24,7 @@ A cue moves the fake's world and has the plugin read again at once. Run one from
 | `conflicts` | The merge request now conflicts with its target branch. I am told, and an agent that listens to its conflicts hears it. | `reference` |
 | `merged` | The merge request is merged. It leaves my list. | `reference` |
 | `review-requested` | `team/api!57` is opened by a colleague and I am asked to review it. With arguments, a new merge request is opened as they say. | `title`, `project`, `author`, `iid`, `branch`, `description` |
+| `opened` | A colleague opens a merge request and asks nobody for a review: no view of mine lists it, a space that holds what its branch names does. | `title`, `project`, `author`, `iid`, `branch`, `description` |
 | `threads-added` | A colleague opens threads on a merge request (two of Bob's by default). | `reference`, `author`, `threads` |
 | `thread-replied` | A colleague replies in a thread that is already there: Bob in the newest unresolved thread of `team/api!41` by default. I am told on one of mine, and on one I review when the thread is mine (`team/api!35`, `d7005`). | `reference` (`team/api!41`), `discussion`, `author`, `body` |
 | `commits-pushed` | A colleague pushes commits to the merge request's branch (one of Bob's by default): its head moves and GitLab notes who pushed. I am told, unless I pushed. | `reference`, `author` (`bob`), `count` (`1`) |

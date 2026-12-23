@@ -1,6 +1,7 @@
 import {
   FieldReadFailed,
   type StageInfo,
+  type TargetGroup,
   TargetMissing,
   TargetUnreachable,
   VALUE_LIMITS,
@@ -11,8 +12,10 @@ import {
   filterInfoOf,
   type OperationSpec,
   PluginSettings,
+  Store,
   type TargetKind,
   targetKind,
+  Workspaces,
 } from "@daive/sdk/server"
 import { Effect, Stream, SubscriptionRef } from "effect"
 import { GitLabMessages } from "../../messages.ts"
@@ -34,7 +37,7 @@ import { failedJobsMarkdown, threadMarkdown } from "../domain/markdown.ts"
 import { type MergeRequestRow, mergeRequestRowOf } from "../domain/rows.ts"
 import { type StageSettings, stageInfos, stagesOf, VIEWS, viewOf } from "../domain/stages.ts"
 import { diffRefsValueOf, threadValuesOf } from "../domain/values.ts"
-import { workspaceFor } from "../domain/workspace.ts"
+import { projectGroupsOf, workspaceFor } from "../domain/workspace.ts"
 import { findMergeRequest, functionsOf, readFailedOf } from "./functions.ts"
 import { GitLab } from "./gitlab.ts"
 import { draftReview, postReview } from "./review.ts"
@@ -101,6 +104,8 @@ export const mergeRequestKind = (input: {
   readonly context: KindContext
   /** The address of the instance now, or `null` while it is not configured. */
   readonly origin: Effect.Effect<string | null>
+  /** The projects a space may follow, by path, at once and then on every change. */
+  readonly projects: Stream.Stream<ReadonlyArray<TargetGroup>>
 }): TargetKind<MergeRequestRow> => {
   const { gitlab, sources, views, filters, context } = input
   const stagesNow = (row: MergeRequestRow) => stagesOf(row.mergeRequest, context.settings())
@@ -285,6 +290,36 @@ export const mergeRequestKind = (input: {
     // A closed or merged one is at no stage: nothing is next.
     stagesOf: (row) => (row.mergeRequest.state === "opened" ? stagesNow(row) : []),
     branchOf: (row) => row.mergeRequest.sourceBranch,
+    groups: {
+      label: GitLabMessages.text("field.project"),
+      plural: GitLabMessages.text("kind.projects"),
+      offered: input.projects,
+      of: (row) => [row.mergeRequest.project],
+    },
+    whoOf: (row) => row.mergeRequest.author,
+    follow: ({ groups, targets }) =>
+      Effect.gen(function* () {
+        const found = yield* Effect.forEach(
+          targets,
+          ({ id, label }) => {
+            const named = label === null ? null : parseReference(label)
+            return named === null
+              ? Effect.map(
+                  Effect.orElseSucceed(gitlab.entity(id), () => null),
+                  (row) =>
+                    row === null
+                      ? null
+                      : { project: row.mergeRequest.project, iid: row.mergeRequest.iid },
+                )
+              : Effect.succeed(named)
+          },
+          { concurrency: 4 },
+        )
+        yield* sources.ask({
+          projects: groups,
+          mergeRequests: found.filter((one) => one !== null),
+        })
+      }),
     resolve: (id) =>
       gitlab.entity(id).pipe(
         Effect.mapError(unreachable),
@@ -454,7 +489,15 @@ export const registerKind = (input: {
       settings: () => now,
       me: () => SubscriptionRef.getUnsafe(input.sources.me),
     }
-    yield* catalog.registerTargetKind(mergeRequestKind({ gitlab, context, ...input }))
+    const store = yield* Store
+    const workspaces = yield* Workspaces
+    // The projects of what is synced, and those of my workspaces on this instance.
+    const projects = Stream.zipLatestAll(store.watch({ kind: "project" }), workspaces.changes).pipe(
+      Stream.mapEffect(([rows, places]) =>
+        Effect.map(input.origin, (url) => projectGroupsOf(rows, places, url)),
+      ),
+    )
+    yield* catalog.registerTargetKind(mergeRequestKind({ gitlab, context, projects, ...input }))
     const writesAllowed = withSettings(readSettings).pipe(
       Effect.map((settings) => settings.allowWrites),
     )

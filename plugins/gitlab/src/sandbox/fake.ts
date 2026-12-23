@@ -398,10 +398,12 @@ const listOf = (
   const wip = params.get("wip")
   const source = params.get("source_branch")
   const target = params.get("target_branch")
+  const iids = params.getAll("iids[]")
   const has = (mr: { readonly labels: ReadonlyArray<string> }, label: string) =>
     mr.labels.some((one) => one.toLowerCase() === label.toLowerCase())
   const found = world.mergeRequests
     .filter(within)
+    .filter((mr) => iids.length === 0 || iids.includes(String(mr.iid)))
     .filter((mr) => state === null || state === "all" || mr.state === state)
     .filter((mr) => author === null || mr.author === author)
     .filter((mr) => notAuthor === null || mr.author !== notAuthor)

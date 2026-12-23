@@ -26,6 +26,7 @@ import {
   MANY_AT_MOST,
   many,
   merged,
+  opened,
   pipelineFails,
   pipelinePasses,
   pipelineRuns,
@@ -109,6 +110,16 @@ const routes = Layer.unwrap(
     )
   }),
 )
+
+/** What a cue that opens a merge request may say of it. */
+const OPENED = Schema.Struct({
+  title: Schema.optional(Schema.String),
+  project: Schema.optional(Schema.String),
+  author: Schema.optional(Schema.String),
+  iid: Schema.optional(Schema.Int),
+  branch: Schema.optional(Schema.String),
+  description: Schema.optional(Schema.String),
+})
 
 /** The pages the cues concern: the list and the page of a merge request. */
 const ROUTES = ["/", "/merge-requests", "/mr/*"]
@@ -222,20 +233,20 @@ export default defineSandboxPlugin(GitLabPlugin, {
       routes: ROUTES,
       description: GitLabMessages.text("cue.reviewRequested", { reference: REVIEW_REFERENCE }),
       // None: team/api!57, once. Any: a new merge request to review, as they say.
-      args: Schema.Struct({
-        title: Schema.optional(Schema.String),
-        project: Schema.optional(Schema.String),
-        author: Schema.optional(Schema.String),
-        iid: Schema.optional(Schema.Int),
-        branch: Schema.optional(Schema.String),
-        description: Schema.optional(Schema.String),
-      }),
+      args: OPENED,
       run: (args) =>
         change((held, now) =>
           Object.values(args).some((value) => value !== undefined)
             ? reviewRequestedWith(held, now, args)
             : reviewRequested(held, now),
         ),
+    }),
+    defineCue({
+      name: "opened",
+      routes: ROUTES,
+      description: GitLabMessages.text("cue.opened"),
+      args: OPENED,
+      run: (args) => change((held, now) => opened(held, now, args)),
     }),
     defineCue({
       name: "threads-added",
