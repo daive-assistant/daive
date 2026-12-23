@@ -5,7 +5,7 @@ import { useT } from "../i18n/react.tsx"
 import { Banner, KeyValueGrid, type KeyValueGridItem } from "../ui/index.ts"
 import { SdkWebMessages } from "./messages.ts"
 import { hrefOf } from "./router.tsx"
-import { useActionWords, useValueWords } from "./SightView.tsx"
+import { useActionWords, usePaceWords, useValueWords } from "./SightView.tsx"
 
 export interface SightChangesProps {
   /** My yes: what I saw, and when. */
@@ -19,7 +19,8 @@ export interface SightChangesProps {
 
 /**
  * Why a rule I let start alone asks me again, in a box: the day of my yes, then each thing that
- * changed since (the action edited, an input from its value to the new one, when, where); or that
+ * changed since (the action edited, an input, how it gathers its events or its daily cap from what it was
+ * to what it is, when, where); or that
  * its action is not known to Daive now. Nothing while it still is what I saw. Shared by the
  * Automations page and `AloneSwitch`.
  */
@@ -27,6 +28,7 @@ export const SightChanges = ({ allowed, sight, actions, className }: SightChange
   const t = useT(SdkWebMessages)
   const actionWords = useActionWords()
   const valueWords = useValueWords()
+  const paceWords = usePaceWords()
   if (sight === null) {
     return (
       <Banner tone="warning" icon={CircleHelp} actions={actions} className={className}>
@@ -70,6 +72,22 @@ export const SightChanges = ({ allowed, sight, actions, className }: SightChange
         return {
           key: action.inputs.get(change.name) ?? change.name,
           value: t("changes.input", { before: said(change.before), after: said(change.after) }),
+        }
+      }
+      case "Gather": {
+        const side = (gather: typeof change.before) =>
+          gather === null ? t("changes.eachEvent") : paceWords({ gather }).join("")
+        return {
+          key: t("changes.gather"),
+          value: t("changes.input", { before: side(change.before), after: side(change.after) }),
+        }
+      }
+      case "PerDay": {
+        const side = (perDay: typeof change.before) =>
+          perDay === null ? t("changes.commonCap") : paceWords({ perDay }).join("")
+        return {
+          key: t("changes.perDay"),
+          value: t("changes.input", { before: side(change.before), after: side(change.after) }),
         }
       }
       default:

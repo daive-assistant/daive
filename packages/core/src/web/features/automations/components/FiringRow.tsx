@@ -100,6 +100,9 @@ export const FiringRow = ({
           ? []
           : [<span key="by">{t("firing.by", { owner: words.owner(firing.owner) })}</span>]),
         ...(firing.released === true ? [<span key="released">{t("firing.released")}</span>] : []),
+        ...(firing.gathered === undefined
+          ? []
+          : [<span key="gathered">{t("firing.gathered", { count: firing.gathered })}</span>]),
         ...(firing.replaced === undefined || firing.replaced === 0
           ? []
           : [<span key="replaced">{t("firing.replaced", { count: firing.replaced })}</span>]),

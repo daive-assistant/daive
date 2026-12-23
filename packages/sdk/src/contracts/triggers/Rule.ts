@@ -254,6 +254,11 @@ export const RuleView = Schema.Struct({
   standing: RuleStanding,
   /** `null`: its action is not known to Daive now. */
   sight: Schema.NullOr(AloneSight),
+  /**
+   * How many of its events wait now to start one run, over all its targets, for a rule that gathers
+   * them (`RuleSpec.gather`); absent: none.
+   */
+  held: Schema.optionalKey(Schema.Int),
 })
 export type RuleView = typeof RuleView.Type
 

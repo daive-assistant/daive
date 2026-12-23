@@ -10,7 +10,7 @@ import {
   TwoStepButton,
   toast,
 } from "@daive/sdk/ui"
-import { causeTextOf, GoLiveDialog, hrefOf, SightChanges } from "@daive/sdk/web"
+import { causeTextOf, GoLiveDialog, hrefOf, SightChanges, usePaceWords } from "@daive/sdk/web"
 import { useAtomSet } from "@effect/atom-react"
 import { Exit } from "effect"
 import {
@@ -18,6 +18,7 @@ import {
   CircleOff,
   FlaskConical,
   History,
+  Hourglass,
   OctagonAlert,
   Pencil,
   PlugZap,
@@ -130,6 +131,9 @@ const LastFiring = ({ last }: { readonly last: Firing | undefined }) => {
         spinning={last.status === "launching"}
       />
       <RelativeTime at={last.at} />
+      {last.gathered === undefined ? null : (
+        <span>{t("firing.gathered", { count: last.gathered })}</span>
+      )}
       {last.run === null ? null : (
         <a href={hrefOf(runRoute(last.run))} className="text-link hover:underline">
           {t("firing.seeRun")}
@@ -282,8 +286,8 @@ const DryRunAgainButton = ({ rule }: { readonly rule: RuleView }) => {
 }
 
 /**
- * One rule: on or off, how it starts, its events, its conditions, what it launches, its last
- * firing. Mine are switched, edited and deleted here; a plugin's is read here and edited in its
+ * One rule: on or off, how it starts, its events, its conditions, how it paces its starts
+ * and what it holds now, what it launches, its last firing. Mine are switched, edited and deleted here; a plugin's is read here and edited in its
  * plugin, while that plugin is active.
  */
 export const RuleItem = ({
@@ -303,6 +307,8 @@ export const RuleItem = ({
   const name = ruleNameOf(rule)
   const mine = isMine(rule)
   const conditions = conditionLinesOf(ruleConditionsOf(rule), words.conditions)
+  const pace = usePaceWords()(rule)
+  const held = rule.held ?? 0
   const editor = mine ? ruleRoute(rule.id) : pluginEditorOf(rule, words.activePlugins)
   const Icon = rule.enabled ? Zap : ZapOff
   const StandingIcon = STANDING_ICONS[rule.standing]
@@ -342,6 +348,9 @@ export const RuleItem = ({
           {fellBack === null ? null : (
             <StatusBadge tone="warning" icon={OctagonAlert} label={t("rule.fellBack")} />
           )}
+          {held === 0 ? null : (
+            <StatusBadge tone="waiting" icon={Hourglass} label={t("rule.held", { count: held })} />
+          )}
           {mine ? null : <Badge>{t("rule.ofPlugin", { owner: words.owner(rule.owner) })}</Badge>}
           {ownerGone ? (
             <StatusBadge tone="warning" icon={PlugZap} label={t("rule.ownerGone")} />
@@ -373,6 +382,17 @@ export const RuleItem = ({
               <span className="flex min-w-0 flex-col gap-0.5">
                 {conditions.map((line, index) => (
                   <span key={index} className="text-primary">
+                    {line}
+                  </span>
+                ))}
+              </span>
+            </Fact>
+          )}
+          {pace.length === 0 ? null : (
+            <Fact term={t("rule.pace")}>
+              <span className="flex min-w-0 flex-col gap-0.5">
+                {pace.map((line) => (
+                  <span key={line} className="text-primary">
                     {line}
                   </span>
                 ))}

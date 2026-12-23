@@ -6,7 +6,14 @@ import { Schema } from "effect"
 import type { Launchable } from "../actions/Action.ts"
 import { canonicalJson, fingerprint } from "../values/fingerprint.ts"
 import { Value } from "../values/Value.ts"
-import type { Allowed, AloneSight, RuleShadow, RuleSpec, RuleStanding } from "./Rule.ts"
+import {
+  type Allowed,
+  type AloneSight,
+  Gather,
+  type RuleShadow,
+  type RuleSpec,
+  type RuleStanding,
+} from "./Rule.ts"
 
 /**
  * What would start alone of `rule`, its action being `action` now: `null` when the action is not
@@ -85,7 +92,11 @@ export const SightChange = Schema.TaggedUnion({
     before: Schema.NullOr(Schema.String),
     after: Schema.NullOr(Schema.String),
   },
-  /** When it fires (`on`, `schedule`, `gather`, `perDay`), or where (`where`, `whereOn`, `workspace`). */
+  /** How it gathers its events: `null` on the side where it starts once per event. */
+  Gather: { before: Schema.NullOr(Gather), after: Schema.NullOr(Gather) },
+  /** Its own cap of a day: `null` on the side where it has the common one. */
+  PerDay: { before: Schema.NullOr(Schema.Number), after: Schema.NullOr(Schema.Number) },
+  /** When it fires (`on`, `schedule`), or where (`where`, `whereOn`, `workspace`). */
   Other: { part: Schema.Literals(["when", "where"]) },
 })
 export type SightChange = typeof SightChange.Type
@@ -93,7 +104,7 @@ export type SightChange = typeof SightChange.Type
 const same = (a: unknown, b: unknown) =>
   canonicalJson((a ?? null) as Value) === canonicalJson((b ?? null) as Value)
 
-/** What changed from `saw` to `now`: the action, then each input by name, then when and where. */
+/** What changed from `saw` to `now`: the action, then each input by name, then when, how it gathers, its cap, and where. */
 export const sightChanges = (saw: AloneSight, now: AloneSight): ReadonlyArray<SightChange> => {
   const changes: Array<SightChange> = []
   if (!same(saw.subject, now.subject) || saw.digest !== now.digest) {
@@ -113,13 +124,14 @@ export const sightChanges = (saw: AloneSight, now: AloneSight): ReadonlyArray<Si
     const after = taken.after[name] ?? null
     if (before !== after) changes.push({ _tag: "InputFrom", name, before, after })
   }
-  if (
-    !same(saw.on, now.on) ||
-    !same(saw.schedule, now.schedule) ||
-    !same(saw.gather, now.gather) ||
-    !same(saw.perDay, now.perDay)
-  ) {
+  if (!same(saw.on, now.on) || !same(saw.schedule, now.schedule)) {
     changes.push({ _tag: "Other", part: "when" })
+  }
+  if (!same(saw.gather, now.gather)) {
+    changes.push({ _tag: "Gather", before: saw.gather ?? null, after: now.gather ?? null })
+  }
+  if (!same(saw.perDay, now.perDay)) {
+    changes.push({ _tag: "PerDay", before: saw.perDay ?? null, after: now.perDay ?? null })
   }
   if (
     !same(saw.where, now.where) ||

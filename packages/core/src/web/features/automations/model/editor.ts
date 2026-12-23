@@ -3,9 +3,12 @@
 // starts. Every function here is pure: the catalog and the kinds of event come in.
 
 import {
+  AUTOMATIONS_PER_RULE_DAY,
   aloneSightOf,
   DEFAULT_LATE,
   type EventKind,
+  GATHER_MS,
+  type Gather,
   isLiteral,
   isOutsideWorkspaces,
   type Launchable,
@@ -30,6 +33,7 @@ import {
   worksIn,
 } from "@daive/sdk/contracts"
 import { AutomationsWebMessages } from "../messages.ts"
+import { wholeOf } from "./limits.ts"
 
 /** One event the automation fires on, with the conditions its data must hold. */
 export interface WatchedEvent {
@@ -46,6 +50,9 @@ export const NEW_SCHEDULE: OnSchedule = {
   late: DEFAULT_LATE,
 }
 
+/** How a new automation waits once I ask it to gather its events: a minute of quiet, 5 at most. */
+export const NEW_GATHER: Gather = { quietMs: 60_000, atMostMs: 300_000 }
+
 /** What the editor holds: a rule of mine, as I write it. */
 export interface Editing {
   readonly name: string
@@ -55,6 +62,12 @@ export interface Editing {
   readonly events: ReadonlyArray<WatchedEvent>
   /** Its moment, kept while I look at events: switching back finds it as it was. */
   readonly schedule: OnSchedule
+  /** On events: whether it starts once for a burst of them, as `gather` says. */
+  readonly gathers: boolean
+  /** How long it waits, kept while it does not gather: switching back finds it as it was. */
+  readonly gather: Gather
+  /** On events: its own cap of a day, as typed; empty: the one of Settings › Automations. */
+  readonly perDay: string
   /** What it launches; `null` until I pick it. */
   readonly subject: Subject | null
   /** The inputs I fixed, by name; the others come from the target and the defaults. */
@@ -88,6 +101,9 @@ export const newEditing = (): Editing => ({
   trigger: "event",
   events: [],
   schedule: NEW_SCHEDULE,
+  gathers: false,
+  gather: NEW_GATHER,
+  perDay: "",
   subject: null,
   inputs: {},
   inputsFrom: {},
@@ -106,6 +122,9 @@ export const editingOf = (rule: Rule & Partial<Pick<RuleView, "standing">>): Edi
   enabled: rule.enabled,
   trigger: rule.schedule === undefined ? "event" : "schedule",
   schedule: rule.schedule ?? NEW_SCHEDULE,
+  gathers: rule.gather !== undefined,
+  gather: rule.gather ?? NEW_GATHER,
+  perDay: rule.perDay === undefined ? "" : String(rule.perDay),
   events: rule.on.map((name) => ({ name, where: { ...rule.where, ...rule.whereOn?.[name] } })),
   subject: rule.subject,
   inputs: rule.inputs,
@@ -116,8 +135,9 @@ export const editingOf = (rule: Rule & Partial<Pick<RuleView, "standing">>): Edi
 
 /**
  * What `SaveRule` takes, once a subject is picked: each event's conditions in `whereOn` (only
- * those that have some), its name trimmed, its workspace only when one is picked. At a time, its
- * moment and no event.
+ * those that have some), its name trimmed, its workspace only when one is picked, how it
+ * gathers only when it does, its own cap when it reads as one. At a time, its moment, and none of
+ * what is about events.
  */
 export const specOf = (id: string, editing: Editing, subject: Subject): RuleSpec => {
   if (editing.trigger === "schedule") {
@@ -138,6 +158,7 @@ export const specOf = (id: string, editing: Editing, subject: Subject): RuleSpec
       .filter((event) => Object.keys(event.where).length > 0)
       .map((event) => [event.name, event.where]),
   )
+  const perDay = perDayOf(editing)
   return {
     id,
     name: editing.name.trim(),
@@ -149,6 +170,8 @@ export const specOf = (id: string, editing: Editing, subject: Subject): RuleSpec
     inputs: editing.inputs,
     ...(Object.keys(editing.inputsFrom).length === 0 ? {} : { inputsFrom: editing.inputsFrom }),
     ...(editing.workspace === null ? {} : { workspace: editing.workspace }),
+    ...(editing.gathers ? { gather: editing.gather } : {}),
+    ...(perDay === null ? {} : { perDay }),
   }
 }
 
@@ -180,8 +203,9 @@ export const specOfRule = (rule: Rule | RuleView): RuleSpec => {
   const {
     standing: _standing,
     sight: _sight,
+    held: _held,
     ...spec
-  } = rest as typeof rest & Partial<Pick<RuleView, "standing" | "sight">>
+  } = rest as typeof rest & Partial<Pick<RuleView, "standing" | "sight" | "held">>
   return spec
 }
 
@@ -348,6 +372,35 @@ export const worksNowhere = (
   return action !== undefined && isOutsideWorkspaces(action)
 }
 
+// ——— How often ———
+
+/** The waits the form offers, in ms, within `GATHER_MS`. */
+const WAITS_MS = [
+  GATHER_MS.min,
+  30_000,
+  60_000,
+  120_000,
+  300_000,
+  600_000,
+  900_000,
+  1_800_000,
+  GATHER_MS.max,
+] as const
+
+/** The waits offered from `min` on, `current` among them even when the form has no such choice. */
+export const waitsOf = (current: number, min: number = GATHER_MS.min): ReadonlyArray<number> =>
+  [...new Set([...WAITS_MS, current])].filter((ms) => ms >= min).toSorted((a, b) => a - b)
+
+/** `gather` with another quiet: the longest wait follows when it was shorter. Pure. */
+export const withQuiet = (gather: Gather, quietMs: number): Gather => ({
+  quietMs,
+  atMostMs: Math.max(quietMs, gather.atMostMs),
+})
+
+/** Its own cap of a day as a number; `null` without one, or while it does not read. */
+const perDayOf = (editing: Pick<Editing, "perDay">): number | null =>
+  wholeOf(editing.perDay, AUTOMATIONS_PER_RULE_DAY)
+
 // ——— The action ———
 
 // What the action field picks and fixes is shared with the plugins that pick an action
@@ -368,12 +421,12 @@ export {
 // ——— Issues ———
 
 /** The sections of the editor, in their order. */
-export const SECTIONS = ["identity", "events", "action", "where", "mode"] as const
+export const SECTIONS = ["identity", "events", "pace", "action", "where", "mode"] as const
 export type SectionId = (typeof SECTIONS)[number]
 
 /** The steps the form shows them in, one at a time, in their order; `review` sums up. */
 export const STEPS = {
-  when: ["identity", "events"],
+  when: ["identity", "events", "pace"],
   launch: ["action", "where"],
   start: ["mode"],
   review: [],
@@ -413,8 +466,9 @@ const issue = (section: SectionId, text: Text): EditorIssue => ({ section, text 
 
 /**
  * What the editor holds lacks to be saved, section by section, in their order: a name, an event,
- * every event known to Daive, every condition with a value on a field its event has, an action that
- * exists and plugs onto its events' targets, its inputs taken from fields they have. Nothing that depends on what is still read. Pure.
+ * every event known to Daive, every condition with a value on a field its event has, a cap of a day
+ * that reads, an action that exists and plugs onto its events' targets, its inputs taken from fields
+ * they have. Nothing that depends on what is still read. Pure.
  */
 export const editorIssues = (
   editing: Editing,
@@ -450,6 +504,10 @@ export const editorIssues = (
           found.push(issue("events", text("issue.conditionGone", { field })))
         }
       }
+    }
+    if (editing.perDay.trim() !== "" && perDayOf(editing) === null) {
+      const { min, max } = AUTOMATIONS_PER_RULE_DAY
+      found.push(issue("pace", text("issue.perDay", { min, max })))
     }
   }
   const subject = editing.subject

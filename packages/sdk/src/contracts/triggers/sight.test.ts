@@ -104,9 +104,12 @@ describe("what I see when I let a rule start alone", () => {
       seen({ gather, perDay: 40 }),
     ]
     assert.strictEqual(new Set(prints).size, prints.length)
-    const when = [{ _tag: "Other", part: "when" }] as const
-    assert.deepStrictEqual(sightChanges(sightOf(), sightOf({ gather })), when)
-    assert.deepStrictEqual(sightChanges(sightOf({ perDay: 40 }), sightOf({ perDay: 20 })), when)
+    assert.deepStrictEqual(sightChanges(sightOf(), sightOf({ gather })), [
+      { _tag: "Gather", before: null, after: gather },
+    ])
+    assert.deepStrictEqual(sightChanges(sightOf({ gather, perDay: 40 }), sightOf({ gather })), [
+      { _tag: "PerDay", before: 40, after: null },
+    ])
   })
 
   it("gives the same fingerprint back once a change is undone", () => {
