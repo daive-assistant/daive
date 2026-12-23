@@ -16,6 +16,10 @@ import type { Automations, Firing, Refused, Rule, RuleSpec } from "../contracts/
  * person saved themself in an editor of the plugin, never for what a model proposes: a proposal
  * stays the plugin's until they save it.
  *
+ * A rule whose events come in bursts gathers them (`RuleSpec.gather`): one firing for the burst, with
+ * the last event, never lost to a run already there; `perDay` is a cap of the day of its own. Both
+ * are part of what I saw.
+ *
  * What fires keeps a `Firing`: `launched`, its run in the queue (`mode: "ask"` when it waits for my
  * go-ahead there, its `note` saying why), or `skipped` (a guardrail, the same action already on the
  * target, or a plan that needs me: its `note` says which). The queue shows what waits for me, the

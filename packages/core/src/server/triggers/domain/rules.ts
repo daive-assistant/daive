@@ -30,16 +30,23 @@ import {
   TriggersMessages,
 } from "@daive/sdk/contracts"
 import { Schema } from "effect"
+import { HeldEvents, heldAfter } from "./gather.ts"
 import { firingsFileV1toV2, firingsFileV2toV3, rulesFileV1toV2 } from "./ruleMigrations.ts"
 
 const DAY = 86_400_000
 
-/** The rules saved, and where the engine stopped reading the events. */
+/**
+ * The rules saved, where the engine stopped reading the events, and the events held for the rules
+ * that gather them: kept in one file, written in one go, so that an event the reading went past is
+ * held, and one held is never read again.
+ */
 export const RulesFile = Schema.Struct({
   version: Schema.Literal(2),
   rules: Schema.Array(Rule),
   /** The last event read; `null` before the first start, which reads only what comes after it. */
   readUpTo: Schema.NullOr(EventCursor),
+  /** Absent while nothing is held, as a file of before rules gathered. */
+  gathering: Schema.optionalKey(Schema.Array(HeldEvents)),
 })
 export type RulesFile = typeof RulesFile.Type
 
@@ -50,6 +57,19 @@ export const RULES_FILE_SPEC = {
   migrations: { 1: rulesFileV1toV2 },
   empty: { version: 2, rules: [], readUpTo: null } satisfies RulesFile,
 } as const
+
+/** The events `file` holds for the rules that gather them. */
+export const gatheringOf = (file: RulesFile): ReadonlyArray<HeldEvents> => file.gathering ?? []
+
+/** `file` holding `gathering`: the key is left out when nothing is held. */
+export const withGathering = (file: RulesFile, gathering: ReadonlyArray<HeldEvents>): RulesFile => {
+  const { gathering: _, ...rest } = file
+  return gathering.length === 0 ? rest : { ...rest, gathering }
+}
+
+/** `file` with its rules saved as `rules`, what a change of them drops no longer held. */
+export const withRules = (file: RulesFile, rules: ReadonlyArray<Rule>): RulesFile =>
+  withGathering({ ...file, rules }, heldAfter(gatheringOf(file), file.rules, rules))
 
 /**
  * The firings kept: the history of the Automations page, and the idempotence of a rule.
@@ -109,6 +129,10 @@ const specFieldsOf = (spec: RuleSpec): RuleSpec => {
     ...(spec.workspace === undefined ? {} : { workspace: spec.workspace }),
     ...(spec.editor === undefined ? {} : { editor: spec.editor }),
     ...(spec.schedule === undefined ? {} : { schedule: scheduleFieldsOf(spec.schedule) }),
+    ...(spec.gather === undefined
+      ? {}
+      : { gather: { quietMs: spec.gather.quietMs, atMostMs: spec.gather.atMostMs } }),
+    ...(spec.perDay === undefined ? {} : { perDay: spec.perDay }),
   }
 }
 
@@ -252,6 +276,8 @@ const specOf = (spec: RuleSpec, on: ReadonlyArray<string>) =>
     spec.editor ?? null,
     spec.schedule ?? null,
     spec.inputsFrom ?? {},
+    spec.gather ?? null,
+    spec.perDay ?? null,
   ])
 
 const sameSpec = (previous: Rule, spec: RuleSpec, on: ReadonlyArray<string>) =>

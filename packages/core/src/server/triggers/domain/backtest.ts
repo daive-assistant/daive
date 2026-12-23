@@ -13,6 +13,7 @@ import {
   targetKey,
   wouldMatch,
 } from "@daive/sdk/contracts"
+import { burstsOf } from "./gather.ts"
 
 /** What the replay holds a rule to: the guardrails of Settings › Automations it can count. */
 export interface BacktestGuard {
@@ -35,13 +36,14 @@ const targetOf = (event: DaiveEvent): LabelledRef | null =>
 /**
  * What `spec` would have done on `events` (any order), from `from` on: each event it fires on
  * (`wouldMatch`: never what Daive or a dry run made happen), at a depth the guard allows, starts it
- * until its day's cap (`guard.perRuleDay`, the day by `dayOf`, as the engine counts it) is
- * reached; past it, the event is held back (`capped`). What would depend on runs that never
+ * until its day's cap (its own, `perDay`, else `guard.perRuleDay`, the day by `dayOf`, as the engine counts it) is
+ * reached; past it, the event is held back (`capped`). A rule that gathers starts once per burst, on
+ * its last event. What would depend on runs that never
  * happened (the same action under way on the target, the queue) is not replayed. `cut`: fewer
  * days are kept than asked, `from` is where they start.
  */
 export const backtestOf = (
-  spec: Pick<RuleSpec, "on" | "where" | "whereOn" | "schedule">,
+  spec: Pick<RuleSpec, "on" | "where" | "whereOn" | "schedule" | "gather" | "perDay">,
   events: ReadonlyArray<DaiveEvent>,
   options: {
     readonly from: number
@@ -57,16 +59,17 @@ export const backtestOf = (
         event.at >= from && wouldMatch(spec, event) && (event.scope?.depth ?? 0) + 1 <= guard.depth,
     )
     .toSorted((a, b) => a.at - b.at || a.id.localeCompare(b.id))
+  const cap = spec.perDay ?? guard.perRuleDay
   const perDay = new Map<string, number>()
   const targets = new Map<string, { target: LabelledRef; count: number; last: number }>()
   const moments: Array<BacktestMoment> = []
   let started = 0
   let capped = 0
   let firstCap: number | null = null
-  for (const event of matched) {
+  for (const event of spec.gather === undefined ? matched : burstsOf(spec.gather, matched)) {
     const day = dayOf(event.at)
     const today = perDay.get(day) ?? 0
-    const held = today >= guard.perRuleDay
+    const held = today >= cap
     const target = targetOf(event)
     if (held) {
       capped += 1

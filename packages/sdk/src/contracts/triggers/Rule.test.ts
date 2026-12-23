@@ -204,3 +204,22 @@ describe("the catalog of the firing engine", () => {
     assert.deepStrictEqual(unknown, [])
   })
 })
+
+describe("a rule that gathers its events", () => {
+  const { owner: _o, since: _s, createdAt: _c, updatedAt: _u, allowed: _a, ...spec } = rule()
+  const reads = (more: Partial<RuleSpec>) => Schema.is(RuleSpec)({ ...spec, ...more })
+
+  it("waits from 10 seconds to 1 hour, its quiet never longer than its wait", () => {
+    assert.isTrue(reads({ gather: { quietMs: 10_000, atMostMs: 3_600_000 } }))
+    assert.isTrue(reads({ gather: { quietMs: 60_000, atMostMs: 60_000 } }))
+    assert.isFalse(reads({ gather: { quietMs: 9_999, atMostMs: 60_000 } }))
+    assert.isFalse(reads({ gather: { quietMs: 10_000, atMostMs: 3_600_001 } }))
+    assert.isFalse(reads({ gather: { quietMs: 60_000, atMostMs: 30_000 } }))
+    assert.isFalse(reads({ gather: { quietMs: 10_000.5, atMostMs: 60_000 } }))
+  })
+
+  it("may have a cap of a day of its own, within the bounds of the common one", () => {
+    assert.isTrue(reads({ perDay: 1 }) && reads({ perDay: 100 }))
+    assert.isFalse(reads({ perDay: 0 }) || reads({ perDay: 101 }) || reads({ perDay: 1.5 }))
+  })
+})
