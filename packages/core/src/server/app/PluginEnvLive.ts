@@ -312,7 +312,7 @@ export const PluginEnvLive = Layer.effect(
         entity: EntityRef,
         options?: { readonly limit?: number },
       ) {
-        return (yield* events.view({ entity, limit: options?.limit ?? 100 })).events
+        return yield* events.about(entity, options?.limit ?? 100)
       }),
     })
 

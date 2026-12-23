@@ -1,4 +1,4 @@
-import { dataSourceId } from "@daive/sdk/contracts"
+import { dataSourceId, EVENT_LIMITS } from "@daive/sdk/contracts"
 import { assert, describe, layer } from "@effect/vitest"
 import { Effect, Layer, Logger, References } from "effect"
 import { coreClient, pluginClient, TestApp } from "../../../src/testing/index.ts"
@@ -71,6 +71,21 @@ layer(TestApp({ plugins: [TALLY] }).pipe(Layer.provide(Collected)), {
           ["odd", "even"],
         )
         assert.deepStrictEqual(yield* tally.History({ id: 9 }), [])
+      }),
+    )
+
+    it.effect("is read back with as many as asked, past what a page of events shows", () =>
+      Effect.gen(function* () {
+        const tally = yield* pluginClient(Tally)
+        const count = EVENT_LIMITS.page + 20
+        yield* Effect.forEach(
+          Array.from({ length: count }, (_, n) => `40:${n}`),
+          (key) => tally.Record({ name: "tick.added", id: 40, data: { parity: "even" }, key }),
+          { discard: true },
+        )
+        assert.lengthOf(yield* tally.History({ id: 40, limit: 2 * count }), count)
+        assert.lengthOf(yield* tally.History({ id: 40, limit: 3 }), 3)
+        assert.lengthOf(yield* tally.History({ id: 40 }), 100)
       }),
     )
 

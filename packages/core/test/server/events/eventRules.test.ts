@@ -15,6 +15,7 @@ import {
   declarationProblem,
   duplicateIn,
   eventIdOf,
+  eventsAbout,
   eventsAfter,
   firstKeptDay,
   isKept,
@@ -287,5 +288,20 @@ describe("an event's id", () => {
     assert.strictEqual(eventIdOf(at, "1a2b3c4d-rest"), `ev-${at.toString(36)}-1a2b3c4d`)
     assert.isNull(atOfEventId("e1"))
     assert.isNull(atOfEventId("ev--x"))
+  })
+})
+
+describe("the events about an entity", () => {
+  it("are its own, the newest first, as many as asked, past what a page shows", () => {
+    const row = { kind: "forge.issue", id: "7" }
+    const count = EVENT_LIMITS.page + 100
+    const held = Array.from({ length: 2 * count }, (_, n) =>
+      event({ id: `e${n}`, entity: n % 2 === 0 ? row : { ...row, id: "8" } }),
+    )
+    const all = eventsAbout(held, row, 10_000)
+    assert.lengthOf(all, count)
+    assert.deepStrictEqual([all[0]?.id, all.at(-1)?.id], [`e${2 * count - 2}`, "e0"])
+    assert.deepStrictEqual(eventsAbout(held, row, 2), all.slice(0, 2))
+    assert.deepStrictEqual(eventsAbout(held, { ...row, kind: "forge.alert" }, 2), [])
   })
 })
