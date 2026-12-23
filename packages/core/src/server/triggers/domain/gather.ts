@@ -1,6 +1,7 @@
 /**
  * What a rule that gathers its events (`RuleSpec.gather`) holds of them, pure: one entry per rule
- * and target, when it is due, and what a change of the rules drops.
+ * and target (per workspace for events about no entity), when it is due, and what a change of the
+ * rules drops.
  */
 import {
   canonicalJson,
@@ -22,6 +23,11 @@ export const HeldEvents = Schema.Struct({
   rule: Schema.String,
   /** What they happened to; `null` for events about no entity. */
   target: Schema.NullOr(EntityRef),
+  /**
+   * For events about no entity: the workspace of the run they happened in, where what they start
+   * runs. Absent when they happened in none: the rule's own.
+   */
+  workspace: Schema.optionalKey(Schema.String),
   first: FiringEvent,
   /** The last one: the firing is its own (`firingIdOf`). */
   last: FiringEvent,
@@ -31,12 +37,16 @@ export const HeldEvents = Schema.Struct({
 })
 export type HeldEvents = typeof HeldEvents.Type
 
-type Named = Pick<HeldEvents, "owner" | "rule" | "target">
+type Named = Pick<HeldEvents, "owner" | "rule" | "target" | "workspace">
 
-const keyOf = ({ owner, rule, target }: Named): string =>
-  `${ruleKeyOf({ owner, id: rule })} ${target === null ? "" : targetKey(target)}`
+/** What the events of a rule are gathered by: their target, else the workspace they happened in. */
+const placeKeyOf = (target: EntityRef | null, workspace: string | undefined): string =>
+  target === null ? `@${workspace ?? ""}` : targetKey(target)
 
-/** What `held` has of the rule and target of `named`, if anything. */
+const keyOf = ({ owner, rule, target, workspace }: Named): string =>
+  `${ruleKeyOf({ owner, id: rule })} ${placeKeyOf(target, workspace)}`
+
+/** What `held` has of the rule and place of `named`, if anything. */
 export const heldIn = (held: ReadonlyArray<HeldEvents>, named: Named): HeldEvents | undefined => {
   const key = keyOf(named)
   return held.find((one) => keyOf(one) === key)
@@ -44,16 +54,23 @@ export const heldIn = (held: ReadonlyArray<HeldEvents>, named: Named): HeldEvent
 
 /**
  * `held` with `event` of `rule` counted: with those already held on its target, else on its own.
+ * `workspace` is the one of the run it happened in, if any: what gathers events about no entity.
  * One already counted (read again) changes nothing: each event has its own moment, in order.
  */
 export const withHeld = (
   held: ReadonlyArray<HeldEvents>,
   rule: Pick<Rule, "owner" | "id">,
   event: Pick<DaiveEvent, "id" | "name" | "at" | "trust" | "entity">,
+  workspace: string | null = null,
 ): ReadonlyArray<HeldEvents> => {
   const last: FiringEvent = { id: event.id, name: event.name, at: event.at }
   const outside = event.trust === "outside"
-  const named = { owner: rule.owner, rule: rule.id, target: event.entity ?? null }
+  const named = {
+    owner: rule.owner,
+    rule: rule.id,
+    target: event.entity ?? null,
+    ...(event.entity !== undefined || workspace === null ? {} : { workspace }),
+  }
   const before = heldIn(held, named)
   if (before === undefined) return [...held, { ...named, first: last, last, count: 1, outside }]
   if (event.at <= before.last.at) return held
@@ -109,15 +126,19 @@ export const heldAfter = (
     return was === undefined || watchedBy(was) === watchedBy(is)
   })
 
-/** What a rule that gathers starts on in a replay: the last event of each burst, when it was due. */
+/**
+ * What a rule that gathers starts on in a replay: the last event of each burst, when it was due.
+ * `workspaceOf` gives the workspace of the run an event happened in, as when it is held.
+ */
 export const burstsOf = (
   gather: Gather,
   events: ReadonlyArray<DaiveEvent>,
+  workspaceOf: (event: DaiveEvent) => string | undefined,
 ): ReadonlyArray<DaiveEvent> => {
   const open = new Map<string, { readonly first: DaiveEvent; readonly last: DaiveEvent }>()
   const ended: Array<{ readonly at: number; readonly last: DaiveEvent }> = []
   for (const event of events) {
-    const key = event.entity === undefined ? "" : targetKey(event.entity)
+    const key = placeKeyOf(event.entity ?? null, workspaceOf(event))
     const burst = open.get(key)
     const at = burst === undefined ? null : dueAtOf(gather, burst)
     if (burst !== undefined && at !== null && event.at < at) {

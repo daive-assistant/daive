@@ -79,7 +79,8 @@ const GatherMs = Schema.Int.check(
 /**
  * A rule on events that starts once for a burst of them: per target, once nothing more happened for
  * `quietMs`, or `atMostMs` after the first at the latest, and never while a run of its action is
- * under way there: what happens meanwhile is held, and starts one run after it.
+ * under way there: what happens meanwhile is held, and starts one run after it. Events about no
+ * entity are gathered by the workspace of the run they happened in.
  */
 export const Gather = Schema.Struct({ quietMs: GatherMs, atMostMs: GatherMs }).check(
   Schema.makeFilter(

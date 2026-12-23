@@ -125,7 +125,9 @@ const dayOf = (at: number): string => calendarDayOf(at)
  * event is held with those of its target (`Rules.hold`), and fires once with the last of them, on
  * the same path and under the same guardrails, once it is due (`dueAtOf`) and no run of its action
  * is under way there, one that waits in the queue or for my go-ahead included. Until then it goes
- * on holding, so that nothing that happens during a run is lost to it.
+ * on holding, so that nothing that happens during a run is lost to it. Events about no entity are
+ * held by the workspace of the run they happened in, where they start. One past the depth or the
+ * cap of its run's tree is not held: skipped on its own, it takes no other event with it.
  *
  * `launchFor` is what a plugin launches alone, with no rule (its `Triggers` facet): its run goes in
  * the queue as a rule's that starts alone; past the cap of its trigger's day, it waits for my
@@ -228,6 +230,15 @@ const make = Effect.gen(function* () {
   /** The runs kept now. */
   const runsNow = SubscriptionRef.get(store.runs)
 
+  /** The workspace of the run `event` happened in; `null` when it happened in none, or it is gone. */
+  const runWorkspaceOf = (event: DaiveEvent) =>
+    event.scope?.run === undefined
+      ? Effect.succeed(null)
+      : runs.get(event.scope.run).pipe(
+          Effect.map((run): string | null => run.placement.workspace),
+          Effect.orElseSucceed(() => null),
+        )
+
   /**
    * Where a firing on no target runs: the workspace of the run its event happened in, else the
    * rule's own (`RuleSpec.workspace`), else none (its plan needs one: it is skipped).
@@ -235,13 +246,22 @@ const make = Effect.gen(function* () {
   const workspaceOf = (rule: Rule, event: DaiveEvent, target: EntityRef | null) =>
     target !== null
       ? Effect.succeed(null)
-      : event.scope?.run !== undefined
-        ? runs.get(event.scope.run).pipe(
-            Effect.map((run): string | null => run.placement.workspace),
-            Effect.orElseSucceed(() => null),
-            Effect.map((workspace) => workspace ?? rule.workspace ?? null),
-          )
-        : Effect.succeed(rule.workspace ?? null)
+      : Effect.map(runWorkspaceOf(event), (workspace) => workspace ?? rule.workspace ?? null)
+
+  /**
+   * Why `event` starts nothing on its own for `rule`, live or as a dry run (`mode`), whatever it is
+   * about: the depth of its chain, the cap of its run's tree. `null` when neither holds it.
+   */
+  const pastChain = (rule: Rule, event: DaiveEvent, mode: "alone" | "shadow") =>
+    Effect.gen(function* () {
+      const guard = (yield* preferences.get).automations
+      if ((event.scope?.depth ?? 0) + 1 > guard.depth) {
+        return TriggersMessages.text("note.depth", { depth: guard.depth })
+      }
+      if (event.scope?.root === undefined) return null
+      const count = launchedFor(yield* rules.firings, rule, event.scope.root, mode)
+      return count >= guard.perRun ? TriggersMessages.text("note.perRun", { count }) : null
+    })
 
   /**
    * One launch alone at a time, from its guardrails to its run kept: a rule and a plugin's trigger
@@ -397,20 +417,14 @@ const make = Effect.gen(function* () {
     rule: Rule,
     event: DaiveEvent,
     skipped: (note: Text, run?: string | null) => Effect.Effect<void>,
+    heldWorkspace: string | undefined,
   ) =>
     Effect.gen(function* () {
       const held = yield* rules.firings
       const now = yield* Clock.currentTimeMillis
       const guard = (yield* preferences.get).automations
-      if (firing.depth > guard.depth) {
-        return yield* skipped(TriggersMessages.text("note.depth", { depth: guard.depth }))
-      }
-      if (firing.root !== null) {
-        const count = launchedFor(held, rule, firing.root, "shadow")
-        if (count >= guard.perRun) {
-          return yield* skipped(TriggersMessages.text("note.perRun", { count }))
-        }
-      }
+      const past = yield* pastChain(rule, event, "shadow")
+      if (past !== null) return yield* skipped(past)
       if (firing.target !== null) {
         const live = yield* liveOn(rule, firing.target)
         if (live !== undefined) {
@@ -430,7 +444,7 @@ const make = Effect.gen(function* () {
       if (waiting >= RULE_RUNS_WAITING) {
         return yield* skipped(TriggersMessages.text("note.crowded", { count: waiting }))
       }
-      const workspace = yield* workspaceOf(rule, event, firing.target)
+      const workspace = heldWorkspace ?? (yield* workspaceOf(rule, event, firing.target))
       yield* launchFiring(firing, rule, event, workspace, null, false, true, true)
     })
 
@@ -503,7 +517,9 @@ const make = Effect.gen(function* () {
       return yield* skipped(TriggersMessages.text("note.actionUnknown"))
     }
     if (due !== null) return yield* fireDue(fired, rule, event, standing, sight, due.at, skipped)
-    if (standing === "shadow") return yield* fireDry(firing, rule, event, skipped)
+    if (standing === "shadow") {
+      return yield* fireDry(firing, rule, event, skipped, gathered?.workspace)
+    }
     let asks: Text | null =
       standing === "ask"
         ? TriggersMessages.text("note.asks", { rule: nameOf(rule) })
@@ -516,15 +532,8 @@ const make = Effect.gen(function* () {
         yield* rules.adopt(rule.owner, rule.id, sight)
       }
       const guard = (yield* preferences.get).automations
-      if (firing.depth > guard.depth) {
-        return yield* skipped(TriggersMessages.text("note.depth", { depth: guard.depth }))
-      }
-      if (root !== null) {
-        const count = launchedFor(held, rule, root)
-        if (count >= guard.perRun) {
-          return yield* skipped(TriggersMessages.text("note.perRun", { count }))
-        }
-      }
+      const past = yield* pastChain(rule, event, "alone")
+      if (past !== null) return yield* skipped(past)
       if (target !== null) {
         const live = yield* liveOn(rule, target)
         if (live !== undefined) {
@@ -542,9 +551,34 @@ const make = Effect.gen(function* () {
       return yield* skipped(TriggersMessages.text("note.crowded", { count: waiting }))
     }
     // An event with no target happened in a run, perhaps: what it launches goes in its workspace.
-    const workspace = yield* workspaceOf(rule, event, target)
+    const workspace = gathered?.workspace ?? (yield* workspaceOf(rule, event, target))
     yield* launchFiring(firing, rule, event, workspace, asks)
   })
+
+  /**
+   * `event` of a rule that gathers, when it is past the depth or the cap of its run's tree and the
+   * rule would start on its own: skipped, as without `gather`, `true`. `false`: it is to hold.
+   */
+  const skippedApart = (rule: Rule, event: DaiveEvent) =>
+    Effect.gen(function* () {
+      // It asks first: its run waits for me, whatever led to it.
+      if (rule.allowed === null && rule.shadow == null) return false
+      const mode = rule.shadow == null ? "alone" : "shadow"
+      if ((yield* pastChain(rule, event, mode)) === null) return false
+      const here = yield* owners.here(rule.owner)
+      if (here) yield* untilKnown(rule.subject)
+      return yield* oneAlone(
+        Effect.gen(function* () {
+          const now = ruleIn(yield* rules.list, rule.owner, rule.id) ?? rule
+          const sight = aloneSightOf(now, yield* actionsNow.get(now.subject))
+          const standing = standingOf(now.allowed, sight, now.shadow ?? null)
+          if (standing !== "alone" && standing !== "shadow") return false
+          if ((yield* pastChain(now, event, standing)) === null) return false
+          yield* fire(now, event, here)
+          return true
+        }),
+      )
+    })
 
   /**
    * One event: a firing for each rule that fires on it, held for each that gathers, then the reading
@@ -563,9 +597,16 @@ const make = Effect.gen(function* () {
         if (here) yield* untilKnown(rule.subject)
         yield* oneAlone(fire(rule, event, here))
       }
+      const holding: Array<Rule> = []
+      for (const rule of gathers) {
+        if (!(yield* skippedApart(rule, event))) holding.push(rule)
+      }
       // Held and gone past in one write; never while what is held fires.
-      if (gathers.length > 0) return yield* oneAlone(rules.hold(gathers, event))
-      yield* rules.advance(cursorOf(event), firing.length > 0)
+      if (holding.length > 0) {
+        const workspace = event.entity === undefined ? yield* runWorkspaceOf(event) : null
+        return yield* oneAlone(rules.hold(holding, event, workspace))
+      }
+      yield* rules.advance(cursorOf(event), matching.length > 0)
     }).pipe(
       Effect.catchCause((cause) =>
         Effect.flatMap(loggable(cause), (scrubbed) =>
@@ -574,14 +615,19 @@ const make = Effect.gen(function* () {
       ),
     )
 
-  /** The actions the catalog has had since the engine opened: one gone since is not waited for. */
+  /**
+   * The actions and the kinds of targets the catalog has had since the engine opened: one gone since
+   * is not waited for.
+   */
   const hadSinceOpened = new Set<string>()
+  const kindsSinceOpened = new Set<string>()
   yield* actionsNow.changes.pipe(
     Stream.runForEach((snapshot) =>
       Effect.sync(() => {
         for (const one of [...snapshot.launchables, ...snapshot.unlisted]) {
           hadSinceOpened.add(subjectKey(one.subject))
         }
+        for (const one of snapshot.targetKinds) kindsSinceOpened.add(one.kind)
       }),
     ),
     Effect.forkScoped,
@@ -600,6 +646,18 @@ const make = Effect.gen(function* () {
         Effect.retry(Schedule.spaced("250 millis")),
         Effect.timeoutOption(left),
         Effect.ignore,
+      )
+    })
+
+  /** Waits until the kind of target `kind` is in the catalog, as `untilKnown` does for an action. */
+  const untilKindKnown = (kind: string) =>
+    Effect.gen(function* () {
+      const left = openedAt + READY_WITHIN_MS - (yield* Clock.currentTimeMillis)
+      if (left <= 0 || kindsSinceOpened.has(kind)) return
+      yield* actionsNow.changes.pipe(
+        Stream.filter((snapshot) => snapshot.targetKinds.some((one) => one.kind === kind)),
+        Stream.runHead,
+        Effect.timeoutOption(left),
       )
     })
 
@@ -693,14 +751,16 @@ const make = Effect.gen(function* () {
   )
 
   /**
-   * A run under way that keeps `rule` from firing what it holds on `target`: one of its action
-   * there; for events about no entity, one the rule itself launched.
+   * A run under way that keeps `rule` from firing `held`: one of its action on its target; for
+   * events about no entity, one the rule itself launched in the workspace they start in.
    */
-  const holdsBack = (rule: Rule, target: EntityRef | null) =>
-    target !== null
-      ? Effect.map(liveOn(rule, target), (live) => live !== undefined)
+  const holdsBack = (rule: Rule, held: HeldEvents) =>
+    held.target !== null
+      ? Effect.map(liveOn(rule, held.target), (live) => live !== undefined)
       : Effect.map(runsNow, (all) => {
-          const before = ruleRunsBefore(all.values(), ruleKeyOf(rule))
+          const workspace = held.workspace ?? rule.workspace
+          const there = [...all.values()].filter((run) => run.placement.workspace === workspace)
+          const before = ruleRunsBefore(there, ruleKeyOf(rule))
           return before.underWay !== null || before.waitingForMe.length > 0
         })
 
@@ -712,14 +772,18 @@ const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const here = yield* owners.here(given.owner)
       const known = ruleIn(yield* rules.list, given.owner, given.rule)
-      if (here && known !== undefined) yield* untilKnown(known.subject)
+      if (here && known !== undefined) {
+        yield* untilKnown(known.subject)
+        // Its target's plugin may load after its action's: what is held is not lost for that.
+        if (given.target !== null) yield* untilKindKnown(given.target.kind)
+      }
       yield* oneAlone(
         Effect.gen(function* () {
           const rule = ruleIn(yield* rules.list, given.owner, given.rule)
           const held = heldIn(yield* rules.gathering, given)
           if (rule === undefined || held === undefined) return
           if (dueAtOf(rule.gather, held) > (yield* Clock.currentTimeMillis)) return
-          if (yield* holdsBack(rule, held.target)) return
+          if (yield* holdsBack(rule, held)) return
           const event = yield* events.get(held.last.id)
           if (event === undefined) yield* fireGone(rule, held)
           // One of them came from outside: what the run reads does, whatever the last one was.
@@ -969,11 +1033,13 @@ const make = Effect.gen(function* () {
     const asked = now - BACKTEST_DAYS * DAY
     const kept = yield* events.since(asked, spec.schedule === undefined ? spec.on : [])
     const guard = (yield* preferences.get).automations
+    const all = yield* runsNow
     return backtestOf(spec, kept.events, {
       from: Math.max(asked, kept.keptFrom),
       cut: kept.keptFrom > asked,
       guard,
       dayOf,
+      workspaceOf: (event) => all.get(event.scope?.run ?? "")?.placement.workspace ?? undefined,
     })
   })
 

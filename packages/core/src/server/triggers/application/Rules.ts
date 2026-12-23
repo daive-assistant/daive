@@ -181,9 +181,14 @@ export class Rules extends Context.Service<
     readonly gatheringChanges: Stream.Stream<ReadonlyArray<HeldEvents>>
     /**
      * `event` is held for each of `rules` that still fires on it, and the reading goes past it, in
-     * one write: a stop in between neither loses nor doubles it.
+     * one write: a stop in between neither loses nor doubles it. `workspace`: the one of the run it
+     * happened in, `null` for none.
      */
-    readonly hold: (rules: ReadonlyArray<Rule>, event: DaiveEvent) => Effect.Effect<void>
+    readonly hold: (
+      rules: ReadonlyArray<Rule>,
+      event: DaiveEvent,
+      workspace: string | null,
+    ) => Effect.Effect<void>
     /** What was held as `held` fired: it is held no more. */
     readonly letGo: (held: HeldEvents) => Effect.Effect<void>
     /**
@@ -551,6 +556,7 @@ export class Rules extends Context.Service<
       const hold = Effect.fn("triggers.Rules.hold")(function* (
         given: ReadonlyArray<Rule>,
         event: DaiveEvent,
+        workspace: string | null,
       ) {
         const now = yield* Clock.currentTimeMillis
         yield* rulesFile.update((content) => {
@@ -558,7 +564,7 @@ export class Rules extends Context.Service<
           const theirs = given.flatMap(({ owner, id }) => ruleIn(content.rules, owner, id) ?? [])
           const held = theirs
             .filter((rule) => ruleMatches(rule, event))
-            .reduce((all, rule) => withHeld(all, rule, event), gatheringOf(content))
+            .reduce((all, rule) => withHeld(all, rule, event, workspace), gatheringOf(content))
           // Moved with the write: a rule saved meanwhile never writes a cursor of before or after.
           cursor = cursorOf(event)
           return { ...withGathering(content, held), readUpTo: cursor }
