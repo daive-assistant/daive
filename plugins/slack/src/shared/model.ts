@@ -126,6 +126,7 @@ export const FeedChannel = Schema.Struct({
   name: Schema.String,
   private: Schema.Boolean,
   shared: Schema.Boolean,
+  followed: Schema.Boolean,
 })
 export type FeedChannel = typeof FeedChannel.Type
 
