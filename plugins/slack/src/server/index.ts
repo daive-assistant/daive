@@ -40,7 +40,8 @@ const Live = Layer.unwrap(
       web,
       connection,
       listener: {
-        opened: Effect.andThen(live.opened, feed.opened),
+        opened: (alone) => Effect.andThen(live.opened(alone), feed.opened),
+        closed: live.closed,
         alive: feed.alive,
         heard: feed.heard,
       },

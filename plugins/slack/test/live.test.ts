@@ -60,9 +60,31 @@ const setup = Effect.gen(function* () {
       all.every((one) => one._tag === "Found"),
     )
   const readAgain = core.RefreshDataSource({ id: LIVE })
+  /** Slack's Web API answers 500 to everything, its live connection still open. */
+  const fault = sandbox.SetFault({
+    fault: {
+      _tag: "Remote",
+      plugin: "slack",
+      latencyMs: 0,
+      error: { _tag: "Status", status: 500, retryAfterSeconds: null },
+    },
+  })
+  const repaired = sandbox.ClearFault({ fault: { _tag: "Remote", plugin: "slack" } })
   /** Read since the live connection opened: what is said from now on is news. */
   const live = source((one) => one.live && one.state === "ok")
-  return { channel, source, feed, happen, events, told, isFollowed, readAgain, live }
+  return {
+    channel,
+    source,
+    feed,
+    happen,
+    events,
+    told,
+    isFollowed,
+    readAgain,
+    fault,
+    repaired,
+    live,
+  }
 })
 
 const ofThreads = ({
@@ -335,6 +357,27 @@ describe("what happens in Slack", () => {
           assert.lengthOf(yield* told(4), 4)
           yield* readAgain
           assert.lengthOf(yield* told(4), 4)
+        }),
+      ),
+    60_000,
+  )
+
+  it.live(
+    "is still told when Slack did not answer a read for a moment",
+    () =>
+      inSandbox(() =>
+        Effect.gen(function* () {
+          const { happen, live, events, readAgain, fault, repaired, source } = yield* setup
+          yield* live
+          yield* fault
+          yield* readAgain
+          assert.isNull((yield* source(() => true)).failingSince)
+          // A thread the store does not hold yet has the source read whole, though Slack fails.
+          yield* happen("mentioned")
+          assert.lengthOf(yield* events(1), 1)
+          yield* repaired
+          yield* happen("i-answer-elsewhere")
+          assert.lengthOf(yield* events(2), 2)
         }),
       ),
     60_000,

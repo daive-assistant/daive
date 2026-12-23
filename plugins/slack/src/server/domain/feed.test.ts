@@ -4,6 +4,7 @@ import {
   type FeedState,
   feedOf,
   heard,
+  movedThreadsOf,
   NOTHING,
   opened,
   type Place,
@@ -172,6 +173,40 @@ describe("the channels I follow", () => {
     ])
   })
 
+  it("say which of their threads moved, those that do not concern me too, the last first", () => {
+    const state = after(
+      START,
+      wrote(1, { text: NAMED }),
+      wrote(4, { thread: at(-900) }),
+      wrote(3, { thread: at(-900) }),
+      wrote(5),
+      wrote(6, { channel: "G0OPS", thread: at(-800) }),
+    )
+    expect(movedThreadsOf(state, "C0BACKEND")).toEqual([
+      { ts: at(-900), lastTs: at(4) },
+      { ts: at(1), lastTs: at(1) },
+    ])
+  })
+
+  it("do not hold again a message deleted while it was read again, held by then or not", () => {
+    const gone = {
+      _tag: "Deleted",
+      channel: "C0BACKEND",
+      thread: null,
+      repliesStay: false,
+    } as const
+    const asked = wrote(1, { text: NAMED })
+    for (const heardBefore of [[asked], []]) {
+      const state = after(START, ...heardBefore, { ...gone, ts: at(1) })
+      const again = heard(state, asked, FOLLOWED)
+      expect(again.intent).toBeNull()
+      expect([again.state.messages, again.state.threads.size]).toEqual([[], 0])
+    }
+    // The last ones only are remembered.
+    const many = Array.from({ length: 600 }, (_, n) => ({ ...gone, ts: at(n) }))
+    expect(after(START, ...many).deleted.size).toBe(500)
+  })
+
   it("tell nothing of a message deleted before it was written, nor of a direct one", () => {
     const gone = {
       _tag: "Deleted",
@@ -285,6 +320,18 @@ describe("the threads that concern me", () => {
     // What Ana wrote before I did was never for me, and the last one still is.
     expect(again.messages.map((one) => one.forMe)).toEqual(["replied", null, null, null, null])
     expect(eventsOf(again)).toEqual(["replied"])
+  })
+
+  it("do not wait for me when what asked is heard after my answer", () => {
+    const late = after(
+      START,
+      wrote(3, { from: "U0ADA", thread: at(1) }),
+      wrote(2, { from: "U0ANA", thread: at(1), text: NAMED }),
+    )
+    expect(threadOf(late, 1)).toMatchObject({ askedTs: at(2), answeredTs: at(3) })
+    expect(feedOf(late).waiting).toEqual([])
+    const next = after(late, wrote(4, { from: "U0ANA", thread: at(1) }))
+    expect(feedOf(next).waiting).toHaveLength(1)
   })
 
   it("are to write until they are written, those heard meanwhile too", () => {

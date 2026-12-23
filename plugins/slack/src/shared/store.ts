@@ -4,14 +4,13 @@ import { SlackMessages as M } from "../messages.ts"
 /**
  * What the plugin keeps of Slack, in the core's store: references, never a word of a message.
  *
- * - `channel`: a channel I am in, by its id (`ChannelRow`).
+ * - `channel`: a channel I am in, by its id, and until when one I follow was read (`ChannelRow`).
  * - `thread`: `<channel>:<ts>` of its first message; who asks me something there (`from`), when
  *   (`askedTs`), when I answered (`answeredTs`), its last message (`lastTs`), whether I wrote in it,
  *   and whether its channel is shared with another organization (`outside`). It leaves after 14 days
  *   without a message (`ThreadRow`).
  * - `person`: a member the rows name, by their id (`PersonRow`).
- * - `cursor`: one row, `CURSOR_ID`: the space, me, and until when Slack was heard and the channels I
- *   follow read again (`CursorRow`).
+ * - `cursor`: one row, `CURSOR_ID`: the space, me, and until when Slack was heard (`CursorRow`).
  *
  * The source `live`, one instance (`LIVE_KEY`): what I am in and what happens there. The source
  * `opened`, one instance per thread I opened by its link. The channel `socket` says what happens as

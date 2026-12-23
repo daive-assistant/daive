@@ -22,6 +22,11 @@ export const ChannelRow = Schema.Struct({
   followed: Schema.Boolean,
   /** The `ts` of its last message heard; `null` before one is. */
   lastTs: Schema.NullOr(Schema.String),
+  /**
+   * For one I follow, when it was last read again, epoch ms: nothing written there before it was
+   * missed. `null` for the others.
+   */
+  caughtUpAt: Schema.NullOr(Schema.Number),
 })
 export type ChannelRow = typeof ChannelRow.Type
 
@@ -37,7 +42,7 @@ export const ThreadRow = Schema.Struct({
   channel: Schema.String,
   /** Who asked me something last; `null` while nobody did. */
   from: Schema.NullOr(Schema.String),
-  /** The `ts` of the message that asked, and of the last I wrote since anyone asked. */
+  /** The `ts` of the message that asked, and of the last I wrote there, asked or not. */
   askedTs: Schema.NullOr(Schema.String),
   answeredTs: Schema.NullOr(Schema.String),
   /** The `ts` of its last message heard. */
@@ -69,8 +74,7 @@ export const tsOfMs = (ms: number): string => (Math.max(0, ms) / 1000).toFixed(6
 export const channelRoute = (channel: string): string => `/p/slack/channel/${channel}`
 
 /**
- * The cursor's one row: where I am, who I am there, until when Slack was heard, and since when the
- * channels I follow were read again.
+ * The cursor's one row: where I am, who I am there, and until when Slack was heard.
  */
 export const CursorRow = Schema.Struct({
   space: Space,
@@ -82,11 +86,6 @@ export const CursorRow = Schema.Struct({
    * `null` before the first time.
    */
   heardAt: Schema.NullOr(Schema.Number),
-  /**
-   * When the channels I follow were last read again, epoch ms: nothing written there before it
-   * was missed. `null` before the first read.
-   */
-  caughtUpAt: Schema.NullOr(Schema.Number),
 })
 export type CursorRow = typeof CursorRow.Type
 

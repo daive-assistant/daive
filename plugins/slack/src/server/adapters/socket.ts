@@ -36,7 +36,10 @@ const readPayload = Schema.decodeUnknownOption(Schema.Struct({ event: Schema.Unk
 
 /** Who hears what Slack says. */
 export interface Listener {
-  readonly opened: Effect.Effect<void>
+  /** Whether it is `alone` to be told, or shares what Slack says with another connection. */
+  readonly opened: (alone: boolean) => Effect.Effect<void>
+  /** It ended, whether or not it had opened. */
+  readonly closed: Effect.Effect<void>
   /** Anything but an event. */
   readonly alive: Effect.Effect<void>
   /** An event: the rows it changes. */
@@ -102,6 +105,7 @@ export const makeSocket = (parts: {
           )
           const pull = yield* Socket.readerString(socket)
           const { write } = yield* socket.writer
+          yield* Effect.addFinalizer(() => listener.closed)
 
           /** What one frame says, `null` for the end: Slack asks to come back. */
           const signalOf = (text: string) =>
@@ -112,8 +116,9 @@ export const makeSocket = (parts: {
               // Before anything is made of it: Slack says again what is not acknowledged in time.
               if (envelope_id !== undefined) yield* write(JSON.stringify({ envelope_id }))
               if (type === "hello") {
-                yield* listener.opened
-                return { _tag: "Opened", alone: num_connections === 1 }
+                const alone = num_connections === 1
+                yield* listener.opened(alone)
+                return { _tag: "Opened", alone }
               }
               yield* listener.alive
               if (type === "disconnect") return null

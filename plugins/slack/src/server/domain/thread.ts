@@ -44,7 +44,8 @@ export const afterWritten = (
     wroteIn: before.wroteIn || mine || parentIsMe,
   }
   if (mine) {
-    const row = base.askedTs === null ? base : { ...base, answeredTs: latest(base.answeredTs, ts) }
+    // Even when nobody asked yet: what asked before I wrote may be heard after.
+    const row = { ...base, answeredTs: latest(base.answeredTs, ts) }
     const answers = isWaiting(before) && !isWaiting(row)
     return { row, event: answers ? { name: "answered", from: row.from } : null }
   }
