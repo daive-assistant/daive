@@ -96,9 +96,13 @@ export const checkBody = (body: string): Effect.Effect<void, WriteFailed> =>
           )
         : Effect.void
 
-/** Whether Slack may have taken a reply it did not answer: nothing, or a failure on its side. */
-const isUnanswered = (error: RemoteError): boolean =>
+/**
+ * Whether Slack may have taken a reply it did not answer: nothing, a failure on its side, or the
+ * vault, which sends it, saying that it left before it was cut.
+ */
+export const isUnanswered = (error: RemoteError): boolean =>
   error.reason === "unreachable" ||
+  (error.reason === "secret" && error.refusal?.left === true) ||
   error.reason === "unexpected" ||
   (error.reason === "failed" && (error.status === null || error.status >= 500))
 
