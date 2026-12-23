@@ -1,7 +1,7 @@
 import type { DataSourceStatus, Text } from "@daive/sdk/contracts"
 
 /**
- * The mark of the data sources in the sidebar: a dot and the age of the last sync, the oldest of
+ * The state of the data sources in the sidebar's menu: a dot and the age of the last sync, the oldest of
  * the instances' last reads (null while one was never read).
  * - `Synced` while every instance was read and none is overdue;
  * - `Late` while one was never read or is past its next read by more than a minute;

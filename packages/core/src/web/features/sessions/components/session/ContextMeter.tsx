@@ -4,31 +4,12 @@ import { Tooltip } from "@daive/sdk/ui"
 import { SessionsWebMessages } from "../../messages.ts"
 import { contextFillOf } from "../../model/activityModel.ts"
 import { levelOf, type QuotaLevel } from "../../model/quotaModel.ts"
+import { Ring } from "../Ring.tsx"
 
 const TONES: Record<QuotaLevel, string> = {
   ok: "text-secondary",
   warning: "text-warning font-medium",
   critical: "text-danger font-semibold",
-}
-
-/** The gauge's ring: a quarter at 25 %, full at 100 % and beyond. */
-const Ring = ({ share }: { readonly share: number }) => {
-  const radius = 5.5
-  const length = 2 * Math.PI * radius
-  return (
-    <svg aria-hidden viewBox="0 0 14 14" className="size-3.5 shrink-0 -rotate-90">
-      <circle cx="7" cy="7" r={radius} fill="none" strokeWidth="2" className="stroke-strong" />
-      <circle
-        cx="7"
-        cy="7"
-        r={radius}
-        fill="none"
-        strokeWidth="2"
-        stroke="currentColor"
-        strokeDasharray={`${Math.min(1, share) * length} ${length}`}
-      />
-    </svg>
-  )
 }
 
 /**

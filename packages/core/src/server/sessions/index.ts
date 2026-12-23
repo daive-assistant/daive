@@ -175,7 +175,7 @@ export const SessionsLive = Layer.mergeAll(
       Layer.provideMerge(TaskBooks.layer),
       // What a folder calls its checks (`package.json`, my own list): the context's own.
       Layer.provideMerge(ReceiptChecks.layer),
-      // One cached read of the plan's limits, for the header and for a turn that was refused.
+      // One cached read of the plan's limits, for my quotas and for a turn that was refused.
       Layer.provideMerge(Quota.layer),
     ),
   ),

@@ -28,6 +28,8 @@ export const ShellMessages = defineMessages("core.shell", {
     showRows: (p: { label: string }) => `Expand ${p.label}`,
     hideRows: (p: { label: string }) => `Collapse ${p.label}`,
     theme: "Theme",
+    menu: "Menu",
+    menuLabel: (p: { project: string }) => `${p.project}: plugins, settings and theme`,
     themeSystem: "System",
     themeLight: "Light",
     themeDark: "Dark",

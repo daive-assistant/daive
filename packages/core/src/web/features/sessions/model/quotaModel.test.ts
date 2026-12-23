@@ -1,6 +1,15 @@
 import { literal, type QuotaView, QuotaWindow } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { holdUntilOf, keyOf, levelOf, shareOf, spendRouteOf, untilReset } from "./quotaModel.ts"
+import {
+  hiddenLevelOf,
+  holdUntilOf,
+  keyOf,
+  levelOf,
+  shareOf,
+  spendRouteOf,
+  untilReset,
+  weekOf,
+} from "./quotaModel.ts"
 
 const window = (utilization: number, resetsAt: number | null = null, model: string | null = null) =>
   new QuotaWindow({ kind: model === null ? "session" : "model", model, utilization, resetsAt })
@@ -33,6 +42,32 @@ describe("quotaModel", () => {
   it("tells a model's week from the session's", () => {
     assert.strictEqual(keyOf(window(1, null, "Fable")), "model:Fable")
     assert.strictEqual(keyOf(window(1)), "session:")
+  })
+
+  it("rings the week, else the first window read", () => {
+    const week = new QuotaWindow({ kind: "week", model: null, utilization: 64, resetsAt: null })
+    assert.strictEqual(weekOf([window(1), week]), week)
+    assert.strictEqual(weekOf([window(1)])?.kind, "session")
+    assert.isNull(weekOf([]))
+  })
+
+  it("says what the ring hides: a closer window, or a limit in sight", () => {
+    const week = (utilization: number) =>
+      new QuotaWindow({ kind: "week", model: null, utilization, resetsAt: null })
+    const forecast = {
+      window: "session" as const,
+      at: 1,
+      earliest: 1,
+      latest: 1,
+      resetsAt: 2,
+    }
+    const hidden = (windows: ReadonlyArray<QuotaWindow>, ahead: QuotaView["forecast"] = null) =>
+      hiddenLevelOf({ windows, forecast: ahead })
+    assert.strictEqual(hidden([window(10), week(64)]), "ok")
+    assert.strictEqual(hidden([week(64), window(91, null, "Fable")]), "critical")
+    assert.strictEqual(hidden([week(95), window(91, null, "Fable")]), "ok")
+    assert.strictEqual(hidden([window(10), week(64)], forecast), "warning")
+    assert.strictEqual(hidden([window(10), week(75)], forecast), "ok")
   })
 
   it("leads from who spent to their page, and nowhere for a plugin", () => {

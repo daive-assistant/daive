@@ -5,7 +5,7 @@ import { useAtomValue } from "@effect/atom-react"
 import { DeskOverlay, DeskSignals } from "../features/desk/index.ts"
 import { NoticeEffects } from "../features/notifications/index.ts"
 import { VaultBand } from "../features/secrets/index.ts"
-import { modeOf, SpaceFormHost, SpacePeek } from "../features/spaces/index.ts"
+import { ModeSwitch, modeOf, SpaceFormHost, SpacePeek } from "../features/spaces/index.ts"
 import { PresenceReporter } from "../features/sync/index.ts"
 import { ShellMessages } from "../messages.ts"
 import { Palette } from "../palette/Palette.tsx"
@@ -18,7 +18,6 @@ import { CoreShortcuts } from "../shortcuts/CoreShortcuts.tsx"
 import { BackToDesk } from "./BackToDesk.tsx"
 import { FocusBar } from "./FocusBar.tsx"
 import { Footer } from "./Footer.tsx"
-import { Header } from "./Header.tsx"
 import { PluginOverlays } from "./PluginOverlays.tsx"
 import { ReconnectBanner } from "./ReconnectBanner.tsx"
 import { SandboxBanner } from "./SandboxBanner.tsx"
@@ -27,15 +26,16 @@ import { sidebarCollapsedAtom } from "./state.ts"
 import { WIDE } from "./useWide.ts"
 
 /**
- * The frame of the app: the sandbox line on top, the sidebar on the canvas, the header above the
- * page on the canvas, aligned right, the page in a card floating beside it (radius 16, a soft
- * shadow and a hairline ring), the connection banner and the vault's band over it, the toasts in its corner, the
- * plugins' controls under it, the way back to the desk on the page it opened. Once for the app:
- * the palette, the core's shortcuts and their sheet, the plugins' overlays, what the plugins keep
- * up in the background, the toasts of the plugins reloaded and "Restart Daive?", the desk's hourglass in the tab's icon and the desk over the page, and in
- * the sandbox its Devtools (outside `<main>`).
+ * The frame of the app: the sandbox line on top, the sidebar on the canvas, the page in a card
+ * floating beside it (radius 16, a soft shadow and a hairline ring), the connection banner and the
+ * vault's band over it, the toasts in its corner, the plugins' controls under it, the way back to
+ * the desk on the page it opened, and in the corner of the window the mark of the mode, which
+ * switches it. Once for the app: the palette, the core's shortcuts and their sheet, the plugins'
+ * overlays, what the plugins keep up in the background, the toasts of the plugins reloaded and
+ * "Restart Daive?", the desk's hourglass in the tab's icon and the desk over the page, and in the
+ * sandbox its Devtools (outside `<main>`).
  *
- * In the Focus mode (`modeOf`) one bar takes the place of the sidebar and the header, over the
+ * In the Focus mode (`modeOf`) one bar takes the place of the sidebar, over the
  * whole width: the spaces, and what concerns them all. The rest stays, the page included.
  */
 export const Shell = () => {
@@ -58,8 +58,8 @@ export const Shell = () => {
       <SandboxBanner />
       <div className="flex min-h-0 flex-1">
         {focus ? null : <Sidebar />}
-        <div className={`flex min-w-0 flex-1 flex-col pr-2 pb-2 ${focus ? "pl-2" : ""}`}>
-          {focus ? <FocusBar /> : <Header />}
+        <div className={`flex min-w-0 flex-1 flex-col pr-2 pb-2 ${focus ? "pl-2" : "pt-2"}`}>
+          {focus ? <FocusBar /> : null}
           <div className="relative flex min-h-0 flex-1 flex-col">
             <div className="flex min-h-0 flex-1 flex-col overflow-clip rounded-2xl bg-surface shadow-sm ring-1 ring-default">
               <ReconnectBanner />
@@ -69,7 +69,8 @@ export const Shell = () => {
               </main>
             </div>
             <BackToDesk />
-            <Toaster contained />
+            {/* Above the mode's mark, which stays in reach. */}
+            <Toaster contained className="mb-6" />
           </div>
           <Footer />
         </div>
@@ -86,6 +87,7 @@ export const Shell = () => {
       <SpaceFormHost />
       {focus ? <SpacePeek /> : null}
       <PresenceReporter />
+      <ModeSwitch />
       <DevtoolsMount />
     </div>
   )

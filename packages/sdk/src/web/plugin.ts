@@ -508,7 +508,7 @@ export interface WebPlugin {
    * order of the plugins.
    */
   readonly footer?: ReadonlyArray<ComponentType>
-  /** Links at the foot of the open sessions menu, in the header, in the order of the plugins. */
+  /** Links at the foot of the open sessions menu, in the sidebar, in the order of the plugins. */
   readonly openSessionsLinks?: ReadonlyArray<OpenSessionsLink>
   /** Below the form generated from its declared settings, in Settings › Plugins › <id>. */
   readonly settingsSection?: ComponentType<SettingsSectionProps>

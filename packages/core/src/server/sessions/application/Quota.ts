@@ -23,7 +23,7 @@ const sameView = (a: QuotaView, b: QuotaView) =>
 export const QUOTA_READINGS_KEPT = 120
 
 /**
- * How much of my Claude plan's limits I used (`ClaudeCode.quota`), for the header of the app. Each
+ * How much of my Claude plan's limits I used (`ClaudeCode.quota`), for the ring of my quotas. Each
  * read starts a process of Claude Code: one read serves every watcher of the same minute. The
  * last `QUOTA_READINGS_KEPT` readings are kept in memory: where their pace leads is the forecast.
  */
