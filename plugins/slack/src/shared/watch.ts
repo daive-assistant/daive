@@ -31,6 +31,7 @@ export const WatchReply = Schema.Struct({
   thread: Schema.String,
   body: Schema.String,
   why: Schema.String,
+  /** When the run that proposed it started, epoch ms; once dismissed, when I dismissed it. */
   at: Schema.Number,
   state: Schema.Literals(["proposed", "sent", "dismissed"]),
 })
@@ -88,7 +89,7 @@ export const WatchView = Schema.Struct({
   replies: Schema.Array(
     Schema.Struct({
       ...WatchReply.fields,
-      /** Someone wrote in its thread since the run that proposed it started. */
+      /** Someone wrote in its thread since its `at`. */
       moved: Schema.Boolean,
     }),
   ),

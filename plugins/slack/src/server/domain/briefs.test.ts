@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { REPLIES_MAX, type Watch, type WatchReply } from "../../shared/index.ts"
-import { type EndedRun, hasMoved, withBrief, withoutAnswered } from "./briefs.ts"
+import { type EndedRun, hasMoved, withBrief, withDismissed, withoutAnswered } from "./briefs.ts"
 
 const START = 1_766_484_000_000
 const NOW = START + 90_000
@@ -95,6 +95,21 @@ describe("the replies proposed", () => {
     expect(repliesOf(withBrief(held, again, [wrote(-60, false)], NOW))).toEqual([
       ["run-2-0", THREAD, "proposed"],
       ["before-0", THREAD, "dismissed"],
+    ])
+  })
+
+  it("do not come back for what was written before I dismissed them", () => {
+    const first = withBrief(WATCH, run({ replies: proposes(THREAD) }), [], NOW) ?? WATCH
+    // Someone wrote while the run read: I saw that the thread moved, and dismissed it.
+    const during = wrote(10, false)
+    const held = withDismissed(first, "run-2-0", NOW + 1_000)
+    const next = run({ replies: proposes(THREAD) }, { id: "run-3", startedAt: NOW + 60_000 })
+    expect(repliesOf(withBrief(held, next, [during], NOW + 90_000))).toEqual([
+      ["run-2-0", THREAD, "dismissed"],
+    ])
+    expect(repliesOf(withBrief(held, next, [during, wrote(120, false)], NOW + 90_000))).toEqual([
+      ["run-3-0", THREAD, "proposed"],
+      ["run-2-0", THREAD, "dismissed"],
     ])
   })
 
