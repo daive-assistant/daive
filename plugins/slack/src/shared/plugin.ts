@@ -3,7 +3,7 @@ import { definePlugin } from "@daive/sdk/plugin"
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { EVENTS } from "./events.ts"
-import { Feed, SlackState, ThreadView } from "./model.ts"
+import { Feed, JoinedChannel, SlackState, ThreadView } from "./model.ts"
 import { SETTINGS } from "./settings.ts"
 import { SLACK_STORE } from "./store.ts"
 import { WatchesView, WatchSettings } from "./watch.ts"
@@ -31,6 +31,14 @@ export class SlackRpcs extends RpcGroup.make(
     payload: { link: Schema.String },
     success: Schema.String,
     error: Refused,
+  }),
+  /**
+   * The channels I am in, by name, to follow one: at once, then on every change. `null` before
+   * Slack said it, and while it is not connected.
+   */
+  Rpc.make("WatchJoinedChannels", {
+    success: Schema.NullOr(Schema.Array(JoinedChannel)),
+    stream: true,
   }),
   /** The channels I follow, by name, with where each stands: at once, then on every change. */
   Rpc.make("WatchWatches", { success: WatchesView, stream: true }),

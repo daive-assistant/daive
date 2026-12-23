@@ -15,6 +15,7 @@ import {
   CursorRow,
   type Feed,
   type FeedMessage,
+  JoinedChannel,
   PersonRow,
   ThreadRow,
   threadIdOf,
@@ -49,6 +50,8 @@ export interface SlackFeed {
   /** What is in memory at once, then on every change; one who reads slowly skips to the last. */
   readonly changes: Stream.Stream<Feed>
   readonly now: Effect.Effect<FeedState>
+  /** The channels I am in, by name, at once, then on every change; `null` before Slack said it. */
+  readonly joined: Stream.Stream<ReadonlyArray<JoinedChannel> | null>
   /** `now` at once, then on every change of what a page shows; skips to the last, as `changes`. */
   readonly states: Stream.Stream<FeedState>
   /** The connection opened. */
@@ -103,6 +106,17 @@ const heldBefore: Effect.Effect<FeedState, never, Store> = Effect.gen(function* 
     heardAt: cursor.heardAt,
   }
 })
+
+/** The channels I am in, by name; `null` before Slack said it. */
+const joinedOf = ({ place }: FeedState): ReadonlyArray<JoinedChannel> | null =>
+  place === null
+    ? null
+    : Array.from(place.channels, ([id, one]) => ({
+        id,
+        ...Struct.pick(one, ["name", "private", "shared"]),
+      })).toSorted((a, b) => a.name.localeCompare(b.name))
+
+const isSameJoined = Schema.toEquivalence(Schema.NullOr(Schema.Array(JoinedChannel)))
 
 /** What the feed shows of the channels I am in. */
 export const feedChannelsOf = (rows: Iterable<readonly [string, ChannelRow]>): Place["channels"] =>
@@ -182,6 +196,11 @@ export const makeFeed = (parts: {
       states,
       changes: Stream.map(states, feedOf),
       now: SubscriptionRef.get(state),
+      joined: states.pipe(
+        Stream.changesWith((a, b) => a.place === b.place),
+        Stream.map(joinedOf),
+        Stream.changesWith(isSameJoined),
+      ),
       opened: onNow(opened),
       alive: onNow(alive),
       heard: (event) =>

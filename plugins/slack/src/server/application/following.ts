@@ -1,8 +1,8 @@
-import { entityKindOf, Refused } from "@daive/sdk/contracts"
+import { Refused } from "@daive/sdk/contracts"
 import { Catalog, Workspaces } from "@daive/sdk/server"
 import { Effect, Stream } from "effect"
 import { SlackMessages as M } from "../../messages.ts"
-import { CHANNEL, isRhythm, SlackPlugin, type WatchSettings } from "../../shared/index.ts"
+import { canFollow, isRhythm, type WatchSettings } from "../../shared/index.ts"
 import type { SlackFeed } from "./feed.ts"
 import type { Watches } from "./Watches.ts"
 import type { WatchRules } from "./WatchRules.ts"
@@ -35,10 +35,7 @@ export const makeFollowing = (parts: {
           ({ subject }) => subject.kind === "agent" && subject.name === name,
         )
         if (agent === undefined) return yield* refused("watch.noAgent")
-        const isFit =
-          agent.bindings.some(({ kind }) => kind === entityKindOf(SlackPlugin.id, CHANNEL)) &&
-          agent.outputs.some((one) => one.name === "summary")
-        if (!isFit) return yield* refused("watch.agentUnfit")
+        if (!canFollow(agent)) return yield* refused("watch.agentUnfit")
       })
 
     /** Changes a watch I have. */

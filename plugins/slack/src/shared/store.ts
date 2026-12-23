@@ -55,6 +55,7 @@ export const SLACK_STORE = defineStore({
 
 /** The kind of the channels, of the store and of the catalog (`slack.channel`). */
 export const CHANNEL = "channel"
+export const CHANNEL_KIND = "slack.channel"
 
 /** The kind of the threads, of the store and of the catalog (`slack.thread`). */
 export const THREAD = "thread"

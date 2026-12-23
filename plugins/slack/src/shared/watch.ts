@@ -1,5 +1,6 @@
-import { WorkspaceId } from "@daive/sdk/contracts"
+import { type Launchable, WorkspaceId } from "@daive/sdk/contracts"
 import { Schema } from "effect"
+import { CHANNEL_KIND } from "./store.ts"
 
 /**
  * A channel I follow: one file per channel in the plugin's data (`watches/<channel>.json`), never
@@ -60,6 +61,11 @@ export type WatchSettings = typeof WatchSettings.Type
 /** Whether a channel is read at the latest once quiet: the core takes no rule otherwise. */
 export const isRhythm = ({ quietMs, atMostMs }: Pick<WatchSettings, "quietMs" | "atMostMs">) =>
   quietMs <= atMostMs
+
+/** Whether `agent` can follow a channel: it takes one, and gives its brief back. */
+export const canFollow = (agent: Pick<Launchable, "bindings" | "outputs">): boolean =>
+  agent.bindings.some(({ kind }) => kind === CHANNEL_KIND) &&
+  agent.outputs.some(({ name }) => name === "summary")
 
 export const Watch = Schema.Struct({
   version: Schema.Literal(1),

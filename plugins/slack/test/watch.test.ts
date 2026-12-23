@@ -293,4 +293,38 @@ describe("a channel I follow", () => {
       ),
     90_000,
   )
+
+  it.live(
+    "is followed from nothing: picked among those I am in, let alone, its brief comes by itself",
+    () =>
+      inSandbox(({ slack, happen, rule, letAlone, gathered, quiet, watch }) =>
+        Effect.gen(function* () {
+          yield* slack.RemoveWatch({ channel: INCIDENTS })
+          yield* until(slack.WatchWatches(), (it) => it.watches.length === 0)
+          // What the form offers: the channels I am in, never one I am not.
+          const joined = yield* until(slack.WatchJoinedChannels(), (all) => all !== null)
+          const names = joined?.map((one) => one.name) ?? []
+          assert.include(names, "incidents")
+          assert.notInclude(names, "random")
+
+          yield* slack.SaveWatch({
+            channel: INCIDENTS,
+            agent: "follow-channel",
+            workspace: "api",
+            quietMs: 60_000,
+            atMostMs: 300_000,
+            perDay: 40,
+          })
+          assert.isNull((yield* watch(() => true)).brief)
+          assert.strictEqual((yield* rule((one) => one.sight !== null))?.standing, "ask")
+          yield* letAlone
+          yield* happen("slack/burst")
+          yield* gathered(20)
+          yield* quiet
+          const { brief } = yield* watch((one) => one.brief !== null)
+          assert.include(brief?.text, "going down since the rollback")
+        }),
+      ),
+    90_000,
+  )
 })
