@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Option, Schema } from "effect"
 import type { ChannelRow } from "../../shared/index.ts"
 
 /** What Slack answers, as far as the plugin reads it. */
@@ -54,15 +54,44 @@ export const UserAnswer = Schema.Struct({
 export const nameOf = ({ user }: typeof UserAnswer.Type): string =>
   user.profile?.display_name || user.real_name || user.name || user.id
 
-/** The row of a channel I am in; `held` what the store has of it, kept where Slack says nothing. */
+/** `conversations.history` and `conversations.replies`: messages, left as they came. */
+export const MessagesAnswer = Schema.Struct({ messages: Schema.Array(Schema.Unknown) })
+
+const decodeHead = Schema.decodeUnknownOption(
+  Schema.Struct({
+    ts: Schema.String,
+    reply_count: Schema.optionalKey(Schema.Number),
+    latest_reply: Schema.optionalKey(Schema.String),
+  }),
+)
+
+/** What a message of a channel's history says of the thread it starts: none for one that does not read. */
+export const headOf = (
+  message: unknown,
+): ReadonlyArray<{
+  readonly ts: string
+  readonly replies: number
+  readonly lastReply: string | null
+}> =>
+  Option.toArray(decodeHead(message)).map(({ ts, reply_count, latest_reply }) => ({
+    ts,
+    replies: reply_count ?? 0,
+    lastReply: latest_reply ?? null,
+  }))
+
+/**
+ * The row of a channel I am in; `held` what the store has of it, kept where Slack says nothing;
+ * `followed`, whether I follow it now.
+ */
 export const channelRowOf = (
   channel: typeof Channel.Type,
   held: ChannelRow | undefined,
+  followed: boolean,
 ): ChannelRow => ({
   name: channel.name,
   private: channel.is_private === true,
   shared: channel.is_ext_shared === true,
-  followed: held?.followed ?? false,
+  followed,
   lastTs: held?.lastTs ?? null,
 })
 

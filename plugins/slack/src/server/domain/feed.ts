@@ -39,6 +39,17 @@ export interface Intent {
   readonly ts: string | null
   /** The thread whose row it changed. */
   readonly thread: string | null
+  /** The message itself, to be told since I follow its channel: who and where, never a word. */
+  readonly message: {
+    /** The thread it is in, whether or not that thread has a row. */
+    readonly thread: string
+    readonly from: string | null
+    readonly mine: boolean
+    readonly bot: boolean
+    readonly forMe: boolean
+    /** `<channel>:<ts>`: what names the occurrence. */
+    readonly key: string
+  } | null
   readonly event: {
     readonly name: ThreadEvent
     readonly from: string | null
@@ -126,6 +137,8 @@ const withMessage = (
   return [...messages.slice(0, place), message, ...messages.slice(place)].slice(0, MESSAGES_MAX)
 }
 
+const NO_CHANNEL: ReadonlySet<string> = new Set()
+
 /** What was said once heard: the state after it, and what of it the store is to be told. */
 export interface Heard {
   readonly state: FeedState
@@ -133,7 +146,7 @@ export interface Heard {
   readonly intent: Intent | null
 }
 
-const written = (state: FeedState, place: Place, said: Written): Heard => {
+const written = (state: FeedState, place: Place, said: Written, followed: boolean): Heard => {
   const { channel, ts, direct, from } = said
   const id = threadIdOf(channel, ts)
   const where = place.channels.get(channel)
@@ -145,14 +158,18 @@ const written = (state: FeedState, place: Place, said: Written): Heard => {
   const held = state.threads.get(thread)
   const mine = from === place.me.id
   const parentIsMe = said.thread !== null && said.parent === place.me.id
+  // One read again, or late: the row already says what it changed, and whether I had written in
+  // the thread by then is no longer known.
+  const isNew = held === undefined || ts > held.lastTs || ts === held.askedTs
   const forMe = direct
     ? null
     : reasonOf({
         mine,
         text: said.text,
-        inMyThread: said.thread !== null && (held?.wroteIn === true || parentIsMe),
+        inMyThread: said.thread !== null && isNew && (held?.wroteIn === true || parentIsMe),
         me: place.me.id,
       })
+  const bot = said.app && !mine
   const messages = withMessage(state.messages, {
     id,
     channel,
@@ -162,7 +179,7 @@ const written = (state: FeedState, place: Place, said: Written): Heard => {
     from,
     as: mine ? null : said.as,
     mine,
-    bot: said.app && !mine,
+    bot,
     direct,
     forMe,
     text: said.text,
@@ -184,6 +201,7 @@ const written = (state: FeedState, place: Place, said: Written): Heard => {
     channel,
     ts,
     thread: after.row === null ? null : thread,
+    message: followed ? { thread, from, mine, bot, forMe: forMe !== null, key: id } : null,
     event: after.event === null ? null : { ...after.event, private: where.private, key: id },
   }
   return {
@@ -211,7 +229,7 @@ const deleted = (state: FeedState, { channel, ts, thread, repliesStay }: Deleted
   const messages = state.messages.filter((one) => one.id !== id)
   // Not told yet, it is told no more.
   const intents = state.intents.map((one) =>
-    one.event?.key === id ? { ...one, event: null } : one,
+    one.channel === channel && one.ts === ts ? { ...one, message: null, event: null } : one,
   )
   const next = messages.length === state.messages.length ? state : { ...state, messages, intents }
   const threadId = threadIdOf(channel, thread ?? ts)
@@ -222,20 +240,27 @@ const deleted = (state: FeedState, { channel, ts, thread, repliesStay }: Deleted
   )
   const row = afterDeleted(held, { ts, startsIt: thread === null, repliesStay }, asked)
   if (row === held) return { state: next, intent: null }
-  const intent: Intent = { channel, ts: null, thread: threadId, event: null }
+  const intent: Intent = { channel, ts: null, thread: threadId, message: null, event: null }
   return {
     state: { ...withThread(next, threadId, row), intents: [...next.intents, intent] },
     intent,
   }
 }
 
-/** The state once `said` is heard. What comes before Slack said where I am is dropped. */
-export const heard = (state: FeedState, said: Said): Heard => {
+/**
+ * The state once `said` is heard, `followed` the channels I follow then: a message there is to be
+ * told. What comes before Slack said where I am is dropped.
+ */
+export const heard = (
+  state: FeedState,
+  said: Said,
+  followed: ReadonlySet<string> = NO_CHANNEL,
+): Heard => {
   const { place } = state
   if (place === null) return { state, intent: null }
   switch (said._tag) {
     case "Written":
-      return written(state, place, said)
+      return written(state, place, said, followed.has(said.channel))
     case "Edited":
       return edited(state, said)
     case "Deleted":

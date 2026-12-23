@@ -16,7 +16,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect, type Layer, type Scope } from "effect"
 import { ASKED_KEY } from "../src/sandbox/world.ts"
 import { type Feed, LIVE_KEY, SlackPlugin, SOCKET } from "../src/shared/index.ts"
-import { filesOf, temporaryHome } from "./home.ts"
+import { filesOf, follow, temporaryHome, watchOf } from "./home.ts"
 
 /**
  * What happens in Slack, as it happens: the sandbox of the example, its fake Slack speaking on a
@@ -49,9 +49,20 @@ const setup = Effect.gen(function* () {
     until(core.WatchEvents({ filter: {} }), (one) => ofThreads(one).length >= count).pipe(
       Effect.map(ofThreads),
     )
+  /** The messages told of the channels I follow, the first first, once there are `count`. */
+  const told = (count: number) =>
+    until(core.WatchEvents({ filter: {} }), (one) => ofChannels(one).length >= count).pipe(
+      Effect.map(ofChannels),
+    )
+  /** The channel `id` is one I follow, and it is known to be. */
+  const isFollowed = (id: string) =>
+    until(core.WatchTargets({ refs: [{ kind: "slack.channel", id }] }), (all) =>
+      all.every((one) => one._tag === "Found"),
+    )
+  const readAgain = core.RefreshDataSource({ id: LIVE })
   /** Read since the live connection opened: what is said from now on is news. */
   const live = source((one) => one.live && one.state === "ok")
-  return { channel, source, feed, happen, events, live }
+  return { channel, source, feed, happen, events, told, isFollowed, readAgain, live }
 })
 
 const ofThreads = ({
@@ -66,6 +77,16 @@ const ofThreads = ({
   events
     .filter((one) => one.name.startsWith("slack.thread."))
     .map((one) => ({ name: one.name, data: one.data, thread: one.entity?.id }))
+    .toReversed()
+
+const ofChannels = ({
+  events,
+}: {
+  readonly events: ReadonlyArray<{ readonly name: string; readonly data: unknown }>
+}) =>
+  events
+    .filter((one) => one.name === "slack.channel.message")
+    .map((one) => one.data as Readonly<Record<string, unknown>>)
     .toReversed()
 
 /** The sandbox, on a home the test may look into. */
@@ -248,6 +269,111 @@ describe("what happens in Slack", () => {
             (yield* events(2)).map((one) => one.name),
             ["slack.thread.mentioned", "slack.thread.answered"],
           )
+        }).pipe(Effect.scoped, Effect.provide(app()))
+      }).pipe(Effect.scoped),
+    60_000,
+  )
+
+  it.live(
+    "misses nothing of a channel I follow while the connection is cut, and tells it once",
+    () =>
+      inSandbox((home) =>
+        Effect.gen(function* () {
+          const { feed, happen, live, told, channel, isFollowed, readAgain } = yield* setup
+          yield* live
+          // Written before I follow it: nothing to tell.
+          yield* happen("message", { channel: "C0INCIDENTS", text: "Before." })
+          yield* feed((one) => one.messages.length === 1)
+          yield* follow(home, watchOf("C0INCIDENTS"))
+          yield* isFollowed("C0INCIDENTS")
+          yield* readAgain
+
+          yield* happen("message", { channel: "C0INCIDENTS", text: "Heard." })
+          const [heard] = (yield* feed((one) => one.messages.length === 2)).messages
+          assert.deepStrictEqual(yield* told(1), [
+            {
+              channel: "C0INCIDENTS",
+              thread: heard?.thread,
+              from: "U0LEO",
+              mine: false,
+              bot: false,
+              for_me: false,
+            },
+          ])
+
+          // What Slack never says: a message, a reply in a thread of before, and one elsewhere.
+          const unheard = { channel: "C0INCIDENTS", unheard: true }
+          yield* happen("message", { ...unheard, text: "Missed, <@U0ADA>." })
+          yield* happen("message", {
+            ...unheard,
+            text: "A reply missed.",
+            thread: heard?.ts,
+            from: "U0ANA",
+          })
+          yield* happen("message", { unheard: true, text: "Elsewhere." })
+          const { since } = yield* channel((one) => one.state === "open")
+          yield* happen("socket-drops")
+          yield* channel((one) => one.state === "open" && one.since > since)
+          const back = yield* feed((one) => one.messages.length === 4)
+          assert.deepStrictEqual(
+            back.messages.map((one) => one.text),
+            ["A reply missed.", "Missed, <@U0ADA>.", "Heard.", "Before."],
+          )
+          assert.lengthOf(back.waiting, 1)
+          const all = yield* told(3)
+          assert.deepStrictEqual(
+            all.map((one) => [one.from, one.for_me]),
+            [
+              ["U0LEO", false],
+              ["U0LEO", true],
+              ["U0ANA", false],
+            ],
+          )
+          // Read again, it is told no more; what comes next is.
+          yield* readAgain
+          yield* happen("message", { channel: "C0INCIDENTS", text: "Next." })
+          assert.lengthOf(yield* told(4), 4)
+          yield* readAgain
+          assert.lengthOf(yield* told(4), 4)
+        }),
+      ),
+    60_000,
+  )
+
+  it.live(
+    "reads what was written in a channel I follow while Daive was stopped",
+    () =>
+      Effect.gen(function* () {
+        const home = yield* temporaryHome
+        yield* follow(home, watchOf("C0BACKEND"))
+        const app = () => SandboxTestApp({ project: PROJECT, home, seed: "ready", vault: "file" })
+        yield* Effect.gen(function* () {
+          const { happen, live, told, isFollowed, feed } = yield* setup
+          yield* live
+          yield* isFollowed("C0BACKEND")
+          yield* happen("mentioned")
+          yield* happen("i-answer-elsewhere")
+          yield* feed((one) => one.messages.length === 2 && one.waiting.length === 0)
+          assert.lengthOf(yield* told(2), 2)
+          yield* happen("message", { unheard: true, text: "While it was stopped." })
+        }).pipe(Effect.scoped, Effect.provide(app()))
+        yield* Effect.gen(function* () {
+          const { live, told, feed, events } = yield* setup
+          yield* live
+          const all = yield* told(3)
+          assert.deepStrictEqual(
+            all.map((one) => [one.from, one.mine]),
+            [
+              ["U0ANA", false],
+              ["U0ADA", true],
+              ["U0LEO", false],
+            ],
+          )
+          // What was heard before is shown again, and waits for me no more than it did.
+          const again = yield* feed((one) => one.messages.length > 0)
+          assert.strictEqual(again.messages[0]?.text, "While it was stopped.")
+          assert.deepStrictEqual(again.waiting, [])
+          assert.lengthOf(yield* events(2), 2)
         }).pipe(Effect.scoped, Effect.provide(app()))
       }).pipe(Effect.scoped),
     60_000,

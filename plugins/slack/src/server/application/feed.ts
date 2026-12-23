@@ -10,7 +10,14 @@ import {
   Struct,
   SubscriptionRef,
 } from "effect"
-import { ChannelRow, CursorRow, type Feed, PersonRow, ThreadRow } from "../../shared/index.ts"
+import {
+  ChannelRow,
+  CursorRow,
+  type Feed,
+  PersonRow,
+  ThreadRow,
+  threadIdOf,
+} from "../../shared/index.ts"
 import type { SlackConnection, SlackWeb } from "../adapters/web.ts"
 import { nameOf, UserAnswer } from "../domain/answers.ts"
 import {
@@ -27,7 +34,7 @@ import {
   withoutIntents,
   withoutPastThreads,
 } from "../domain/feed.ts"
-import { saidIn } from "../domain/message.ts"
+import { saidIn, type Written } from "../domain/message.ts"
 import { mentionsOf } from "../domain/reason.ts"
 
 /**
@@ -45,6 +52,13 @@ export interface SlackFeed {
   readonly alive: Effect.Effect<void>
   /** Hears an event of Slack: the rows it changes, none when the store has nothing to learn. */
   readonly heard: (event: unknown) => Effect.Effect<ReadonlyArray<RowRef>>
+  /**
+   * What a channel I follow was found to hold, the oldest first: heard as what the live connection
+   * says, once each.
+   */
+  readonly caughtUp: (said: ReadonlyArray<Written>) => Effect.Effect<void>
+  /** The names of `ids`, asked of Slack when nobody knows them; one it does not give is left out. */
+  readonly named: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyMap<string, string>>
   /** Slack said where I am: what the feed holds by then, without the threads that are past. */
   readonly placed: (place: Place) => Effect.Effect<FeedState>
   /** These are in the store. */
@@ -92,9 +106,11 @@ export const feedChannelsOf = (rows: Iterable<readonly [string, ChannelRow]>): P
 export const makeFeed = (parts: {
   readonly web: SlackWeb
   readonly connection: Connection<SlackConnection>
+  /** The channels I follow, now. */
+  readonly followed: () => ReadonlySet<string>
 }): Effect.Effect<SlackFeed, never, Store | Scope.Scope> =>
   Effect.gen(function* () {
-    const { web, connection } = parts
+    const { web, connection, followed } = parts
     const scope = yield* Effect.scope
     const state = yield* SubscriptionRef.make(yield* heldBefore)
     /** Those Slack was asked the name of since it last said where I am: once each. */
@@ -113,14 +129,31 @@ export const makeFeed = (parts: {
         }))
       }).pipe(asking.withPermits(1), Effect.ignore)
 
-    /** Has the names nobody asked for yet read, beside what is heard: a name is waited for by no one. */
-    const nameAll = (ids: ReadonlyArray<string>) =>
-      Effect.gen(function* () {
-        const { people } = yield* SubscriptionRef.get(state)
+    /** Those of `ids` nobody asked the name of yet: whoever takes them asks. */
+    const unnamed = (ids: ReadonlyArray<string>) =>
+      Effect.map(SubscriptionRef.get(state), ({ people }) => {
         // An app that writes has an id of its own (`B…`), which names nobody.
-        const unknown = ids.filter((id) => /^[UW]/.test(id) && !people.has(id) && !asked.has(id))
+        const unknown = [...new Set(ids)].filter(
+          (id) => /^[UW]/.test(id) && !people.has(id) && !asked.has(id),
+        )
         for (const id of unknown) asked.add(id)
-        yield* Effect.forEach(unknown, (id) => Effect.forkIn(askName(id), scope), { discard: true })
+        return unknown
+      })
+
+    /**
+     * Has the names of who wrote `said` and of who it names read, beside what is heard: a name is
+     * waited for by no one. What was dropped names nobody the page shows.
+     */
+    const nameThoseOf = (said: ReadonlyArray<Written>) =>
+      Effect.gen(function* () {
+        const { messages } = yield* SubscriptionRef.get(state)
+        const shown = new Set(messages.map((one) => one.id))
+        const ids = said
+          .filter((one) => shown.has(threadIdOf(one.channel, one.ts)))
+          .flatMap((one) => [...(one.from === null ? [] : [one.from]), ...mentionsOf(one.text)])
+        yield* Effect.forEach(yield* unnamed(ids), (id) => Effect.forkIn(askName(id), scope), {
+          discard: true,
+        })
       })
 
     const onNow = (f: (held: FeedState, now: number) => FeedState) =>
@@ -142,21 +175,36 @@ export const makeFeed = (parts: {
           const said = saidIn(event)
           if (said === null) return []
           const intent = yield* SubscriptionRef.modify(state, (held) => {
-            const after = heard(held, said)
+            const after = heard(held, said, followed())
             return [after.intent, after.state]
           })
-          if (said._tag === "Written") {
-            const { messages } = yield* SubscriptionRef.get(state)
-            // Dropped, it names nobody the page shows.
-            if (messages.some((one) => one.channel === said.channel && one.ts === said.ts)) {
-              yield* nameAll([...(said.from === null ? [] : [said.from]), ...mentionsOf(said.text)])
-            }
-          }
+          if (said._tag === "Written") yield* nameThoseOf([said])
           if (intent === null) return []
           return [
             { kind: "channel", id: intent.channel },
             ...(intent.thread === null ? [] : [{ kind: "thread", id: intent.thread }]),
           ]
+        }),
+      caughtUp: (said) =>
+        Effect.andThen(
+          SubscriptionRef.update(state, (held) =>
+            said.reduce((before, one) => heard(before, one, followed()).state, held),
+          ),
+          nameThoseOf(said),
+        ),
+      named: (ids) =>
+        Effect.gen(function* () {
+          yield* Effect.forEach(yield* unnamed(ids), askName, {
+            concurrency: "unbounded",
+            discard: true,
+          })
+          const { people } = yield* SubscriptionRef.get(state)
+          return new Map(
+            ids.flatMap((id) => {
+              const name = people.get(id)
+              return name === undefined ? [] : [[id, name] as const]
+            }),
+          )
         }),
       placed: (place) =>
         Effect.gen(function* () {
