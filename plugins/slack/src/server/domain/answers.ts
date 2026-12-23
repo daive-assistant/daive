@@ -1,0 +1,61 @@
+import { Schema } from "effect"
+import type { ChannelRow } from "../../shared/index.ts"
+
+/** What Slack answers, as far as the plugin reads it. */
+
+/** Every answer of the Web API: an HTTP 200 may be a refusal. */
+export const Envelope = Schema.Struct({
+  ok: Schema.Boolean,
+  error: Schema.optionalKey(Schema.String),
+})
+
+/** Where the next page of a list starts; empty or absent on the last one. */
+export const NextPage = Schema.Struct({
+  response_metadata: Schema.optionalKey(
+    Schema.Struct({ next_cursor: Schema.optionalKey(Schema.String) }),
+  ),
+})
+
+/** `auth.test`. */
+export const AuthAnswer = Schema.Struct({
+  url: Schema.String,
+  team: Schema.String,
+  user: Schema.String,
+  team_id: Schema.String,
+  user_id: Schema.String,
+})
+
+const Channel = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  is_private: Schema.optionalKey(Schema.Boolean),
+  is_ext_shared: Schema.optionalKey(Schema.Boolean),
+})
+
+/** `users.conversations`: the channels I am in. */
+export const ChannelsAnswer = Schema.Struct({ channels: Schema.Array(Channel) })
+
+/** The row of a channel I am in; `held` what the store has of it, kept where Slack says nothing. */
+export const channelRowOf = (
+  channel: typeof Channel.Type,
+  held: ChannelRow | undefined,
+): ChannelRow => ({
+  name: channel.name,
+  private: channel.is_private === true,
+  shared: channel.is_ext_shared === true,
+  followed: held?.followed ?? false,
+  lastTs: held?.lastTs ?? null,
+})
+
+/** The channels to ask for, by what the token may read: both while nobody knows. */
+export const channelTypesOf = (scopes: ReadonlyArray<string>): string =>
+  scopes.length > 0 && !scopes.includes("groups:read")
+    ? "public_channel"
+    : "public_channel,private_channel"
+
+/** The scopes Slack says the token has (`X-OAuth-Scopes`). */
+export const scopesOfHeader = (value: string | undefined): ReadonlyArray<string> =>
+  (value ?? "")
+    .split(",")
+    .map((scope) => scope.trim())
+    .filter((scope) => scope !== "")
