@@ -424,6 +424,26 @@ The words, in `src/messages.ts`:
     commentPreview: (p: { id: number }) => `Post this comment on issue #${p.id}`,
 ```
 
+## In a space
+
+A [space](/daive/docs/concepts/spaces/) of the Focus mode follows targets of any kind, one by one. A
+kind that says what gathers its targets can be followed whole:
+
+```ts
+groups: {
+  label: TrackerMessages.text("project"),
+  plural: TrackerMessages.text("projects"),
+  // The projects there are, at once and then on every change.
+  offered: projects,
+  of: (issue) => [issue.project],
+},
+whoOf: (issue) => issue.assignee,
+```
+
+A kind that publishes everything already stops there. One that keeps only the person's own work adds
+`follow`: called at once and on every change with the groups and the targets the spaces follow, it
+keeps reading them, whoever they belong to, and publishes them among its targets.
+
 ## In the sandbox
 
 The fake tracker takes a comment, and records it among the **fake writes** that the Devtools show.
