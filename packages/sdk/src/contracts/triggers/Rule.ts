@@ -12,6 +12,7 @@ import { Subject } from "../actions/Action.ts"
 import { LatePolicy, When } from "../clock/When.ts"
 import { type DaiveEvent, EventName } from "../events/Event.ts"
 import { CORE_SOURCE } from "../notifications/Notification.ts"
+import { AUTOMATIONS_PER_RULE_DAY } from "../settings/Settings.ts"
 import { EntityRef } from "../store/Entity.ts"
 import { Text } from "../values/Text.ts"
 import { Value } from "../values/Value.ts"
@@ -68,6 +69,33 @@ export type OnSchedule = typeof OnSchedule.Type
 export const ScheduleSight = Schema.Struct({ when: When, late: LatePolicy })
 export type ScheduleSight = typeof ScheduleSight.Type
 
+/** The bounds of what a rule that gathers its events waits (`Gather`): 10 seconds to 1 hour. */
+export const GATHER_MS = { min: 10_000, max: 3_600_000 } as const
+
+const GatherMs = Schema.Int.check(
+  Schema.isBetween({ minimum: GATHER_MS.min, maximum: GATHER_MS.max }),
+)
+
+/**
+ * A rule on events that starts once for a burst of them: per target, once nothing more happened for
+ * `quietMs`, or `atMostMs` after the first at the latest, and never while a run of its action is
+ * under way there: what happens meanwhile is held, and starts one run after it.
+ */
+export const Gather = Schema.Struct({ quietMs: GatherMs, atMostMs: GatherMs }).check(
+  Schema.makeFilter(
+    ({ quietMs, atMostMs }) => quietMs <= atMostMs || "the quiet is never longer than the wait",
+  ),
+)
+export type Gather = typeof Gather.Type
+
+/** How many times a day a rule with a cap of its own (`RuleSpec.perDay`) starts on its own. */
+const PerDay = Schema.Int.check(
+  Schema.isBetween({
+    minimum: AUTOMATIONS_PER_RULE_DAY.min,
+    maximum: AUTOMATIONS_PER_RULE_DAY.max,
+  }),
+)
+
 /** What is saved of a rule. */
 export const RuleSpec = Schema.Struct({
   id: Schema.String.check(Schema.isPattern(RULE_ID_PATTERN)),
@@ -112,6 +140,16 @@ export const RuleSpec = Schema.Struct({
    */
   schedule: Schema.optionalKey(OnSchedule),
   /**
+   * Starts once for a burst of its events on a target (`Gather`), instead of once per event. Refused
+   * with `schedule`.
+   */
+  gather: Schema.optionalKey(Gather),
+  /**
+   * Its own cap of a day, in place of the one of Settings › Automations (`perRuleDay`), over or
+   * under it: past it, a run waits for my go-ahead. Refused with `schedule`.
+   */
+  perDay: Schema.optionalKey(PerDay),
+  /**
    * How it starts when it is created (`RuleStart`): read then only, never kept, never read again
    * when it is saved over itself. A plugin may give it too: its rule then starts as a dry run.
    */
@@ -121,7 +159,8 @@ export type RuleSpec = typeof RuleSpec.Type
 
 /**
  * What I look at when I let a rule start alone, what `SightView` draws: the action and its digest,
- * the inputs the rule fixes and those it takes from its event, when (`on`, sorted) and where (`where`, `whereOn`, `workspace`). Its
+ * the inputs the rule fixes and those it takes from its event, when (`on`, sorted, `gather`,
+ * `perDay`) and where (`where`, `whereOn`, `workspace`). Its
  * fingerprint (`seenOf`) is my yes: when one of these changes, the rule asks me again. Neither its
  * name, nor `enabled`, nor `editor` are part of it, nor the caps of Settings › Automations, which
  * apply live.
@@ -140,6 +179,10 @@ export const AloneSight = Schema.Struct({
   workspace: Schema.NullOr(Schema.String),
   /** When a rule that starts at a time starts, never its pause; absent for a rule on events. */
   schedule: Schema.optionalKey(ScheduleSight),
+  /** How it gathers its events; absent when it starts once per event. */
+  gather: Schema.optionalKey(Gather),
+  /** Its own cap of a day; absent when it has the one of Settings › Automations. */
+  perDay: Schema.optionalKey(PerDay),
 })
 export type AloneSight = typeof AloneSight.Type
 
@@ -278,6 +321,11 @@ export const Firing = Schema.Struct({
   released: Schema.optionalKey(Schema.Boolean),
   /** How many earlier waiting firings of its rule it took the place of. */
   replaced: Schema.optionalKey(Schema.Int),
+  /**
+   * How many events it stands for, for a rule that gathers them (`RuleSpec.gather`): its `event` is
+   * the last of them.
+   */
+  gathered: Schema.optionalKey(Schema.Int),
   /** The due time it came of, for a rule that starts at a time. */
   due: Schema.optionalKey(FiringDue),
   /** When it fired. */

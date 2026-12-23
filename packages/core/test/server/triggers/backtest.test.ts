@@ -7,7 +7,7 @@ const HOUR = 3_600_000
 const PARIS = "Europe/Paris"
 const dayOf = (at: number) => calendarDayOf(at, PARIS)
 
-const spec: Pick<RuleSpec, "on" | "where" | "whereOn" | "schedule"> = {
+const spec: Pick<RuleSpec, "on" | "where" | "whereOn" | "schedule" | "gather" | "perDay"> = {
   on: ["forge.pushed"],
   where: {},
 }
@@ -49,6 +49,21 @@ describe("backtestOf", () => {
       options(0),
     )
     assert.strictEqual(other.started, 0)
+  })
+
+  it("starts a rule that gathers once per burst, and holds it to its own cap", () => {
+    const MINUTE = 60_000
+    const events = [0, 1, 2, 10, 11].map((m) => pushed(TUESDAY + m * MINUTE, "412"))
+    const gather = { quietMs: 2 * MINUTE, atMostMs: 10 * MINUTE }
+    const result = backtestOf({ ...spec, gather }, events, options(TUESDAY))
+    assert.deepStrictEqual(
+      result.moments.map((one) => (one.at - TUESDAY) / MINUTE),
+      [11, 2],
+    )
+    const capped = backtestOf({ ...spec, gather, perDay: 1 }, events, options(TUESDAY))
+    assert.deepStrictEqual([capped.started, capped.capped], [1, 1])
+    const over = backtestOf({ ...spec, perDay: 5 }, events, options(TUESDAY, 2))
+    assert.deepStrictEqual([over.started, over.capped], [5, 0])
   })
 
   it("holds each day to its cap, says when it was first reached, and names the top targets", () => {

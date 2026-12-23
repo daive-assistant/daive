@@ -87,6 +87,28 @@ describe("what I see when I let a rule start alone", () => {
     ])
   })
 
+  it("holds how a rule gathers and its own cap; without them, a yes of before keeps its print", () => {
+    // The fingerprint of this sight before rules gathered: a yes given then still holds.
+    const { whereOn: _, ...bare } = spec()
+    const sight = aloneSightOf(bare, ACTION)
+    assert.strictEqual(sight === null ? null : seenOf(sight), "c78d8d57f524ab11")
+    assert.notProperty(sightOf(), "gather")
+    assert.notProperty(sightOf(), "perDay")
+    const gather = { quietMs: 60_000, atMostMs: 300_000 }
+    const prints = [
+      seen(),
+      seen({ gather }),
+      seen({ gather: { ...gather, quietMs: 30_000 } }),
+      seen({ gather: { ...gather, atMostMs: 600_000 } }),
+      seen({ perDay: 40 }),
+      seen({ gather, perDay: 40 }),
+    ]
+    assert.strictEqual(new Set(prints).size, prints.length)
+    const when = [{ _tag: "Other", part: "when" }] as const
+    assert.deepStrictEqual(sightChanges(sightOf(), sightOf({ gather })), when)
+    assert.deepStrictEqual(sightChanges(sightOf({ perDay: 40 }), sightOf({ perDay: 20 })), when)
+  })
+
   it("gives the same fingerprint back once a change is undone", () => {
     const before = seen()
     assert.notStrictEqual(seen({ inputs: { tone: "detailed", turns: 40 } }), before)

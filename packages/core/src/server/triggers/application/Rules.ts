@@ -1,11 +1,15 @@
 import {
   type AloneSight,
+  AUTOMATIONS_PER_RULE_DAY,
   type AutomationsView,
   aloneSightOf,
   CLOCK_DUE_EVENT,
+  cursorOf,
+  type DaiveEvent,
   type EventCursor,
   EventsMessages,
   type Firing,
+  GATHER_MS,
   isEventName,
   type Launchable,
   needsNoTarget,
@@ -15,6 +19,7 @@ import {
   type RuleFellBack,
   type RuleSpec,
   type RuleView,
+  ruleMatches,
   seenOf,
   standingOf,
   subjectKey,
@@ -22,11 +27,13 @@ import {
 } from "@daive/sdk/contracts"
 import { Clock, Context, Effect, Layer, Stream, SubscriptionRef } from "effect"
 import { Home } from "../../platform/index.ts"
+import { type HeldEvents, withHeld, withoutHeld } from "../domain/gather.ts"
 import {
   allowedRule,
   changedRule,
   FIRINGS_FILE_NAME,
   FIRINGS_FILE_SPEC,
+  gatheringOf,
   prunedFirings,
   RULES_FILE_NAME,
   RULES_FILE_SPEC,
@@ -37,7 +44,9 @@ import {
   twiceIn,
   withEditorChecked,
   withFellBack,
+  withGathering,
   withRule,
+  withRules,
   withShadow,
 } from "../domain/rules.ts"
 import { ActionsNow } from "../ports/ActionsNow.ts"
@@ -155,11 +164,23 @@ export class Rules extends Context.Service<
     readonly readUpTo: Effect.Effect<EventCursor | null>
     /** The engine read up to `cursor`: written now when `now` is true, else from time to time. */
     readonly advance: (cursor: EventCursor, now: boolean) => Effect.Effect<void>
+    /** The events held for the rules that gather them (`RuleSpec.gather`). */
+    readonly gathering: Effect.Effect<ReadonlyArray<HeldEvents>>
+    readonly gatheringChanges: Stream.Stream<ReadonlyArray<HeldEvents>>
+    /**
+     * `event` is held for each of `rules` that still fires on it, and the reading goes past it, in
+     * one write: a stop in between neither loses nor doubles it.
+     */
+    readonly hold: (rules: ReadonlyArray<Rule>, event: DaiveEvent) => Effect.Effect<void>
+    /** What was held as `held` fired: it is held no more. */
+    readonly letGo: (held: HeldEvents) => Effect.Effect<void>
     /**
      * Keeps a new firing, before anything comes of it; one of the same id set aside leaves the
      * firings set aside.
      */
     readonly keep: (firing: Firing) => Effect.Effect<void>
+    /** The firing `id` never left: it is kept no more, what it stood for being held still. */
+    readonly takeBack: (id: string) => Effect.Effect<void>
     /** Changes the firing `id` with `f`, when it is kept. */
     readonly settle: (id: string, f: (firing: Firing) => Firing) => Effect.Effect<void>
     /**
@@ -177,6 +198,11 @@ export class Rules extends Context.Service<
       const rulesFile = yield* home.file(RULES_FILE_NAME, RULES_FILE_SPEC)
       const firingsFile = yield* home.file(FIRINGS_FILE_NAME, FIRINGS_FILE_SPEC)
       const rules = yield* SubscriptionRef.make((yield* rulesFile.read).rules)
+      const gathering = yield* SubscriptionRef.make(gatheringOf(yield* rulesFile.read))
+      /** What is held as the file has it now, read under the ref's own lock: never an older one. */
+      const syncGathering = SubscriptionRef.updateEffect(gathering, () =>
+        Effect.map(rulesFile.read, gatheringOf),
+      )
       const firings = yield* SubscriptionRef.make((yield* firingsFile.read).firings)
       let setAside = (yield* firingsFile.read).setAside
       let cursor = (yield* rulesFile.read).readUpTo
@@ -205,6 +231,28 @@ export class Rules extends Context.Service<
               message: TriggersMessages.text("refused.dueOnEvents"),
             })
           }
+          const { gather, perDay } = spec
+          if (spec.schedule !== undefined && (gather !== undefined || perDay !== undefined)) {
+            return yield* new Refused({ message: TriggersMessages.text("refused.gatherSchedule") })
+          }
+          const within = (value: number, bounds: { readonly min: number; readonly max: number }) =>
+            Number.isInteger(value) && value >= bounds.min && value <= bounds.max
+          if (
+            gather !== undefined &&
+            !(
+              within(gather.quietMs, GATHER_MS) &&
+              within(gather.atMostMs, GATHER_MS) &&
+              gather.quietMs <= gather.atMostMs
+            )
+          ) {
+            return yield* new Refused({ message: TriggersMessages.text("refused.gather") })
+          }
+          if (perDay !== undefined && !within(perDay, AUTOMATIONS_PER_RULE_DAY)) {
+            const { min, max } = AUTOMATIONS_PER_RULE_DAY
+            return yield* new Refused({
+              message: TriggersMessages.text("refused.perDay", { min, max }),
+            })
+          }
           const wrong =
             spec.schedule === undefined ? spec.on.find((name) => !isEventName(name)) : undefined
           if (wrong !== undefined) {
@@ -215,7 +263,7 @@ export class Rules extends Context.Service<
         })
 
       /**
-       * Writes the rules with `f`, and the cursor as it is now; nothing when `f` gives no rules
+       * Writes the rules with `f`, the cursor as it is now, and what is still held for them; nothing when `f` gives no rules
        * (a refusal). The rules in memory change with the file, under one lock (the rules' own): two
        * changes never leave the older one in memory.
        */
@@ -228,11 +276,11 @@ export class Rules extends Context.Service<
             const [result, next] = f(current, now)
             if (next === null) return [result, current] as const
             const written = yield* rulesFile.update((content) => ({
-              ...content,
-              rules: next,
+              ...withRules(content, next),
               readUpTo: cursor,
             }))
             cursorWrittenAt = now
+            yield* syncGathering
             return [result, written.rules] as const
           }),
         )
@@ -488,6 +536,32 @@ export class Rules extends Context.Service<
         yield* rulesFile.update((content) => ({ ...content, readUpTo: next }))
       })
 
+      const hold = Effect.fn("triggers.Rules.hold")(function* (
+        given: ReadonlyArray<Rule>,
+        event: DaiveEvent,
+      ) {
+        const now = yield* Clock.currentTimeMillis
+        yield* rulesFile.update((content) => {
+          // As they are now: one turned off or saved with other events meanwhile holds nothing.
+          const theirs = given.flatMap(({ owner, id }) => ruleIn(content.rules, owner, id) ?? [])
+          const held = theirs
+            .filter((rule) => ruleMatches(rule, event))
+            .reduce((all, rule) => withHeld(all, rule, event), gatheringOf(content))
+          // Moved with the write: a rule saved meanwhile never writes a cursor of before or after.
+          cursor = cursorOf(event)
+          return { ...withGathering(content, held), readUpTo: cursor }
+        })
+        cursorWrittenAt = now
+        yield* syncGathering
+      })
+
+      const letGo = Effect.fn("triggers.Rules.letGo")(function* (held: HeldEvents) {
+        yield* rulesFile.update((content) =>
+          withGathering(content, withoutHeld(gatheringOf(content), held)),
+        )
+        yield* syncGathering
+      })
+
       return Rules.of({
         save,
         allow,
@@ -515,6 +589,13 @@ export class Rules extends Context.Service<
         ),
         readUpTo: Effect.sync(() => cursor),
         advance,
+        gathering: SubscriptionRef.get(gathering),
+        gatheringChanges: SubscriptionRef.changes(gathering),
+        hold,
+        letGo,
+        takeBack: Effect.fn("triggers.Rules.takeBack")(function* (id: string) {
+          yield* changeFirings((held) => held.filter((one) => one.id !== id))
+        }),
         keep: Effect.fn("triggers.Rules.keep")(function* (firing: Firing) {
           yield* changeFirings((held) => [firing, ...held.filter((one) => one.id !== firing.id)])
         }),

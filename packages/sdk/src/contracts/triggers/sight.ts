@@ -15,7 +15,16 @@ import type { Allowed, AloneSight, RuleShadow, RuleSpec, RuleStanding } from "./
 export const aloneSightOf = (
   rule: Pick<
     RuleSpec,
-    "subject" | "inputs" | "inputsFrom" | "on" | "where" | "whereOn" | "workspace" | "schedule"
+    | "subject"
+    | "inputs"
+    | "inputsFrom"
+    | "on"
+    | "where"
+    | "whereOn"
+    | "workspace"
+    | "schedule"
+    | "gather"
+    | "perDay"
   >,
   action: Pick<Launchable, "digest"> | null,
 ): AloneSight | null =>
@@ -36,6 +45,11 @@ export const aloneSightOf = (
         ...(rule.schedule === undefined
           ? {}
           : { schedule: { when: rule.schedule.when, late: rule.schedule.late } }),
+        // Only when the rule has one, so that a yes given to a rule without keeps its fingerprint.
+        ...(rule.gather === undefined
+          ? {}
+          : { gather: { quietMs: rule.gather.quietMs, atMostMs: rule.gather.atMostMs } }),
+        ...(rule.perDay === undefined ? {} : { perDay: rule.perDay }),
       }
 
 /** The fingerprint of `sight`: what `AllowAlone` takes as `seen`. The order of keys counts for nothing. */
@@ -71,7 +85,7 @@ export const SightChange = Schema.TaggedUnion({
     before: Schema.NullOr(Schema.String),
     after: Schema.NullOr(Schema.String),
   },
-  /** When it fires (`on`, `schedule`), or where (`where`, `whereOn`, `workspace`). */
+  /** When it fires (`on`, `schedule`, `gather`, `perDay`), or where (`where`, `whereOn`, `workspace`). */
   Other: { part: Schema.Literals(["when", "where"]) },
 })
 export type SightChange = typeof SightChange.Type
@@ -99,7 +113,12 @@ export const sightChanges = (saw: AloneSight, now: AloneSight): ReadonlyArray<Si
     const after = taken.after[name] ?? null
     if (before !== after) changes.push({ _tag: "InputFrom", name, before, after })
   }
-  if (!same(saw.on, now.on) || !same(saw.schedule, now.schedule)) {
+  if (
+    !same(saw.on, now.on) ||
+    !same(saw.schedule, now.schedule) ||
+    !same(saw.gather, now.gather) ||
+    !same(saw.perDay, now.perDay)
+  ) {
     changes.push({ _tag: "Other", part: "when" })
   }
   if (

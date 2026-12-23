@@ -38,6 +38,7 @@ import { HttpServer } from "effect/http"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import { dueEventOf } from "../../../src/server/app/index.ts"
 import { Catalog } from "../../../src/server/catalog/index.ts"
+import { Alarms } from "../../../src/server/clock/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
 import { Launcher, ruleRunIdOf, runNoticeKey } from "../../../src/server/runs/index.ts"
 import {
@@ -48,7 +49,7 @@ import {
   Rules,
 } from "../../../src/server/triggers/index.ts"
 import { accessHeaders, coreClient, Scripted, TestApp } from "../../../src/testing/index.ts"
-import { first, keyOf, TALLY } from "../../helpers.ts"
+import { first, keyOf, movableClock, TALLY } from "../../helpers.ts"
 import { fire } from "../runs/runsKit.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
@@ -169,11 +170,15 @@ const withApp = <A, E, R>(test: (home: string) => Effect.Effect<A, E, R>) =>
     return yield* test(`${root}/home`)
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
-/** The app on `home`, with the workspace `api` (added when it is not there yet) and `probe`. */
+/**
+ * The app on `home`, with the workspace `api` (added when it is not there yet) and `probe`; on the
+ * clock `time` when the test moves it.
+ */
 const onApp = <A, E, R>(
   home: string,
   test: (workspace: string) => Effect.Effect<A, E, R>,
   plugins: ReadonlyArray<string> = [],
+  time = movableClock(),
 ) =>
   Effect.gen(function* () {
     const client = yield* coreClient
@@ -181,7 +186,10 @@ const onApp = <A, E, R>(
     const id = listed[0]?.id ?? (yield* client.AddWorkspace({ path: "~/api" })).id
     yield* registerProbe(id)
     return yield* test(id)
-  }).pipe(Effect.provide(TestApp({ home, plugins })), Effect.scoped)
+  }).pipe(
+    Effect.provide(TestApp({ home, plugins }).pipe(Layer.provideMerge(time.layer))),
+    Effect.scoped,
+  )
 
 /** A rule of mine (owner `core`) that launches `name` of `probe` on `custom.ping`. */
 const rule = (name: string, patch: Partial<RuleSpec> = {}): RuleSpec => ({
@@ -1058,5 +1066,348 @@ describe("a rule whose plugin is not listed", () => {
           )
         }),
       ),
+  )
+})
+
+/** Quiet for a minute, five at most: no test waits for it, each moves its clock (`later`). */
+const GATHER = { quietMs: 60_000, atMostMs: 300_000 }
+
+/** `count` events on `entity`, one after the other; the ids, the last one last. */
+const burst = (count: number, entity: EntityRef = THING) =>
+  Effect.forEach(Array.from({ length: count }), () => ping(entity))
+
+/** Waits until each thing of `counts` (by id) holds that many events, and nothing else does. */
+const holding = (counts: Readonly<Record<string, number>>) =>
+  Effect.flatMap(Rules, (rules) =>
+    first(rules.gatheringChanges, (held) => {
+      const now = held.map((one) => [one.target?.id, one.count] as const)
+      return (
+        now.length === Object.keys(counts).length &&
+        now.every(([id, count]) => counts[id ?? ""] === count)
+      )
+    }).pipe(Effect.timeout("10 seconds")),
+  )
+
+/** Two minutes later on `time`, as the core's clock sees it: what is held is quiet by then. */
+const later = (time: ReturnType<typeof movableClock>) =>
+  time.move(120_000).pipe(Effect.andThen(Effect.flatMap(Alarms, (alarms) => alarms.look)))
+
+/** The firings kept, the oldest first: their status, how many events each stands for, its event. */
+const firedSoFar = Effect.flatMap(Rules, (rules) =>
+  Effect.map(rules.firings, (all) =>
+    all.toReversed().map((one) => [one.status, one.gathered, one.event.id] as const),
+  ),
+)
+
+const quickly = (run: Run) => run.status === "succeeded"
+
+describe("a rule that gathers its events", () => {
+  it.live("a burst starts one run; what happens during it starts one after it, by target", () =>
+    withApp((home) => {
+      const time = movableClock()
+      return onApp(
+        home,
+        () =>
+          Effect.gen(function* () {
+            const client = yield* coreClient
+            yield* saveAlone(rule("hold", { gather: GATHER }))
+            const last = (yield* burst(20)).at(-1) ?? ""
+            yield* holding({ 1: 20 })
+            assert.deepStrictEqual(yield* firedSoFar, [])
+            yield* later(time)
+            const fired = yield* firingOf(last)
+            assert.deepStrictEqual([fired.outcome, fired.mode], ["started", "alone"])
+            assert.strictEqual(fired.run, ruleRunIdOf("core/r-1", last))
+            yield* runWhen(fired.run ?? "", running)
+            yield* holding({})
+
+            // During the run, due already: held, and none skipped as busy. Another thing goes on.
+            const during = (yield* burst(3)).at(-1) ?? ""
+            yield* holding({ 1: 3 })
+            const elsewhere = yield* ping(thing("2"))
+            yield* holding({ 1: 3, 2: 1 })
+            yield* later(time)
+            assert.strictEqual((yield* firingOf(elsewhere)).outcome, "started")
+            yield* holding({ 1: 3 })
+            assert.deepStrictEqual(yield* firedSoFar, [
+              ["launched", 20, last],
+              ["launched", 1, elsewhere],
+            ])
+
+            // It ends: what it held starts at once, once.
+            yield* client.StopRun({ id: fired.run ?? "" })
+            const after = yield* firingOf(during)
+            assert.strictEqual(after.outcome, "started")
+            yield* holding({})
+            assert.deepStrictEqual(yield* firedSoFar, [
+              ["launched", 20, last],
+              ["launched", 1, elsewhere],
+              ["launched", 3, during],
+            ])
+          }),
+        [],
+        time,
+      )
+    }),
+  )
+
+  it.live(
+    "a restart in the middle neither loses nor doubles an event",
+    () =>
+      withApp((home) => {
+        const time = movableClock()
+        const rulesPath = join(home, RULES_FILE_NAME)
+        const firingsPath = join(home, FIRINGS_FILE_NAME)
+        const read = (path: string) => JSON.parse(readFileSync(path, "utf8"))
+        const daive = <A, E, R>(test: () => Effect.Effect<A, E, R>) => onApp(home, test, [], time)
+        return Effect.gen(function* () {
+          const five = yield* daive(() =>
+            Effect.gen(function* () {
+              yield* saveAlone(rule("quick", { gather: GATHER }))
+              const ids = yield* burst(5)
+              yield* holding({ 1: 5 })
+              return ids
+            }),
+          )
+          // Held on disk; as if it had stopped with the second event read, the three others not.
+          const kept = read(rulesPath)
+          assert.strictEqual(kept.gathering[0].count, 5)
+          assert.strictEqual(kept.readUpTo.id, five[4])
+          const second = kept.gathering[0].first.at + 1
+          const cut = { id: five[1], name: "custom.ping", at: second }
+          writeFileSync(
+            rulesPath,
+            JSON.stringify({
+              ...kept,
+              readUpTo: { id: five[1], at: second },
+              gathering: [{ ...kept.gathering[0], count: 2, last: cut }],
+            }),
+          )
+          // Long after it was due: the unread ones are read first, then all of them start one run.
+          yield* time.move(3_600_000)
+          const six = yield* daive(() =>
+            Effect.gen(function* () {
+              const fired = yield* firingOf(five[4] ?? "")
+              yield* runWhen(fired.run ?? "", quickly)
+              yield* holding({})
+              assert.deepStrictEqual(yield* firedSoFar, [["launched", 5, five[4] ?? ""]])
+              const ids = yield* burst(2)
+              yield* holding({ 1: 2 })
+              return ids
+            }),
+          )
+          // Stopped again between the firing kept and its run made: it starts now, once.
+          const firings = read(firingsPath)
+          const [before] = firings.firings
+          const launching = {
+            ...before,
+            id: `core/r-1@${six[1]}`,
+            event: { ...before.event, id: six[1] },
+            status: "launching",
+            run: null,
+            gathered: 2,
+          }
+          writeFileSync(firingsPath, JSON.stringify({ ...firings, firings: [launching, before] }))
+          yield* time.move(3_600_000)
+          yield* daive(() =>
+            Effect.gen(function* () {
+              const fired = yield* firingOf(six[1] ?? "")
+              yield* runWhen(fired.run ?? "", quickly)
+              yield* holding({})
+            }),
+          )
+          // And between its run made and what it held let go: held no more, nothing starts again.
+          const held = kept.gathering[0]
+          writeFileSync(
+            rulesPath,
+            JSON.stringify({
+              ...read(rulesPath),
+              gathering: [{ ...held, count: 2, last: { ...held.last, id: six[1] } }],
+            }),
+          )
+          yield* daive(() =>
+            Effect.gen(function* () {
+              yield* holding({})
+              yield* ping(thing("2"))
+              yield* holding({ 2: 1 })
+              yield* later(time)
+              yield* holding({})
+              assert.deepStrictEqual(
+                (yield* firedSoFar).map(([status, count]) => [status, count]),
+                [
+                  ["launched", 5],
+                  ["launched", 2],
+                  ["launched", 1],
+                ],
+              )
+            }),
+          )
+        })
+      }),
+    // Four Daives start one after the other.
+    180_000,
+  )
+
+  it.live("its own cap of the day, over the common one and under it; past it, one run waits", () =>
+    withApp((home) => {
+      const time = movableClock()
+      return onApp(
+        home,
+        () =>
+          Effect.gen(function* () {
+            yield* setGuardrails({ perRuleDay: 1 })
+            yield* saveAlone(rule("quick", { gather: GATHER, perDay: 3 }))
+            const next = Effect.gen(function* () {
+              const event = yield* ping()
+              yield* holding({ 1: 1 })
+              yield* later(time)
+              return yield* firingOf(event)
+            })
+            for (let i = 0; i < 3; i++) {
+              // Over the common cap, then, the third, under it.
+              if (i === 2) yield* setGuardrails({ perRuleDay: 50 })
+              const fired = yield* next
+              assert.deepStrictEqual([fired.outcome, fired.mode], ["started", "alone"])
+              yield* runWhen(fired.run ?? "", quickly)
+            }
+            const past = yield* next
+            assert.deepStrictEqual(
+              [past.outcome, past.mode, keyOf(past.note)],
+              ["held", "ask", "core.triggers.note.capReached"],
+            )
+            // What follows is held behind the run that waits for me: never a second one.
+            yield* burst(4)
+            yield* holding({ 1: 4 })
+            const elsewhere = yield* ping(thing("2"))
+            yield* later(time)
+            yield* firingOf(elsewhere)
+            yield* holding({ 1: 4 })
+            assert.strictEqual((yield* firedSoFar).length, 5)
+            // Cancelled, what is held takes its turn.
+            yield* (yield* coreClient).StopRun({ id: past.run ?? "" })
+            yield* holding({})
+            assert.strictEqual((yield* firedSoFar).at(-1)?.[1], 4)
+          }),
+        [],
+        time,
+      )
+    }),
+  )
+
+  it.live("my yes falls when how it gathers or its cap changes; at a time, it has neither", () =>
+    withApp((home) =>
+      onApp(home, (workspace) =>
+        Effect.gen(function* () {
+          const client = yield* triggersClient
+          const spec = rule("quick", { gather: GATHER, perDay: 40 })
+          const standing = (saved: RuleSpec) =>
+            Effect.gen(function* () {
+              yield* client.SaveRule({ rule: saved })
+              const view = yield* first(client.WatchAutomations(), (it: AutomationsView) =>
+                it.rules.some((one) => one.sight !== null),
+              )
+              return view.rules[0]?.standing
+            })
+          yield* saveAlone(spec)
+          assert.strictEqual(yield* standing({ ...spec, name: "Renamed" }), "alone")
+          const quicker = { ...spec, gather: { ...GATHER, quietMs: 30_000 } }
+          assert.strictEqual(yield* standing(quicker), "changed")
+          assert.strictEqual(yield* standing(spec), "alone")
+          assert.strictEqual(yield* standing({ ...spec, perDay: 41 }), "changed")
+          const { gather: _, ...once } = spec
+          assert.strictEqual(yield* standing(once), "changed")
+
+          // What a plugin saves goes through no schema: refused all the same.
+          const rules = yield* Rules
+          const refused = (patch: Partial<RuleSpec>) =>
+            Effect.map(Effect.flip(rules.save("probe", rule("quick", patch))), (one) =>
+              keyOf(one.message),
+            )
+          const schedule = {
+            when: { _tag: "Days", days: ["mon"], at: ["09:00"] },
+            late: DEFAULT_LATE,
+          } as const
+          const scheduled = { on: [], workspace, schedule }
+          const key = "core.triggers.refused.gatherSchedule"
+          assert.strictEqual(yield* refused({ ...scheduled, gather: GATHER }), key)
+          assert.strictEqual(yield* refused({ ...scheduled, perDay: 5 }), key)
+          assert.strictEqual(
+            yield* refused({ gather: { quietMs: 60_000, atMostMs: 30_000 } }),
+            "core.triggers.refused.gather",
+          )
+          assert.strictEqual(yield* refused({ perDay: 101 }), "core.triggers.refused.perDay")
+        }),
+      ),
+    ),
+  )
+
+  it.live("turned off, or saved with other conditions, it drops what it held", () =>
+    withApp((home) =>
+      onApp(home, () =>
+        Effect.gen(function* () {
+          const client = yield* triggersClient
+          const spec = rule("quick", { gather: GATHER })
+          yield* client.SaveRule({ rule: spec, alone: null })
+          yield* burst(2)
+          yield* holding({ 1: 2 })
+          yield* client.SaveRule({ rule: { ...spec, name: "Renamed" } })
+          yield* holding({ 1: 2 })
+          yield* client.SaveRule({ rule: { ...spec, enabled: false } })
+          yield* holding({})
+          yield* client.SaveRule({ rule: spec })
+          yield* ping()
+          yield* holding({ 1: 1 })
+          yield* client.SaveRule({ rule: { ...spec, where: { mine: true } } })
+          yield* holding({})
+          yield* client.SaveRule({ rule: spec })
+          yield* ping()
+          yield* holding({ 1: 1 })
+          yield* client.DeleteRule({ id: "r-1" })
+          yield* holding({})
+          assert.deepStrictEqual(yield* firedSoFar, [])
+        }),
+      ),
+    ),
+  )
+
+  it.live("a dry run gathers the same way", () =>
+    withApp((home) => {
+      const time = movableClock()
+      return onApp(
+        home,
+        () =>
+          Effect.gen(function* () {
+            yield* (yield* Catalog).registerActionKind("probe", {
+              kind: "dry",
+              label: literal("Dry"),
+              dryRuns: true,
+              definitions: Stream.concat(Stream.make([definition("look")]), Stream.never),
+              start: () => Effect.never,
+            })
+            const client = yield* triggersClient
+            const spec = rule("look", { gather: GATHER, start: "shadow" })
+            yield* client.SaveRule({ rule: { ...spec, subject: { kind: "dry", name: "look" } } })
+            const last = (yield* burst(3)).at(-1) ?? ""
+            yield* holding({ 1: 3 })
+            yield* later(time)
+            const fired = yield* firingOf(last)
+            assert.deepStrictEqual([fired.outcome, fired.mode], ["started", "shadow"])
+            const run = yield* runWhen(fired.run ?? "", running)
+            assert.isTrue(run.grant.shadow)
+            const during = (yield* burst(2)).at(-1) ?? ""
+            yield* holding({ 1: 2 })
+            yield* later(time)
+            yield* (yield* coreClient).StopRun({ id: run.id })
+            assert.strictEqual((yield* firingOf(during)).mode, "shadow")
+            yield* holding({})
+            assert.deepStrictEqual(yield* firedSoFar, [
+              ["launched", 3, last],
+              ["launched", 2, during],
+            ])
+          }),
+        [],
+        time,
+      )
+    }),
   )
 })

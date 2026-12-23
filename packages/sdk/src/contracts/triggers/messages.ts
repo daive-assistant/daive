@@ -14,6 +14,12 @@ export const TriggersMessages = defineMessages("core.triggers", {
     "refused.scheduleWorkspace": "A scheduled rule needs a workspace.",
     /** A rule on events that names the event of a due time, which only a scheduled rule matches. */
     "refused.dueOnEvents": "Only a scheduled rule starts at a due time: pick “At a time” instead.",
+    /** What only a rule on events has, given to one that starts at a time. */
+    "refused.gatherSchedule": "A scheduled rule neither gathers events nor has a cap of its own.",
+    "refused.gather":
+      "Its quiet and its longest wait go from 10 seconds to 1 hour, the quiet never the longer.",
+    "refused.perDay": (p: { min: number; max: number }) =>
+      `A rule's own cap of a day goes from ${p.min} to ${p.max}.`,
     /** A due time of a rule that starts at a time, skipped: its run before had not ended. */
     "note.lastRunNotEnded": "Its last run had not ended.",
     /** Why a run of a rule that starts at a time, waiting for my go-ahead, was cancelled. */
