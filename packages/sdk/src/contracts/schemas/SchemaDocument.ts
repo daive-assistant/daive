@@ -13,10 +13,11 @@ import { schemaOfType } from "../values/typeSchema.ts"
 import { SchemasMessages } from "./messages.ts"
 
 /**
- * The type of a schema of mine: read as every type is (`FieldType`), and always written as a JSON
- * Schema, never in the short notation, since that is what its file is for.
+ * The type of a schema of mine, or of the data of an event of mine: read as every type is
+ * (`FieldType`), and always written as a JSON Schema, never in the short notation, since that is
+ * what its file is for.
  */
-const WrittenSchema = Schema.Json.pipe(
+export const WrittenSchema = Schema.Json.pipe(
   Schema.decodeTo(FieldShape, {
     decode: SchemaGetter.transformEffect((json: Schema.Json, options) =>
       Schema.decodeUnknownEffect(FieldType)(json, options).pipe(

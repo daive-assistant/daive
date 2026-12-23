@@ -70,6 +70,8 @@ export class Home extends Context.Service<
     readonly schemas: string
     /** The folder of the project's variables (`<authored>/variables`), the core's own too. */
     readonly variables: string
+    /** The folder of the events I write (`<authored>/events`), the core's own too. */
+    readonly customEvents: string
   }
 >()("@daive/core/server/platform/Home") {
   /** The home at `directory`, created when missing. */
@@ -128,6 +130,7 @@ export class Home extends Context.Service<
           directory,
           schemas: join(authored, SCHEMAS_FOLDER),
           variables: join(authored, VARIABLES_FOLDER),
+          customEvents: join(authored, CUSTOM_EVENTS_FOLDER),
           file,
           remove,
           forget,
@@ -194,9 +197,12 @@ export const SCHEMAS_FOLDER = "schemas"
 /** The folder of a project that holds its variables (`Home.variables`). */
 export const VARIABLES_FOLDER = "variables"
 
+/** The folder of a project that holds the events I write (`Home.customEvents`). */
+export const CUSTOM_EVENTS_FOLDER = "events"
+
 /**
  * The folders of a project that a plugin's folder there may not be (`authoredOf`): its packages,
- * its own plugins, its seeds, its code, the core's schemas and variables. A dot folder (git's, Daive's state) is refused too.
+ * its own plugins, its seeds, its code, the core's schemas, variables and events. A dot folder (git's, Daive's state) is refused too.
  */
 export const RESERVED_PROJECT_FOLDERS: ReadonlyArray<string> = [
   "node_modules",
@@ -205,6 +211,7 @@ export const RESERVED_PROJECT_FOLDERS: ReadonlyArray<string> = [
   "src",
   SCHEMAS_FOLDER,
   VARIABLES_FOLDER,
+  CUSTOM_EVENTS_FOLDER,
 ]
 
 /**

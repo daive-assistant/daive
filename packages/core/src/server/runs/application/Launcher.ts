@@ -41,6 +41,7 @@ import {
   LaunchRefused,
   type LaunchRequest,
   launchableIn,
+  lowestTrust,
   MY_SECRETS,
   type Need,
   type OperationPreview,
@@ -86,6 +87,7 @@ import {
   type Called,
   type CallRequest,
   type ChildLaunch,
+  type EventRecord,
   OperationCancelled,
   OperationFailed,
   RunFailed,
@@ -122,6 +124,7 @@ import {
   producedBy,
   runCall,
 } from "../../catalog/index.ts"
+import { EventRecorder } from "../../events/index.ts"
 import {
   Home,
   isWithin,
@@ -341,6 +344,8 @@ export interface RuleFiring {
   readonly workspace?: string | null | undefined
   /** The event was written outside (`trust: outside`): the run starts `readOutside`. */
   readonly outside?: boolean | undefined
+  /** The inputs the rule takes from its event (`inputsFromEvent`): they win over those it fixes. */
+  readonly inputs?: Readonly<Record<string, Value>> | undefined
   /** I gave this firing my go-ahead myself: it was not launched alone (`LaunchedBy.Rule.released`). */
   readonly released?: boolean | undefined
   /**
@@ -499,6 +504,7 @@ export class Launcher extends Context.Service<
       const workspaces = yield* Workspaces
       const sessions = yield* LinkedSessions
       const runLog = yield* RunLog
+      const recorder = yield* EventRecorder
       const runSteps = yield* RunSteps
       const storeReads = yield* RunStoreReads
       const clock = yield* RunClock
@@ -900,6 +906,38 @@ export class Launcher extends Context.Service<
         })
 
       /**
+       * Records an event of mine for the body of the run `id` (`RunScope.record`). The chain it is
+       * part of, its dry run and what it read outside are the run's, never what the body says.
+       */
+      const recordFor = (id: string, { name, inputs, once, trust, checkOnly }: EventRecord) =>
+        Effect.gen(function* () {
+          if (checkOnly === true) {
+            const checked = yield* recorder.check({ name, inputs })
+            yield* runLog.note(id, `event ${checked}: checked, not recorded: this is a test`)
+            return { event: null, duplicate: false }
+          }
+          const run = yield* Effect.orDie(store.get(id))
+          const { event, duplicate } = yield* recorder.record({
+            name,
+            inputs,
+            ...(once === undefined ? {} : { key: `${id}:${once}` }),
+            source: {
+              owner: gate.ownerOfKind(run.subject.kind),
+              ref: subjectKey(run.subject),
+              href: `/runs/${id}`,
+            },
+            trust: lowestTrust([
+              run.readOutside ? "outside" : "own",
+              ...run.inputs.map((input) => input.trust),
+              trust ?? "own",
+            ]),
+            scope: (yield* store.scopeOf(id)) ?? { run: id },
+          })
+          if (!duplicate) yield* runLog.note(id, `event ${event.name}`)
+          return { event: event.id, duplicate }
+        })
+
+      /**
        * The plugins' stores, for the body of `id`: people outside wrote what they hold, so a read
        * that answers marks the run before its body has the answer, whatever it found.
        */
@@ -1169,6 +1207,7 @@ export class Launcher extends Context.Service<
           ),
         call: (request) => call(run.id, request),
         fetch: (request) => fetchWith(run.id, request),
+        record: (event) => recordFor(run.id, event),
         stores: storesOf(run.id),
         confirm: ({ preview, allow, deny }) =>
           Effect.map(askConfirm(run.id, preview, { allow, deny }), (allowed) =>
@@ -2863,6 +2902,8 @@ export class Launcher extends Context.Service<
         launch: Pick<TriggerLaunch, "subject" | "targets" | "inputs"> & {
           readonly workspace?: string | null
           readonly readOutside?: boolean
+          /** The inputs people outside wrote: their names. */
+          readonly outsideInputs?: ReadonlySet<string>
           /** Refused (`Need.Busy`) when a run of its subject is under way on one of its targets. */
           readonly notTwice?: boolean
           /** It waits in the queue for my go-ahead, saying why. */
@@ -2914,7 +2955,10 @@ export class Launcher extends Context.Service<
                   name,
                   value,
                   source,
-                  trust,
+                  trust:
+                    source === "typed" && launch.outsideInputs?.has(name) === true
+                      ? ("outside" as const)
+                      : trust,
                 })),
                 parent: undefined,
                 fromParent: null,
@@ -2953,9 +2997,10 @@ export class Launcher extends Context.Service<
           {
             subject: rule.subject,
             targets,
-            inputs: rule.inputs,
+            inputs: { ...rule.inputs, ...firing.inputs },
             workspace,
             readOutside: firing.outside === true,
+            outsideInputs: new Set(firing.outside === true ? Object.keys(firing.inputs ?? {}) : []),
             notTwice: firing.notTwice === true,
             approval: firing.approval ?? null,
             shadow: firing.shadow === true,

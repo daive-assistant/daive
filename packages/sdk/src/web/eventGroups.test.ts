@@ -38,7 +38,7 @@ describe("eventSourceOf", () => {
 })
 
 describe("eventGroupsOf", () => {
-  it("orders the groups targets, plugins, runs, sessions, Daive, mine", () => {
+  it("orders the groups mine, targets, plugins, runs, sessions, Daive", () => {
     const groups = eventGroupsOf([
       kind("custom.deploy.done"),
       kind("core.session.waiting"),
@@ -50,13 +50,13 @@ describe("eventGroupsOf", () => {
       kind("core.run.succeeded"),
     ])
     expect(groups.map((group) => group.id)).toEqual([
+      "custom",
       "target:gitlab.pipeline",
       "target:gitlab.merge_request",
       "plugin:loops",
       "runs",
       "sessions",
       "daive",
-      "custom",
     ])
     expect(groups.find((group) => group.id === "runs")?.kinds.map((one) => one.name)).toEqual([
       "core.run.failed",

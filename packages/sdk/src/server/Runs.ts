@@ -135,6 +135,23 @@ export interface SecretFetch {
   readonly body: Uint8Array | null
 }
 
+/** An event of mine a body records (`RunScope.record`). */
+export interface EventRecord {
+  /** `build_finished`, or its whole name, `custom.build_finished`. */
+  readonly name: string
+  /** Its data, by the names of its fields. */
+  readonly inputs: Readonly<Record<string, Value>>
+  /**
+   * A name of the kind's own for this occurrence (`step:notify`): recorded once per run for it,
+   * even when a body replayed after a restart asks again. Without it, each call records one.
+   */
+  readonly once?: string
+  /** Who wrote the inputs, when the kind knows better than the run: the lowest of both is kept. */
+  readonly trust?: Trust
+  /** The body is only tried (a script's test): the event is checked, and none is recorded. */
+  readonly checkOnly?: true
+}
+
 /** What the service answered, without the value of any secret. */
 export interface SecretFetched {
   readonly status: number
@@ -368,6 +385,17 @@ export interface RunScope {
   readonly fetch: (
     request: SecretFetch,
   ) => Effect.Effect<SecretFetched, OperationFailed | OperationCancelled>
+  /**
+   * `record-event(name, inputs)`: records an event I wrote (Tooling › Events). `Refused`, with
+   * why, for a name no file of mine declares and for inputs that are not exactly its fields. It
+   * asks me nothing: it stays in Daive, and starts only what my automations allow. The core says
+   * where it comes from: the run, what it read outside, and the reactions that led to it, so that
+   * what an automation does by it counts against its limits; in a dry run, no automation starts on
+   * it. `duplicate`: `once` had recorded it already. `event`: `null` when it was only checked.
+   */
+  readonly record: (
+    event: EventRecord,
+  ) => Effect.Effect<{ readonly event: string | null; readonly duplicate: boolean }, Refused>
   /** The rows the plugins keep of the outside services, read by whole names (`RunStores`). */
   readonly stores: RunStores
   /**

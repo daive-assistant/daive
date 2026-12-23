@@ -831,8 +831,10 @@ layer(TestApp({ plugins: [GREETER], conversations: [GREETS, SUBAGENT_GREETS, WAK
       assert.deepStrictEqual(opened?.tools.map((tool) => tool.name).toSorted(), [
         "core_find_actions",
         "core_launch",
+        "core_list_events",
         "core_list_secrets",
         "core_read_with_secret",
+        "core_record_event",
         "core_runs",
         "core_sleep_until",
         "core_stop_run",

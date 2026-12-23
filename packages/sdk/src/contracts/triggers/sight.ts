@@ -15,7 +15,7 @@ import type { Allowed, AloneSight, RuleShadow, RuleSpec, RuleStanding } from "./
 export const aloneSightOf = (
   rule: Pick<
     RuleSpec,
-    "subject" | "inputs" | "on" | "where" | "whereOn" | "workspace" | "schedule"
+    "subject" | "inputs" | "inputsFrom" | "on" | "where" | "whereOn" | "workspace" | "schedule"
   >,
   action: Pick<Launchable, "digest"> | null,
 ): AloneSight | null =>
@@ -25,6 +25,9 @@ export const aloneSightOf = (
         subject: { kind: rule.subject.kind, name: rule.subject.name },
         digest: action.digest,
         inputs: rule.inputs,
+        ...(Object.keys(rule.inputsFrom ?? {}).length === 0
+          ? {}
+          : { inputsFrom: rule.inputsFrom ?? {} }),
         on: [...new Set(rule.on)].toSorted(),
         where: rule.where,
         whereOn: rule.whereOn ?? {},
@@ -62,6 +65,12 @@ export const SightChange = Schema.TaggedUnion({
   Action: {},
   /** An input the rule fixes: `null` on the side where it is not fixed. */
   Input: { name: Schema.String, before: Schema.NullOr(Value), after: Schema.NullOr(Value) },
+  /** An input it takes from its event: the field's name, `null` on the side where it takes none. */
+  InputFrom: {
+    name: Schema.String,
+    before: Schema.NullOr(Schema.String),
+    after: Schema.NullOr(Schema.String),
+  },
   /** When it fires (`on`, `schedule`), or where (`where`, `whereOn`, `workspace`). */
   Other: { part: Schema.Literals(["when", "where"]) },
 })
@@ -81,6 +90,14 @@ export const sightChanges = (saw: AloneSight, now: AloneSight): ReadonlyArray<Si
     const before = saw.inputs[name] ?? null
     const after = now.inputs[name] ?? null
     if (!same(before, after)) changes.push({ _tag: "Input", name, before, after })
+  }
+  const taken = { before: saw.inputsFrom ?? {}, after: now.inputsFrom ?? {} }
+  for (const name of [
+    ...new Set([...Object.keys(taken.before), ...Object.keys(taken.after)]),
+  ].toSorted()) {
+    const before = taken.before[name] ?? null
+    const after = taken.after[name] ?? null
+    if (before !== after) changes.push({ _tag: "InputFrom", name, before, after })
   }
   if (!same(saw.on, now.on) || !same(saw.schedule, now.schedule)) {
     changes.push({ _tag: "Other", part: "when" })

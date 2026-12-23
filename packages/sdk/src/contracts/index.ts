@@ -11,6 +11,8 @@ import { ClockRpcs } from "./clock/ClockRpcs.ts"
 import { ClockMessages } from "./clock/messages.ts"
 import { ConnectionMessages } from "./connections/messages.ts"
 import { DraftMessages } from "./drafts/messages.ts"
+import { CustomEventRpcs } from "./events/CustomEventRpcs.ts"
+import { CustomEventsMessages } from "./events/customMessages.ts"
 import { EventRpcs } from "./events/EventRpcs.ts"
 import { EventsMessages } from "./events/messages.ts"
 import { FiltersMessages } from "./filters/messages.ts"
@@ -87,11 +89,15 @@ export * from "./connections/messages.ts"
 export * from "./connections/Remote.ts"
 export * from "./drafts/Draft.ts"
 export * from "./drafts/messages.ts"
+export * from "./events/CustomEventDocument.ts"
+export * from "./events/CustomEventRpcs.ts"
 export * from "./events/coreKinds.ts"
+export * from "./events/customMessages.ts"
 export * from "./events/Event.ts"
 export * from "./events/EventRpcs.ts"
 export * from "./events/eventGrammar.ts"
 export * from "./events/messages.ts"
+export * from "./events/tools.ts"
 export * from "./filters/draft.ts"
 export * from "./filters/filter.ts"
 export * from "./filters/messages.ts"
@@ -256,6 +262,7 @@ export const CoreRpcs = PlatformRpcs.merge(
   SecretsRpcs,
   StoreRpcs,
   EventRpcs,
+  CustomEventRpcs,
   NotificationRpcs,
   CatalogRpcs,
   RunRpcs,
@@ -284,6 +291,7 @@ export const coreCatalogs: ReadonlyArray<AnyCatalog> = [
   SandboxMessages,
   StoreMessages,
   EventsMessages,
+  CustomEventsMessages,
   NotificationsMessages,
   ConnectionMessages,
   FiltersMessages,

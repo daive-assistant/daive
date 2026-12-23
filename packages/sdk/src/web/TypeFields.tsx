@@ -81,6 +81,8 @@ export interface EntriesProps {
   readonly onRemove: (index: number) => void
   readonly onAdd: (name: string) => void
   readonly add?: ReactNode
+  /** What it says with no row; unsaid: that nothing is there yet, or that any object fits. */
+  readonly none?: string | undefined
 }
 
 /** The rows of the inputs, of the outputs, or of an object's fields. */
@@ -101,6 +103,7 @@ export const Entries = ({
   onRemove,
   onAdd,
   add,
+  none,
 }: EntriesProps) => {
   const t = useT(SdkWebMessages)
   const typeWords = useTypeWords()
@@ -115,7 +118,7 @@ export const Entries = ({
     <div className="flex min-w-0 flex-col gap-2">
       {entries.length === 0 ? (
         <p className="text-small text-tertiary">
-          {t(kind === "field" ? "specs.noFields" : "specs.none")}
+          {none ?? t(kind === "field" ? "specs.noFields" : "specs.none")}
         </p>
       ) : (
         <ul className={FIELD_ROWS}>
@@ -413,6 +416,7 @@ export const TypeDetails = ({
   depth,
   refOf,
   onChange,
+  none,
 }: {
   readonly type: FieldType
   /** Whose type it is, in words. */
@@ -423,6 +427,8 @@ export const TypeDetails = ({
   readonly depth: number
   readonly refOf?: RefOf
   readonly onChange: (type: FieldType, typing: string | null) => void
+  /** What an object of no field says; unsaid: that any object fits. */
+  readonly none?: string | undefined
 }): ReactNode => {
   const t = useT(SdkWebMessages)
   if (schemaOf(type) !== null) {
@@ -464,6 +470,7 @@ export const TypeDetails = ({
           depth={depth + 1}
           room={room}
           refOf={refOf}
+          none={none}
           onEdit={(index, edit, typing) =>
             give(
               entries.map((one, at) => (at === index ? { ...one, ...edit } : one)),

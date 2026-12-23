@@ -2,6 +2,7 @@ import type { CoreNavEntry } from "@daive/sdk/web"
 import { Puzzle } from "lucide-react"
 import { nav as automationsNav } from "../features/automations/nav.ts"
 import { nav as deskNav } from "../features/desk/nav.ts"
+import { nav as eventsNav } from "../features/events/nav.ts"
 import { nav as runsNav } from "../features/runs/nav.ts"
 import { nav as schemasNav } from "../features/schemas/nav.ts"
 import { nav as sessionsNav } from "../features/sessions/nav.ts"
@@ -35,5 +36,6 @@ export const coreNav: ReadonlyArray<CoreNavEntry> = [
   ...runsNav,
   ...automationsNav,
   ...schemasNav,
+  ...eventsNav,
   ...variablesNav,
 ]

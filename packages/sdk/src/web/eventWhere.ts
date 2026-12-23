@@ -1,4 +1,4 @@
-import type { EventKind, RecordFieldType } from "../contracts/index.ts"
+import type { EventKind, FieldType } from "../contracts/index.ts"
 
 /** A value a condition holds a field of an event's data to: a text, a number, yes or no. */
 export type ConditionScalar = string | number | boolean
@@ -8,22 +8,22 @@ export type EventWhere = Readonly<Record<string, ConditionScalar>>
 
 /**
  * Whether a field of an event's data can be held to a value: a scalar a condition compares as it
- * is (text, number, yes or no, a choice), not a list, a file, a date or a target. Pure.
+ * is (text, number, yes or no, a choice), not a list, an object, a file, a date or a target. Pure.
  */
-export const isEventConditionField = (type: RecordFieldType): boolean =>
-  typeof type === "string" ? type !== "file" && type !== "date" : "choice" in type
+export const isEventConditionField = (type: FieldType): boolean =>
+  typeof type === "string" ? !["file", "date", "datetime"].includes(type) : "choice" in type
 
 /** The fields of a kind a condition can hold to a value, in its order. Pure. */
 export const eventConditionFieldsOf = (
   kind: EventKind,
-): ReadonlyArray<{ readonly name: string; readonly type: RecordFieldType }> =>
+): ReadonlyArray<{ readonly name: string; readonly type: FieldType }> =>
   Object.entries(kind.data.record)
     .filter(([, type]) => isEventConditionField(type))
     .map(([name, type]) => ({ name, type }))
 
 /** The value a new condition on a field of `type` starts with. Pure. */
-export const conditionStartValueOf = (type: RecordFieldType): ConditionScalar => {
-  if (type === "number") return 0
+export const conditionStartValueOf = (type: FieldType): ConditionScalar => {
+  if (type === "number" || type === "integer") return 0
   if (type === "boolean") return true
   if (typeof type === "object" && "choice" in type) return type.choice[0] ?? ""
   return ""

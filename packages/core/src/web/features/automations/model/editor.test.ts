@@ -26,6 +26,7 @@ import {
   NEW_SCHEDULE,
   newEditing,
   newRuleId,
+  newRuleRouteOn,
   offeredLaunchables,
   replaySpecOf,
   SECTIONS,
@@ -125,6 +126,20 @@ describe("the editor of an automation", () => {
       subject: null,
       events: [],
     })
+  })
+
+  it("keeps the inputs a rule takes from its event, and saves none when there is none", () => {
+    const editing = editingOf(rule({ inputsFrom: { tone: "pipeline" } }))
+    expect(editing.inputsFrom).toEqual({ tone: "pipeline" })
+    expect(specOf("fix-ci", editing, fixCi.subject).inputsFrom).toEqual({ tone: "pipeline" })
+    const none = specOf("fix-ci", { ...editing, inputsFrom: {} }, fixCi.subject)
+    expect("inputsFrom" in none).toBe(false)
+  })
+
+  it("starts from an event by its address", () => {
+    expect(newRuleRouteOn("custom.build_finished")).toBe(
+      "/automations/new?on=custom.build_finished",
+    )
   })
 
   it("joins a rule's conditions on every event to each event's own, and saves them per event", () => {
@@ -318,6 +333,20 @@ describe("what it lacks to be saved", () => {
       }).filter((one) => "key" in one.text && one.text.key.endsWith("inputWrong")).length
     expect(wrong({})).toBe(1)
     expect(wrong({ city: "Paris" })).toBe(0)
+  })
+
+  it("says a condition or an input that reads a field its event no longer has", () => {
+    const editing: Editing = {
+      ...newEditing(),
+      name: "A",
+      events: [{ name: FAILED, where: { gone: true } }],
+      subject: fixCi.subject,
+      inputsFrom: { branch: "gone" },
+    }
+    expect(keys(editing)).toEqual([
+      "events:web.automations.issue.conditionGone",
+      "action:web.automations.issue.inputFromGone",
+    ])
   })
 
   it("says an unknown event, a condition with no value, an action gone or not offered", () => {

@@ -48,6 +48,20 @@ describe("what I see when I let a rule start alone", () => {
     assert.strictEqual(new Set(others).size, others.length)
   })
 
+  it("counts the inputs taken from the event, and keeps the fingerprint of a rule without any", () => {
+    const base = seen()
+    assert.strictEqual(seen({ inputsFrom: {} }), base)
+    const from = seen({ inputsFrom: { branch: "branch" } })
+    assert.notStrictEqual(from, base)
+    assert.notStrictEqual(seen({ inputsFrom: { branch: "target" } }), from)
+    assert.deepInclude(sightChanges(sightOf(), sightOf({ inputsFrom: { branch: "ref" } })), {
+      _tag: "InputFrom",
+      name: "branch",
+      before: null,
+      after: "ref",
+    })
+  })
+
   it("keeps its fingerprint whatever the order of keys and events, the name, enabled or editor", () => {
     const base = seen({ on: [FAILED, CLOSED] })
     assert.strictEqual(seen({ on: [CLOSED, FAILED, CLOSED] }), base)

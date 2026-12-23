@@ -90,6 +90,12 @@ export const RuleSpec = Schema.Struct({
   /** Values by input name; the others come from the target and the defaults, as in a dialog. */
   inputs: Schema.Record(Schema.String, Value),
   /**
+   * Inputs it takes from its event: the name of a field of the event's data, by input name. They
+   * win over `inputs`; an event without that field leaves the input as if nothing were said here.
+   * Never for a rule that starts at a time.
+   */
+  inputsFrom: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  /**
    * Where it runs when its event happens to no entity and in no run: a workspace's id. Without
    * it, such a firing waits for me, its plan needing a place.
    */
@@ -115,7 +121,7 @@ export type RuleSpec = typeof RuleSpec.Type
 
 /**
  * What I look at when I let a rule start alone, what `SightView` draws: the action and its digest,
- * the inputs the rule fixes, when (`on`, sorted) and where (`where`, `whereOn`, `workspace`). Its
+ * the inputs the rule fixes and those it takes from its event, when (`on`, sorted) and where (`where`, `whereOn`, `workspace`). Its
  * fingerprint (`seenOf`) is my yes: when one of these changes, the rule asks me again. Neither its
  * name, nor `enabled`, nor `editor` are part of it, nor the caps of Settings › Automations, which
  * apply live.
@@ -125,6 +131,8 @@ export const AloneSight = Schema.Struct({
   /** `Launchable.digest`: the action as it was when I looked. */
   digest: Schema.String,
   inputs: Schema.Record(Schema.String, Value),
+  /** `RuleSpec.inputsFrom`; absent when it takes none: what I saw of such a rule stays as it was. */
+  inputsFrom: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   /** Sorted, each once. */
   on: Schema.Array(EventName),
   where: Schema.Record(Schema.String, RuleScalar),
@@ -282,6 +290,18 @@ export type Firing = typeof Firing.Type
 /** The id of the firing of `rule` for `event`. */
 export const firingIdOf = (rule: { readonly owner: string; readonly id: string }, event: string) =>
   `${ruleKeyOf(rule)}@${event}`
+
+/** The inputs a rule takes from an event whose data is `data`: only those it has. Pure. */
+export const inputsFromEvent = (
+  { inputsFrom }: Pick<RuleSpec, "inputsFrom">,
+  data: DaiveEvent["data"],
+): Readonly<Record<string, Value>> =>
+  Object.fromEntries(
+    Object.entries(inputsFrom ?? {}).flatMap(([input, field]) => {
+      const value = Object.hasOwn(data, field) ? data[field] : null
+      return value === undefined || value === null ? [] : [[input, value]]
+    }),
+  )
 
 type EventOfRule = Pick<DaiveEvent, "name" | "at" | "data" | "scope">
 

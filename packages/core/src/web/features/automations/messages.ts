@@ -262,6 +262,10 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "issue.scheduleWorkspace": "A scheduled rule needs a workspace.",
     "issue.unknownEvent": "One of its events is not known to Daive, or its plugin is not listed.",
     "issue.emptyValue": (p: { field: string }) => `The condition on “${p.field}” needs a value.`,
+    "issue.conditionGone": (p: { field: string }) =>
+      `One of its events has no field “${p.field}” any more: its condition never holds.`,
+    "issue.inputFromGone": (p: { input: string; field: string }) =>
+      `“${p.input}” takes the field “${p.field}”, which its events do not all have, or not as it needs it.`,
     "issue.action": "I pick the action it launches.",
     "issue.actionGone": "The action it launches is not known to Daive now.",
     "issue.inputWrong": (p: { input: string }) =>

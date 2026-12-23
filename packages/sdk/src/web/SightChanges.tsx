@@ -64,6 +64,14 @@ export const SightChanges = ({ allowed, sight, actions, className }: SightChange
             after: valueWords(change.after),
           }),
         }
+      case "InputFrom": {
+        const said = (field: string | null) =>
+          field === null ? t("changes.none") : t("sight.fromEvent", { field })
+        return {
+          key: action.inputs.get(change.name) ?? change.name,
+          value: t("changes.input", { before: said(change.before), after: said(change.after) }),
+        }
+      }
       default:
         return {
           key: t(change.part === "when" ? "sight.when" : "sight.where"),

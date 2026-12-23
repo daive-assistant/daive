@@ -6,12 +6,12 @@ import {
   parseFilter,
 } from "../filters/filter.ts"
 import type { EventMatch, WakeFacts } from "../sessions/Sleep.ts"
-import type { RecordFieldType } from "../values/FieldType.ts"
+import type { FieldType } from "../values/FieldType.ts"
 import type { DaiveEvent, EventData, EventKind } from "./Event.ts"
 
 /**
  * What can be said of a kind of event's data, as the filters say it (`contracts/filters/filter.ts`):
- * a `choice` field is a `choice`, a `boolean` a `flag`, a `number` a `number`. A `string` (or any
+ * a `choice` field is a `choice`, a `boolean` a `flag`, a `number` (or a whole one) a `number`. A `string` (or any
  * text someone wrote) is not there: what waits for an event never reads a word of it. Names in
  * `snake_case` (`pipelineStatus` → `pipeline_status`). Pure: a sleep (02), a subscription (26).
  */
@@ -24,12 +24,12 @@ export const snakeCaseOf = (name: string): string =>
     .toLowerCase()
 
 /** The field of a filter a field of an event's data reads as, if it is one. */
-const filterFieldOf = (name: string, type: RecordFieldType): FilterField | null => {
+const filterFieldOf = (name: string, type: FieldType): FilterField | null => {
   if (typeof type === "object" && "choice" in type) {
     return { name: snakeCaseOf(name), type: "choice", choices: [...type.choice] }
   }
   if (type === "boolean") return { name: snakeCaseOf(name), type: "flag" }
-  if (type === "number") return { name: snakeCaseOf(name), type: "number" }
+  if (type === "number" || type === "integer") return { name: snakeCaseOf(name), type: "number" }
   return null
 }
 
@@ -65,7 +65,7 @@ export const eventFactsOf = (kind: EventKind, data: EventData): WakeFacts => {
     const value = data[name]
     if (typeof type === "object" && "choice" in type) {
       if (typeof value === "string" && type.choice.includes(value)) facts[name] = value
-    } else if (type === "number") {
+    } else if (type === "number" || type === "integer") {
       if (typeof value === "number" && Number.isFinite(value)) facts[name] = value
     } else if (type === "boolean") {
       if (typeof value === "boolean") facts[name] = value

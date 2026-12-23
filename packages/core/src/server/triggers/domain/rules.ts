@@ -90,7 +90,7 @@ export const withEditorChecked = (spec: RuleSpec): RuleSpec => {
 /**
  * The fields of a `RuleSpec`, and nothing else: what a caller adds to it at run time (an `allowed`,
  * a `mode` of an older SDK) is never kept. A rule that starts at a time fires on no event: its
- * `on`, `where` and `whereOn` are dropped.
+ * `on`, `where`, `whereOn` and `inputsFrom` are dropped.
  */
 const specFieldsOf = (spec: RuleSpec): RuleSpec => {
   const scheduled = spec.schedule !== undefined
@@ -103,6 +103,9 @@ const specFieldsOf = (spec: RuleSpec): RuleSpec => {
     ...(spec.whereOn === undefined || scheduled ? {} : { whereOn: spec.whereOn }),
     subject: spec.subject,
     inputs: spec.inputs,
+    ...(scheduled || Object.keys(spec.inputsFrom ?? {}).length === 0
+      ? {}
+      : { inputsFrom: spec.inputsFrom ?? {} }),
     ...(spec.workspace === undefined ? {} : { workspace: spec.workspace }),
     ...(spec.editor === undefined ? {} : { editor: spec.editor }),
     ...(spec.schedule === undefined ? {} : { schedule: scheduleFieldsOf(spec.schedule) }),
@@ -248,6 +251,7 @@ const specOf = (spec: RuleSpec, on: ReadonlyArray<string>) =>
     spec.workspace ?? null,
     spec.editor ?? null,
     spec.schedule ?? null,
+    spec.inputsFrom ?? {},
   ])
 
 const sameSpec = (previous: Rule, spec: RuleSpec, on: ReadonlyArray<string>) =>

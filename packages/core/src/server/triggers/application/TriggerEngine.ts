@@ -13,6 +13,7 @@ import {
   type EntityRef,
   type Firing,
   firingIdOf,
+  inputsFromEvent,
   isRunUnderWay,
   LaunchRefused,
   Refused,
@@ -265,6 +266,7 @@ const make = Effect.gen(function* () {
             target: firing.target,
             workspace,
             outside: event.trust === "outside",
+            inputs: inputsFromEvent(rule, event.data),
             // Checked again with the launch: a run of mine started meanwhile is not doubled.
             notTwice: asks === null && !again && onTarget,
             approval: asks,
@@ -838,6 +840,7 @@ const make = Effect.gen(function* () {
       target,
       workspace: yield* workspaceOf(rule, event, target),
       outside: event.trust === "outside",
+      inputs: inputsFromEvent(rule, event.data),
       released: true,
       shadow: true,
     })

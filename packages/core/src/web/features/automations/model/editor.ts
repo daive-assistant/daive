@@ -10,6 +10,7 @@ import {
   isOutsideWorkspaces,
   type Launchable,
   launchableOf,
+  lostInputsFrom,
   type OnSchedule,
   offeredLaunchables,
   RULE_ID_PATTERN,
@@ -58,6 +59,8 @@ export interface Editing {
   readonly subject: Subject | null
   /** The inputs I fixed, by name; the others come from the target and the defaults. */
   readonly inputs: Readonly<Record<string, Value>>
+  /** The inputs it takes from its event: a field of its data, by input name. */
+  readonly inputsFrom: Readonly<Record<string, string>>
   /**
    * How it starts, as I choose it: saved with it, out of what is saved of it (`SaveRule.alone`,
    * `RuleSpec.start`, `DryRunRule`). Alone, my yes holds for what I save: what the editor shows.
@@ -74,6 +77,10 @@ export const NEW_RULE_ID = "new"
 /** The editor of a new automation: the palette's "New automation". */
 export const NEW_RULE_ROUTE = `/automations/${NEW_RULE_ID}`
 
+/** The same, starting on the event `name`. */
+export const newRuleRouteOn = (name: string): string =>
+  `${NEW_RULE_ROUTE}?on=${encodeURIComponent(name)}`
+
 /** A new automation: enabled, a dry run (`DryRunsTab` until I let it go live), nothing picked yet. */
 export const newEditing = (): Editing => ({
   name: "",
@@ -83,6 +90,7 @@ export const newEditing = (): Editing => ({
   schedule: NEW_SCHEDULE,
   subject: null,
   inputs: {},
+  inputsFrom: {},
   start: "shadow",
   workspace: null,
 })
@@ -101,6 +109,7 @@ export const editingOf = (rule: Rule & Partial<Pick<RuleView, "standing">>): Edi
   events: rule.on.map((name) => ({ name, where: { ...rule.where, ...rule.whereOn?.[name] } })),
   subject: rule.subject,
   inputs: rule.inputs,
+  inputsFrom: rule.inputsFrom ?? {},
   start: startNowOf(rule),
   workspace: rule.workspace ?? null,
 })
@@ -138,6 +147,7 @@ export const specOf = (id: string, editing: Editing, subject: Subject): RuleSpec
     ...(Object.keys(whereOn).length === 0 ? {} : { whereOn }),
     subject,
     inputs: editing.inputs,
+    ...(Object.keys(editing.inputsFrom).length === 0 ? {} : { inputsFrom: editing.inputsFrom }),
     ...(editing.workspace === null ? {} : { workspace: editing.workspace }),
   }
 }
@@ -306,6 +316,15 @@ export const entityKindsOf = (
   return found
 }
 
+/** The kinds of its events, those Daive knows; none at a time. Pure. */
+export const kindsWatched = (
+  editing: Editing,
+  kinds: ReadonlyArray<EventKind>,
+): ReadonlyArray<EventKind> =>
+  editing.trigger === "schedule"
+    ? []
+    : editing.events.flatMap((event) => kinds.find((one) => one.name === event.name) ?? [])
+
 /**
  * The kinds of entity a launch of what the editor holds is on: its events' (`entityKindsOf`), or
  * none at a time (it runs in a workspace, or in none). Pure.
@@ -394,8 +413,8 @@ const issue = (section: SectionId, text: Text): EditorIssue => ({ section, text 
 
 /**
  * What the editor holds lacks to be saved, section by section, in their order: a name, an event,
- * every event known to Daive, every condition with a value, an action that exists and plugs onto
- * its events' targets. Nothing that depends on what is still read. Pure.
+ * every event known to Daive, every condition with a value on a field its event has, an action that
+ * exists and plugs onto its events' targets, its inputs taken from fields they have. Nothing that depends on what is still read. Pure.
  */
 export const editorIssues = (
   editing: Editing,
@@ -426,6 +445,10 @@ export const editorIssues = (
         if (typeof value === "string" && value.trim() === "") {
           found.push(issue("events", text("issue.emptyValue", { field })))
         }
+        const kind = kinds?.find((one) => one.name === event.name)
+        if (kind !== undefined && !Object.hasOwn(kind.data.record, field)) {
+          found.push(issue("events", text("issue.conditionGone", { field })))
+        }
       }
     }
   }
@@ -439,6 +462,13 @@ export const editorIssues = (
     }
     if (launchable === undefined) found.push(issue("action", text("issue.actionGone")))
     else if (kinds !== null) {
+      if (editing.trigger === "event") {
+        const watched = kindsWatched(editing, kinds)
+        for (const { input, field } of lostInputsFrom(launchable, editing.inputsFrom, watched)) {
+          const name = isLiteral(input.label) ? input.label.literal : input.name
+          found.push(issue("action", text("issue.inputFromGone", { input: name, field })))
+        }
+      }
       const entities = entitiesOf(editing, kinds)
       if (offeredLaunchables([launchable], entities).length === 0) {
         found.push(issue("action", text("issue.actionNotOffered")))

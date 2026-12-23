@@ -107,6 +107,7 @@ const recordingScope = (
     produced: (target) => Effect.sync(() => void calls.push({ _tag: "produced", id: target.id })),
     page: () => Effect.void,
     call: () => Effect.die(new Error("an agent calls no function outside its sessions")),
+    record: () => Effect.die(new Error("an agent records no event outside its sessions")),
     fetch: () => Effect.die(new Error("an agent makes no request with a secret")),
     stores: {
       get: noStore,

@@ -2,9 +2,11 @@
 // inputs a person fixes, and where each other input comes from. Every function here is pure: the
 // catalog comes in. Shared by the core's automation editor and the plugins that pick an action.
 
+import type { EventKind } from "../events/Event.ts"
 import { bindingFor } from "../launch/plan.ts"
 import { WORKSPACE_KIND } from "../targets/coreKinds.ts"
 import {
+  assignable,
   type FieldType,
   isFileType,
   isListType,
@@ -27,6 +29,8 @@ import type { InputSpec } from "./Specs.ts"
 export interface ActionValue {
   readonly subject: Subject | null
   readonly inputs: Readonly<Record<string, Value>>
+  /** Inputs taken from the event that starts it (`RuleSpec.inputsFrom`), for what starts on one. */
+  readonly inputsFrom?: Readonly<Record<string, string>> | undefined
 }
 
 /** The kind of target a launch of the rule is on, for an event on `entity` (none: a workspace). */
@@ -63,23 +67,25 @@ export const launchableOf = (
   return launchables.find((one) => subjectKey(one.subject) === key)
 }
 
-/** The action picked: its fixed inputs that it no longer declares dropped. Pure. */
+/** The action picked: the inputs given that it no longer declares dropped. Pure. */
 export const withSubject = <T extends ActionValue>(
   value: T,
   subject: Subject,
   launchable: Launchable | undefined,
-): T => ({
-  ...value,
-  subject,
-  inputs:
-    launchable === undefined
-      ? {}
-      : Object.fromEntries(
-          Object.entries(value.inputs).filter(([name]) =>
-            launchable.inputs.some((input) => input.name === name),
-          ),
-        ),
-})
+): T => {
+  const kept = <V>(inputs: Readonly<Record<string, V>>): Readonly<Record<string, V>> =>
+    Object.fromEntries(
+      Object.entries(inputs).filter(([name]) =>
+        launchable?.inputs.some((input) => input.name === name),
+      ),
+    )
+  return {
+    ...value,
+    subject,
+    inputs: kept(value.inputs),
+    ...(value.inputsFrom === undefined ? {} : { inputsFrom: kept(value.inputsFrom) }),
+  }
+}
 
 // ——— Inputs ———
 
@@ -148,16 +154,66 @@ export const startValueOf = (input: InputSpec, control: FixedControl): Value => 
   }
 }
 
-/** The input `name` fixed to `value`. Pure. */
+const without = <V>(held: Readonly<Record<string, V>>, name: string): Readonly<Record<string, V>> =>
+  Object.fromEntries(Object.entries(held).filter(([one]) => one !== name))
+
+/** The input `name` fixed to `value`: no longer taken from the event. Pure. */
 export const withInput = <T extends ActionValue>(action: T, name: string, value: Value): T => ({
   ...action,
   inputs: { ...action.inputs, [name]: value },
+  ...(action.inputsFrom === undefined ? {} : { inputsFrom: without(action.inputsFrom, name) }),
 })
+
+/** The input `name` taken from the event's `field`, or no longer (`null`): it is not fixed. Pure. */
+export const withInputFrom = <T extends ActionValue>(
+  action: T,
+  name: string,
+  field: string | null,
+): T => ({
+  ...action,
+  inputs: without(action.inputs, name),
+  inputsFrom: {
+    ...without(action.inputsFrom ?? {}, name),
+    ...(field === null ? {} : { [name]: field }),
+  },
+})
+
+/**
+ * The fields an input of `type` may be taken from, for a rule on `events`: those each of them has,
+ * whose values the input accepts. None while no event is picked. Pure.
+ */
+export const eventFieldsFor = (
+  events: ReadonlyArray<Pick<EventKind, "data">>,
+  type: FieldType,
+): ReadonlyArray<string> => {
+  const [first, ...others] = events
+  if (first === undefined) return []
+  const accepts = ({ data }: Pick<EventKind, "data">, field: string) => {
+    const from = Object.hasOwn(data.record, field) ? data.record[field] : undefined
+    return from !== undefined && assignable(from, type)
+  }
+  return Object.keys(first.data.record).filter(
+    (field) => accepts(first, field) && others.every((one) => accepts(one, field)),
+  )
+}
+
+/** The inputs taken from a field that one of `events` does not have, or that no longer fits. Pure. */
+export const lostInputsFrom = (
+  { inputs }: Pick<Launchable, "inputs">,
+  inputsFrom: Readonly<Record<string, string>>,
+  events: ReadonlyArray<Pick<EventKind, "data">>,
+): ReadonlyArray<{ readonly input: InputSpec; readonly field: string }> =>
+  inputs.flatMap((input) => {
+    const field = Object.hasOwn(inputsFrom, input.name) ? inputsFrom[input.name] : undefined
+    return field === undefined || eventFieldsFor(events, input.type).includes(field)
+      ? []
+      : [{ input, field }]
+  })
 
 /** The input `name` no longer fixed: it comes from the target or its default again. Pure. */
 export const withoutInput = <T extends ActionValue>(action: T, name: string): T => ({
   ...action,
-  inputs: Object.fromEntries(Object.entries(action.inputs).filter(([one]) => one !== name)),
+  inputs: without(action.inputs, name),
 })
 
 /**

@@ -1,7 +1,7 @@
 import { inertMentions, UNTRUSTED_NOTICE } from "../actions/template.ts"
 import type { DaiveEvent, EventKind } from "../events/Event.ts"
 import type { ResolvedInput } from "../runs/Run.ts"
-import type { RecordFieldType } from "../values/FieldType.ts"
+import type { FieldType } from "../values/FieldType.ts"
 import { lowestTrust, type Trust } from "../values/Trust.ts"
 import { textOf, type Value } from "../values/Value.ts"
 import { lettersOf } from "./letters.ts"
@@ -64,7 +64,7 @@ const isReference = (text: string): boolean => REFERENCE.test(text)
 
 /** What one value of the event's data gives, with the trust it reaches Claude with. */
 const pieceOf = (
-  type: RecordFieldType,
+  type: FieldType,
   value: Value,
   others: Trust,
 ): { readonly value: Value; readonly trust: Trust } | null => {

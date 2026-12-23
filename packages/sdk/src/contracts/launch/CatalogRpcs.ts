@@ -2,6 +2,7 @@ import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { ActionKindInfo, Launchable, type Subject, subjectKey } from "../actions/Action.ts"
 import { OperationInfo, SessionToolInfo } from "../actions/Operation.ts"
+import { EventKind } from "../events/Event.ts"
 import { DeclaredStore } from "../store/Declared.ts"
 import { Link } from "../targets/Link.ts"
 import {
@@ -40,6 +41,8 @@ export const CatalogSnapshot = Schema.Struct({
   schemas: Schema.Array(NamedSchema),
   /** The variables of the project without a problem, by name: what my scripts, agents and workflows read. */
   variables: Schema.Array(ProjectVariable),
+  /** The events I wrote, by whole names (`custom.*`): what a step of a workflow may record. */
+  events: Schema.optionalKey(Schema.Array(EventKind)),
   /** Every action, with its issues. */
   launchables: Schema.Array(Launchable),
   /**

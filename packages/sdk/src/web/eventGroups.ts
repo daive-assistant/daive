@@ -1,4 +1,4 @@
-import type { EventKind, RecordFieldType } from "../contracts/index.ts"
+import type { EventKind, FieldType } from "../contracts/index.ts"
 
 /**
  * Where a kind of event comes from, as the person thinks of it: the kind of entity it
@@ -49,14 +49,14 @@ export const eventSourceKeyOf = (source: EventKindSource): string => {
   }
 }
 
-/** The order the groups come in: targets, then plugins, then Daive's own, then mine. */
+/** The order the groups come in: mine, then targets, then plugins, then Daive's own. */
 const RANK: Readonly<Record<EventKindSource["_tag"], number>> = {
-  Target: 0,
-  Plugin: 1,
-  Runs: 2,
-  Sessions: 3,
-  Daive: 4,
-  Custom: 5,
+  Custom: 0,
+  Target: 1,
+  Plugin: 2,
+  Runs: 3,
+  Sessions: 4,
+  Daive: 5,
 }
 
 /** A group of the event picker: its source and its kinds, in the order Daive declares them. */
@@ -67,8 +67,8 @@ export interface EventKindGroup {
 }
 
 /**
- * The kinds of event grouped by source: the groups of target kinds first, in the order their first
- * kind comes, then the plugins', Daive's runs, its sessions, the rest of Daive, and mine last. Pure.
+ * The kinds of event grouped by source: mine first, then the groups of target kinds, in the order their
+ * first kind comes, then the plugins', Daive's runs, its sessions and the rest of Daive. Pure.
  */
 export const eventGroupsOf = (kinds: ReadonlyArray<EventKind>): ReadonlyArray<EventKindGroup> => {
   const groups = new Map<string, { source: EventKindSource; kinds: Array<EventKind> }>()
@@ -91,18 +91,22 @@ export type EventTypeWord =
   | "boolean"
   | "choice"
   | "list"
+  | "record"
   | "target"
   | "date"
   | "file"
 
 /** The word of a field's type: every text type is "text". Pure. */
-export const eventTypeWordOf = (type: RecordFieldType): EventTypeWord => {
+export const eventTypeWordOf = (type: FieldType): EventTypeWord => {
   if (typeof type === "string") {
+    if (type === "integer") return "number"
+    if (type === "datetime") return "date"
     return type === "number" || type === "boolean" || type === "date" || type === "file"
       ? type
       : "text"
   }
   if ("list" in type) return "list"
+  if ("record" in type) return "record"
   return "choice" in type ? "choice" : "target"
 }
 
