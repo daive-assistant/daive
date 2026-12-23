@@ -1,5 +1,11 @@
 import { describe, expect, it } from "@effect/vitest"
-import { type Feed, type FeedMessage, msOfTs, threadIdOf } from "../../shared/index.ts"
+import {
+  type Feed,
+  type FeedMessage,
+  MESSAGES_MAX,
+  msOfTs,
+  threadIdOf,
+} from "../../shared/index.ts"
 import { badgeOf, linesOf, shownOf, slackUrlOf, stretchesOf, threadOf } from "./feed.ts"
 
 const at = (n: number) => `${1_766_484_000 + n}.000100`
@@ -80,6 +86,49 @@ describe("what the page shows", () => {
     // Only those of what is shown are counted.
     expect(shownOf(later, held, "mine").fresh).toBe(0)
     expect(shownOf(later, null, "all")).toMatchObject({ fresh: 0, gaps: [gap] })
+  })
+
+  it("keeps what newer messages pushed out, and lets go of what was deleted", () => {
+    const wroteAll = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, n) => wrote(from + n))
+    const held = feedOf(wroteAll(0, MESSAGES_MAX), { gaps: [{ from: 1, to: 2 }] })
+    const some = shownOf(feedOf(wroteAll(300, 800)), held, "all")
+    expect(ids(some.lines)).toEqual(ids(held.messages))
+    expect([some.fresh, some.gaps]).toEqual([300, held.gaps])
+    const all = shownOf(feedOf(wroteAll(520, 1_020)), held, "all")
+    expect(ids(all.lines)).toEqual(ids(held.messages))
+    // One it still holds is deleted, whatever was pushed out.
+    const without = feedOf(wroteAll(300, 800).filter((one) => one.id !== idOf(400)))
+    expect(ids(shownOf(without, held, "all").lines)).toEqual(
+      ids(held.messages).filter((id) => id !== idOf(400)),
+    )
+    // The oldest is, while nothing new came.
+    expect(shownOf(feedOf(wroteAll(1, 500)), held, "all").lines).toHaveLength(499)
+  })
+
+  it("keeps what I read when the server starts again, with its names and channels", () => {
+    const held = feedOf([wrote(1, { channel: "C1" }), wrote(2)], { people: { U0LEO: "Léo" } })
+    for (const messages of [[], [wrote(9)]]) {
+      const shown = shownOf(feedOf(messages, { channels: {} }), held, "followed")
+      expect(ids(shown.lines)).toEqual([idOf(1)])
+      expect(shown.feed.channels.C1?.name).toBe("incidents")
+      expect(shown.feed.people).toEqual({ U0LEO: "Léo" })
+    }
+  })
+
+  it("counts as new what someone wrote, never a line whose words left", () => {
+    const words = wrote(1, { forMe: "mentioned" })
+    const waiting = [waitsFor(1)]
+    const held = feedOf([words], { waiting })
+    const later = Array.from({ length: MESSAGES_MAX }, (_, n) => wrote(10 + n))
+    const shown = shownOf(feedOf(later, { waiting }), held, "forMe")
+    expect(shown).toMatchObject({ lines: [{ _tag: "Message", id: idOf(1) }], fresh: 0 })
+    // Answered, it leaves.
+    expect(shownOf(feedOf(later), held, "forMe").lines).toEqual([])
+    // Someone writes again in a thread without its words: its line stays, theirs is new.
+    const again = wrote(20, { thread: idOf(1), reply: true, forMe: "replied" })
+    const asked = shownOf(feedOf([again], { waiting }), feedOf([], { waiting }), "forMe")
+    expect([ids(asked.lines), asked.fresh]).toEqual([[`asked:${idOf(1)}`], 1])
   })
 
   it("cuts the lines where Slack was missed", () => {

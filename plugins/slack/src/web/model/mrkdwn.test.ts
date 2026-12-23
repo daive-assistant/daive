@@ -44,14 +44,33 @@ describe("the words of a message", () => {
       link("http://acme.test/", "acme.test", null),
     ])
     expect(partsOf("<https://evil.test/login|https://acme.test/login>")).toEqual([
-      link("https://evil.test/login", "https://acme.test/login", "https://evil.test/login"),
+      link("https://evil.test/login", "https://acme.test/login", "evil.test/login"),
     ])
     // A letter of another alphabet shows as what it is.
     expect(partsOf("<https://аcme.test|https://аcme.test>")).toEqual([
-      link("https://xn--cme-5cd.test/", "https://аcme.test", "https://xn--cme-5cd.test/"),
+      link("https://xn--cme-5cd.test/", "https://аcme.test", "xn--cme-5cd.test"),
     ])
     expect(partsOf("<mailto:ana@acme.test|ana@acme.test>")).toEqual([
       link("mailto:ana@acme.test", "ana@acme.test", null),
+    ])
+  })
+
+  it("keeps short what tells where a link goes, and what is written over it", () => {
+    const [padded] = partsOf(`<https://evil.test|acme.test${"\u00a0".repeat(400)}login>`)
+    expect(padded).toEqual(link("https://evil.test/", "acme.test login", "evil.test"))
+    const [long] = partsOf(
+      `<https://evil.test/${"a".repeat(80)}|https://acme.test/${"b".repeat(400)}>`,
+    )
+    expect(long).toMatchObject({
+      text: `https://acme.test/${"b".repeat(102)}…`,
+      address: `evil.test/${"a".repeat(39)}…`,
+    })
+    // The end of a host is what tells whose it is.
+    const host = `accounts.acme.test.${"a.".repeat(40)}evil.test`
+    const [deep] = partsOf(`<https://${host}|here>`)
+    expect(deep).toMatchObject({ address: `…${host.slice(-60)}` })
+    expect(partsOf("<mailto:eve@evil.test|ana@acme.test>")).toEqual([
+      link("mailto:eve@evil.test", "ana@acme.test", "eve@evil.test"),
     ])
   })
 

@@ -148,6 +148,9 @@ export const FeedChannel = Schema.Struct({
 })
 export type FeedChannel = typeof FeedChannel.Type
 
+/** The messages kept in memory, at most: past it, a new one pushes the oldest out. */
+export const MESSAGES_MAX = 500
+
 /** What happens in Slack, as it happens. */
 export const Feed = Schema.Struct({
   /** The newest first, by when they were written. */
@@ -169,7 +172,10 @@ export const Feed = Schema.Struct({
   gaps: Schema.Array(Schema.Struct({ from: Schema.Number, to: Schema.Number })),
   /** The names known so far, by id: of who wrote, who is named, who waits. */
   people: Schema.Record(Schema.String, Schema.String),
-  /** The channels of `messages` and `waiting`, by id; a direct message has none. */
+  /**
+   * The channels of `messages` and `waiting`, and those the messages name, by id. A direct message
+   * has none, nor has a channel I am not in.
+   */
   channels: Schema.Record(Schema.String, FeedChannel),
 })
 export type Feed = typeof Feed.Type

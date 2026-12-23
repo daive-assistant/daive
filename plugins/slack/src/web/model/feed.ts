@@ -1,6 +1,12 @@
 import type { ChannelStatus, DataSourceStatus } from "@daive/sdk/contracts"
 import type { NavBadge } from "@daive/sdk/web"
-import { type Feed, type FeedMessage, msOfTs, type Space } from "../../shared/index.ts"
+import {
+  type Feed,
+  type FeedMessage,
+  MESSAGES_MAX,
+  msOfTs,
+  type Space,
+} from "../../shared/index.ts"
 
 /** What the page shows of what happens in Slack (pure). */
 
@@ -17,7 +23,7 @@ export type Line =
       /** Its thread waits for me, and I wrote nothing there after it. */
       readonly waits: boolean
     }
-  /** A thread that waits for me since an earlier run of Daive: its words are in Slack. */
+  /** A thread that waits for me and whose words are not in memory (any more): they are in Slack. */
   | {
       readonly _tag: "Asked"
       readonly id: string
@@ -73,6 +79,8 @@ export const linesOf = (feed: Feed, show: Show): ReadonlyArray<Line> => {
 }
 
 export interface Shown {
+  /** What the lines and their threads are drawn from. */
+  readonly feed: Feed
   readonly lines: ReadonlyArray<Line>
   readonly gaps: Feed["gaps"]
   /** How many came since I left the top. */
@@ -80,20 +88,49 @@ export interface Shown {
 }
 
 /**
+ * The messages of `held` that `feed` has no more though nobody deleted them: newer ones pushed them
+ * out, or the server started again. Only a message older than all of `feed` can be one, and none is
+ * while the two together fit in what is kept.
+ */
+const pushedOut = (feed: Feed, held: Feed): ReadonlyArray<FeedMessage> => {
+  const still = new Set(feed.messages.map((one) => one.id))
+  const missing = held.messages.filter((one) => !still.has(one.id))
+  const oldest = feed.messages.at(-1)
+  if (oldest === undefined) return missing
+  const startedAgain = missing.length === held.messages.length
+  if (!startedAgain && feed.messages.length + missing.length <= MESSAGES_MAX) return []
+  return missing.filter((one) => one.ts < oldest.ts)
+}
+
+/**
  * What the page draws. `held` is the feed as it was when I left the top of the page: what came since
- * is counted and not drawn, so that nothing moves under my eyes. What is deleted or answered still
- * leaves.
+ * is counted and not drawn, so that nothing moves under my eyes, and what it pushed out stays. What
+ * is deleted or answered still leaves.
  */
 export const shownOf = (feed: Feed, held: Feed | null, show: Show): Shown => {
-  const lines = linesOf(feed, show)
-  if (held === null) return { lines, gaps: feed.gaps, fresh: 0 }
-  const known = new Set(linesOf(held, show).map((one) => one.id))
-  const kept = lines.filter((one) => known.has(one.id))
-  const cuts = new Set(held.gaps.map((one) => one.to))
+  if (held === null) return { feed, lines: linesOf(feed, show), gaps: feed.gaps, fresh: 0 }
+  const whole: Feed = {
+    ...feed,
+    messages: [...feed.messages, ...pushedOut(feed, held)],
+    people: { ...held.people, ...feed.people },
+    channels: { ...held.channels, ...feed.channels },
+  }
+  const now = new Map(linesOf(whole, show).map((one) => [one.id, one]))
+  const waiting = new Set(feed.waiting.map((one) => one.id))
+  const before = linesOf(held, show)
+  const lines = before.flatMap((line) => {
+    const one = now.get(line.id)
+    if (one !== undefined) return [one]
+    // Someone wrote again in its thread, which has a line of its own by now: a fresh one.
+    return line._tag === "Asked" && waiting.has(line.thread) ? [line] : []
+  })
+  const known = new Set(before.map((one) => one.id))
+  const heard = new Set(held.messages.map((one) => one.id))
   return {
-    lines: kept,
-    gaps: feed.gaps.filter((one) => cuts.has(one.to)),
-    fresh: lines.length - kept.length,
+    feed: { ...whole, messages: whole.messages.filter((one) => heard.has(one.id)) },
+    lines,
+    gaps: held.gaps,
+    fresh: [...now.keys()].filter((id) => !known.has(id)).length,
   }
 }
 

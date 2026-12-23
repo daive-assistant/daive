@@ -1,10 +1,9 @@
 import { describe, expect, it } from "@effect/vitest"
-import { isWaiting } from "../../shared/index.ts"
+import { isWaiting, MESSAGES_MAX } from "../../shared/index.ts"
 import {
   type FeedState,
   feedOf,
   heard,
-  MESSAGES_MAX,
   NOTHING,
   opened,
   type Place,
@@ -108,6 +107,24 @@ describe("the feed", () => {
     expect(placed(state, elsewhere)).toEqual({ ...NOTHING, place: elsewhere })
     const other = { ...PLACE, me: { id: "U0ANA", name: "ana" } }
     expect(placed(state, other)).toEqual({ ...NOTHING, place: other })
+  })
+
+  it("lets go of what was written in a channel I left, and keeps my direct messages", () => {
+    const state = after(
+      START,
+      wrote(1),
+      wrote(2, { channel: "G0OPS" }),
+      wrote(3, { channel: "D0ANA", direct: true }),
+    )
+    const channels = new Map([...PLACE.channels].filter(([id]) => id !== "C0BACKEND"))
+    const { messages } = placed(state, { ...PLACE, channels })
+    expect(messages.map((one) => one.channel)).toEqual(["D0ANA", "G0OPS"])
+  })
+
+  it("gives the page the channels a message names, those I am in", () => {
+    const text = "see <#G0OPS>, <#C0GLOBEX|> and <#C0RANDOM|random>"
+    const { channels } = feedOf(after(START, wrote(1, { text })))
+    expect(Object.keys(channels).toSorted()).toEqual(["C0BACKEND", "C0GLOBEX", "G0OPS"])
   })
 })
 

@@ -44,5 +44,9 @@ export const obstacleOf = (state: SlackState, vault: VaultState): Obstacle | nul
   return state.appToken ? null : { _tag: "NotLive" }
 }
 
+/** Whether nothing of Slack is read while it holds. Otherwise Slack is read, with less than it could. */
+export const isBlocking = (obstacle: Obstacle): boolean =>
+  obstacle._tag === "Locked" || (obstacle._tag === "NotAccepted" && obstacle.token === "userToken")
+
 /** The host an address reaches, as the page says it; the address itself when it is not one. */
 export const hostOf = (url: string): string => (URL.canParse(url) ? new URL(url).host : url)
