@@ -62,6 +62,21 @@ describe("actionsFor", () => {
     )
   })
 
+  it("leaves out an action kept out of the menus, recommended or not", () => {
+    const hidden = { ...fixCi, inMenus: false }
+    const target = mrIn("5", "api", ["ci_failed"])
+    assert.deepStrictEqual(
+      names(actionsFor(target, context({ launchables: [fixCi] })).recommended),
+      ["fix-ci"],
+    )
+    const menu = actionsFor(target, context({ launchables: [hidden, review] }))
+    assert.deepStrictEqual(menu.recommended, [])
+    assert.deepStrictEqual(
+      menu.groups.map((group) => names(group.items)),
+      [["review"]],
+    )
+  })
+
   it("labels a group by its kind's plural, its label, else its id, and follows the launchables without kinds", () => {
     const menu = actionsFor(mr42, context({ actionKinds: [] }))
     assert.deepStrictEqual(

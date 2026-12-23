@@ -132,6 +132,10 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     "toolPicker.give": (p: { tool: string }) => `Give ${p.tool} to the sessions`,
     "toolPicker.manage": "Manage",
     "toolPicker.loading": "Reading the tools",
+    "inMenus.label": "Offer it on its targets",
+    "inMenus.on": "In their Actions menu, and in their button where it is recommended.",
+    "inMenus.off":
+      "Neither their Actions menu nor their button shows it. My sessions, scripts, workflows and automations still launch it.",
     "workspaces.label": "Works in",
     "workspaces.all": "All my workspaces",
     "workspaces.allHelp": "I pick one or more workspaces to keep it to them.",

@@ -27,14 +27,15 @@ export const SECTIONS: ReadonlyArray<Section> = [
 
 /**
  * The fields each section shows an issue on. Identity holds the name, the description, the title,
- * the next-step button, the effects and the timeout; launch the bindings, the workspaces and the placement; writes
- * the functions it may call without asking me; secrets what it may use of my vault.
+ * the next-step button, the effects and the timeout; launch the bindings, whether its targets offer
+ * it, the workspaces and the placement; writes the functions it may call without asking me; secrets
+ * what it may use of my vault.
  */
 export const SECTION_FIELDS: Readonly<Record<Section, ReadonlyArray<string>>> = {
   code: ["code"],
   identity: ["name", "description", "title", "button", "effects", "timeout", "isolated"],
   io: ["inputs", "outputs"],
-  launch: ["bindings", "workspaces", "placement"],
+  launch: ["bindings", "inMenus", "workspaces", "placement"],
   writes: ["writes"],
   secrets: ["secrets"],
 }

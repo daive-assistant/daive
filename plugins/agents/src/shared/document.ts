@@ -111,6 +111,8 @@ export const AgentDocument = Schema.Struct({
   bindings: Schema.Array(Binding),
   /** The only workspaces it works in, as each machine finds them; every one without it. */
   workspaces: Schema.optionalKey(Schema.Array(WorkspaceHint)),
+  /** `false`: its targets do not offer it in their menus; it is launched from anywhere else. */
+  inMenus: Schema.optionalKey(Schema.Boolean),
   /** `Here` without one. */
   placement: Schema.optionalKey(PlacementRule),
   /** `local` without one. */

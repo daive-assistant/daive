@@ -1,9 +1,10 @@
-import type {
-  ActionKindInfo,
-  Binding,
-  ButtonDisplay,
-  Launchable,
-  Subject,
+import {
+  type ActionKindInfo,
+  type Binding,
+  type ButtonDisplay,
+  isInMenus,
+  type Launchable,
+  type Subject,
 } from "../actions/Action.ts"
 import type { TargetSnapshot } from "../targets/Target.ts"
 import { literal, type Text } from "../values/Text.ts"
@@ -144,7 +145,7 @@ export const recommendRank = (
 
 /**
  * For one target: `plan` of each launchable with empty choices and no reads. `NotOffered` items
- * are hidden. An item is recommended when it is enabled and its binding's `recommendAt` meets the
+ * are hidden, and so are those kept out of the menus (`Launchable.inMenus`). An item is recommended when it is enabled and its binding's `recommendAt` meets the
  * target's stages, its `recommendIn` the target's views or its `recommendWhen` the target's filters
  * (`recommendRank`). Recommended items are ordered by the earliest matching stage, then view, then
  * filter, then by catalog order. The menu, the palette, a notice's next step and the next-step
@@ -155,6 +156,7 @@ export const actionsFor = (target: TargetSnapshot, context: MenuContext): Action
   const ranked: Array<{ readonly item: MenuItem; readonly rank: number }> = []
   const byKind = new Map<string, Array<MenuItem>>()
   for (const launchable of launchables) {
+    if (!isInMenus(launchable)) continue
     const { needs } = plan({
       ...planned,
       launchable,

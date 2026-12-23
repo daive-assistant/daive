@@ -574,6 +574,13 @@ describe("the action definition of an agent", () => {
     assert.deepStrictEqual(def?.button, { label: literal("CI"), icon: "wrench" })
   })
 
+  it("says that its targets do not offer it, as its file does", () => {
+    const def = defOf({ ...fixCi, inMenus: false })
+    assert.isTrue(Schema.is(ActionDef)(def))
+    assert.isFalse(def?.inMenus)
+    assert.isFalse("inMenus" in (defOf(fixCi) ?? {}))
+  })
+
   it("names the session tools it gives, and none when it has none", () => {
     const def = defOf({ ...fixCi, tools: ["gitlab.read_merge_request", "gitlab.post_review"] })
     assert.isTrue(Schema.is(ActionDef)(def))

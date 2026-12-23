@@ -36,6 +36,8 @@ An input is a value given at each launch: name, label, type and whether it is re
 
 The kinds of target the agent is launched on: each target of those kinds offers it in its **Actions** menu, and the launch prefills its inputs. For each kind, an input may take a field of the target, or the target itself. Text written by others (a description, threads, a job's log) is quoted as untrusted. With no target, the agent is launched on a workspace, picked at launch.
 
+**Offer it on its targets** is on for a new agent. Off, neither the **Actions** menu of its targets nor their button shows it, even where it is recommended: for an agent that only a workflow, a script or another agent uses. Everything else still finds it: a session, a script, a workflow, an automation, a schedule, and its own page. The file then says `"inMenus": false`.
+
 **Works in** keeps the agent to one or more of my workspaces; it starts on **All my workspaces**. Kept to `api`, it is offered on the merge requests of `api` and on its folder, and nowhere else: not in another workspace's menus, not as a subagent in its sessions, and an automation or a schedule does not launch it there. The file names each workspace by its repository, else by its name, so that a teammate's machine finds its own. One this machine does not have says **not here**; I can take it out.
 
 Under the targets, a line says whether the agent is also **offered as a subagent** in the sessions that work on what it is bound to (see [Agents as subagents](subagents.md)), or why it is not: an input it requires has no source, so nobody would fill it there.

@@ -103,13 +103,12 @@ const found = {
   },
 }
 
-/** What the server follows, each once; every other call stays unanswered. */
-const watched: Readonly<Record<string, unknown>> = {
-  WatchCatalog: catalog,
+/** What the server follows beside the catalog, each once; every other call stays unanswered. */
+const WATCHED = {
   WatchWorkspaces: [],
   WatchTargets: [found],
 }
-const client = (tag: string) =>
+const clientOf = (watched: Readonly<Record<string, unknown>>) => (tag: string) =>
   tag in watched
     ? Stream.concat(Stream.make(watched[tag]), Stream.never)
     : tag.startsWith("Watch")
@@ -129,7 +128,8 @@ afterEach(async () => {
   document.body.innerHTML = ""
 })
 
-it("shows each action of a target with the icon and color I picked, else its kind's", async () => {
+const mount = async (shown: CatalogSnapshot) => {
+  const watched = { ...WATCHED, WatchCatalog: shown }
   const container = document.createElement("div")
   document.body.append(container)
   root = createRoot(container)
@@ -140,7 +140,7 @@ it("shows each action of a target with the icon and color I picked, else its kin
           [
             [
               DaiveClient.runtime.layer,
-              Layer.succeed(DaiveClient, client as unknown as DaiveClient["Service"]),
+              Layer.succeed(DaiveClient, clientOf(watched) as unknown as DaiveClient["Service"]),
             ],
           ] as never
         }
@@ -154,6 +154,11 @@ it("shows each action of a target with the icon and color I picked, else its kin
     ),
   )
   await settle()
+  return container
+}
+
+it("shows each action of a target with the icon and color I picked, else its kind's", async () => {
+  const container = await mount(catalog)
   await act(async () => {
     container
       .querySelector("[data-actions]")
@@ -167,4 +172,14 @@ it("shows each action of a target with the icon and color I picked, else its kin
       ?.getAttribute("class")
   expect(iconOf("Rebase")).toMatch(/lucide-git-branch.*text-tint-teal-fg/)
   expect(iconOf("Review")).toMatch(/lucide-bot.*text-tint-violet-fg/)
+})
+
+it("has no icon when every action of the target is kept out of its menus", async () => {
+  const hidden = catalog.launchables.map((one) => ({ ...one, inMenus: false }))
+  const [, ...others] = hidden
+  const none = await mount({ ...catalog, launchables: hidden })
+  expect(none.querySelector("[data-actions]")).toBeNull()
+  await act(async () => root?.unmount())
+  const some = await mount({ ...catalog, launchables: [agent("review", "Review"), ...others] })
+  expect(some.querySelector("[data-actions]")).not.toBeNull()
 })

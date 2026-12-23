@@ -133,6 +133,8 @@ export const ScriptFile = Schema.Struct({
   bindings: Schema.Array(Binding),
   /** The only workspaces it works in, as each machine finds them; every one without it. */
   workspaces: Schema.optionalKey(Schema.Array(WorkspaceHint)),
+  /** `false`: its targets do not offer it in their menus; it is launched from anywhere else. */
+  inMenus: Schema.optionalKey(Schema.Boolean),
   /** `Here` without one. */
   placement: Schema.optionalKey(PlacementRule),
   effects: Effects,
@@ -239,6 +241,7 @@ export const actionDefOfScript = (script: ScriptInfo): ActionDef => {
     bindings: script.file.bindings,
     ...(script.file.placement === undefined ? {} : { placement: script.file.placement }),
     ...(script.file.workspaces === undefined ? {} : { workspaces: script.file.workspaces }),
+    ...(script.file.inMenus === undefined ? {} : { inMenus: script.file.inMenus }),
     effects: script.file.effects,
     issues: script.issues,
     digest: script.digest,

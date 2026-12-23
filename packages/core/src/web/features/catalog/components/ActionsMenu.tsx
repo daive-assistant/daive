@@ -2,6 +2,7 @@ import {
   type ActionMenu,
   bindingFor,
   type CatalogSnapshot,
+  isInMenus,
   launchableIn,
   type MenuItem,
   type Subject,
@@ -132,8 +133,9 @@ export const ActionsMenu = ({
   const kinds = [...new Set(targets.map((target) => target.kind))]
   const anyAction =
     catalog === null ||
-    catalog.context.launchables.some((launchable) =>
-      kinds.every((kind) => bindingFor(launchable, kind) !== undefined),
+    catalog.context.launchables.some(
+      (launchable) =>
+        isInMenus(launchable) && kinds.every((kind) => bindingFor(launchable, kind) !== undefined),
     )
   const ready =
     open && catalog !== null && AsyncResult.isSuccess(lookups)

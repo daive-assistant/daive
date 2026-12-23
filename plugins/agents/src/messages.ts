@@ -266,7 +266,7 @@ export const AgentMessages = defineMessages("agents", {
     "inputs.declare": "Declare",
 
     "targets.sentence": (p: { kind: string }) =>
-      `Every ${p.kind} offers it in its menu, and the launch prefills its inputs.`,
+      `Each run works on one ${p.kind}, which prefills its inputs.`,
     "targets.itself": "The target itself",
     "targets.untrusted": "quoted as untrusted",
     "targets.team": "written by the team",

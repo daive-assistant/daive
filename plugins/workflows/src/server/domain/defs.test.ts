@@ -150,6 +150,9 @@ describe("defsOf", () => {
     })
     const shared = defsOf([fileOf("s", { ...document, shared: true })], withoutWorkflows)
     expect(shared[0]?.def?.exclusive).toBeUndefined()
+    expect(one?.def?.inMenus).toBeUndefined()
+    const hidden = defsOf([fileOf("h", { ...document, inMenus: false })], withoutWorkflows)
+    expect(hidden[0]?.def?.inMenus).toBe(false)
   })
 
   it("lists a file that is not a workflow with why, and never as an action", () => {

@@ -59,6 +59,7 @@ The document (version 1):
 - inputs: [{ name, type, label: { literal }, required? }]: what the person gives at launch, read as {{ input.<name> }}. name: lower case, digits and _. type: see Types.
 - bindings: [{ kind }]: the kinds of target it starts from (e.g. "gitlab.merge_request"), read as {{ target }} and {{ target.<field> }}. None: it starts on a workspace.
 - workspaces: [{ "repo": "<host/path>" or null, "name": "<name>" }]: the only workspaces it is offered and launched in; only when the person asks for it. Leave it out for all of them.
+- inMenus: false keeps it out of the actions its targets offer, for a workflow only other actions or sessions launch; only when the person asks for it. Leave it out otherwise.
 - budget: dollars a run may spend before it asks the person (1 to 100, 10 without it). shared: true lets two runs act on the same target at once.
 - writes: ["<plugin>.<name>"]: the writes of its function steps the person lets leave without asking. Theirs alone to choose, in the settings of the Launch card (What it writes): never add, change or remove it; when they want a step not to ask, tell them where it is.
 - outputs: { "<name>": "{{ <reference> }}" }: what a run gives, optional.

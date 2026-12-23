@@ -332,7 +332,7 @@ export const ScriptMessages = defineMessages("scripts", {
       "Where it launches from, the value each target gives its inputs, and at which stage to offer it first.",
     "editor.targetsHeading": "Targets",
     "editor.targetSentence": (p: { kind: string }) =>
-      `Every ${p.kind} offers the script in its menu, and the launch prefills its inputs.`,
+      `Each run works on one ${p.kind}, which prefills its inputs.`,
     "editor.noTargets": "No target: it launches by hand, on a workspace picked at launch.",
     "editor.noInputsToFill": "No input to fill: it launches as it is.",
     "editor.recommendHeading": "Recommendation",

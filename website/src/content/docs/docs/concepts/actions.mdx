@@ -29,6 +29,10 @@ An **action** is what you launch. Its kind says what a launch does:
 A plugin may bring a kind of action (`Catalog.registerActionKind`); its manifest lists each one in
 `actionKinds`. A plugin of targets brings none.
 
+The targets of an action offer it in their menu and, where it is recommended, on a button. One that says
+`inMenus: false` (`ActionDef.inMenus`) is left out of both: sessions, scripts, workflows and
+automations still launch it. It suits an action that is only a step of others.
+
 An action may use the [variables of the project](/daive/docs/concepts/projects/#variables). Its kind
 names them (`ActionDef.variables`) and reads their values from the catalog (`CatalogSnapshot.variables`).
 Daive then refuses to launch it when one is missing, and an automation that starts it alone asks you

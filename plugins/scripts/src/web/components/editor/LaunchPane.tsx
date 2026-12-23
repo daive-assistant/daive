@@ -1,7 +1,7 @@
-import { type PlacementRule, recommendable, restrictedTo } from "@daive/sdk/contracts"
+import { type PlacementRule, recommendable, restrictedTo, withInMenus } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
 import { RadioGroup, Select } from "@daive/sdk/ui"
-import { BindingsEditor, RecommendedStages, WorkspacesField } from "@daive/sdk/web"
+import { BindingsEditor, InMenusSwitch, RecommendedStages, WorkspacesField } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { ScriptMessages } from "../../../messages.ts"
@@ -116,6 +116,12 @@ export const LaunchPane = (panes: PaneProps) => {
         />
         {issues === undefined ? null : <p className="text-small text-danger">{issues}</p>}
       </section>
+      <InMenusSwitch
+        value={draft.file.inMenus}
+        onChange={(inMenus) =>
+          change((current) => ({ ...current, file: withInMenus(current.file, inMenus) }))
+        }
+      />
       <WorkspacesField
         value={draft.file.workspaces ?? []}
         onChange={(workspaces) =>
