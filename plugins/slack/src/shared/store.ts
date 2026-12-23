@@ -7,12 +7,14 @@ import { SlackMessages as M } from "../messages.ts"
  * - `channel`: a channel I am in, by its id (`ChannelRow`).
  * - `thread`: `<channel>:<ts>` of its first message; who asks me something there (`from`), when
  *   (`askedTs`), when I answered (`answeredTs`), its last message (`lastTs`), whether I wrote in it,
- *   and whether its channel is shared with another organization (`outside`).
- * - `person`: a member the rows name, by their id.
+ *   and whether its channel is shared with another organization (`outside`). It leaves after 14 days
+ *   without a message (`ThreadRow`).
+ * - `person`: a member the rows name, by their id (`PersonRow`).
  * - `cursor`: one row, `CURSOR_ID`: the space, me, and until when Slack was heard (`CursorRow`).
  *
  * The source `live`, one instance (`LIVE_KEY`): what I am in and what happens there. The source
- * `opened`, one instance per thread I opened by its link.
+ * `opened`, one instance per thread I opened by its link. The channel `socket` says what happens as
+ * it happens, for `live`.
  */
 export const SLACK_STORE = defineStore({
   version: 1,
@@ -47,6 +49,7 @@ export const SLACK_STORE = defineStore({
     live: { label: M.text("source.live"), kinds: ["channel", "thread", "person", "cursor"] },
     opened: { label: M.text("source.opened"), kinds: ["thread", "person"] },
   },
+  channels: { socket: { label: M.text("channel.socket"), sources: ["live"] } },
 })
 
 /** The one instance of the source `live`. */
@@ -59,3 +62,6 @@ export const CURSOR_ID = "cursor"
 export interface LiveParams {
   readonly url: string
 }
+
+/** The channel on which Slack says what happens (Socket Mode). */
+export const SOCKET = "socket"

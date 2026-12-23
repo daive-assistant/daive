@@ -51,6 +51,8 @@ export const FakeSlack = Schema.Struct({
   scopes: Schema.Array(Schema.String),
   /** Slack revoked the token. */
   revoked: Schema.Boolean,
+  /** The connections of the same app that are not this Daive's. */
+  others: Schema.Int,
 })
 export type FakeSlack = typeof FakeSlack.Type
 
@@ -109,7 +111,68 @@ export const initialWorld = (now: number): FakeSlack => {
     ],
     scopes: scopesOf({ private: true, direct: false, post: true }),
     revoked: false,
+    others: 0,
   }
+}
+
+/** The world with a message more, written at `now` after every other, and that message. */
+export const withWritten = (
+  world: FakeSlack,
+  now: number,
+  wrote: Omit<FakeMessage, "ts">,
+): readonly [FakeMessage, FakeSlack] => {
+  const last =
+    world.messages
+      .map((one) => one.ts)
+      .toSorted()
+      .at(-1) ?? "0.000000"
+  const [seconds = "0", micros = "0"] = last.split(".")
+  const ts = tsOf(now)
+  const message = {
+    ...wrote,
+    ts: ts > last ? ts : `${seconds}.${String(Number(micros) + 100).padStart(6, "0")}`,
+  }
+  return [message, { ...world, messages: [...world.messages, message] }]
+}
+
+/** The world without the message written last, and that message. */
+export const withoutLast = (world: FakeSlack): readonly [FakeMessage | undefined, FakeSlack] => {
+  const last = world.messages.toSorted((a, b) => a.ts.localeCompare(b.ts)).at(-1)
+  return [last, { ...world, messages: world.messages.filter((one) => one !== last) }]
+}
+
+/** Who names me. */
+const NAMES_ME = `<@${ME}>`
+
+/** A thread I wrote in, the last one: its first message. */
+export const threadOfMine = (world: FakeSlack): FakeMessage | undefined => {
+  const mine = world.messages
+    .filter((one) => one.user === world.me)
+    .toSorted((a, b) => a.ts.localeCompare(b.ts))
+    .at(-1)
+  return world.messages.find(
+    (one) => one.channel === mine?.channel && one.ts === (mine.thread ?? mine.ts),
+  )
+}
+
+/**
+ * The last message someone wrote to me where I am: it names me, or replies in a thread I wrote in.
+ */
+export const lastForMe = (world: FakeSlack): FakeMessage | undefined => {
+  const wroteIn = (thread: string, channel: string) =>
+    world.messages.some(
+      (one) =>
+        one.channel === channel && one.user === world.me && (one.thread ?? one.ts) === thread,
+    )
+  return world.messages
+    .filter((one) => one.user !== world.me)
+    .filter((one) => world.channels.some(({ id, member }) => id === one.channel && member))
+    .filter(
+      (one) =>
+        one.text.includes(NAMES_ME) || (one.thread !== null && wroteIn(one.thread, one.channel)),
+    )
+    .toSorted((a, b) => a.ts.localeCompare(b.ts))
+    .at(-1)
 }
 
 /** Slack revokes the token. */

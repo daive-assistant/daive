@@ -1,4 +1,10 @@
-import { FAKE_USER_TOKEN, type FakeChannel, type FakeMessage, type FakeSlack } from "./world.ts"
+import {
+  FAKE_APP_TOKEN,
+  FAKE_USER_TOKEN,
+  type FakeChannel,
+  type FakeMessage,
+  type FakeSlack,
+} from "./world.ts"
 
 /** How the fake Slack answers its Web API, from its world (pure). */
 
@@ -140,6 +146,20 @@ const METHODS: Readonly<
           },
         }
   },
+}
+
+/** The one method that asks for the address of a live connection, with the app's own token. */
+export const OPEN = "apps.connections.open"
+
+/** Its answer: `address`, for the app's token alone. */
+export const openAnswer = (
+  world: FakeSlack,
+  authorization: string | null,
+  address: string,
+): Answer => {
+  if (authorization === `Bearer ${FAKE_USER_TOKEN}`) return refused("not_allowed_token_type")
+  if (authorization !== `Bearer ${FAKE_APP_TOKEN}`) return refused("invalid_auth")
+  return world.revoked ? refused("token_revoked") : { ok: true, url: address }
 }
 
 /**

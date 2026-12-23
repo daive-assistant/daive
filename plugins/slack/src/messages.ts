@@ -79,6 +79,23 @@ export const SlackMessages = defineMessages("slack", {
     "source.live": "The channels I am in",
     "source.opened": "The threads I opened",
 
+    "channel.socket": "Live connection",
+    "channel.lost": "The live connection to Slack was cut.",
+    "channel.address": "Slack gave an address that is not one of its own.",
+
+    "event.mentioned": "Someone mentioned me",
+    "event.replied": "Someone replied in a thread of mine",
+    "event.answered": "I answered a thread that waited for me",
+
+    "cue.message": "Someone writes in a channel I am in: channel, from, text, thread, twice.",
+    "cue.burst": "Many messages at once in a channel, 20 in #incidents unless told otherwise.",
+    "cue.mentioned": "Ana mentions me in #backend.",
+    "cue.threadReplied": "Léo replies in a thread I wrote in.",
+    "cue.iAnswerElsewhere": "I answer from Slack the last thread that waits for me.",
+    "cue.messageDeleted": "The last message written is deleted.",
+    "cue.notAMember": "Someone writes in a public channel I am not in.",
+    "cue.socketDrops": "The live connection is cut, without a word.",
+    "cue.secondDaive": "Another connection of the same app opens, and shares what Slack sends.",
     "cue.tokenRevoked": "Slack revokes the token of the app: every request is refused.",
     "cue.scopeMissing": "The app loses a scope, groups:read unless another is named.",
     "cue.empty": "I leave every channel.",

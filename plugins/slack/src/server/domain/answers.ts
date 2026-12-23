@@ -35,6 +35,25 @@ const Channel = Schema.Struct({
 /** `users.conversations`: the channels I am in. */
 export const ChannelsAnswer = Schema.Struct({ channels: Schema.Array(Channel) })
 
+/** `apps.connections.open`: the address of a connection, which holds the ticket that opens it. */
+export const OpenAnswer = Schema.Struct({ url: Schema.String })
+
+const Name = Schema.optionalKey(Schema.NullOr(Schema.String))
+
+/** `users.info`, its names alone. */
+export const UserAnswer = Schema.Struct({
+  user: Schema.Struct({
+    id: Schema.String,
+    name: Name,
+    real_name: Name,
+    profile: Schema.optionalKey(Schema.Struct({ display_name: Name })),
+  }),
+})
+
+/** The name Slack shows for someone. */
+export const nameOf = ({ user }: typeof UserAnswer.Type): string =>
+  user.profile?.display_name || user.real_name || user.name || user.id
+
 /** The row of a channel I am in; `held` what the store has of it, kept where Slack says nothing. */
 export const channelRowOf = (
   channel: typeof Channel.Type,

@@ -1,0 +1,203 @@
+import { describe, expect, it } from "@effect/vitest"
+import { isWaiting } from "../../shared/index.ts"
+import {
+  type FeedState,
+  feedOf,
+  heard,
+  MESSAGES_MAX,
+  NOTHING,
+  opened,
+  type Place,
+  placed,
+  withoutIntents,
+  withoutPastThreads,
+} from "./feed.ts"
+import type { Said, Written } from "./message.ts"
+
+const NOW = 1_766_484_000_000
+const MINUTE = 60_000
+/** The `ts` of the `n`th message. */
+const at = (n: number) => `${NOW / 1000 + n}.000100`
+
+const PLACE: Place = {
+  space: { id: "T0ACME", name: "Acme", url: "https://acme.slack.com/" },
+  me: { id: "U0ADA", name: "ada" },
+  channels: new Map([
+    ["C0BACKEND", { name: "backend", private: false, shared: false }],
+    ["G0OPS", { name: "ops", private: true, shared: false }],
+    ["C0GLOBEX", { name: "globex", private: false, shared: true }],
+  ]),
+}
+const START: FeedState = { ...NOTHING, place: PLACE }
+
+const wrote = (n: number, more: Partial<Written> = {}): Written => ({
+  _tag: "Written",
+  channel: "C0BACKEND",
+  ts: at(n),
+  thread: null,
+  parent: null,
+  from: "U0LEO",
+  as: null,
+  app: false,
+  direct: false,
+  text: `message ${n}`,
+  files: [],
+  ...more,
+})
+const NAMED = "<@U0ADA> right?"
+
+const after = (state: FeedState, ...said: ReadonlyArray<Said>) =>
+  said.reduce((held, one) => heard(held, one).state, state)
+const eventsOf = ({ intents }: FeedState) =>
+  intents.flatMap(({ event }) => (event === null ? [] : [event.name]))
+const threadOf = (state: FeedState, n: number, channel = "C0BACKEND") =>
+  state.threads.get(`${channel}:${at(n)}`)
+
+describe("the feed", () => {
+  it("holds what was written, the newest first, and each message once", () => {
+    const state = after(START, wrote(1), wrote(3), wrote(2), wrote(3))
+    expect(state.messages.map((one) => one.text)).toEqual(["message 3", "message 2", "message 1"])
+    expect(state.intents).toHaveLength(3)
+  })
+
+  it("holds 500 messages at most, without the oldest", () => {
+    const many = Array.from({ length: MESSAGES_MAX + 20 }, (_, n) => wrote(n))
+    const { messages } = after(START, ...many)
+    expect(messages).toHaveLength(MESSAGES_MAX)
+    expect(messages.at(-1)?.text).toBe("message 20")
+  })
+
+  it("drops what is written where I am not, and everything before Slack said where I am", () => {
+    expect(after(START, wrote(1, { channel: "C0RANDOM", text: NAMED }))).toEqual(START)
+    expect(after(NOTHING, wrote(1))).toEqual(NOTHING)
+  })
+
+  it("shows a direct message to me, and keeps nothing of it for the store", () => {
+    const state = after(START, wrote(1, { channel: "D0ANA", direct: true, text: NAMED }))
+    expect(state.messages).toMatchObject([{ direct: true, forMe: null }])
+    expect([state.intents, state.threads.size]).toEqual([[], 0])
+  })
+
+  it("replaces a message edited, keeping why it was for me, and ignores one it does not hold", () => {
+    const edited = { _tag: "Edited", channel: "C0BACKEND", files: [] } as const
+    const state = after(START, wrote(1, { text: NAMED }), {
+      ...edited,
+      ts: at(1),
+      text: "never mind",
+    })
+    expect(state.messages).toMatchObject([{ text: "never mind", edited: true, forMe: "mentioned" }])
+    expect(after(state, { ...edited, ts: at(9), text: NAMED })).toEqual(state)
+    // The preview of a link edits nothing.
+    const previewed = after(START, wrote(1), { ...edited, ts: at(1), text: "message 1" })
+    expect(previewed.messages[0]?.edited).toBe(false)
+  })
+
+  it("says when it was away, unless it came back at once", () => {
+    const heardOnce = { ...START, heardAt: NOW }
+    expect(opened(heardOnce, NOW + 42 * MINUTE).gaps).toEqual([
+      { from: NOW, to: NOW + 42 * MINUTE },
+    ])
+    expect(opened(heardOnce, NOW + 1_000).gaps).toEqual([])
+    expect(opened(START, NOW).gaps).toEqual([])
+  })
+
+  it("forgets everything of another workspace, or of someone else in it", () => {
+    const state = after(START, wrote(1, { text: NAMED }))
+    expect(placed(state, PLACE)).toEqual(state)
+    const elsewhere = { ...PLACE, space: { ...PLACE.space, id: "T0OTHER" } }
+    expect(placed(state, elsewhere)).toEqual({ ...NOTHING, place: elsewhere })
+    const other = { ...PLACE, me: { id: "U0ANA", name: "ana" } }
+    expect(placed(state, other)).toEqual({ ...NOTHING, place: other })
+  })
+})
+
+describe("the threads that concern me", () => {
+  it("wait from a mention until I write there, and wait again when someone replies", () => {
+    const asked = after(START, wrote(1, { from: "U0ANA", text: NAMED }))
+    expect(threadOf(asked, 1)).toEqual({
+      channel: "C0BACKEND",
+      from: "U0ANA",
+      askedTs: at(1),
+      answeredTs: null,
+      lastTs: at(1),
+      wroteIn: false,
+      outside: false,
+    })
+    expect(feedOf(asked).waiting).toEqual([
+      { id: `C0BACKEND:${at(1)}`, channel: "C0BACKEND", from: "U0ANA", askedTs: at(1) },
+    ])
+    const answered = after(asked, wrote(2, { from: "U0ADA", thread: at(1) }))
+    expect(threadOf(answered, 1)).toMatchObject({ answeredTs: at(2), wroteIn: true })
+    expect(feedOf(answered).waiting).toEqual([])
+    const again = after(answered, wrote(3, { from: "U0LEO", thread: at(1) }))
+    expect(threadOf(again, 1)).toMatchObject({ from: "U0LEO", askedTs: at(3) })
+    expect(feedOf(again).waiting).toHaveLength(1)
+    expect(eventsOf(again)).toEqual(["mentioned", "answered", "replied"])
+  })
+
+  it("are those I started too, known by Slack's word when they are older than Daive", () => {
+    const mine = after(START, wrote(1, { from: "U0ADA" }), wrote(2, { thread: at(1) }))
+    expect(eventsOf(mine)).toEqual(["replied"])
+    const older = after(START, wrote(2, { thread: at(1), parent: "U0ADA" }))
+    expect(eventsOf(older)).toEqual(["replied"])
+    expect(threadOf(older, 1)?.wroteIn).toBe(true)
+  })
+
+  it("have no row when nothing there is for me, and none of them is told", () => {
+    const state = after(START, wrote(1), wrote(2, { thread: at(1) }), wrote(3, { text: "<!here>" }))
+    expect(state.threads.size).toBe(0)
+    expect(eventsOf(state)).toEqual([])
+    expect(state.intents.map((one) => [one.ts, one.thread])).toEqual([
+      [at(1), null],
+      [at(2), null],
+      [at(3), null],
+    ])
+  })
+
+  it("say when their channel is private, or shared with another organization", () => {
+    const state = after(
+      START,
+      wrote(1, { channel: "G0OPS", text: NAMED }),
+      wrote(2, { channel: "C0GLOBEX", text: NAMED }),
+    )
+    expect(state.intents.map((one) => one.event?.private)).toEqual([true, false])
+    expect(threadOf(state, 1, "G0OPS")?.outside).toBe(false)
+    expect(threadOf(state, 2, "C0GLOBEX")?.outside).toBe(true)
+  })
+
+  it("wait no more for a message deleted, but for the one before it", () => {
+    const gone = (n: number, thread: number | null = null) =>
+      ({
+        _tag: "Deleted",
+        channel: "C0BACKEND",
+        ts: at(n),
+        thread: thread === null ? null : at(thread),
+        repliesStay: false,
+      }) as const
+    const asked = after(START, wrote(1, { text: NAMED }))
+    const nothing = after(asked, gone(1))
+    expect([nothing.messages, nothing.threads.size, eventsOf(nothing)]).toEqual([[], 0, []])
+
+    const twice = after(asked, wrote(2, { text: NAMED, thread: at(1), from: "U0ANA" }))
+    expect(threadOf(twice, 1)?.from).toBe("U0ANA")
+    const once = threadOf(after(twice, gone(2, 1)), 1)
+    expect(once).toMatchObject({ from: "U0LEO", askedTs: at(1) })
+    expect(once !== undefined && isWaiting(once)).toBe(true)
+  })
+
+  it("leave after 14 days without a message, or with their channel", () => {
+    const state = after(START, wrote(1, { text: NAMED }))
+    const day = 24 * 60 * MINUTE
+    expect(withoutPastThreads(state, NOW + 13 * day).threads.size).toBe(1)
+    expect(withoutPastThreads(state, NOW + 15 * day).threads.size).toBe(0)
+    const left = placed(state, { ...PLACE, channels: new Map() })
+    expect(withoutPastThreads(left, NOW + day).threads.size).toBe(0)
+  })
+
+  it("are to write until they are written, those heard meanwhile too", () => {
+    const state = after(START, wrote(1, { text: NAMED }))
+    const reading = new Set(state.intents)
+    const more = after(state, wrote(2, { text: NAMED }))
+    expect(withoutIntents(more, reading).intents.map((one) => one.ts)).toEqual([at(2)])
+  })
+})
