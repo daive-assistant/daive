@@ -228,6 +228,12 @@ const CHANNEL_REASONS: Readonly<Record<RemoteError["reason"], ChannelFailed["rea
   secret: "refused",
 }
 
+/** A bridge of the vault that does not answer for now is tried again, as the service would be. */
+const channelReasonOf = ({ reason, refusal }: RemoteError): ChannelFailed["reason"] =>
+  reason === "secret" && refusal?.code === "bridge" && refusal.problem === "unreachable"
+    ? "lost"
+    : CHANNEL_REASONS[reason]
+
 type Fact = CheckResult["facts"][number]
 
 /** What a plugin's probe learned of a working connection, for “Test connection”. */
@@ -281,7 +287,8 @@ export interface Connection<C> {
   /**
    * A failure as a channel tells it to the core, in the same sentence as a source: a token or a
    * right that is not enough, or a vault that did not send it, is `refused`, which is not tried
-   * again by itself; a limit is waited for; anything else is `lost`.
+   * again by itself; a limit is waited for; anything else is `lost`, a bridge of the vault out of
+   * reach included.
    */
   readonly channelFailedOf: (error: RemoteError) => ChannelFailed
 }
@@ -370,7 +377,7 @@ export const makeConnection = <C>(
       const { message, retryAfterMs } = sourceFailedOf(error)
       return new ChannelFailed({
         message,
-        reason: CHANNEL_REASONS[error.reason],
+        reason: channelReasonOf(error),
         ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
       })
     }
