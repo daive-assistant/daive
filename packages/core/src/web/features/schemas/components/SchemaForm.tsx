@@ -7,7 +7,9 @@ import {
   type SchemaEntry,
   SchemasMessages,
   schemaIssues,
+  stillFits,
   type Text,
+  typeChanges,
 } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import {
@@ -285,16 +287,12 @@ export const SchemaForm = ({ initial, entry, taken, claude, actions, file }: Sch
     setPending(false)
     if (Exit.isSuccess(exit)) {
       const { name, digest } = exit.value
-      const behind =
-        file === undefined &&
-        saidBy({ ...document, name, label: "", description: "" }) !==
-          saidBy({ ...draft.saved, name, label: "", description: "" })
-          ? holders.length
-          : 0
+      const changes = file === undefined ? typeChanges(draft.saved.schema, document.schema) : []
+      const unfit = uses.some((one) => one.side !== "field" && !stillFits(one.side, changes))
       toast({
         tone: "success",
         icon: CircleCheck,
-        title: behind > 0 ? t("editor.savedBehind", { count: behind }) : t("editor.saved"),
+        title: t(unfit ? "editor.savedUnfit" : "editor.saved"),
       })
       setSaved(name)
       if (file === undefined && name === draft.previous) {

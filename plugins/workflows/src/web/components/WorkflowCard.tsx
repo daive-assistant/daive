@@ -17,6 +17,7 @@ import {
   causeTextOf,
   hrefOf,
   navigate,
+  SchemaFitBadge,
   useHost,
   useTargetKindIcon,
 } from "@daive/sdk/web"
@@ -206,6 +207,7 @@ export const WorkflowCard = ({
                 {t("list.draftsOpen", { count: 1 })}
               </Chip>
             )}
+            <SchemaFitBadge holder={subjectKey({ kind: WORKFLOW_KIND, name })} />
             {writing ? <ClaudeWriting /> : null}
             {entry.lastCostUsd === null ? null : (
               <span className="ml-auto text-small text-tertiary tabular-nums">

@@ -1,4 +1,4 @@
 version: 1
-# Settings › Schemas with some of mine: a finding of a review, how serious one is, and a customer.
-# « Triage a finding » holds a copy of the finding as it was before it had a suggestion: to update.
+# Tooling › Schemas with some of mine: a finding of a review, how serious one is, and a customer.
+# « Triage a finding » was written before the finding had a suggestion: it follows it, to check.
 base: ready

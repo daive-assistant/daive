@@ -2,7 +2,7 @@ import type { MyScript } from "@daive/plugin-scripts/shared"
 import type { InputSpec } from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
 import { Banner, Button, Field, Input, Select, Textarea } from "@daive/sdk/ui"
-import { useTypeWords } from "@daive/sdk/web"
+import { SchemaChanges, useTypeWords } from "@daive/sdk/web"
 import { FileJson, TriangleAlert } from "lucide-react"
 import type { ReactNode } from "react"
 import { TemplatesMessages } from "../../messages.ts"
@@ -35,37 +35,45 @@ const SpecRow = ({
   label,
   name,
   type,
+  onType,
 }: {
   readonly label: string
   readonly name: string
   readonly type: InputSpec["type"]
+  readonly onType: (type: InputSpec["type"]) => void
 }) => {
   const typeWords = useTypeWords()
   return (
-    <li className="flex items-baseline gap-3 px-3 py-2">
-      <span className="min-w-0 flex-1 truncate text-small text-primary">{label}</span>
-      <code className="font-mono text-mono-sm text-secondary">{name}</code>
-      <code className="max-w-40 truncate font-mono text-mono-sm text-tertiary">
-        {typeWords(type)}
-      </code>
+    <li className="flex flex-col gap-2 px-3 py-2">
+      <div className="flex items-baseline gap-3">
+        <span className="min-w-0 flex-1 truncate text-small text-primary">{label}</span>
+        <code className="font-mono text-mono-sm text-secondary">{name}</code>
+        <code className="max-w-40 truncate font-mono text-mono-sm text-tertiary">
+          {typeWords(type)}
+        </code>
+      </div>
+      <SchemaChanges type={type} onChange={onType} />
     </li>
   )
 }
 
 /**
  * `template.json` as a form: its words, the script that gives its data and what that script is
- * given. Its inputs are read here and written in the file.
+ * given. Its inputs are read here and written in the file; only that they still fit their schema is said here.
  */
 export const SettingsPane = ({
   file,
   scripts,
   onChange,
+  onType,
   onOpenFile,
 }: {
   /** `null`: its text does not read. */
   readonly file: TemplateFile | null
   readonly scripts: ReadonlyArray<MyScript>
   readonly onChange: (change: DescriptionChange) => void
+  /** The type of its input, or output, `index` is now `type`. */
+  readonly onType: (side: "inputs" | "outputs", index: number, type: InputSpec["type"]) => void
   readonly onOpenFile: () => void
 }) => {
   const t = useT(TemplatesMessages)
@@ -186,8 +194,14 @@ export const SettingsPane = ({
             <p className="text-small text-tertiary">{t("settings.inputsNone")}</p>
           ) : (
             <ul className="divide-y divide-subtle rounded-xl border border-default bg-raised">
-              {file.inputs.map((one) => (
-                <SpecRow key={one.name} label={text(one.label)} name={one.name} type={one.type} />
+              {file.inputs.map((one, index) => (
+                <SpecRow
+                  key={one.name}
+                  label={text(one.label)}
+                  name={one.name}
+                  type={one.type}
+                  onType={(type) => onType("inputs", index, type)}
+                />
               ))}
             </ul>
           )}
@@ -201,8 +215,14 @@ export const SettingsPane = ({
             <p className="text-small text-tertiary">{t("settings.outputsNone")}</p>
           ) : (
             <ul className="divide-y divide-subtle rounded-xl border border-default bg-raised">
-              {file.outputs.map((one) => (
-                <SpecRow key={one.name} label={text(one.label)} name={one.name} type={one.type} />
+              {file.outputs.map((one, index) => (
+                <SpecRow
+                  key={one.name}
+                  label={text(one.label)}
+                  name={one.name}
+                  type={one.type}
+                  onType={(type) => onType("outputs", index, type)}
+                />
               ))}
             </ul>
           )}

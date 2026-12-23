@@ -8,11 +8,14 @@ import {
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { Button, JsonField, KindIcon, PreviewCard } from "@daive/sdk/ui"
 import {
-  CopyStateBadge,
   hrefOf,
+  LinkStateBadge,
   readValue,
   sampleValueOf,
   schemaUsesAtom,
+  TypeChanges,
+  unfitUsesAtom,
+  useSchemaLabel,
   useSubjectLook,
   useTypeWords,
 } from "@daive/sdk/web"
@@ -25,11 +28,12 @@ import {
   ListChecks,
   RotateCcw,
   Shapes,
+  TriangleAlert,
   Variable,
 } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { SchemasWebMessages } from "../messages.ts"
-import { glanceOf, holdersOf } from "../model/list.ts"
+import { glanceOf, type Holder, holdersOf } from "../model/list.ts"
 
 /** The icon of a schema: an object, a list or a choice. */
 export const SchemaIcon = ({
@@ -82,7 +86,7 @@ export const TypeGlance = ({ type }: { readonly type: FieldType }) => {
 
 const NO_USE: ReadonlyArray<SchemaUse> = []
 
-/** Where the schema `name` (whole) is copied. */
+/** Where the schema `name` (whole) is used. */
 export const useUses = (name: string): ReadonlyArray<SchemaUse> =>
   useAtomValue(schemaUsesAtom).get(name) ?? NO_USE
 
@@ -134,14 +138,74 @@ export const TryValue = ({ type }: { readonly type: FieldType }) => {
   )
 }
 
-/** What holds a copy of the schema, those to update first, each a link to where I edit it. */
-export const UsedBy = ({ uses }: { readonly uses: ReadonlyArray<SchemaUse> }) => {
+/** One holder of references, a link to where I edit it: where they are, and what changed since. */
+const HolderRow = ({
+  holder: { use, places, state, fits },
+  named,
+}: {
+  readonly holder: Holder
+  /** Whether each place says which schema it refers to. */
+  readonly named: boolean
+}) => {
   const t = useT(SchemasWebMessages)
   const show = useText()
   const lookOf = useSubjectLook()
+  const labelOf = useSchemaLabel()
+  const look =
+    use.holder._tag === "Action"
+      ? lookOf(use.holder.subject)
+      : { icon: use.holder._tag === "Variable" ? Variable : Shapes, tint: "violet" as const }
+  const placeOf = ({ side, at, schema }: SchemaUse): string => {
+    const place = at === "" ? t("uses.whole") : t(`uses.${side}`, { at })
+    return named ? t("uses.of", { schema: labelOf(schema), place }) : place
+  }
+  const inside: ReactNode = (
+    <>
+      <KindIcon icon={look.icon} tint={look.tint} size={24} label="" />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="min-w-0 truncate text-small font-medium text-primary">
+            {show(use.label)}
+          </span>
+          <LinkStateBadge state={state} fits={fits} />
+        </div>
+        {places.map((place) => (
+          <div
+            key={`${place.schema} ${place.side} ${place.at}`}
+            className="min-w-0 text-caption break-words text-tertiary"
+          >
+            {placeOf(place)}
+            {place.changes.length > 0 ? (
+              <div className="text-secondary">
+                <TypeChanges changes={place.changes} />
+              </div>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </>
+  )
+  const box = "flex min-w-0 items-start gap-2.5 rounded-lg px-2 py-2"
+  return (
+    <li>
+      {use.href === null ? (
+        <div className={box}>{inside}</div>
+      ) : (
+        <a
+          href={hrefOf(use.href)}
+          className={`${box} hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus`}
+        >
+          {inside}
+        </a>
+      )}
+    </li>
+  )
+}
+
+/** What uses the schema, what no longer fits it first, each a link to where I edit it. */
+export const UsedBy = ({ uses }: { readonly uses: ReadonlyArray<SchemaUse> }) => {
+  const t = useT(SchemasWebMessages)
   const holders = holdersOf(uses)
-  const place = ({ side, at }: Pick<SchemaUse, "side" | "at">): string =>
-    at === "" ? t("uses.whole") : t(`uses.${side}`, { at })
   return (
     <PreviewCard title={t("uses.title")} icon={Link2}>
       {holders.length === 0 ? (
@@ -149,51 +213,35 @@ export const UsedBy = ({ uses }: { readonly uses: ReadonlyArray<SchemaUse> }) =>
       ) : (
         <div className="flex flex-col gap-3" data-testid="schema-uses">
           <ul className="-mx-2 flex flex-col">
-            {holders.map(({ use, places, state }) => {
-              const look =
-                use.holder._tag === "Action"
-                  ? lookOf(use.holder.subject)
-                  : {
-                      icon: use.holder._tag === "Variable" ? Variable : Shapes,
-                      tint: "violet" as const,
-                    }
-              const label = show(use.label)
-              const inside: ReactNode = (
-                <>
-                  <KindIcon icon={look.icon} tint={look.tint} size={24} label="" />
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="min-w-0 truncate text-small font-medium text-primary">
-                        {label}
-                      </span>
-                      <CopyStateBadge state={state} />
-                    </span>
-                    <span className="text-caption break-words text-tertiary">
-                      {places.map(place).join(", ")}
-                    </span>
-                  </span>
-                </>
-              )
-              const box = "flex min-w-0 items-start gap-2.5 rounded-lg px-2 py-2"
-              return (
-                <li key={use.key}>
-                  {use.href === null ? (
-                    <span className={box}>{inside}</span>
-                  ) : (
-                    <a
-                      href={hrefOf(use.href)}
-                      className={`${box} hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus`}
-                    >
-                      {inside}
-                    </a>
-                  )}
-                </li>
-              )
-            })}
+            {holders.map((holder) => (
+              <HolderRow key={holder.use.key} holder={holder} named={false} />
+            ))}
           </ul>
           <p className="text-caption text-tertiary">{t("uses.help")}</p>
         </div>
       )}
+    </PreviewCard>
+  )
+}
+
+/**
+ * Every action of the project that no longer fits a schema it uses, since that schema changed.
+ * Nothing when all fits.
+ */
+export const NoLongerFits = () => {
+  const t = useT(SchemasWebMessages)
+  const holders = holdersOf([...useAtomValue(unfitUsesAtom).values()].flat())
+  if (holders.length === 0) return null
+  return (
+    <PreviewCard title={t("unfit.title", { count: holders.length })} icon={TriangleAlert}>
+      <div className="flex flex-col gap-3" data-testid="schemas-unfit">
+        <p className="text-small text-secondary">{t("unfit.help")}</p>
+        <ul className="-mx-2 flex flex-col">
+          {holders.map((holder) => (
+            <HolderRow key={holder.use.key} holder={holder} named />
+          ))}
+        </ul>
+      </div>
     </PreviewCard>
   )
 }

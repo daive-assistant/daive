@@ -20,6 +20,7 @@ import {
   type LinkedTarget,
   launchableIssues,
   launchableOfAction,
+  movedIn,
   type NamedSchema,
   type OperationInfo,
   operationToolName,
@@ -282,18 +283,20 @@ const editorOfAction = (kind: ActionKind, def: ActionDef): string | undefined =>
 const equalText = (a: Text, b: Text): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 /**
- * The digest of `action`, which also says each variable it reads that is not as I approved it: a
- * rule I let start alone asks me again on a value a `git pull` changed, and my yes holds again once
- * I approved it. A value I saved changes no digest.
+ * The digest of `action`, which also says each variable it reads that is not as I approved it, and
+ * each schema its inputs and outputs refer to that changed since it was last checked: a rule I let
+ * start alone asks me again on a value a `git pull` changed or on another shape, and my yes holds
+ * again once I approved the value, or once the schema is as it was. A value I saved changes no
+ * digest.
  */
-const digestWithVariables = (
-  action: Launchable,
-  variables: ReadonlyArray<ProjectVariable>,
-): string => {
-  const changed = variablesNamed(variables, action.variables ?? []).filter((one) => !one.approved)
-  return changed.length === 0
-    ? action.digest
-    : fingerprint([action.digest, ...changed.map((one) => one.digest)])
+const digestNow = (action: Launchable, variables: ReadonlyArray<ProjectVariable>): string => {
+  const changed = [
+    ...variablesNamed(variables, action.variables ?? [])
+      .filter((one) => !one.approved)
+      .map((one) => one.digest),
+    ...movedIn([...action.inputs, ...action.outputs].map((one) => one.type)),
+  ]
+  return changed.length === 0 ? action.digest : fingerprint([action.digest, ...changed])
 }
 
 const snapshotOfRegistry = (
@@ -321,7 +324,7 @@ const snapshotOfRegistry = (
       .map((one) => one.binding)
     const launchable: Launchable = {
       ...own,
-      digest: digestWithVariables(own, variables),
+      digest: digestNow(own, variables),
       ...(editor === undefined ? {} : { editor }),
       ...(added.length === 0 ? {} : { bindings: [...added, ...effectiveBindings(own.bindings)] }),
     }

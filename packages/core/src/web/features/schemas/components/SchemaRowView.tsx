@@ -1,7 +1,7 @@
 import { useT, useText } from "@daive/sdk/i18n/react"
 import { Badge, IconButton } from "@daive/sdk/ui"
 import { hrefOf } from "@daive/sdk/web"
-import { Copy, Link2, RefreshCw, TriangleAlert } from "lucide-react"
+import { Copy, Link2, TriangleAlert } from "lucide-react"
 import { SchemasWebMessages } from "../messages.ts"
 import { mineRoute, newRoute, providedRoute } from "../model/addresses.ts"
 import { holdersOf, type SchemaRow, typeOf } from "../model/list.ts"
@@ -28,7 +28,7 @@ export const SchemaRowView = ({ row }: { readonly row: SchemaRow }) => {
   const label = useRowLabel()(row)
   const type = typeOf(row)
   const holders = holdersOf(useUses(row.key))
-  const behind = holders.filter((one) => one.state === "behind").length
+  const unfit = holders.filter((one) => !one.fits).length
   const mine = row._tag === "Mine"
   const issues = mine ? row.entry.issues.length : 0
   const description = mine ? row.entry.document?.description : row.schema.description
@@ -57,9 +57,9 @@ export const SchemaRowView = ({ row }: { readonly row: SchemaRow }) => {
               {t("list.issues", { count: issues })}
             </Badge>
           ) : null}
-          {behind === 0 ? null : (
-            <Badge tone="waiting" icon={RefreshCw}>
-              {t("list.behind", { count: behind })}
+          {unfit === 0 ? null : (
+            <Badge tone="danger" icon={TriangleAlert}>
+              {t("list.unfit", { count: unfit })}
             </Badge>
           )}
         </div>

@@ -1,6 +1,6 @@
 import { defineMessages, type Formatters } from "@daive/sdk/i18n"
 
-/** Settings › Schemas, namespace `web.schemas`: the list, a schema given by a plugin, the editor. */
+/** Tooling › Schemas, namespace `web.schemas`: the list, a schema given by a plugin, the editor. */
 export const SchemasWebMessages = defineMessages("web.schemas", {
   en: {
     title: "Schemas",
@@ -30,7 +30,8 @@ export const SchemasWebMessages = defineMessages("web.schemas", {
     "list.uses": (p: { count: number }, f: Formatters) =>
       p.count === 1 ? "Used in 1 place" : `Used in ${f.number(p.count)} places`,
     "list.unused": "Not used yet",
-    "list.behind": (p: { count: number }, f: Formatters) => `${f.number(p.count)} to update`,
+    "list.unfit": (p: { count: number }, f: Formatters) =>
+      p.count === 1 ? "1 place no longer fits" : `${f.number(p.count)} places no longer fit`,
     "list.duplicate": "Duplicate",
     "list.duplicateOf": (p: { label: string }) => `Duplicate ${p.label}`,
     "list.of": (p: { of: string; label: string }) => `${p.of}: ${p.label}`,
@@ -54,7 +55,7 @@ export const SchemasWebMessages = defineMessages("web.schemas", {
     "editor.loading": "Opening the schema",
     "editor.newTitle": "New schema",
     "editor.missing": "This schema does not exist",
-    "editor.missingHelp": "It was removed or renamed. What copied it keeps working.",
+    "editor.missingHelp": "It was removed or renamed. What uses it keeps the shape it had.",
     "editor.back": "All schemas",
     "editor.identity": "Name",
     "editor.identityHelp": "What I look for when I give a type to an input or an output.",
@@ -70,17 +71,14 @@ export const SchemasWebMessages = defineMessages("web.schemas", {
     "editor.nameFollows": "It follows the label until I change it.",
     "editor.renamed": (p: { count: number }, f: Formatters) =>
       p.count === 1
-        ? "The copy that uses it will no longer be linked to it. It keeps working."
-        : `The ${f.number(p.count)} copies that use it will no longer be linked to it. They keep working.`,
+        ? "The place that uses it will no longer follow it: it keeps the shape it has."
+        : `The ${f.number(p.count)} places that use it will no longer follow it: they keep the shape they have.`,
     "editor.fileIs": "In my project:",
     "editor.create": "Create the schema",
     "editor.save": "Save",
     "editor.idleHint": "A label and one field are enough",
     "editor.saved": "Schema saved",
-    "editor.savedBehind": (p: { count: number }, f: Formatters) =>
-      p.count === 1
-        ? "Schema saved. 1 place holds the former version: update it from there."
-        : `Schema saved. ${f.number(p.count)} places hold the former version: update them from there.`,
+    "editor.savedUnfit": "Schema saved. Some of what uses it no longer fits: see Used by.",
     "editor.createFailed": "The draft could not be made on disk",
     "editor.retry": "Try again",
     "editor.broken": "This file is not a schema",
@@ -102,7 +100,13 @@ export const SchemasWebMessages = defineMessages("web.schemas", {
     "uses.output": (p: { at: string }) => `Output ${p.at}`,
     "uses.field": (p: { at: string }) => `Field ${p.at}`,
     "uses.whole": "The whole schema",
-    "uses.help": "Each one holds a copy. It changes only when I update it there.",
+    "uses.of": (p: { schema: string; place: string }) => `${p.schema}: ${p.place}`,
+    "uses.help": "Each one follows this schema: a change here changes them at once.",
+
+    // What no longer fits a schema that changed.
+    "unfit.title": (p: { count: number }, f: Formatters) => `No longer fits (${f.number(p.count)})`,
+    "unfit.help":
+      "A schema they use changed, and they were made for what it said before. Change what they do with it, then mark it as checked in their editor.",
 
     // Its removal.
     "delete.action": "Delete",
@@ -111,8 +115,8 @@ export const SchemasWebMessages = defineMessages("web.schemas", {
       p.count === 0
         ? "Its file is removed. Nothing uses it."
         : p.count === 1
-          ? "Its file is removed. The place that uses it keeps its copy and works as before."
-          : `Its file is removed. The ${f.number(p.count)} places that use it keep their copy and work as before.`,
+          ? "Its file is removed. The place that uses it keeps the shape it had."
+          : `Its file is removed. The ${f.number(p.count)} places that use it keep the shape they had.`,
     "delete.done": (p: { label: string }) => `${p.label} deleted`,
 
     // Claude beside the editor.

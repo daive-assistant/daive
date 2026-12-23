@@ -120,6 +120,7 @@ import { RunNoticesLive } from "./RunNoticesLive.ts"
 import { RunStoreReadsLive } from "./RunStoreReadsLive.ts"
 import { ScheduleAlarmsLive } from "./ScheduleAlarmsLive.ts"
 import { SchemaSessionsLive } from "./SchemaSessionsLive.ts"
+import { SchemasNowLive } from "./SchemasNowLive.ts"
 import { SessionEventsOfCore } from "./SessionEventsOfCore.ts"
 import { SessionListensLive } from "./SessionListensLive.ts"
 import { SessionNoticesLive } from "./SessionNoticesLive.ts"
@@ -327,7 +328,12 @@ export const makeApp = <E1, E2>(
       CatalogLive.pipe(
         Layer.provideMerge(CatalogSourcesLive),
         // The catalog lists the schemas I wrote and the variables of the project.
-        Layer.provideMerge(Layer.merge(SchemaStore.layer, VariableStore.layer)),
+        Layer.provideMerge(
+          VariableStore.layer.pipe(
+            Layer.provide(SchemasNowLive),
+            Layer.provideMerge(SchemaStore.layer),
+          ),
+        ),
       ),
     ),
     // My reviews of the sessions read them whole, and git; so does the radar of collisions.

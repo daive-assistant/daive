@@ -1,5 +1,5 @@
 import { isTextKey, PluginManifest, type Refused } from "@daive/sdk/contracts"
-import { PluginContext } from "@daive/sdk/server"
+import { Catalog, PluginContext } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Exit, FileSystem, Layer, Option, Path, Stream } from "effect"
@@ -45,6 +45,12 @@ const contextAt = (root: string) => ({
   mode: "test" as const,
 })
 
+/** A catalog that never says: no schema to follow. */
+const noCatalog = Layer.succeed(
+  Catalog,
+  Catalog.of({ changes: Stream.never } as unknown as Catalog["Service"]),
+)
+
 /** The service on a temporary folder standing for the project. */
 const withScripts = <A, E>(
   body: (folder: string) => Effect.Effect<A, E, Scripts | FileSystem.FileSystem | Path.Path>,
@@ -55,7 +61,11 @@ const withScripts = <A, E>(
     const context = contextAt(root)
     yield* fs.makeDirectory(`${root}/project`, { recursive: true })
     return yield* body(context.authoredDirectory).pipe(
-      Effect.provide(Scripts.layer.pipe(Layer.provide(Layer.succeed(PluginContext, context)))),
+      Effect.provide(
+        Scripts.layer.pipe(
+          Layer.provide(Layer.merge(Layer.succeed(PluginContext, context), noCatalog)),
+        ),
+      ),
     )
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
@@ -361,7 +371,8 @@ describe("the scripts", () => {
         Effect.provide(
           Scripts.layer.pipe(
             Layer.provide(
-              Layer.merge(
+              Layer.mergeAll(
+                noCatalog,
                 Layer.succeed(PluginContext, context),
                 Layer.succeed(FileSystem.FileSystem, racing),
               ),

@@ -7,6 +7,7 @@ import {
   type Issue,
   isRequired,
   issueText,
+  namedSchemasOf,
   Refused,
   subjectKey,
   type Text,
@@ -25,7 +26,7 @@ import { Effect, Layer, Option, Stream } from "effect"
 import { WorkflowsMessages } from "../../messages.ts"
 import { keyOfStep } from "../../shared/bench.ts"
 import { adviceOf, issuesOf } from "../../shared/check.ts"
-import { allSteps, LIMITS, type WorkflowDocument } from "../../shared/document.ts"
+import { allSteps, followDocument, LIMITS, type WorkflowDocument } from "../../shared/document.ts"
 import { WorkflowsPlugin } from "../../shared/plugin.ts"
 import { knownAt } from "../../shared/refs.ts"
 import { benchRoute } from "./Bench.ts"
@@ -76,7 +77,7 @@ Every step has id (lower case letters, digits and dashes, unique in the file, ne
 
 Types, of inputs and of the fields of a question: ${TYPE_GUIDE}
 
-References: {{ step.output }}, {{ input.name }}, {{ target.field }}, {{ item.field }}, {{ vars.name }} (a variable of the project, a constant kept in Settings › Variables: read it rather than write its value again), and a field of an object at any depth: {{ input.person.city }}; of a list of objects, the list of that field: {{ review.findings.file }}. A value that is a reference alone keeps its type (a list stays a list); inside other text it is text. A step reads only what is done before it: call ${toolOf("find_references")} with the step's id for the exact list, never guess one.
+References: {{ step.output }}, {{ input.name }}, {{ target.field }}, {{ item.field }}, {{ vars.name }} (a variable of the project, a constant kept in Tooling › Variables: read it rather than write its value again), and a field of an object at any depth: {{ input.person.city }}; of a list of objects, the list of that field: {{ review.findings.file }}. A value that is a reference alone keeps its type (a list stays a list); inside other text it is text. A step reads only what is done before it: call ${toolOf("find_references")} with the step's id for the exact list, never guess one.
 Conditions: a filter on references without braces, dashes in a step id written as _: review.findings.count>0, ci.pipeline:success, target.pipeline:success OR target.pipeline:failed.
 
 Example: { "version": 1, "label": "Review, then fix", "bindings": [{ "kind": "gitlab.merge_request" }], "steps": [{ "id": "review", "kind": "action", "action": "agent:review" }, { "id": "fix", "kind": "if", "cases": [{ "when": "review.findings.count>0", "steps": [{ "id": "fixing", "kind": "action", "action": "agent:fix-findings", "inputs": { "findings": "{{ review.findings }}" } }] }] }] }`
@@ -238,7 +239,11 @@ export const AuthorTools = Layer.effectDiscard(
           if (snapshot === undefined) return { step, references: [] }
           return {
             step,
-            references: knownAt(document, step, snapshot).map((known) => ({
+            references: knownAt(
+              followDocument(document, namedSchemasOf(snapshot)),
+              step,
+              snapshot,
+            ).map((known) => ({
               ref: `{{ ${known.ref} }}`,
               label: known.label,
               type: known.type,
@@ -269,11 +274,12 @@ export const AuthorTools = Layer.effectDiscard(
           if (snapshot === undefined) {
             return { file: DRAFT_FILE, readable: true, problems: [], advice: [] }
           }
+          const document = followDocument(file.document, namedSchemasOf(snapshot))
           return {
             file: DRAFT_FILE,
             readable: true,
-            problems: issuesOf(draftActionName(draft), file.document, snapshot).map(issueEnglish),
-            advice: adviceOf(file.document, snapshot).map((one) => ({
+            problems: issuesOf(draftActionName(draft), document, snapshot).map(issueEnglish),
+            advice: adviceOf(document, snapshot).map((one) => ({
               step: one.step,
               message: english(one.text),
             })),

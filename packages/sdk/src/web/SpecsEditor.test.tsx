@@ -3,7 +3,14 @@ import { RegistryProvider } from "@effect/atom-react"
 import { act, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, describe, expect, it } from "vitest"
-import { type CatalogSchema, coreCatalogs, type InputSpec, literal } from "../contracts/index.ts"
+import {
+  type CatalogSchema,
+  coreCatalogs,
+  type FieldType,
+  type InputSpec,
+  literal,
+  type RecordType,
+} from "../contracts/index.ts"
 import { CatalogRegistry } from "../i18n/index.ts"
 import { I18nProvider } from "../i18n/react.tsx"
 import { componentsCatalogs } from "../ui/index.ts"
@@ -132,31 +139,48 @@ const SCHEMA: CatalogSchema = {
   description: "",
   type: { record: { name: "string", email: "string" }, required: ["name"] },
   mine: true,
-  href: "/settings/schemas/mine/person",
+  href: "/schemas/mine/person",
   source: "registered",
   of: null,
 }
 
 describe("the editor of inputs", () => {
-  it("tells a copy that is behind its schema, updates it when I ask, and detaches it", async () => {
-    const behind: InputSpec = {
+  it("follows a schema that changed, tells what changed until I check it, and detaches it", async () => {
+    const before: InputSpec = {
       ...PERSON,
       type: { record: { name: "string" }, required: ["name"], named: "schemas.person" },
     }
-    const page = await mount([behind], "copy", {}, [SCHEMA])
-    // Told on its row, still folded, and nothing changes by itself.
+    const page = await mount([before], "reference", {}, [SCHEMA])
+    // Told on its row, still folded.
     const changed = () => document.querySelector('[role="img"][aria-label="The schema changed"]')
     expect(changed()).not.toBeNull()
-    expect(page.specs).toEqual([behind])
     await act(async () =>
       document.querySelector<HTMLElement>('[data-field="inputs.0"] button')?.click(),
     )
-    await press("Update")
+    expect(said()).toContain("Follows Someone")
+    expect(said()).toContain("email: new, optional (Line)")
+    await press("Mark as checked")
     expect(page.specs[0]?.type).toEqual({ ...(SCHEMA.type as object), named: "schemas.person" })
     expect(changed()).toBeNull()
-    expect(said()).not.toContain("The schema changed")
+    expect(said()).toContain("Up to date")
     await press("Detach")
     expect(page.specs[0]?.type).toEqual(SCHEMA.type)
+  })
+
+  it("follows a schema that holds another one that changed", async () => {
+    const old: FieldType = { record: { name: "string" }, required: ["name"], named: SCHEMA.name }
+    const team: CatalogSchema = {
+      ...SCHEMA,
+      name: "schemas.team",
+      label: literal("Team"),
+      type: { record: { lead: old } },
+    }
+    const held: InputSpec = { ...PERSON, type: { ...(team.type as RecordType), named: team.name } }
+    await mount([held], "inside", {}, [SCHEMA, team])
+    await act(async () =>
+      document.querySelector<HTMLElement>('[data-field="inputs.0"] button')?.click(),
+    )
+    expect(said()).toContain("lead.email: new, optional (Line)")
   })
 
   it("adds a field in an object, and renames it", async () => {

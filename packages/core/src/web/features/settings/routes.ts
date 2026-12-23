@@ -6,6 +6,7 @@ import { ClaudeWebMessages } from "./components/claude/messages.ts"
 import { SettingsWebMessages } from "./messages.ts"
 
 const SettingsRedirect = lazy(() => import("./pages/SettingsRedirect.tsx"))
+const MovedFromSettings = lazy(() => import("./pages/MovedFromSettings.tsx"))
 const InterfaceTab = lazy(() => import("./pages/InterfaceTab.tsx"))
 const NotificationsTab = lazy(() => import("./pages/NotificationsTab.tsx"))
 const SessionsTab = lazy(() => import("./pages/SessionsTab.tsx"))
@@ -54,4 +55,8 @@ export const routes: ReadonlyArray<CoreRoute> = [
     page: PluginSettingsTab,
     title: SettingsWebMessages.text("plugin"),
   },
+  ...["schemas", "variables"].flatMap((moved) => [
+    { pattern: `/settings/${moved}`, page: MovedFromSettings, title },
+    { pattern: `/settings/${moved}/*`, page: MovedFromSettings, title },
+  ]),
 ]

@@ -1,6 +1,6 @@
 import { defineMessages, type Formatters } from "@daive/sdk/i18n"
 
-/** Settings › Variables, namespace `web.variables`: the list and the editor. */
+/** Tooling › Variables, namespace `web.variables`: the list and the editor. */
 export const VariablesWebMessages = defineMessages("web.variables", {
   en: {
     title: "Variables",
@@ -45,7 +45,7 @@ export const VariablesWebMessages = defineMessages("web.variables", {
     "editor.description": "Description",
     "editor.descriptionPlaceholder": "Who reviews the backend",
     "editor.type": "Type",
-    "editor.typeHelp": "What the value is, or a copy of one of the schemas.",
+    "editor.typeHelp": "What the value is, or one of the schemas, which it then follows.",
     "editor.typeLabel": "The value is",
     "editor.value": "Value",
     "editor.valueHelp":

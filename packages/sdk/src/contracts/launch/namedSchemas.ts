@@ -1,13 +1,16 @@
-// The named schemas of the catalog, and the copies made of them. A type that uses a schema is a
-// copy of it, whole, that says its name (`named`): it validates, launches and is approved without
-// the schema, which may change or go. The link only tells whether the copy is still what the schema
-// says now. Pure.
+// The named schemas of the catalog, and what refers to them. A type that uses a schema says its name
+// (`named`) and follows it: what reads a file gives each reference the shape its schema has now
+// (`followSchemas`), so that a schema I change changes everything that uses it at once. A file keeps
+// the shape it was written with too: what a schema that is gone leaves, and what tells, once the
+// schema changed, whether what uses it still fits (`seen`). Pure.
 
 import { type Launchable, type Subject, subjectKey } from "../actions/Action.ts"
 import type { InputSpec, OutputSpec } from "../actions/Specs.ts"
 import type { DeclaredField, DeclaredStore } from "../store/Declared.ts"
 import {
+  depthOf,
   type FieldType,
+  fieldsIn,
   isFileType,
   isListType,
   isRecordType,
@@ -16,12 +19,13 @@ import {
 } from "../values/FieldType.ts"
 import { canonicalJson } from "../values/fingerprint.ts"
 import { literal, type Text } from "../values/Text.ts"
-import { schemaOfType } from "../values/typeSchema.ts"
+import { type TypeChange, typeChanges } from "../values/typeChanges.ts"
+import { schemaOfType, TYPE_LIMITS } from "../values/typeSchema.ts"
 import { variableRoute } from "../variables/ProjectVariable.ts"
 import type { CatalogSnapshot } from "./CatalogRpcs.ts"
 import type { NamedSchema } from "./NamedSchema.ts"
 
-/** The types that may have a name, and be a copy of one that does. */
+/** The types that may have a name, and refer to one that does. */
 export type NameableType = Extract<
   FieldType,
   { readonly choice: unknown } | { readonly list: unknown } | { readonly record: unknown }
@@ -31,36 +35,99 @@ export type NameableType = Extract<
 export const isNameable = (type: FieldType): type is NameableType =>
   typeof type === "object" && !("target" in type)
 
-/** The whole name of the schema `type` is a copy of; `null` for a type of its own. */
-export const copiedFrom = (type: FieldType): string | null =>
+/** The whole name of the schema `type` refers to; `null` for a type of its own. */
+export const schemaOf = (type: FieldType): string | null =>
   isNameable(type) ? (type.named ?? null) : null
 
-/** `type` as a type of its own: it no longer says which schema it was copied from. */
+/** `type` as a type of its own: it no longer says which schema it is. */
 export const detached = (type: FieldType): FieldType => {
   if (!isNameable(type)) return type
-  const { named: _named, ...own } = type
+  const { named: _named, seen: _seen, ...own } = type
   return own as FieldType
 }
 
-/** A copy of `schema`, which says its name. */
-export const copyOf = (schema: Pick<NamedSchema, "name" | "type">): FieldType =>
-  isNameable(schema.type) ? { ...schema.type, named: schema.name } : schema.type
+/**
+ * `type`, I say, is right with the schemas it refers to as they are now, whatever the depth: what it
+ * was checked against goes.
+ */
+export const checkedType = (type: FieldType): FieldType => {
+  if (!isNameable(type)) return type
+  const { seen: _seen, ...rest } = type
+  const now: FieldType = rest
+  if (isListType(now)) return { ...now, list: checkedType(now.list) }
+  if (!isRecordType(now)) return now
+  return {
+    ...now,
+    record: Object.fromEntries(
+      Object.entries(now.record).map(([name, field]) => [name, checkedType(field)]),
+    ),
+  }
+}
 
-const said = (type: FieldType): string => canonicalJson(schemaOfType(detached(type)))
+/** A reference to `schema`, of its shape now: checked against it. */
+export const referenceTo = ({ name, type }: Pick<NamedSchema, "name" | "type">): FieldType => {
+  const now = checkedType(type)
+  return isNameable(now) ? { ...now, named: name } : now
+}
 
-/** Whether a copy still says what its schema does: `behind` when they differ, `gone` without it. */
-export type CopyState = "same" | "behind" | "gone"
+/** What changed in the schemas `type` refers to since what uses them was last checked. */
+export const changesSeen = (type: FieldType): ReadonlyArray<TypeChange> =>
+  referencesIn(type).flatMap(({ at, type: one }) =>
+    isNameable(one) && one.seen !== undefined ? typeChanges(one.seen, detached(one), at) : [],
+  )
 
-/** How `type` stands to the schema it is a copy of; `null` for a type of its own. */
-export const copyStateOf = (
-  type: FieldType,
-  schemas: ReadonlyArray<Pick<NamedSchema, "name" | "type">>,
-): CopyState | null => {
-  const name = copiedFrom(type)
+type Schemas = ReadonlyArray<Pick<NamedSchema, "name" | "type">>
+
+/** `type` with each reference of the shape of its schema in `schemas`; `within`: those it is in. */
+const follow = (type: FieldType, schemas: Schemas, within: ReadonlyArray<string>): FieldType => {
+  if (!isNameable(type)) return type
+  const name = type.named
+  if (name !== undefined) {
+    const schema = within.includes(name) ? undefined : schemas.find((one) => one.name === name)
+    if (schema === undefined || !isNameable(schema.type)) return type
+    const now = detached(checkedType(follow(schema.type, schemas, [...within, name])))
+    const seen = checkedType(type.seen ?? detached(type))
+    const moved = typeChanges(seen, now).length > 0
+    return isNameable(now) ? { ...now, named: name, ...(moved ? { seen } : {}) } : type
+  }
+  if (isListType(type)) return { ...type, list: follow(type.list, schemas, within) }
+  if (!isRecordType(type)) return type
+  return {
+    ...type,
+    record: Object.fromEntries(
+      Object.entries(type.record).map(([one, field]) => [one, follow(field, schemas, within)]),
+    ),
+  }
+}
+
+/**
+ * `type` with each schema it refers to as it is now, whatever the depth. A reference whose schema is
+ * not there keeps the shape it has, and so does a type its schemas would make too large to be one
+ * (`TYPE_LIMITS`), or one that would hold itself: `linkStateOf` tells them.
+ */
+export const followSchemas = (type: FieldType, schemas: Schemas): FieldType => {
+  const next = follow(type, schemas, [])
+  return depthOf(next) > TYPE_LIMITS.depth || fieldsIn(next) > TYPE_LIMITS.fields ? type : next
+}
+
+/** `specs` (inputs, or outputs) with each schema they refer to as it is now. */
+export const followSpecs = <S extends { readonly type: FieldType }>(
+  specs: ReadonlyArray<S>,
+  schemas: Schemas,
+): ReadonlyArray<S> => specs.map((one) => ({ ...one, type: followSchemas(one.type, schemas) }))
+
+const said = (type: FieldType): string => canonicalJson(schemaOfType(detached(checkedType(type))))
+
+/** How a reference stands: it `follows` its schema, could not (`behind`), or its schema is `gone`. */
+export type LinkState = "follows" | "behind" | "gone"
+
+/** How `type` stands to the schema it refers to; `null` for a type of its own. */
+export const linkStateOf = (type: FieldType, schemas: Schemas): LinkState | null => {
+  const name = schemaOf(type)
   if (name === null) return null
   const schema = schemas.find((one) => one.name === name)
   if (schema === undefined) return "gone"
-  return said(schema.type) === said(type) ? "same" : "behind"
+  return said(followSchemas(schema.type, schemas)) === said(type) ? "follows" : "behind"
 }
 
 // ——— The schemas there are ———
@@ -113,7 +180,7 @@ const rowsOf = (store: DeclaredStore): ReadonlyArray<CatalogSchema> => {
  * Every named schema of `catalog`: those registered, then those its other declarations already
  * say, read from them: the inputs and outputs of the functions and operations that have a shape
  * (an object, a choice, a list of them), the fields of each kind of target, the rows of the stores.
- * The first of a name is kept.
+ * The first of a name is kept, and each has the shape of now of the schemas it holds.
  */
 export const namedSchemasOf = (
   catalog: Pick<CatalogSnapshot, "schemas" | "functions" | "operations" | "targetKinds" | "stores">,
@@ -169,26 +236,43 @@ export const namedSchemasOf = (
   ]
   const byName = new Map<string, CatalogSchema>()
   for (const one of all) if (!byName.has(one.name)) byName.set(one.name, one)
-  return [...byName.values()]
+  const found = [...byName.values()]
+  // A schema that holds others follows them too.
+  return found.map((one) => ({ ...one, type: checkedType(followSchemas(one.type, found)) }))
 }
 
 // ——— Where they are used ———
 
-/** The copies in `type` and where each is; what a copy holds came with it, and is not told apart. */
-const copiesIn = (
+/**
+ * What the schemas `types` refer to say now, for those that changed since what holds the types was
+ * last checked: what its digest takes in, so that a yes given to it as it was is asked again.
+ */
+export const movedIn = (types: ReadonlyArray<FieldType>): ReadonlyArray<string> =>
+  types
+    .flatMap((type) => referencesIn(type))
+    .flatMap(({ type }) => (isNameable(type) && type.seen !== undefined ? [said(type)] : []))
+
+/** The references in `type` and where each is; what its schema holds came with it: not told apart. */
+export const referencesIn = (
   type: FieldType,
-  at: string,
+  at = "",
 ): ReadonlyArray<{ readonly at: string; readonly type: FieldType }> => {
-  if (copiedFrom(type) !== null) return [{ at, type }]
-  if (isListType(type)) return copiesIn(type.list, `${at}[]`)
+  if (schemaOf(type) !== null) return [{ at, type }]
+  if (isListType(type)) return referencesIn(type.list, `${at}[]`)
   if (!isRecordType(type)) return []
   return Object.entries((type as RecordType).record).flatMap(([name, field]) =>
-    copiesIn(field, at === "" ? name : `${at}.${name}`),
+    referencesIn(field, at === "" ? name : `${at}.${name}`),
   )
 }
 
-/** A copy of a schema in something of mine. */
+/** Whether what reads (an input) or gives (an output) values of a type still does after `changes`. */
+export const stillFits = (side: "input" | "output", changes: ReadonlyArray<TypeChange>): boolean =>
+  !changes.some(({ breaks }) => (side === "input" ? breaks.reads : breaks.gives))
+
+/** A reference to a schema in something of mine. */
 export interface SchemaUse {
+  /** The whole name of the schema. */
+  readonly schema: string
   /** What holds it, once per holder: an action, another schema, or a variable. */
   readonly key: string
   readonly holder:
@@ -201,13 +285,20 @@ export interface SchemaUse {
   readonly side: "input" | "output" | "field"
   /** `findings`, `report.items[]`; empty for the whole of a schema. */
   readonly at: string
-  readonly state: CopyState
+  readonly state: LinkState
+  /** What changed in the schema since the action that holds it was last checked. */
+  readonly changes: ReadonlyArray<TypeChange>
+  /**
+   * Whether the action still fits the schema: an input reads its values, an output gives them. A
+   * schema only follows, and a variable whose value no longer fits says it as its own problem.
+   */
+  readonly fits: boolean
 }
 
 /**
- * Every copy of the named schemas in the actions listed now, in the schemas registered and in the
- * variables of the project, by the name of the schema copied. One in a draft, or in a question a workflow asks, is not in the
- * catalog: it is not told.
+ * Every reference to the named schemas in the actions listed now, in the schemas registered and in
+ * the variables of the project, by the name of the schema. One in a draft, or in a question a
+ * workflow asks, is not in the catalog: it is not told.
  */
 export const schemaUsesOf = (
   catalog: Pick<
@@ -217,12 +308,23 @@ export const schemaUsesOf = (
 ): ReadonlyMap<string, ReadonlyArray<SchemaUse>> => {
   const schemas = namedSchemasOf(catalog)
   const uses = new Map<string, Array<SchemaUse>>()
-  const add = (type: FieldType, at: string, use: Omit<SchemaUse, "at" | "state">) => {
-    for (const copy of copiesIn(type, at)) {
-      const name = copiedFrom(copy.type)
-      const state = copyStateOf(copy.type, schemas)
-      if (name === null || state === null) continue
-      uses.set(name, [...(uses.get(name) ?? []), { ...use, at: copy.at, state }])
+  const add = (
+    type: FieldType,
+    at: string,
+    use: Pick<SchemaUse, "key" | "holder" | "label" | "href" | "side">,
+  ) => {
+    for (const one of referencesIn(type, at)) {
+      const schema = schemaOf(one.type)
+      // An action, or a variable, is read with the shape of now; a schema, as its file holds it.
+      const now = use.holder._tag === "Schema" ? followSchemas(one.type, schemas) : one.type
+      const state = linkStateOf(now, schemas)
+      if (schema === null || state === null) continue
+      const changes = use.holder._tag === "Action" ? changesSeen(one.type) : []
+      const fits = use.side === "field" || stillFits(use.side, changes)
+      uses.set(schema, [
+        ...(uses.get(schema) ?? []),
+        { ...use, schema, at: one.at, state, changes, fits },
+      ])
     }
   }
   const ofAction = (action: Launchable) => {
@@ -258,4 +360,15 @@ export const schemaUsesOf = (
     })
   }
   return uses
+}
+
+/** The uses that no longer fit their schema, by what holds them (`SchemaUse.key`). */
+export const unfitUsesOf = (
+  uses: ReadonlyMap<string, ReadonlyArray<SchemaUse>>,
+): ReadonlyMap<string, ReadonlyArray<SchemaUse>> => {
+  const unfit = new Map<string, Array<SchemaUse>>()
+  for (const use of [...uses.values()].flat()) {
+    if (!use.fits) unfit.set(use.key, [...(unfit.get(use.key) ?? []), use])
+  }
+  return unfit
 }

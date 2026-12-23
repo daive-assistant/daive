@@ -34,7 +34,7 @@ import { holdersOf } from "../model/list.ts"
 /** Why it could not be deleted, as the dialog says it. */
 class DeleteFailed extends Error {}
 
-/** « Delete », which asks first and says what becomes of the copies. */
+/** « Delete », which asks first and says what becomes of what uses it. */
 const DeleteButton = ({ entry }: { readonly entry: SchemaEntry }) => {
   const t = useT(SchemasWebMessages)
   const text = useText()
@@ -95,14 +95,14 @@ const Broken = ({ entry }: { readonly entry: SchemaEntry }) => {
   )
 }
 
-/** `/settings/schemas/mine/:name`: a schema of mine; `?claude=1` unfolds Claude beside it. */
+/** `/schemas/mine/:name`: a schema of mine; `?claude=1` unfolds Claude beside it. */
 const SchemaEditPage = ({ params }: PageProps) => {
   const name = params.name ?? ""
   usePageContext({
     owner: "core",
     kind: "page",
     fields: {
-      page: pageField.technical("settings.schemas.editor"),
+      page: pageField.technical("schemas.editor"),
       schema: pageField.reference(name),
     },
   })

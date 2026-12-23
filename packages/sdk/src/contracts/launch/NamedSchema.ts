@@ -4,7 +4,7 @@ import { Text } from "../values/Text.ts"
 
 /**
  * A type with a name, which the editors of inputs and outputs offer beside the plain ones: an
- * object, a list or a choice. What uses it holds a copy that says where it comes from
+ * object, a list or a choice. What uses it refers to it and follows it
  * (`namedSchemas.ts`).
  */
 export const NamedSchema = Schema.Struct({

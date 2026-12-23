@@ -158,7 +158,9 @@ const withEditorFiles = <A, E>(
       Plugins,
       Plugins.of({ changes: SubscriptionRef.changes(plugins) }),
     )
-    const scripts = Scripts.layer.pipe(Layer.provide(Layer.succeed(PluginContext, context)))
+    const scripts = Scripts.layer.pipe(
+      Layer.provide(Layer.merge(Layer.succeed(PluginContext, context), fakeCatalog)),
+    )
     const layer = EditorFiles.layer.pipe(
       Layer.provideMerge(scripts),
       Layer.provide(

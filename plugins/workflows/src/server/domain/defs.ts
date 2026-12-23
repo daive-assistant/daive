@@ -8,6 +8,8 @@ import {
   issueOf,
   launchableIn,
   literal,
+  movedIn,
+  namedSchemasOf,
   type OutputSpec,
   type ProjectVariable,
   parseSubjectKey,
@@ -17,7 +19,13 @@ import {
 import { Stream } from "effect"
 import { WorkflowsMessages } from "../../messages.ts"
 import { issuesOf } from "../../shared/check.ts"
-import { allSteps, LIMITS, type WorkflowDocument } from "../../shared/document.ts"
+import {
+  allSteps,
+  followDocument,
+  LIMITS,
+  typesOf,
+  type WorkflowDocument,
+} from "../../shared/document.ts"
 import { knownAtEnd, knownRef, loneRef, variablesUsed } from "../../shared/refs.ts"
 import type { WorkflowEntry } from "../../shared/rpcs.ts"
 
@@ -147,6 +155,7 @@ const digestsOf = (
           ...(file.document === null ? [] : usedOf(file.document, catalog))
             .filter((one) => !one.approved)
             .map((one) => one.digest),
+          ...(file.document === null ? [] : movedIn(typesOf(file.document))),
           ...calls.map((key) => {
             const sub = workflowOf(key)
             return sub === null
@@ -207,12 +216,16 @@ const entryBase = (file: WorkflowFile) => ({
  * workflows, a file that is not one) and, when it has a name an action may have, its definition:
  * its label, inputs, bindings and placement as written, its outputs typed by what they read, the
  * strongest effect of its steps, exclusive unless `shared`, and a digest that changes when its file
- * or an action it calls does. Pure.
+ * or an action it calls does. Each follows the schemas it refers to, as the catalog has them. Pure.
  */
 export const defsOf = (
-  files: ReadonlyArray<WorkflowFile>,
+  read: ReadonlyArray<WorkflowFile>,
   catalog: CatalogSnapshot,
 ): ReadonlyArray<WorkflowDef> => {
+  const schemas = namedSchemasOf(catalog)
+  const files = read.map((file) =>
+    file.document === null ? file : { ...file, document: followDocument(file.document, schemas) },
+  )
   const text = WorkflowsMessages.text
   const digests = digestsOf(files, catalog)
   const calls = new Map(

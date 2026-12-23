@@ -127,7 +127,14 @@ export class ScriptDrafts extends Context.Service<
       /** The draft `id` in `folder`, read as a script's folder is, its writes checked. */
       const stateIn = (id: string, folder: string) =>
         Effect.gen(function* () {
-          const read = yield* readScriptFolder(fs, path, UNNAMED, folder, [DRAFT_DAIVE_FOLDER])
+          const read = yield* readScriptFolder(
+            fs,
+            path,
+            UNNAMED,
+            folder,
+            yield* scripts.schemas.now,
+            [DRAFT_DAIVE_FOLDER],
+          )
           const checked = withWritesIssues(read.script, yield* functionsNow(catalog))
           const state: Extract<ScriptDraftState, { _tag: "Draft" }> = {
             _tag: "Draft",
@@ -176,9 +183,9 @@ export class ScriptDrafts extends Context.Service<
       })
 
       const watch = (id: string): Stream.Stream<ScriptDraftState, Refused> =>
-        drafts.watch(id).pipe(
+        Stream.zipLatest(drafts.watch(id), scripts.schemas.changes).pipe(
           Stream.mapEffect(
-            (event): Effect.Effect<ScriptDraftState> =>
+            ([event]): Effect.Effect<ScriptDraftState> =>
               event._tag === "Gone"
                 ? Effect.succeed({ _tag: "Gone", savedAs: event.savedAs })
                 : stateIn(id, event.folder),
@@ -217,9 +224,14 @@ export class ScriptDrafts extends Context.Service<
           Effect.gen(function* () {
             // The save approves the whole folder: only as the editor showed it, no file of
             // Claude's that I was not shown. Its turn is over (`promote`), so it stays so.
-            const read = yield* readScriptFolder(fs, path, UNNAMED, draft.folder, [
-              DRAFT_DAIVE_FOLDER,
-            ])
+            const read = yield* readScriptFolder(
+              fs,
+              path,
+              UNNAMED,
+              draft.folder,
+              yield* scripts.schemas.now,
+              [DRAFT_DAIVE_FOLDER],
+            )
             if (read.script.digest !== input.digest) {
               return yield* new Refused({ message: ScriptMessages.text("refused.draftChanged") })
             }

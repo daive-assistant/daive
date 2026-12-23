@@ -66,14 +66,14 @@ const DeleteButton = ({ entry }: { readonly entry: VariableEntry }) => {
   )
 }
 
-/** `/settings/variables/new`, and `/settings/variables/v/:name`: the editor of one variable. */
+/** `/variables/new`, and `/variables/v/:name`: the editor of one variable. */
 const VariablePage = ({ params }: PageProps) => {
   const name = params.name ?? null
   usePageContext({
     owner: "core",
     kind: "page",
     fields: {
-      page: pageField.technical("settings.variables.editor"),
+      page: pageField.technical("variables.editor"),
       variable: name === null ? pageField.technical("new") : pageField.reference(name),
     },
   })

@@ -8,6 +8,8 @@ import {
   EmptyState,
   List,
   ListSkeleton,
+  Page,
+  PageHeader,
   SearchField,
 } from "@daive/sdk/ui"
 import {
@@ -23,11 +25,10 @@ import {
 } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { Link2, ListFilter, Plus, ShieldAlert, TriangleAlert, Variable } from "lucide-react"
-import { SettingsFrame } from "../../settings/index.ts"
 import { useUsers, ValueGlance, VariableIcon } from "../components/VariableBits.tsx"
 import { variablesAtom } from "../data/variables.ts"
 import { VariablesWebMessages } from "../messages.ts"
-import { filterEntries, LIST, NEW, toApprove } from "../model/list.ts"
+import { filterEntries, NEW, toApprove } from "../model/list.ts"
 
 const CODEC: QueryCodec<{ readonly query: string }> = {
   decode: (params) => ({ query: params.get("q") ?? "" }),
@@ -86,8 +87,8 @@ const VariableRow = ({ entry }: { readonly entry: VariableEntry }) => {
   )
 }
 
-/** `/settings/variables`: the variables of the project, searched, those to approve told first. */
-const VariablesTab = () => {
+/** `/variables`: the variables of the project, searched, those to approve told first. */
+const VariablesPage = () => {
   const t = useT(VariablesWebMessages)
   const [{ query }, update] = useRouteQuery(CODEC)
   const variables = loadableOf(useAtomValue(variablesAtom))
@@ -95,7 +96,7 @@ const VariablesTab = () => {
     owner: "core",
     kind: "page",
     fields: {
-      page: pageField.technical("settings.variables"),
+      page: pageField.technical("variables"),
       query: pageField.written(query === "" ? null : query),
     },
   })
@@ -105,7 +106,16 @@ const VariablesTab = () => {
     </Button>
   )
   return (
-    <SettingsFrame title={t("title")} description={t("intro")} current={LIST} actions={create}>
+    <Page
+      header={
+        <PageHeader
+          title={t("title")}
+          documentTitle={t("title")}
+          description={t("intro")}
+          actions={create}
+        />
+      }
+    >
       <AsyncContent
         state={variables}
         skeleton={<ListSkeleton rows={4} />}
@@ -163,8 +173,8 @@ const VariablesTab = () => {
           )
         }}
       </AsyncContent>
-    </SettingsFrame>
+    </Page>
   )
 }
 
-export default VariablesTab
+export default VariablesPage

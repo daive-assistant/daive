@@ -149,7 +149,7 @@ export const variablesModuleSourceOf = (variables: ReadonlyArray<ProjectVariable
     return `${doc === "" ? "" : `/** ${doc} */\n`}export const ${one.name}: ${tsTypeOf(one.type)} = JSON.parse(\n  ${JSON.stringify(JSON.stringify(one.value))},\n)\n`
   })
   return `${EDITOR_FILE_HEADER}
-// ${VARIABLES_MODULE}: the variables of the project (Settings › Variables), each imported by its name.
+// ${VARIABLES_MODULE}: the variables of the project (Tooling › Variables), each imported by its name.
 // Read only: a run keeps the values it started with.
 
 ${constants.length === 0 ? "export {}\n" : constants.join("\n")}`

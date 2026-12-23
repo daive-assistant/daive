@@ -1,4 +1,4 @@
-import type { DraftFile, DraftSummary, Refused } from "@daive/sdk/contracts"
+import type { DraftFile, DraftSummary, NamedSchema, Refused } from "@daive/sdk/contracts"
 import { type Drafts, makeDrafts, PluginContext } from "@daive/sdk/server"
 import { Context, Effect, Layer, Path, Stream } from "effect"
 import { type AgentDocument, textOf } from "../../shared/document.ts"
@@ -16,7 +16,12 @@ export const DRAFTS_FOLDER = "drafts"
 export const AUTHOR_KIND = "author"
 
 /** A draft's `agent.json` as an entry: its name is the document's, so none is "the wrong file". */
-export const draftEntryOf = (text: string, file: string, updatedAt: number): AgentEntry => {
+export const draftEntryOf = (
+  text: string,
+  file: string,
+  updatedAt: number,
+  schemas: ReadonlyArray<NamedSchema> = [],
+): AgentEntry => {
   let name = ""
   try {
     const parsed: unknown = JSON.parse(text)
@@ -26,7 +31,7 @@ export const draftEntryOf = (text: string, file: string, updatedAt: number): Age
   } catch {
     name = ""
   }
-  return entryOf(name, text, file, updatedAt)
+  return entryOf(name, text, file, updatedAt, schemas)
 }
 
 /** Its title and line for the list, from `agent.json` as it stands (half written, maybe). */
@@ -87,10 +92,13 @@ export class AgentDrafts extends Context.Service<
       })
 
       const entryIn = (folder: string, files: ReadonlyArray<DraftFile>, changedAt: number) =>
-        draftEntryOf(
-          files.find((one) => one.path === DRAFT_FILE)?.content ?? "",
-          path.join(folder, DRAFT_FILE),
-          changedAt,
+        Effect.map(store.schemas.now, (schemas) =>
+          draftEntryOf(
+            files.find((one) => one.path === DRAFT_FILE)?.content ?? "",
+            path.join(folder, DRAFT_FILE),
+            changedAt,
+            schemas,
+          ),
         )
 
       const create = Effect.fn("agents.AgentDrafts.create")(function* (input: {
@@ -103,7 +111,7 @@ export class AgentDrafts extends Context.Service<
           files: [{ path: DRAFT_FILE, content: textOf(input.document) }],
           origin: input.origin,
         })
-        return { id: made.id, entry: entryIn(made.folder, made.files, made.changedAt) }
+        return { id: made.id, entry: yield* entryIn(made.folder, made.files, made.changedAt) }
       })
 
       const discard = Effect.fn("agents.AgentDrafts.discard")(function* (id: string) {
@@ -111,22 +119,23 @@ export class AgentDrafts extends Context.Service<
       })
 
       const watch = (id: string): Stream.Stream<AgentDraftState, Refused> =>
-        drafts.watch(id).pipe(
-          Stream.map(
-            (event): AgentDraftState =>
+        Stream.zipLatest(drafts.watch(id), store.schemas.changes).pipe(
+          Stream.mapEffect(
+            ([event]): Effect.Effect<AgentDraftState> =>
               event._tag === "Gone"
-                ? { _tag: "Gone", savedAs: event.savedAs }
-                : {
-                    _tag: "Draft",
-                    id,
-                    entry: entryIn(event.folder, event.files, event.changedAt),
-                  },
+                ? Effect.succeed({ _tag: "Gone", savedAs: event.savedAs })
+                : Effect.map(
+                    entryIn(event.folder, event.files, event.changedAt),
+                    (entry): AgentDraftState => ({ _tag: "Draft", id, entry }),
+                  ),
           ),
+          Stream.takeUntil((state) => state._tag === "Gone"),
+          Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
         )
 
       const entry = Effect.fn("agents.AgentDrafts.entry")(function* (id: string) {
         const read = yield* drafts.read(id)
-        return entryIn(read.folder, read.files, read.changedAt)
+        return yield* entryIn(read.folder, read.files, read.changedAt)
       })
 
       const write = Effect.fn("agents.AgentDrafts.write")(function* (

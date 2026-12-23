@@ -174,7 +174,7 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "editor.writesUnapproved":
       "This workflow is not as I last approved it here: these writes ask me until I approve them.",
     "editor.writesVariables": (p: { names: string }) =>
-      `It uses variables that are not as I approved them (${p.names}): these writes ask me until I approve them in Settings › Variables.`,
+      `It uses variables that are not as I approved them (${p.names}): these writes ask me until I approve them in Tooling › Variables.`,
     "editor.writesApprove": "Approve",
     "editor.keptAllowing": (p: { writes: string }) =>
       `Workflow kept. It writes without asking me: ${p.writes}.`,

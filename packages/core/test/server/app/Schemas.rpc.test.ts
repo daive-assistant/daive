@@ -58,7 +58,7 @@ describe("my schemas", () => {
           description: FINDING.description,
           type: FINDING.schema,
           mine: true,
-          href: "/settings/schemas/mine/finding",
+          href: "/schemas/mine/finding",
         },
       ])
 
@@ -158,7 +158,7 @@ describe("a new schema", () => {
         first(client.WatchSessions()),
         (all) => all[0]?.origin?.label === "review_finding",
       )
-      assert.strictEqual(sessions[0]?.origin?.href, "/settings/schemas/mine/review_finding")
+      assert.strictEqual(sessions[0]?.origin?.href, "/schemas/mine/review_finding")
       assert.deepStrictEqual(yield* first(client.WatchSchemaDrafts()), [])
 
       // Renamed from the editor: its conversation follows the file.

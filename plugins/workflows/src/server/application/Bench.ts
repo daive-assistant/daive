@@ -2,6 +2,7 @@ import {
   type CatalogSnapshot,
   fingerprint,
   isEnded,
+  namedSchemasOf,
   Refused,
   type Run,
   type RunStepHead,
@@ -19,6 +20,7 @@ import { issuesOf } from "../../shared/check.ts"
 import {
   allSteps,
   DOCUMENT_VERSION,
+  followDocument,
   printDocument,
   type Step,
   type WorkflowDocument,
@@ -361,7 +363,8 @@ export class Bench extends Context.Service<
       ) {
         const digest = yield* drafts.write(id, document, base)
         const snapshot = yield* snapshotNow
-        return { digest, issues: issuesOf(draftActionName(id), document, snapshot) }
+        const now = followDocument(document, namedSchemasOf(snapshot))
+        return { digest, issues: issuesOf(draftActionName(id), now, snapshot) }
       })
 
       const keep = Effect.fn("workflows.Bench.keep")(function* (input: {
@@ -411,7 +414,10 @@ export class Bench extends Context.Service<
             title: document.label.trim() || name,
           })),
         )
-        if (allows) yield* approvals.approve(name, document)
+        // As it is read from now on: with the schemas it refers to as they are.
+        if (allows) {
+          yield* approvals.approve(name, followDocument(document, namedSchemasOf(snapshot)))
+        }
         yield* traces.forget(id)
         const text = printDocument(document)
         const file: WorkflowFile = {

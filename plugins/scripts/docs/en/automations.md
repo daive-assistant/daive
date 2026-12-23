@@ -43,7 +43,7 @@ When a folder has to be asked about, the run waits and tells me. The card reads 
 
 A script may read [the variables of the project](functions.md#the-variables-of-the-project). They live in git too, and a value decides what a script does: whom it asks for a review, where it posts. So a script is as I approved it only when its folder is, **and** every variable it uses has the value I saved or approved on this machine.
 
-When one has not, the table above treats the script as a changed one. The card shows the value of each such variable, and my yes is worth this run only: it approves no variable. **Approve** on the variable's page, in **Settings › Variables**, brings the script back to normal, and so does the value I had approved coming back.
+When one has not, the table above treats the script as a changed one. The card shows the value of each such variable, and my yes is worth this run only: it approves no variable. **Approve** on the variable's page, in **Tooling › Variables**, brings the script back to normal, and so does the value I had approved coming back.
 
 ## The writes a run may make
 

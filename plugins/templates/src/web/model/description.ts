@@ -1,5 +1,6 @@
 import type { MyScript } from "@daive/plugin-scripts/shared"
-import type { InputSpec } from "@daive/sdk/contracts"
+import { FieldType, type InputSpec } from "@daive/sdk/contracts"
+import { Schema } from "effect"
 import { mappingOf } from "../../shared/issues.ts"
 import { nameOfLabel, type TemplateFile, type Values } from "../../shared/template.ts"
 
@@ -20,6 +21,29 @@ export const describedText = (text: string, change: DescriptionChange): string |
     const next: Record<string, unknown> = { ...held, ...change }
     if (change.data === null) delete next.data
     return `${JSON.stringify(next, null, 2)}\n`
+  } catch {
+    return null
+  }
+}
+
+const encodeType = Schema.encodeSync(FieldType)
+
+/** The text of `template.json` with the type of its input, or output, `index` now `type`. */
+export const typedText = (
+  text: string,
+  side: "inputs" | "outputs",
+  index: number,
+  type: FieldType,
+): string | null => {
+  try {
+    const held: unknown = JSON.parse(text)
+    if (typeof held !== "object" || held === null || !(side in held)) return null
+    const specs: unknown = (held as Record<string, unknown>)[side]
+    if (!Array.isArray(specs) || index >= specs.length) return null
+    const next = specs.map((one: object, at) =>
+      at === index ? { ...one, type: encodeType(type) } : one,
+    )
+    return `${JSON.stringify({ ...held, [side]: next }, null, 2)}\n`
   } catch {
     return null
   }

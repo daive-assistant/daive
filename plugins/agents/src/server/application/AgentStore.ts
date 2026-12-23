@@ -1,5 +1,11 @@
-import { fingerprint, issueOf, Refused } from "@daive/sdk/contracts"
-import { PluginContext, writeAtomically } from "@daive/sdk/server"
+import { fingerprint, followSpecs, issueOf, type NamedSchema, Refused } from "@daive/sdk/contracts"
+import {
+  Catalog,
+  followNamedSchemas,
+  type NamedSchemas,
+  PluginContext,
+  writeAtomically,
+} from "@daive/sdk/server"
 import {
   Context,
   Effect,
@@ -35,7 +41,7 @@ const parseJson = (text: string): Result.Result<unknown, string> => {
 
 /**
  * The entry of the agent file `name` whose text is `text`: its document when it decodes, and its
- * problems, by field. A file of another version does not decode: it is listed with why, and stays
+ * problems, by field, each schema its inputs and outputs refer to as it is in `schemas`. A file of another version does not decode: it is listed with why, and stays
  * as it is. Pure: the store, the drafts and their tests read files through it.
  */
 export const entryOf = (
@@ -43,6 +49,7 @@ export const entryOf = (
   text: string,
   file: string,
   updatedAt: number,
+  schemas: ReadonlyArray<NamedSchema> = [],
 ): AgentEntry => {
   const base = { name, digest: fingerprint(text), file, updatedAt }
   const json = parseJson(text)
@@ -56,7 +63,12 @@ export const entryOf = (
       issues: [issueOf(AgentMessages.text("issue.unreadable", { reason: decoded.failure }))],
     }
   }
-  const document = decoded.success
+  const { inputs, outputs, ...rest } = decoded.success
+  const document: AgentDocument = {
+    ...rest,
+    inputs: followSpecs(inputs, schemas),
+    ...(outputs === undefined ? {} : { outputs: followSpecs(outputs, schemas) }),
+  }
   const issues = agentIssues(document)
   return {
     ...base,
@@ -79,6 +91,8 @@ export class AgentStore extends Context.Service<
   {
     /** The folder of the agents' files (it may not exist yet). */
     readonly folder: string
+    /** The named schemas the agents follow. */
+    readonly schemas: NamedSchemas
     /** Every agent, by name, at once and then on every change. */
     readonly entries: Stream.Stream<ReadonlyArray<AgentEntry>>
     readonly current: Effect.Effect<ReadonlyArray<AgentEntry>>
@@ -103,6 +117,7 @@ export class AgentStore extends Context.Service<
       const path = yield* Path.Path
       const context = yield* PluginContext
       const folder = context.authoredDirectory
+      const schemas = yield* followNamedSchemas(yield* Catalog)
       const fileOf = (name: string) => path.join(folder, `${name}.json`)
 
       const exists = fs.stat(folder).pipe(
@@ -119,7 +134,7 @@ export class AgentStore extends Context.Service<
             onNone: () => 0,
             onSome: (date) => date.getTime(),
           })
-          return entryOf(name, text, file, updatedAt)
+          return entryOf(name, text, file, updatedAt, yield* schemas.now)
         }).pipe(Effect.option)
 
       const readAll = Effect.gen(function* () {
@@ -158,6 +173,10 @@ export class AgentStore extends Context.Service<
         yield* Effect.sleep(FOLDER_POLL)
       })
       yield* Effect.forever(watchOnce).pipe(Effect.forkScoped)
+      yield* schemas.changes.pipe(
+        Stream.runForEach(() => reload),
+        Effect.forkScoped,
+      )
 
       const current = SubscriptionRef.get(state)
       const get = Effect.fn("agents.AgentStore.get")(function* (name: string) {
@@ -215,7 +234,10 @@ export class AgentStore extends Context.Service<
             const after = yield* readAll
             yield* SubscriptionRef.set(state, after)
             const saved = after.find((one) => one.name === document.name)
-            return saved ?? entryOf(document.name, textOf(document), file, Date.now())
+            return (
+              saved ??
+              entryOf(document.name, textOf(document), file, Date.now(), yield* schemas.now)
+            )
           }),
         )
       })
@@ -251,6 +273,7 @@ export class AgentStore extends Context.Service<
 
       return AgentStore.of({
         folder,
+        schemas,
         entries: SubscriptionRef.changes(state),
         current,
         get,

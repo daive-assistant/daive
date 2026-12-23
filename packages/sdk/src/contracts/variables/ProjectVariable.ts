@@ -27,9 +27,8 @@ export const VARIABLES_HEAD = "vars"
 /** `vars.amplifyBackendDevs`: how a reference names the variable `name`. */
 export const variableRef = (name: string): string => `${VARIABLES_HEAD}.${name}`
 
-/** The page of the variable `name` in Settings. */
-export const variableRoute = (name: string): string =>
-  `/settings/variables/v/${encodeURIComponent(name)}`
+/** The page of the variable `name`. */
+export const variableRoute = (name: string): string => `/variables/v/${encodeURIComponent(name)}`
 
 /** Who wrote the value of `variable`: me once I approved it, a colleague until then. */
 export const variableTrust = (variable: Pick<ProjectVariable, "approved">): Trust =>

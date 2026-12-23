@@ -27,14 +27,14 @@ import {
 import { SchemasWebMessages } from "../messages.ts"
 import { newRoute } from "../model/addresses.ts"
 
-/** `/settings/schemas/from/:name`: a schema a plugin or Daive gives, to read and to duplicate. */
+/** `/schemas/from/:name`: a schema a plugin or Daive gives, to read and to duplicate. */
 const ProvidedSchemaPage = ({ params }: PageProps) => {
   const name = params.name ?? ""
   usePageContext({
     owner: "core",
     kind: "page",
     fields: {
-      page: pageField.technical("settings.schemas.provided"),
+      page: pageField.technical("schemas.provided"),
       schema: pageField.reference(name),
     },
   })

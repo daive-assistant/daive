@@ -1,11 +1,11 @@
 import {
   type CatalogSchema,
-  type CopyState,
   draftOfLabel,
   type FieldType,
   isListType,
   isRecordType,
   isUnderWay,
+  type LinkState,
   mySchemaName,
   type SchemaEntry,
   type SchemaUse,
@@ -94,27 +94,31 @@ export const glanceOf = (
   return { parts: all.slice(0, most), more: Math.max(0, all.length - most) }
 }
 
-/** One holder of copies of a schema, with the furthest behind of its copies. */
+/** One holder of references to schemas, with the state of the one that follows its schema least. */
 export interface Holder {
   readonly use: SchemaUse
-  readonly places: ReadonlyArray<Pick<SchemaUse, "side" | "at">>
-  readonly state: CopyState
+  readonly places: ReadonlyArray<SchemaUse>
+  readonly state: LinkState
+  /** Whether each of its references still fits its schema. */
+  readonly fits: boolean
 }
 
-/** The uses of a schema, one line per holder, those behind first. */
+/** How much a holder asks for me: first what no longer fits, then what does not follow. */
+const rankOf = ({ fits, state }: Holder): number => (fits ? (state === "follows" ? 2 : 1) : 0)
+
+/** The holders of `uses`, one line each: those that no longer fit first, then those that do not follow. */
 export const holdersOf = (uses: ReadonlyArray<SchemaUse>): ReadonlyArray<Holder> => {
   const holders = new Map<string, Holder>()
   for (const use of uses) {
     const before = holders.get(use.key)
     holders.set(use.key, {
       use,
-      places: [...(before?.places ?? []), { side: use.side, at: use.at }],
-      state: before === undefined || before.state === "same" ? use.state : before.state,
+      places: [...(before?.places ?? []), use],
+      state: before === undefined || before.state === "follows" ? use.state : before.state,
+      fits: (before?.fits ?? true) && use.fits,
     })
   }
-  return [...holders.values()].toSorted(
-    (a, b) => Number(a.state === "same") - Number(b.state === "same"),
-  )
+  return [...holders.values()].toSorted((a, b) => rankOf(a) - rankOf(b))
 }
 
 /** The origin of the sessions Claude writes a schema in. */

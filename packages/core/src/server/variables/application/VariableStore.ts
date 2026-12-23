@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto"
 import {
+  followSchemas,
   issueOf,
+  type NamedSchema,
   type ProjectVariable,
   Refused,
   type Text,
@@ -22,6 +24,7 @@ import {
   usableOf,
   type VariableApproval,
 } from "../domain/entry.ts"
+import { SchemasNow } from "../ports/SchemasNow.ts"
 
 export const VARIABLE_APPROVALS_FILE_NAME = "variable-approvals.json"
 
@@ -48,13 +51,26 @@ type Approvals = Readonly<Record<string, VariableApproval>>
 const approvalIn = (approvals: Approvals, name: string): VariableApproval | undefined =>
   Object.hasOwn(approvals, name) ? approvals[name] : undefined
 
+/** `document` with its type as the schemas it refers to are now. */
+const followed = (
+  document: VariableDocument,
+  schemas: ReadonlyArray<NamedSchema>,
+): VariableDocument => ({ ...document, type: followSchemas(document.type, schemas) })
+
 const entriesOf = (
   folder: AuthoredFolder<VariableDocument>,
   approvals: Approvals,
+  schemas: ReadonlyArray<NamedSchema>,
 ): ReadonlyArray<VariableEntry> =>
   [
     ...folder.files.map(({ id, value, file, digest }) =>
-      entryOf(id, value, { file, digest }, approvalIn(approvals, id), contentDigest),
+      entryOf(
+        id,
+        followed(value, schemas),
+        { file, digest },
+        approvalIn(approvals, id),
+        contentDigest,
+      ),
     ),
     ...folder.unreadable.map(({ id, file, reason }) =>
       unreadableEntry(id, reason, { file, digest: "" }, approvalIn(approvals, id)),
@@ -66,7 +82,8 @@ const refused = (message: Text) => new Refused({ message })
 /**
  * The variables of the project, one JSON file each (`<project>/variables/<name>.json`, in git): the
  * file is the truth, read again as soon as it changes, and one that does not read is listed with
- * why and never written over.
+ * why and never written over. A type that refers to a schema of the project follows it: a value it
+ * no longer takes is a problem of the variable.
  *
  * Whether each is as I approved it on this machine is kept in the home. Only a gesture of mine in
  * Daive approves one (`save`, `approve`), and no plugin, script or session reaches either: a value
@@ -104,6 +121,11 @@ export class VariableStore extends Context.Service<
         empty: NONE,
         mode: 0o600,
       })
+      const schemas = yield* SubscriptionRef.make<ReadonlyArray<NamedSchema>>([])
+      yield* (yield* SchemasNow).changes.pipe(
+        Stream.runForEach((all) => SubscriptionRef.set(schemas, all)),
+        Effect.forkScoped,
+      )
       const saving = yield* Semaphore.make(1)
       const approvals = yield* SubscriptionRef.make<Approvals>((yield* kept.read).variables)
       // What a save is about to write: approved from the moment its file changes, so that no
@@ -114,9 +136,10 @@ export class VariableStore extends Context.Service<
         folder: AuthoredFolder<VariableDocument>,
         held: Approvals,
         next: Approvals,
+        known: ReadonlyArray<NamedSchema>,
       ): ReadonlyArray<VariableEntry> => {
-        const now = entriesOf(folder, held)
-        const later = entriesOf(folder, next)
+        const now = entriesOf(folder, held, known)
+        const later = entriesOf(folder, next, known)
         return now.map((entry, index) => {
           const saved = later[index]
           return saved?.approved === true ? saved : entry
@@ -127,12 +150,17 @@ export class VariableStore extends Context.Service<
         files.changes,
         SubscriptionRef.changes(approvals),
         SubscriptionRef.changes(coming),
+        SubscriptionRef.changes(schemas),
       ).pipe(
-        Stream.map(([folder, held, next]) => judge(folder, held, next)),
+        Stream.map(([folder, held, next, known]) => judge(folder, held, next, known)),
         Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
       )
       const current = Effect.gen(function* () {
-        return entriesOf(yield* files.current, yield* SubscriptionRef.get(approvals))
+        return entriesOf(
+          yield* files.current,
+          yield* SubscriptionRef.get(approvals),
+          yield* SubscriptionRef.get(schemas),
+        )
       })
 
       const approved = Effect.fnUntraced(function* (
@@ -177,7 +205,7 @@ export class VariableStore extends Context.Service<
               ? undefined
               : all.find((one) => one.name.toLowerCase() === name.toLowerCase())
           const issues = [
-            ...variableIssues(document),
+            ...variableIssues(followed(document, yield* SubscriptionRef.get(schemas))),
             ...(taken === undefined
               ? []
               : [issueOf(VariablesMessages.text("issue.nameTaken", { name: taken.name }), "name")]),
@@ -195,7 +223,7 @@ export class VariableStore extends Context.Service<
           if (previous !== null && previous !== name) yield* files.remove(previous)
           return entryOf(
             name,
-            saved.value,
+            followed(saved.value, yield* SubscriptionRef.get(schemas)),
             { file: saved.file, digest: saved.digest },
             approval,
             contentDigest,

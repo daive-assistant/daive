@@ -4,15 +4,18 @@ import { useAtomValue } from "@effect/atom-react"
 import { Plus, RefreshCw, Search, Shapes } from "lucide-react"
 import { createContext, type ReactNode, useContext, useRef, useState } from "react"
 import {
-  copiedFrom,
-  copyOf,
-  copyStateOf,
+  changesSeen,
+  depthOf,
   type FieldType,
+  fieldsIn,
+  followSchemas,
   type Issue,
   isListType,
   isRecordType,
   issueText,
+  referenceTo,
   type SpecsKind,
+  schemaOf,
   someType,
   TYPE_LIMITS,
 } from "../contracts/index.ts"
@@ -21,12 +24,10 @@ import { Button, Field, Input, ListField, Select, Switch } from "../ui/index.ts"
 import { namedSchemasAtom } from "./catalog.ts"
 import { FIELD_ROWS, FieldRow, NameField } from "./FieldRows.tsx"
 import { SdkWebMessages } from "./messages.ts"
-import { CopiedType, SchemaDialog } from "./NamedTypes.tsx"
+import { ReferencedType, SchemaDialog } from "./NamedTypes.tsx"
 import {
-  depthOf,
   type Entry,
   entriesOf,
-  fieldsIn,
   freeName,
   recordOf,
   TYPE_KEYS,
@@ -39,7 +40,7 @@ import { useTypeWords } from "./typeWords.ts"
 /** How a value is read elsewhere, by its path (`{{ input.person.city }}`); `null`: it is not. */
 export type RefOf = ((path: ReadonlyArray<string>) => string | null) | undefined
 
-/** The whole name of the schema being edited, which nothing in it may copy; `null` for none. */
+/** The whole name of the schema being edited, which nothing in it may refer to; `null` for none. */
 export const EditedSchema = createContext<string | null>(null)
 
 export const Problems = ({
@@ -144,10 +145,10 @@ export const Entries = ({
                 onToggle={() => setOpen((now) => (now === index ? null : index))}
                 invalid={issues.length > 0}
                 mark={
-                  copyStateOf(type, schemas) === "behind" ? (
+                  changesSeen(followSchemas(type, schemas)).length > 0 ? (
                     <RefreshCw
                       role="img"
-                      aria-label={t("schemas.behind")}
+                      aria-label={t("schemas.changed")}
                       className="size-3.5 shrink-0 text-waiting"
                     />
                   ) : null
@@ -280,11 +281,11 @@ const TextLine = ({
   </Field>
 )
 
-/** A type picked in the list: a plain one, the one it is (`target`, `file`, a copy), or a schema. */
+/** A type picked in the list: a plain one, the one it is (`target`, `file`, a reference), or a schema. */
 type TypeChoice = TypeKey | "target" | "file" | "more" | `schema:${string}`
 
 /**
- * The type of a field or of an item: a plain one, or a copy of a named schema, mine at hand and the
+ * The type of a field or of an item: a plain one, or a reference to a named schema, mine at hand and the
  * others searched. What could not be written here (too deep, too many fields) is not offered.
  */
 const TypeSelect = ({
@@ -313,10 +314,10 @@ const TypeSelect = ({
       fieldsIn(one.type) <= room &&
       // A schema is never in itself.
       (without === null ||
-        (one.name !== without && !someType(one.type, (inner) => copiedFrom(inner) === without))),
+        (one.name !== without && !someType(one.type, (inner) => schemaOf(inner) === without))),
   )
   const mine = schemas.filter((one) => one.mine === true)
-  const from = copiedFrom(type)
+  const from = schemaOf(type)
   const key: TypeChoice = from === null ? typeKeyOf(type) : `schema:${from}`
   const offered = TYPE_KEYS.filter(
     (one) => depth < TYPE_LIMITS.depth || (one !== "record" && one !== "list") || one === key,
@@ -355,7 +356,7 @@ const TypeSelect = ({
               if (next === "more") return setSearching(true)
               if (next.startsWith("schema:")) {
                 const schema = schemas.find((one) => `schema:${one.name}` === next)
-                if (schema !== undefined) onChange(copyOf(schema))
+                if (schema !== undefined) onChange(referenceTo(schema))
                 return
               }
               onChange(typeOfKey(next as TypeKey, [t("specs.first"), t("specs.second")]))
@@ -367,7 +368,7 @@ const TypeSelect = ({
               onClose={() => setSearching(false)}
               onPick={(schema) => {
                 setSearching(false)
-                onChange(copyOf(schema))
+                onChange(referenceTo(schema))
               }}
             />
           ) : null}
@@ -424,8 +425,8 @@ export const TypeDetails = ({
   readonly onChange: (type: FieldType, typing: string | null) => void
 }): ReactNode => {
   const t = useT(SdkWebMessages)
-  if (copiedFrom(type) !== null) {
-    return <CopiedType type={type} onChange={(next) => onChange(next, null)} />
+  if (schemaOf(type) !== null) {
+    return <ReferencedType type={type} onChange={(next) => onChange(next, null)} />
   }
   if (isListType(type)) {
     return (

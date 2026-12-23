@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react"
-import { copiedFrom, type FieldType, isListType } from "../contracts/index.ts"
+import { type FieldType, isListType, schemaOf } from "../contracts/index.ts"
 import { useT, useText } from "../i18n/react.tsx"
 import { namedSchemasAtom } from "./catalog.ts"
 import { SdkWebMessages } from "./messages.ts"
@@ -12,7 +12,7 @@ export const useTypeWords = (): ((type: FieldType) => string) => {
   const show = useText()
   const schemas = useAtomValue(namedSchemasAtom)
   const wordsOf = (type: FieldType): string => {
-    const from = copiedFrom(type)
+    const from = schemaOf(type)
     if (from !== null) {
       const schema = schemas.find((one) => one.name === from)
       return schema === undefined ? from : show(schema.label)

@@ -19,19 +19,36 @@ import { Schema } from "effect"
  *   (`{ "record": { "file": "path", "line": "number", "tags": { "list": "string" } },
  *   "required": ["file"] }`); `about` says in words what a field is. A field not in `required`
  *   may be missing or `null`; a value may hold more fields than its type names.
- * - A choice, a list or a record may be a copy of a schema of the catalog: `named` is that schema's
- *   whole name (`schemas.finding`). The type says all it needs by itself, so nothing reads the
- *   schema to use it: the link only tells, once the schema changed, that the copy is behind
- *   (`namedSchemas.ts`).
+ * - A choice, a list or a record may refer to a schema of the catalog: `named` is that schema's
+ *   whole name (`schemas.finding`). What reads a file follows the schema as it is now
+ *   (`followSchemas` of `namedSchemas.ts`), and the type then holds its shape: nothing else has to
+ *   read the schema. `seen` is the shape what uses it was last checked against, only when the
+ *   schema changed since.
  */
 export const TEXT_TYPES = ["string", "text", "markdown", "url", "branch", "path"] as const
 export type TextType = (typeof TEXT_TYPES)[number]
 
 const FLAT_WORDS = [...TEXT_TYPES, "number", "boolean", "date", "file"] as const
 
-const ChoiceType = Schema.Struct({
-  choice: Schema.Array(Schema.String).check(Schema.isMinLength(1)),
+/** What a type that refers to a schema says of it. */
+interface Reference {
+  readonly named?: string
+  readonly seen?: FieldModel
+}
+
+/** One of a few texts. */
+export interface ChoiceType extends Reference {
+  readonly choice: ReadonlyArray<string>
+}
+
+const REFERENCE = {
   named: Schema.optionalKey(Schema.String),
+  seen: Schema.optionalKey(Schema.suspend((): Schema.Codec<FieldModel> => FieldShape)),
+}
+
+const ChoiceType: Schema.Codec<ChoiceType> = Schema.Struct({
+  choice: Schema.Array(Schema.String).check(Schema.isMinLength(1)),
+  ...REFERENCE,
 })
 const TargetType = Schema.Struct({ target: Schema.String })
 
@@ -50,18 +67,16 @@ export const FieldAbout = Schema.Struct({
 export type FieldAbout = typeof FieldAbout.Type
 
 /** A list of one type. */
-export interface ListType {
+export interface ListType extends Reference {
   readonly list: FieldModel
   readonly item?: FieldAbout
-  readonly named?: string
 }
 
 /** An object of named fields; `required` names the fields that must hold a value. */
-export interface RecordType {
+export interface RecordType extends Reference {
   readonly record: { readonly [name: string]: FieldModel }
   readonly required?: ReadonlyArray<string>
   readonly about?: { readonly [name: string]: FieldAbout }
-  readonly named?: string
 }
 
 /** What a type is once read. `FieldType.ts` exports it as `FieldType` too, beside its schema. */
@@ -74,21 +89,30 @@ export const FieldShape: Schema.Codec<FieldModel> = Schema.suspend(() =>
     Schema.Struct({
       list: FieldShape,
       item: Schema.optionalKey(FieldAbout),
-      named: Schema.optionalKey(Schema.String),
+      ...REFERENCE,
     }),
     Schema.Struct({
       record: Schema.Record(Schema.String, FieldShape),
       required: Schema.optionalKey(Schema.Array(Schema.String)),
       about: Schema.optionalKey(Schema.Record(Schema.String, FieldAbout)),
-      named: Schema.optionalKey(Schema.String),
+      ...REFERENCE,
     }),
   ]),
 )
 
 // ——— Flat types ———
 
+const FlatChoiceType = Schema.Struct({
+  choice: Schema.Array(Schema.String).check(Schema.isMinLength(1)),
+  named: Schema.optionalKey(Schema.String),
+})
+
 /** A scalar type of the short notation. */
-export const FlatScalarType = Schema.Union([Schema.Literals(FLAT_WORDS), ChoiceType, TargetType])
+export const FlatScalarType = Schema.Union([
+  Schema.Literals(FLAT_WORDS),
+  FlatChoiceType,
+  TargetType,
+])
 export type FlatScalarType = typeof FlatScalarType.Type
 
 /** A field of a flat record: a scalar type, or a list of one. What an event's field may be. */
@@ -166,6 +190,21 @@ export const someType = (type: FieldModel, test: (type: FieldModel) => boolean):
   (isListType(type)
     ? someType(type.list, test)
     : isRecordType(type) && Object.values(type.record).some((field) => someType(field, test)))
+
+/** How many levels of objects and lists are in a type, itself not counted (`TYPE_LIMITS.depth`). */
+export const depthOf = (type: FieldModel): number =>
+  isListType(type)
+    ? 1 + depthOf(type.list)
+    : isRecordType(type)
+      ? Object.values(type.record).reduce((deepest, one) => Math.max(deepest, 1 + depthOf(one)), 0)
+      : 0
+
+/** How many fields and items a type describes, itself included (`TYPE_LIMITS.fields`). */
+export const fieldsIn = (type: FieldModel): number => {
+  if (isListType(type)) return 1 + fieldsIn(type.list)
+  if (!isRecordType(type)) return 1
+  return Object.values(type.record).reduce((sum, field) => sum + fieldsIn(field), 1)
+}
 
 /** Whether the field `name` of `type` must hold a value. */
 export const isRequiredField = (type: RecordType, name: string): boolean =>

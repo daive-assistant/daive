@@ -24,6 +24,7 @@ import {
   DraftStatus,
   failureTextOf,
   hrefOf,
+  namedSchemasAtom,
   navigate,
   type PageProps,
   SessionDock,
@@ -76,7 +77,7 @@ import {
   templatesAtom,
   writeFileAtom,
 } from "../data/atoms.ts"
-import { describedText, offeredName } from "../model/description.ts"
+import { describedText, offeredName, typedText } from "../model/description.ts"
 import { conflictsOf, NO_FILES, pathsOf, pendingOf, reduceFiles, textOf } from "../model/files.ts"
 import { listRoute, templateRoute } from "../routes.ts"
 
@@ -179,7 +180,11 @@ const Editor = ({
     return why.current
   }, [flush])
 
-  const file = useMemo(() => readTemplateFile(textOf(files, TEMPLATE_FILE) ?? null).file, [files])
+  const schemas = useAtomValue(namedSchemasAtom)
+  const file = useMemo(
+    () => readTemplateFile(textOf(files, TEMPLATE_FILE) ?? null, schemas).file,
+    [files, schemas],
+  )
   const title = file?.label.trim() || (name ?? t("editor.newTitle"))
   useDocumentTitle(title)
   const templates = useAtomValue(templatesAtom)
@@ -454,6 +459,10 @@ const Editor = ({
             scripts={scripts}
             onChange={(change) => {
               const next = describedText(textOf(files, TEMPLATE_FILE) ?? "", change)
+              if (next !== null) type(TEMPLATE_FILE, next)
+            }}
+            onType={(side, index, checked) => {
+              const next = typedText(textOf(files, TEMPLATE_FILE) ?? "", side, index, checked)
               if (next !== null) type(TEMPLATE_FILE, next)
             }}
             onOpenFile={() => setTab(TEMPLATE_FILE)}

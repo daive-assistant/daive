@@ -1,10 +1,12 @@
 import type { MyScript } from "@daive/plugin-scripts/shared"
 import {
   checkValue,
+  followSpecs,
   type InputSpec,
   type Issue,
   isRequired,
   issueOf,
+  type NamedSchema,
   type OutputSpec,
   type Value,
 } from "@daive/sdk/contracts"
@@ -15,9 +17,13 @@ import { isMarkdown, isTemplateInput, TemplateFile, type Values } from "./templa
 
 const decodeFile = Schema.decodeUnknownResult(Schema.fromJsonString(TemplateFile))
 
-/** `template.json` read from its text; `null` with why when it does not read. */
+/**
+ * `template.json` read from its text, each schema it refers to as it is in `schemas`; `null` with
+ * why when it does not read.
+ */
 export const readTemplateFile = (
   text: string | null,
+  schemas: ReadonlyArray<NamedSchema>,
 ): { readonly file: TemplateFile | null; readonly issues: ReadonlyArray<Issue> } => {
   if (text === null) {
     return { file: null, issues: [issueOf(TemplatesMessages.text("issue.noFile"))] }
@@ -27,7 +33,13 @@ export const readTemplateFile = (
     const reason = read.failure.message.split("\n").slice(0, 3).join(" ").slice(0, 300)
     return { file: null, issues: [issueOf(TemplatesMessages.text("issue.unreadable", { reason }))] }
   }
-  return { file: read.success, issues: templateIssues(read.success) }
+  const { inputs, outputs, ...rest } = read.success
+  const file: TemplateFile = {
+    ...rest,
+    inputs: followSpecs(inputs, schemas),
+    ...(outputs === undefined ? {} : { outputs: followSpecs(outputs, schemas) }),
+  }
+  return { file, issues: templateIssues(file) }
 }
 
 /** What is wrong with a template as written, whatever the machine. */
