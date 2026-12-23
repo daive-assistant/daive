@@ -251,16 +251,21 @@ const make = Effect.gen(function* () {
   /**
    * Why `event` starts nothing on its own for `rule`, live or as a dry run (`mode`), whatever it is
    * about: the depth of its chain, the cap of its run's tree. `null` when neither holds it.
+   * `waits`: said of a run that waits for my go-ahead instead of being skipped.
    */
-  const pastChain = (rule: Rule, event: DaiveEvent, mode: "alone" | "shadow") =>
+  const pastChain = (rule: Rule, event: DaiveEvent, mode: "alone" | "shadow", waits = false) =>
     Effect.gen(function* () {
       const guard = (yield* preferences.get).automations
       if ((event.scope?.depth ?? 0) + 1 > guard.depth) {
-        return TriggersMessages.text("note.depth", { depth: guard.depth })
+        return TriggersMessages.text(waits ? "note.depthWaits" : "note.depth", {
+          depth: guard.depth,
+        })
       }
       if (event.scope?.root === undefined) return null
       const count = launchedFor(yield* rules.firings, rule, event.scope.root, mode)
-      return count >= guard.perRun ? TriggersMessages.text("note.perRun", { count }) : null
+      return count >= guard.perRun
+        ? TriggersMessages.text(waits ? "note.perRunWaits" : "note.perRun", { count })
+        : null
     })
 
   /**
@@ -532,8 +537,12 @@ const make = Effect.gen(function* () {
         yield* rules.adopt(rule.owner, rule.id, sight)
       }
       const guard = (yield* preferences.get).automations
-      const past = yield* pastChain(rule, event, "alone")
-      if (past !== null) return yield* skipped(past)
+      // Reached since its events were held, others among them perhaps: none is lost, its run waits
+      // for my go-ahead.
+      const together = gathered !== null && gathered.count > 1
+      const past = yield* pastChain(rule, event, "alone", together)
+      if (past !== null && !together) return yield* skipped(past)
+      asks = past
       if (target !== null) {
         const live = yield* liveOn(rule, target)
         if (live !== undefined) {
@@ -542,7 +551,7 @@ const make = Effect.gen(function* () {
         }
       }
       const today = launchedOn(held, rule, dayOf(now), dayOf)
-      if (today >= (rule.perDay ?? guard.perRuleDay)) {
+      if (asks === null && today >= (rule.perDay ?? guard.perRuleDay)) {
         asks = TriggersMessages.text("note.capReached", { count: today })
       }
     }
@@ -752,14 +761,17 @@ const make = Effect.gen(function* () {
 
   /**
    * A run under way that keeps `rule` from firing `held`: one of its action on its target; for
-   * events about no entity, one the rule itself launched in the workspace they start in.
+   * events about no entity, one the rule itself launched in the workspace they start in, or in none
+   * (its action works in no workspace: wherever they happened, its runs are in one place).
    */
   const holdsBack = (rule: Rule, held: HeldEvents) =>
     held.target !== null
       ? Effect.map(liveOn(rule, held.target), (live) => live !== undefined)
       : Effect.map(runsNow, (all) => {
           const workspace = held.workspace ?? rule.workspace
-          const there = [...all.values()].filter((run) => run.placement.workspace === workspace)
+          const there = [...all.values()].filter(
+            ({ placement }) => placement.workspace === null || placement.workspace === workspace,
+          )
           const before = ruleRunsBefore(there, ruleKeyOf(rule))
           return before.underWay !== null || before.waitingForMe.length > 0
         })

@@ -1334,6 +1334,110 @@ describe("a rule that gathers its events", () => {
     }),
   )
 
+  it.live("a burst whose run reached its cap while it was held waits for my go-ahead, whole", () =>
+    withApp((home) => {
+      const time = movableClock()
+      return onApp(
+        home,
+        () =>
+          Effect.gen(function* () {
+            yield* setGuardrails({ perRun: 1 })
+            yield* saveAlone(rule("quick", { gather: GATHER }))
+            const scope = { root: "r-1", depth: 1 }
+            // Not reached yet: all are held, one of them from outside of that run.
+            const first = yield* ping(THING, scope)
+            yield* ping(thing("2"))
+            const last = yield* ping(thing("2"), scope)
+            const alone = yield* ping(thing("3"), scope)
+            yield* holding({ 1: 1, 2: 2, 3: 1 })
+            yield* later(time)
+            assert.strictEqual((yield* firingOf(first)).outcome, "started")
+            const waits = yield* firingOf(last)
+            assert.deepStrictEqual(
+              [waits.outcome, waits.mode, keyOf(waits.note)],
+              ["held", "ask", "core.triggers.note.perRunWaits"],
+            )
+            // Alone, it is of that run and nothing else: skipped, as when it arrives past the cap.
+            const skipped = yield* firingOf(alone)
+            assert.deepStrictEqual(
+              [skipped.outcome, keyOf(skipped.note)],
+              ["skipped", "core.triggers.note.perRun"],
+            )
+            yield* holding({})
+          }),
+        [],
+        time,
+      )
+    }),
+  )
+
+  for (const alone of [true, false]) {
+    it.live(
+      `an action that works in no workspace never overlaps itself, ${alone ? "started alone" : "asking first"}`,
+      () =>
+        withApp((home) => {
+          const time = movableClock()
+          return onApp(
+            home,
+            () =>
+              Effect.gen(function* () {
+                yield* (yield* Catalog).registerActionKind("probe", {
+                  kind: "nowhere",
+                  label: literal("Nowhere"),
+                  withoutWorkspace: true,
+                  definitions: Stream.concat(
+                    Stream.make([
+                      {
+                        ...definition("digest"),
+                        bindings: [],
+                        placement: { _tag: "NoWorkspace" as const },
+                      },
+                    ]),
+                    Stream.never,
+                  ),
+                  start: () => Effect.never,
+                })
+                const spec = rule("digest", {
+                  subject: { kind: "nowhere", name: "digest" },
+                  gather: GATHER,
+                })
+                if (alone) yield* saveAlone(spec)
+                else yield* (yield* triggersClient).SaveRule({ rule: spec, alone: null })
+                const rules = yield* Rules
+                const held = (count: number) =>
+                  first(
+                    rules.gatheringChanges,
+                    (all) => all.reduce((sum, one) => sum + one.count, 0) === count,
+                  ).pipe(Effect.timeout("10 seconds"))
+                const before = yield* ping(null)
+                yield* held(1)
+                yield* later(time)
+                const fired = yield* firingOf(before)
+                assert.strictEqual(fired.outcome, alone ? "started" : "held")
+                const run = fired.run ?? ""
+                if (alone) yield* runWhen(run, running)
+                // What comes next is due, and held behind that run.
+                yield* ping(null)
+                const last = yield* ping(null)
+                yield* held(2)
+                yield* later(time)
+                yield* Effect.sleep("500 millis")
+                yield* held(2)
+                assert.deepStrictEqual(yield* firedSoFar, [["launched", 1, before]])
+                yield* (yield* coreClient).StopRun({ id: run })
+                assert.strictEqual((yield* firingOf(last)).outcome, alone ? "started" : "held")
+                assert.deepStrictEqual(yield* firedSoFar, [
+                  ["launched", 1, before],
+                  ["launched", 2, last],
+                ])
+              }),
+            [],
+            time,
+          )
+        }),
+    )
+  }
+
   it.live("events about no entity start a run in each workspace they happened in", () =>
     withApp((home) => {
       const time = movableClock()
