@@ -5,7 +5,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { looksLikeSecretWrite, secretWriteOf, type VaultState } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Redacted, Stream } from "effect"
+import { Effect, Layer, Redacted, Stream } from "effect"
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import {
   type BrokeredRequest,
   declaredCallOf,
@@ -13,6 +14,7 @@ import {
   serveKeeper,
   storageIn,
 } from "../../../src/keeper/index.ts"
+import { brokered } from "../../../src/server/secrets/application/brokered.ts"
 import { Keeper, KeeperProcess } from "../../../src/server/secrets/index.ts"
 
 const PHRASE = "correct horse battery"
@@ -112,6 +114,40 @@ describe("the server and the keeper of its run", () => {
         yield* keeper.lock
         yield* until(keeper, (state) => state.lock === "locked")
       }).pipe(Effect.provide(at(port, "the-key")))
+    }).pipe(Effect.scoped),
+  )
+
+  it.live("make the read of a plugin as its write: the name of its secret crosses", () =>
+    Effect.gen(function* () {
+      const { core, port, url } = yield* given
+      yield* Effect.promise(() => core.create(PHRASE))
+      yield* Effect.promise(() =>
+        core.setSecret(PHRASE, {
+          owner: "tracker",
+          name: "token",
+          value: VALUE,
+          from: null,
+          destinations: [url],
+          claude: false,
+          ask: false,
+        }),
+      )
+      yield* Effect.gen(function* () {
+        const client = brokered(yield* HttpClient.HttpClient, yield* Keeper, "tracker")
+        const read = HttpClientRequest.get(`${url}/issues`, { acceptJson: true }).pipe(
+          HttpClientRequest.bearerToken("{{token}}"),
+        )
+        const write = HttpClientRequest.post(`${url}/issues`).pipe(
+          HttpClientRequest.bearerToken("{{token}}"),
+          HttpClientRequest.bodyJsonUnsafe({ title: "x" }),
+        )
+        for (const request of [read, write]) {
+          const answer = yield* client.execute(request)
+          assert.strictEqual(answer.status, 201)
+          assert.match(answer.headers["x-heard"] ?? "", /^Bearer /)
+          assert.notInclude(answer.headers["x-heard"], "redacted")
+        }
+      }).pipe(Effect.provide(Layer.merge(at(port, "the-key"), FetchHttpClient.layer)))
     }).pipe(Effect.scoped),
   )
 

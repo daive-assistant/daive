@@ -46,8 +46,9 @@ export const brokered = (
           caller: { kind: "plugin", id },
           method: request.method,
           url: url._tag === "Some" ? url.value.href : request.url,
-          headers:
-            type === undefined ? request.headers : { "content-type": type, ...request.headers },
+          // Copied, always: written as JSON, Effect's own `Headers` hide what `authorization` says,
+          // and so the name of the secret.
+          headers: { ...(type === undefined ? {} : { "content-type": type }), ...request.headers },
         },
         body,
       )
