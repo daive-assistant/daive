@@ -112,6 +112,25 @@ describe("what I see when I let a rule start alone", () => {
     ])
   })
 
+  it("holds both how it gathers and what it takes from its event, each told apart", () => {
+    const inputsFrom = { branch: "branch" }
+    // The fingerprint of this sight before rules gathered: a yes given then still holds.
+    assert.strictEqual(seen({ inputsFrom }), "a10f20fc7bf76dd2")
+    const both = { inputsFrom, gather: { quietMs: 60_000, atMostMs: 300_000 }, perDay: 40 }
+    const prints = [
+      seen(both),
+      seen({ ...both, inputsFrom: { branch: "ref" } }),
+      seen({ ...both, perDay: 41 }),
+      seen({ ...both, gather: { quietMs: 30_000, atMostMs: 300_000 } }),
+      seen({ inputsFrom }),
+    ]
+    assert.strictEqual(new Set(prints).size, prints.length)
+    assert.deepStrictEqual(
+      sightChanges(sightOf(), sightOf(both)).map((change) => change._tag),
+      ["InputFrom", "Gather", "PerDay"],
+    )
+  })
+
   it("gives the same fingerprint back once a change is undone", () => {
     const before = seen()
     assert.notStrictEqual(seen({ inputs: { tone: "detailed", turns: 40 } }), before)

@@ -447,6 +447,8 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     "sight.seeAction": "See the action",
     "sight.input": (p: { name: string; value: string }) => `${p.name} = ${p.value}`,
     "sight.fromEvent": (p: { field: string }) => `the event’s ${p.field}`,
+    /** The same, for a rule that gathers its events: only the last of a burst gives its fields. */
+    "sight.fromLastEvent": (p: { field: string }) => `the last event’s ${p.field}`,
     "sight.noInput": "No input fixed here: each comes from the target or its default.",
     "sight.onTarget": "Where each event happens",
     "sight.noWorkspace": "In no workspace: it needs none",

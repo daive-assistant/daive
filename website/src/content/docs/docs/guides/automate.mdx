@@ -30,7 +30,8 @@ you (a workspace to pick, an input to fill) does not start: the Automations page
 **Open launch** to finish it yourself.
 
 When events come in bursts, **How often** starts it once for the burst instead of once per event, and
-gives it its own number of starts a day.
+gives it its own number of starts a day. An input taken from a field of the event is then the last
+event's.
 
 ## Try it
 
@@ -62,7 +63,7 @@ only for what the person set up in the plugin itself.
   runs. Only the person takes it live (Go live: asks first or **Alone**), never the plugin, through
   Daive (the `<AloneSwitch>`, `GoLiveDialog` and `DryRunsTab` of `@daive/sdk/web` in the plugin's
   page, or the Automations page). Only the person lets it start **Alone**, and that yes holds for
-  they saw: the action and its inputs, the events, the conditions, `gather`, `perDay` and the
+  what they saw: the action and its inputs, the events, the conditions, `gather`, `perDay` and the
   workspace. Save the rule again with one of them changed, or change the action it launches, and it
   asks again by itself; save it as it was, and the yes stays. Save one
   only for what the person saved in an editor of the plugin, never for what a model proposed.
