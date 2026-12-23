@@ -45,6 +45,19 @@ export const StatusNotice = ({
         return banner("warning", t("notice.cut"), runOf(status.run))
       case "Paused":
         return banner("neutral", t("notice.paused"))
+      case "Skipped":
+        return banner(
+          "warning",
+          <>
+            {t("notice.skipped")}
+            {status.note === null ? null : (
+              <p className="text-small">
+                <TextView text={status.note} />
+              </p>
+            )}
+          </>,
+          [t("notice.change"), settings],
+        )
       case "Failed":
         return banner(
           "danger",

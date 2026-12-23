@@ -132,6 +132,7 @@ export const SlackMessages = defineMessages("slack", {
     "status.Held": "Waits in the queue",
     "status.Cut": "Cut",
     "status.Paused": "Paused",
+    "status.Skipped": "The last reading did not start",
     "status.Failed": "The last reading failed",
     "status.Gathering": (p: { count: number }, f: Formatters) =>
       f.plural(p.count, {
@@ -188,6 +189,8 @@ export const SlackMessages = defineMessages("slack", {
     "notice.agentGone":
       "The agent that reads this channel is gone: nothing is read until I pick another one.",
     "notice.pickAgent": "Pick another agent",
+    "notice.skipped": "The last reading did not start: what came is not in the brief.",
+    "notice.change": "Change how I follow it",
     "notice.failed": "The last reading failed.",
     "notice.failed.brief": (p: { at: number; now: number }, f: Formatters) =>
       `The brief is the one of ${momentOf(p.at, p.now, f)}.`,

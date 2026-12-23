@@ -8,7 +8,17 @@ import {
   statusOf,
   type WatchAround,
 } from "../src/web/model/watch.ts"
-import { firingOf, INCIDENTS, NOW, queueOf, REPLY, ruleOf, runOf, watching } from "./following.ts"
+import {
+  firingOf,
+  INCIDENTS,
+  NOW,
+  queueOf,
+  REPLY,
+  ruleOf,
+  runOf,
+  skippedOf,
+  watching,
+} from "./following.ts"
 
 const around = (more: Partial<WatchAround> = {}): WatchAround => ({
   rule: ruleOf(),
@@ -96,6 +106,36 @@ describe("where a channel I follow stands", () => {
       _tag: "Cut",
       run: "l",
     })
+  })
+
+  it("says nothing of the readings of before I followed it again", () => {
+    const rule = ruleOf({ createdAt: NOW - 10_000 })
+    const failed = runOf("f", "failed", { createdAt: NOW - 20_000 })
+    const skipped = skippedOf(NOW - 20_000)
+    expect(statusOf(watching(), around({ rule, runs: [failed], firings: [skipped] }))).toEqual({
+      _tag: "UpToDate",
+    })
+    const again = runOf("g", "failed", { createdAt: NOW - 5_000 })
+    expect(statusOf(watching(), around({ rule, runs: [again, failed] }))).toEqual({
+      _tag: "Failed",
+      run: "g",
+    })
+  })
+
+  it("says why the last reading did not start, until another one does", () => {
+    const skipped = skippedOf(NOW)
+    const status = { _tag: "Skipped", note: skipped.note }
+    const said = (more: Partial<WatchAround>) =>
+      statusOf(watching(), around({ firings: [skipped], ...more }))
+    expect(said({})).toEqual(status)
+    expect(said({ runs: [runOf("f", "failed")], rule: ruleOf({ held: 2 }) })).toEqual(status)
+    // One of another automation says nothing of this channel.
+    expect(said({ firings: [{ ...skipped, rule: "C0BACKEND" }] })).toEqual({ _tag: "UpToDate" })
+    // Read since.
+    expect(said({ runs: [runOf("l", "succeeded", { createdAt: NOW + 1 })] })).toEqual({
+      _tag: "UpToDate",
+    })
+    expect(said({ firings: [firingOf("l", 1), skipped] })).toEqual({ _tag: "UpToDate" })
   })
 
   it("is paused by me, once nothing of it is under way", () => {

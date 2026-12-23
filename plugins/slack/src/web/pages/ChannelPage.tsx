@@ -110,10 +110,12 @@ const Brief = ({ brief }: { readonly brief: WatchView["brief"] }): ReactNode => 
   )
 }
 
-/** The reply whose row has the focus, else the only one. */
-const replyUnderFocus = (replies: ReadonlyArray<{ readonly id: string }>): string | undefined =>
-  document.activeElement?.closest("[data-list-key]")?.querySelector<HTMLElement>("[data-reply]")
-    ?.dataset.reply ?? (replies.length === 1 ? replies[0]?.id : undefined)
+/** The reply whose row has the focus, else the only one; none while a row of another list has it. */
+const replyUnderFocus = (replies: ReadonlyArray<{ readonly id: string }>): string | undefined => {
+  const row = document.activeElement?.closest("[data-list-key]")
+  if (row != null) return row.querySelector<HTMLElement>("[data-reply]")?.dataset.reply
+  return replies.length === 1 ? replies[0]?.id : undefined
+}
 
 /** What is written in the channel, as it happens, the newest first. */
 const Live = ({ channel, look }: { readonly channel: string; readonly look: FeedLook }) => {
