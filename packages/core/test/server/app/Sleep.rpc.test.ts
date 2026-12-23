@@ -1,7 +1,8 @@
 import { literal, ME_GRANT, type Session, type SessionEntry } from "@daive/sdk/contracts"
 import { conversation, coreTools, step } from "@daive/sdk/sandbox"
+import { NodeServices } from "@effect/platform-node"
 import { assert, layer } from "@effect/vitest"
-import { Effect, Fiber, Stream } from "effect"
+import { Effect, Fiber, FileSystem, Stream } from "effect"
 import { Preferences } from "../../../src/server/settings/index.ts"
 import {
   ClaudeCodeCalls,
@@ -393,20 +394,30 @@ layer(TestApp({ conversations: [ON_DEADLINE] }), { excludeTestServices: true })(
           assert.strictEqual((yield* (yield* Preferences).get).sessions.atOnce, 6)
           const sessions = yield* HeldSessions
           const client = yield* coreClient
-          const ids: Array<string> = []
-          for (let i = 0; i < 200; i++) {
-            const session = yield* sessions.create({ grant: ME_GRANT, cwd: FOLDER, title: `s${i}` })
-            yield* client.SendToSession({ id: session.id, text: "/conversation sleepsOnDeadline" })
-            ids.push(session.id)
-          }
+          // In a folder with no repository: what git says of it is not what this measures.
+          const cwd = yield* Effect.flatMap(FileSystem.FileSystem, (fs) =>
+            fs.makeTempDirectoryScoped({ prefix: "daive-sleep-" }),
+          ).pipe(Effect.provide(NodeServices.layer))
+          // Five first turns at a time, each followed to its sleep: one place is left free.
+          const ids = yield* Effect.forEach(
+            Array.from({ length: 200 }, (_, i) => `s${i}`),
+            (title) =>
+              Effect.gen(function* () {
+                const { id } = yield* sessions.create({ grant: ME_GRANT, cwd, title })
+                yield* client.SendToSession({ id, text: "/conversation sleepsOnDeadline" })
+                yield* first(sessions.changes, (list) =>
+                  list.some((one) => one.id === id && asleep(one)),
+                )
+                return id
+              }),
+            { concurrency: 5 },
+          )
           const all = new Set(ids)
           const ofThem = (list: ReadonlyArray<Session>) => list.filter((one) => all.has(one.id))
-          yield* first(
-            client.WatchSessions(),
-            (list: ReadonlyArray<Session>) => ofThem(list).filter(asleep).length === 200,
-          )
           let most = 0
-          const watched = yield* client.WatchSessions().pipe(
+          // On the service, every state it goes through: over the wire, each of the wave's thousand
+          // changes is the 200 sessions again, encoded and decoded for each who watches.
+          const watched = yield* sessions.changes.pipe(
             Stream.map((list) => ofThem(list)),
             Stream.tap((list) =>
               Effect.sync(() => {
@@ -422,20 +433,20 @@ layer(TestApp({ conversations: [ON_DEADLINE] }), { excludeTestServices: true })(
             Effect.forkChild,
           )
           // Mine, idle beside them: my message must leave during the wave.
-          const mine = yield* sessions.create({ grant: ME_GRANT, cwd: FOLDER, title: "mine" })
+          const mine = yield* sessions.create({ grant: ME_GRANT, cwd, title: "mine" })
           for (const id of ids) {
             const sleep = (yield* sessions.get(id)).sleep
             if (sleep === null || sleep === undefined) return yield* Effect.die("Not asleep.")
             yield* sessions.wake(id, sleep.id, { _tag: "Deadline", lateMs: 0, why: "onTime" })
           }
           yield* first(
-            client.WatchSessions(),
+            sessions.changes,
             (list: ReadonlyArray<Session>) =>
               ofThem(list).filter((one) => one.status === "running").length === 5,
           )
           // Never `tooManyProcesses`: one place is mine.
           yield* client.SendToSession({ id: mine.id, text: "hello" })
-          const answered = yield* first(client.WatchSessions(), (list: ReadonlyArray<Session>) =>
+          const answered = yield* first(sessions.changes, (list: ReadonlyArray<Session>) =>
             list.some((one) => one.id === mine.id && one.started && one.status === "idle"),
           )
           assert.isAbove(
