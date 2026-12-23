@@ -29,6 +29,24 @@ describe("PageHeader", () => {
     expect(mark?.textContent).toBe("Experimental")
     expect(mark?.parentElement?.querySelector("h1")?.textContent).toBe("Templates")
   })
+
+  it("lets its actions go under the title, which keeps its room, when both do not fit", async () => {
+    const actions = <button type="button">Settings</button>
+    const { container } = await render(
+      <Page header={<PageHeader title="#incidents" documentTitle="#incidents" actions={actions} />}>
+        <p>body</p>
+      </Page>,
+    )
+    const beside = container.querySelector("button")?.parentElement
+    const row = beside?.parentElement
+    const classes = (one: Element | null | undefined) => one?.className.split(" ")
+    expect(classes(row)).toContain("flex-wrap")
+    expect(classes(beside)).toEqual(expect.arrayContaining(["max-w-full", "flex-wrap"]))
+    expect(row?.firstElementChild?.querySelector("h1")?.textContent).toBe("#incidents")
+    expect(classes(row?.firstElementChild)).toEqual(
+      expect.arrayContaining(["min-w-0", "flex-1", "basis-48"]),
+    )
+  })
 })
 
 /** The page scrolled under its header: the sentinel above it is out of sight, the header sticks. */

@@ -195,7 +195,7 @@ export interface PageHeaderProps {
 /**
  * The header of a page, v0's: a back link ("← Sessions"), the title (the page's only `h1`,
  * 24 px semibold) with its status, one line of description, the actions on the right, a
- * toolbar under it. Sticky at the top of the scroll; once stuck it gains a line and drops its
+ * toolbar under it. On a narrow page the actions go under the title. Sticky at the top of the scroll; once stuck it gains a line and drops its
  * description.
  */
 export const PageHeader = ({
@@ -276,38 +276,41 @@ export const PageHeader = ({
           {breadcrumb === undefined || breadcrumb.length === 0 ? null : (
             <Breadcrumb steps={breadcrumb} />
           )}
-          <div className="flex min-w-0 items-start justify-between gap-4">
-            {leading === undefined ? null : <div className="shrink-0 pt-0.5">{leading}</div>}
-            <div className={cx("flex min-w-0 flex-col gap-1", leading !== undefined && "flex-1")}>
-              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                <h1
-                  id={titleId}
-                  data-size={size}
-                  className="min-w-0 truncate text-display text-primary"
-                >
-                  {title}
-                </h1>
-                {status}
-                {chips === undefined ? null : (
-                  <div className="flex flex-wrap items-center gap-1.5">{chips}</div>
-                )}
-                {mark}
-              </div>
-              {description === undefined ? null : (
-                <div
-                  className={cx(
-                    "grid transition-[grid-template-rows,opacity] duration-base ease-out",
-                    quiet ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100",
+          {/* The title keeps 192 px: with less left beside them, the actions go under it. */}
+          <div className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-3">
+            <div className="flex min-w-0 flex-1 basis-48 items-start gap-4">
+              {leading === undefined ? null : <div className="shrink-0 pt-0.5">{leading}</div>}
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                  <h1
+                    id={titleId}
+                    data-size={size}
+                    className="min-w-0 truncate text-display text-primary"
+                  >
+                    {title}
+                  </h1>
+                  {status}
+                  {chips === undefined ? null : (
+                    <div className="flex flex-wrap items-center gap-1.5">{chips}</div>
                   )}
-                >
-                  <div className="line-clamp-2 max-w-[80ch] overflow-hidden text-body text-secondary">
-                    {description}
-                  </div>
+                  {mark}
                 </div>
-              )}
+                {description === undefined ? null : (
+                  <div
+                    className={cx(
+                      "grid transition-[grid-template-rows,opacity] duration-base ease-out",
+                      quiet ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100",
+                    )}
+                  >
+                    <div className="line-clamp-2 max-w-[80ch] overflow-hidden text-body text-secondary">
+                      {description}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
             {actions === undefined && help === undefined ? null : (
-              <div className="flex shrink-0 items-center gap-2 pt-0.5">
+              <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2 pt-0.5">
                 {actions}
                 {help}
               </div>
