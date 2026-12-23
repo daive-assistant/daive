@@ -2,11 +2,18 @@ import { createServer } from "node:http"
 import { join } from "node:path"
 import type { Home } from "@daive/core/composition"
 import { FakeWrite } from "@daive/sdk/contracts"
-import { FakeStore, FakeWrites, type SandboxEnv, type SandboxPlugin } from "@daive/sdk/sandbox"
+import {
+  FakePush,
+  FakeStore,
+  FakeWrites,
+  type SandboxEnv,
+  type SandboxPlugin,
+} from "@daive/sdk/sandbox"
 import type { FileSpec } from "@daive/sdk/server"
 import { NodeHttpServer } from "@effect/platform-node"
 import { Clock, Context, Effect, Exit, Layer, Schema, Scope, Stream, SubscriptionRef } from "effect"
-import { HttpRouter, HttpServer } from "effect/http"
+import { HttpMiddleware, HttpRouter, HttpServer } from "effect/http"
+import { remotePlanOf } from "./faultPlan.ts"
 import { RemoteFaultMiddleware, SandboxFaults } from "./SandboxFaults.ts"
 
 /**
@@ -178,7 +185,7 @@ const PORT_TRIES = 3
 
 /**
  * Serves `remote`, the fake remote of `plugin`, on `127.0.0.1` until `scope` closes, through its
- * faults (`RemoteFaultMiddleware`): on `port`, or any free one when it is taken or 0. Gives the
+ * faults (`RemoteFaultMiddleware`), its open connections cut (`FakePush`) once it is unreachable: on `port`, or any free one when it is taken or 0. Gives the
  * port it listens on, never a forbidden one.
  */
 export const serveRemote = (options: {
@@ -190,6 +197,12 @@ export const serveRemote = (options: {
   readonly scope: Scope.Scope
 }): Effect.Effect<number> =>
   Effect.gen(function* () {
+    yield* options.faults.changes.pipe(
+      Stream.mapEffect(() => options.faults.remoteOf(options.plugin)),
+      Stream.filter((fault) => remotePlanOf(fault).answer === "drop"),
+      Stream.runForEach(() => Context.get(options.env, FakePush).drop),
+      Effect.forkIn(options.scope, { startImmediately: true }),
+    )
     const listen = (port: number) =>
       Effect.gen(function* () {
         const own = yield* Scope.fork(options.scope)
@@ -201,6 +214,8 @@ export const serveRemote = (options: {
             // Loopback only: a fake remote is for the sandbox's own plugins.
             Layer.provideMerge(NodeHttpServer.layer(createServer, { port, host: "127.0.0.1" })),
             Layer.provide(Layer.succeedContext(options.env)),
+            // An outside service is not in Daive's traces, nor are the tickets it is asked with.
+            Layer.provide(Layer.succeed(HttpMiddleware.TracerDisabledWhen, () => true)),
             Layer.provide(Layer.succeed(SandboxFaults, options.faults)),
           ),
         ).pipe(

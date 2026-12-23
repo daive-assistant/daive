@@ -7,6 +7,7 @@ import { Context, type FileSystem, type Layer, type Path } from "effect"
 import type { HttpClient } from "effect/http"
 import type { ChildProcessSpawner } from "effect/process"
 import type { Rpc, RpcGroup } from "effect/rpc"
+import type { Socket } from "effect/socket"
 import type {
   AppMode,
   EventDeclaration,
@@ -38,6 +39,7 @@ import type { Workspaces } from "./Workspaces.ts"
 export * from "./Author.ts"
 export * from "./AuthoredFiles.ts"
 export * from "./Catalog.ts"
+export * from "./Channel.ts"
 export * from "./ChildEnv.ts"
 export * from "./Drafts.ts"
 export * from "./Events.ts"
@@ -101,6 +103,9 @@ export class PluginContext extends Context.Service<
 /**
  * What the core gives every plugin's layer, each bound to the plugin's id. `HttpClient` is the
  * one way out to a remote service (see `Remote.ts`): its requests carry no trace header.
+ * `WebSocketConstructor` is what `Socket.makeWebSocket` of `effect/socket` opens the connection of a
+ * channel with (`Store.channel`): to a `wss:` address, or in a sandbox and in tests to a `ws:` one
+ * of `127.0.0.1`. Such an address may carry a ticket: it goes in no log and no error.
  * `ChildProcessSpawner` starts a process, always with an environment built by `ChildEnv` and
  * `extendEnv: false`: a child never sees the server's environment wholesale, nor a secret.
  * `LoopbackGate` is the one way a local service of a plugin is reached on a port; `ServedProcess`
@@ -127,6 +132,7 @@ export type PluginEnv =
   | Triggers
   | Rules
   | HttpClient.HttpClient
+  | Socket.WebSocketConstructor
   | ChildEnv
   | ChildProcessSpawner.ChildProcessSpawner
   | LoopbackGate

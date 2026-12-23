@@ -16,6 +16,7 @@ const source = (id: string, status: Partial<DataSourceStatus> = {}): DataSourceS
   message: null,
   nextAt: NOW + 60_000,
   rows: 0,
+  live: false,
   ...status,
 })
 

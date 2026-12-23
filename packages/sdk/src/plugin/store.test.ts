@@ -21,6 +21,7 @@ const store = defineStore({
   sources: {
     mine: { label: literal("Mine"), kinds: ["merge_request", "project"] },
   },
+  channels: { socket: { label: literal("Connection"), sources: ["mine"] } },
 })
 
 describe("a store's declaration", () => {

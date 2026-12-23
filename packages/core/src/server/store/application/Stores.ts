@@ -33,6 +33,7 @@ import {
   type WriteStep,
 } from "../domain/rows.ts"
 import {
+  type ChannelSchema,
   checkStore,
   EMPTY_SCHEMA,
   fingerprintTextOf,
@@ -150,6 +151,8 @@ export class Stores extends Context.Service<
     readonly schema: (owner: string) => Effect.Effect<StoreSchema | undefined>
     /** The data source `source` as `owner` declared it. One it did not declare dies. */
     readonly source: (owner: string, source: string) => Effect.Effect<SourceSchema>
+    /** The channel `channel` as `owner` declared it. One it did not declare dies. */
+    readonly channel: (owner: string, channel: string) => Effect.Effect<ChannelSchema>
     readonly get: (owner: string, kind: string, id: RowId) => Effect.Effect<Option.Option<Row>>
     readonly rows: (owner: string, query: RowQuery) => Effect.Effect<ReadonlyArray<Row>>
     readonly count: (owner: string, query: RowQuery) => Effect.Effect<number>
@@ -287,6 +290,13 @@ export class Stores extends Context.Service<
         const found = schemaOf(owner).sources.get(source)
         if (found === undefined) {
           throw bug(StoreMessages.text("undeclaredSource", { owner, source }))
+        }
+        return found
+      }
+      const channelOf = (owner: string, channel: string): ChannelSchema => {
+        const found = schemaOf(owner).channels.get(channel)
+        if (found === undefined) {
+          throw bug(StoreMessages.text("undeclaredChannel", { owner, channel }))
         }
         return found
       }
@@ -462,6 +472,10 @@ export class Stores extends Context.Service<
 
       const source = Effect.fn("store.Stores.source")(function* (owner: string, name: string) {
         return yield* Effect.sync(() => sourceOf(owner, name))
+      })
+
+      const channel = Effect.fn("store.Stores.channel")(function* (owner: string, name: string) {
+        return yield* Effect.sync(() => channelOf(owner, name))
       })
 
       const get = Effect.fn("store.Stores.get")(function* (owner: string, kind: string, id: RowId) {
@@ -785,6 +799,7 @@ export class Stores extends Context.Service<
           Effect.map(SubscriptionRef.get(declared), (held) => held.get(owner)),
         ),
         source,
+        channel,
         get,
         rows,
         count,

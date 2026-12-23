@@ -1,6 +1,7 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { Refused } from "../values/Refused.ts"
+import { ChannelStatus } from "./Channel.ts"
 import { DataSourceStatus, Presence, StoreInfo } from "./DataSource.ts"
 
 /**
@@ -18,6 +19,13 @@ export class StoreRpcs extends RpcGroup.make(
     payload: { id: Schema.optionalKey(Schema.String) },
     error: Refused,
   }),
+  /** Every channel a plugin opens to its service, at once and then on every change. */
+  Rpc.make("WatchChannels", { success: Schema.Array(ChannelStatus), stream: true }),
+  /**
+   * Closes the channel `id` (`ChannelStatus.id`) and opens it again now, a refused one included;
+   * answers at once: how it goes is in `WatchChannels`. Refused when no plugin opens `id`.
+   */
+  Rpc.make("ReconnectChannel", { payload: { id: Schema.String }, error: Refused }),
   /**
    * What the open page `page` (an id it made when it loaded) says of itself: when it changes, and
    * again every minute; a page not heard from for 3 min is gone.

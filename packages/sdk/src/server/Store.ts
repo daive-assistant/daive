@@ -1,5 +1,6 @@
 import { Context, type Effect, type Option, Schema, type Scope, type Stream } from "effect"
 import { type DataSourceStatus, Text } from "../contracts/index.ts"
+import type { ChannelReader } from "./Channel.ts"
 
 /**
  * A plugin's store: what it reads of an outside service, kept by the core so that a page opens at
@@ -240,6 +241,16 @@ export class Store extends Context.Service<
       name: string,
       reader: DataSourceReader<P>,
     ) => Effect.Effect<DataSourceHandle<P>, never, Scope.Scope>
+    /**
+     * Opens the declared channel `name` (`channels` of its store) and keeps it open until the scope
+     * closes: opened again when it falls, when a setting or a secret of the plugin changes, and when
+     * the machine wakes. Each time it opens, the core reads the data sources it speaks for in
+     * whole; while it is open they are read where its signals say, and every 10 minutes otherwise.
+     */
+    readonly channel: (
+      name: string,
+      reader: ChannelReader,
+    ) => Effect.Effect<void, never, Scope.Scope>
     readonly get: (kind: string, id: RowId) => Effect.Effect<Option.Option<Row>>
     readonly rows: (query: RowQuery) => Effect.Effect<ReadonlyArray<Row>>
     readonly count: (query: RowQuery) => Effect.Effect<number>

@@ -13,22 +13,13 @@ import {
   withFault,
   withoutFault,
 } from "@daive/sdk/contracts"
-import { NodeHttpServerRequest } from "@effect/platform-node"
 import { Clock, Context, Effect, Layer, type Stream, SubscriptionRef } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { remotePlanOf } from "./faultPlan.ts"
+import { socketOf } from "./socketOf.ts"
 
 /** How long after `SetFault` answers the socket is cut: its answer reaches the web first. */
 const CUT_AFTER_MS = 150
-
-/** The connection under `request`, when a Node server serves it. */
-const socketOf = (request: HttpServerRequest.HttpServerRequest): Duplex | null => {
-  try {
-    return NodeHttpServerRequest.toIncomingMessage(request).socket
-  } catch {
-    return null
-  }
-}
 
 /**
  * The faults of a sandbox: each fake remote slowed down or failing, the web's sockets cut for a

@@ -3,11 +3,11 @@ import { Text } from "../contracts/index.ts"
 
 /**
  * What a plugin declares of its store (`definePlugin(id, { store: defineStore({ … }) })`): its
- * kinds of rows and the data sources that read them, by local names, as data. The reading is code,
- * on the server (`Store` of `@daive/sdk/server`).
+ * kinds of rows, the data sources that read them and the channels that say what to read again, by
+ * local names, as data. The reading is code, on the server (`Store` of `@daive/sdk/server`).
  */
 
-/** What may name a kind or a data source: lower case, digits and `_`, 40 characters at most. */
+/** What may name a kind, a data source or a channel: lower case, digits and `_`, 40 characters at most. */
 export const STORE_NAME_PATTERN = /^[a-z][a-z0-9_]{0,39}$/
 
 /** What may name a field of a kind or a value read on demand: as a property is written. */
@@ -69,6 +69,19 @@ export const DataSourceSpec = Schema.Struct({
 })
 export type DataSourceSpec = typeof DataSourceSpec.Type
 
+/**
+ * A channel: a connection the plugin opens to its service, on which the service says at once what
+ * to read again. While it is open, the data sources it speaks for are read less often. How it is
+ * opened is code (`Store.channel`).
+ */
+export const ChannelSpec = Schema.Struct({
+  /** Its name on the sync screens. */
+  label: Text,
+  /** The data sources it speaks for, by their names. */
+  sources: Schema.Array(Schema.String),
+})
+export type ChannelSpec = typeof ChannelSpec.Type
+
 /** What a plugin declares of its store, by local names. */
 export const StoreSpec = Schema.Struct({
   /**
@@ -78,6 +91,7 @@ export const StoreSpec = Schema.Struct({
   version: Schema.optionalKey(Schema.Number),
   kinds: Schema.Record(Schema.String, KindSpec),
   sources: Schema.Record(Schema.String, DataSourceSpec),
+  channels: Schema.optionalKey(Schema.Record(Schema.String, ChannelSpec)),
 })
 export type StoreSpec = typeof StoreSpec.Type
 
@@ -101,6 +115,9 @@ export type StoreSpec = typeof StoreSpec.Type
  *   },
  *   sources: {
  *     mine: { label: ForgeMessages.text("source.mine"), kinds: ["merge_request", "project"] },
+ *   },
+ *   channels: {
+ *     socket: { label: ForgeMessages.text("channel.socket"), sources: ["mine"] },
  *   },
  * })
  * ```
