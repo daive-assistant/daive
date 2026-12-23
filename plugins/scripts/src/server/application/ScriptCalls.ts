@@ -38,6 +38,7 @@ import {
   NotifyArgs,
   needsEnglish,
   noticeOf,
+  RecordEventArgs,
   ROWS_TOO_LARGE,
   RunArgs,
   RunWaitArgs,
@@ -591,6 +592,19 @@ export class ScriptCalls extends Context.Service<
         switch (ask.tool) {
           case CALLS.notify:
             return reading(NotifyArgs, ask, (args) => notify(calling, args))
+          case CALLS.recordEvent:
+            return reading(RecordEventArgs, ask, ({ name, inputs }) =>
+              Effect.gen(function* () {
+                // My history shows what it holds: scrubbed as what a script keeps.
+                const kept = yield* scrubbed(inputs as Readonly<Record<string, Value>>)
+                // A test starts on example data: my automations would start on what never happened.
+                const only = calling.trial ? { checkOnly: true as const } : {}
+                return yield* calling.scope.record({ name, inputs: kept, ...only }).pipe(
+                  Effect.as(null),
+                  Effect.mapError((refused) => english.englishOf(refused.message)),
+                )
+              }),
+            )
           case CALLS.actions:
             return actions
           case CALLS.launch:

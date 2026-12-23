@@ -18,6 +18,7 @@
  * | tool | args | value |
  * |---|---|---|
  * | `core.notify` | `{ title, body?, level?, href? }` | nothing |
+ * | `core.record_event` | `{ name, inputs }` | nothing, once it is recorded |
  * | `core.actions` | `{}` | `ActionInfo[]` |
  * | `core.launch` | `{ action: { kind, name }, targets, inputs }` or `{ script, targets, inputs }` | `RunInfo` |
  * | `core.run` | `{ id }` | `RunInfo` |
