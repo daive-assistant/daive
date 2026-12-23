@@ -43,12 +43,13 @@ import {
   type WatchView,
 } from "../../shared/index.ts"
 import { type FeedLook, FeedRow } from "../components/FeedRow.tsx"
-import { openFocused } from "../components/focused.ts"
+import { openFocused, replyToFocused } from "../components/focused.ts"
 import { MissingWatch } from "../components/MissingWatch.tsx"
 import { ReplyRow } from "../components/ReplyRow.tsx"
 import { StatusMark } from "../components/StatusMark.tsx"
 import { StatusNotice } from "../components/StatusNotice.tsx"
 import { Trouble } from "../components/Trouble.tsx"
+import { useReply } from "../components/useReply.tsx"
 import { useThreads } from "../components/useThreads.tsx"
 import { useWatch } from "../components/useWatch.ts"
 import {
@@ -117,12 +118,17 @@ const replyUnderFocus = (replies: ReadonlyArray<{ readonly id: string }>): strin
   return replies.length === 1 ? replies[0]?.id : undefined
 }
 
+/** `Enter` on the row of a reply: its text, to correct it or send it. */
+const focusReply = (id: string) =>
+  document.querySelector<HTMLTextAreaElement>(`[data-reply="${CSS.escape(id)}"] textarea`)?.focus()
+
 /** What is written in the channel, as it happens, the newest first. */
 const Live = ({ channel, look }: { readonly channel: string; readonly look: FeedLook }) => {
   const t = useT(SlackMessages)
   const now = useNow()
   const read = useAtomValue(feedAtom)
   const { show } = useThreads()
+  const { replyTo, dialog } = useReply()
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
   const toggle = useCallback(
     (id: string) =>
@@ -146,6 +152,7 @@ const Live = ({ channel, look }: { readonly channel: string; readonly look: Feed
   )
   return (
     <Section title={t("page.live")}>
+      {dialog}
       <AsyncContent
         state={loadableOf(read)}
         skeleton={<ListSkeleton rows={4} />}
@@ -170,6 +177,7 @@ const Live = ({ channel, look }: { readonly channel: string; readonly look: Feed
                       open={open}
                       onToggle={toggle}
                       onOpenThread={openThread}
+                      onReply={replyTo}
                       thread={open && line._tag === "Message" ? threadOf(value, line.message) : []}
                     />
                   )
@@ -294,6 +302,17 @@ const Followed = ({ watch }: { readonly watch: WatchView }): ReactNode => {
     },
     [],
   )
+  useShortcut(
+    {
+      id: "slack.channel.reply",
+      keys: ["r"],
+      scope: "list",
+      group,
+      label: SlackMessages.text("shortcut.reply"),
+      run: replyToFocused,
+    },
+    [],
+  )
   const look = useMemo(
     (): FeedLook => ({
       space: connected?.who?.space ?? null,
@@ -366,7 +385,9 @@ const Followed = ({ watch }: { readonly watch: WatchView }): ReactNode => {
           <List
             aria-label={t("page.replies")}
             items={replies}
-            getKey={(one) => one.id}
+            // One a thread: what I typed there outlives the one Claude proposes next.
+            getKey={(one) => one.thread}
+            onOpen={(one) => focusReply(one.id)}
             renderRow={(one) => {
               const to = feed === null ? null : answeredBy(feed, one.thread)
               return (

@@ -14,8 +14,8 @@ import { ObstacleBanner } from "./ObstacleBanner.tsx"
 
 export const CONNECT_HREF = hrefOf(pluginRoute(SlackPlugin.id, "/connect"))
 
-/** Slack refused a read for a scope the app lacks: what the obstacle says too, with its way out. */
-const isScope = (text: Text): boolean => {
+/** Slack refused something for a scope the app lacks: the manifest that has it is the way out. */
+export const isScope = (text: Text): boolean => {
   const scope = SlackMessages.text("scope.missing", { scope: "" })
   return isTextKey(text) && isTextKey(scope) && text.key === scope.key
 }

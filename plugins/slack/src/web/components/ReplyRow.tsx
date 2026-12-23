@@ -2,11 +2,16 @@ import { useT } from "@daive/sdk/i18n/react"
 import { Avatar, Button, CopyButton, Dot } from "@daive/sdk/ui"
 import { hrefOf } from "@daive/sdk/web"
 import { MessagesSquare, TriangleExclamationPoint, X } from "lucide-react"
+import { useState } from "react"
 import { SlackMessages } from "../../messages.ts"
 import { threadRoute, tsOfMs, type WatchView } from "../../shared/index.ts"
 import { When } from "./FeedRow.tsx"
+import { ReplyField, useSendReply } from "./ReplyField.tsx"
 
-/** A reply Claude proposes: whom it answers, why, its words as they would leave, and who sees it. */
+/**
+ * A reply Claude proposes: whom it answers, why, and its text in a field, which I correct and send.
+ * What I typed stays when Claude proposes another one to the same thread.
+ */
 export const ReplyRow = ({
   reply,
   to,
@@ -27,6 +32,10 @@ export const ReplyRow = ({
 }) => {
   const t = useT(SlackMessages)
   const whom = to === null ? t("reply.toThread") : t("reply.to", { name: to })
+  /** What I made of it; `null` while it is as Claude wrote it. */
+  const [typed, setTyped] = useState<string | null>(null)
+  const body = typed ?? reply.body
+  const sending = useSendReply({ thread: reply.thread, proposal: reply.id })
   return (
     <div data-reply={reply.id} className="flex min-w-0 flex-1 items-start gap-3 px-4 py-3">
       <Avatar name={to ?? channel} size="lg" labelled={false} className="mt-0.5" />
@@ -42,31 +51,62 @@ export const ReplyRow = ({
             </>
           )}
         </div>
-        <p className="min-w-0 text-body break-words whitespace-pre-wrap text-primary">
-          {reply.body}
-        </p>
         {reply.moved ? (
           <p className="flex items-center gap-1.5 text-small text-warning">
             <TriangleExclamationPoint aria-hidden className="size-3.5 shrink-0" />
             {t("reply.moved")}
           </p>
         ) : null}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="min-w-0 flex-1 text-small text-secondary">
-            {t(outside ? "reply.seenOutside" : "reply.seenBy", { channel })}
-          </span>
+        <ReplyField
+          label={whom}
+          value={body}
+          onChange={(next) => setTyped(next === reply.body ? null : next)}
+          channel={channel}
+          outside={outside}
+          reply={sending}
+          minRows={2}
+        />
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {typed === null ? null : (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={sending.sending}
+              onClick={() => {
+                setTyped(null)
+                sending.forget()
+              }}
+            >
+              {t("reply.reset")}
+            </Button>
+          )}
           <Button
             size="sm"
             variant="ghost"
             icon={MessagesSquare}
             href={hrefOf(threadRoute(reply.thread))}
-            data-row-link=""
           >
             {t("reply.thread")}
           </Button>
-          <CopyButton value={reply.body} label={t("reply.copy")} variant="secondary" showSaid />
-          <Button size="sm" icon={X} shortcut="e" onClick={() => onDismiss(reply.id)}>
+          <CopyButton value={body} label={t("reply.copy")} variant="secondary" showSaid />
+          <Button
+            size="sm"
+            icon={X}
+            shortcut="e"
+            disabled={sending.sending}
+            onClick={() => onDismiss(reply.id)}
+          >
             {t("reply.dismiss")}
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            shortcut="Mod+Enter"
+            disabled={body.trim() === "" || !sending.allowed}
+            pending={sending.sending}
+            onClick={() => void sending.send(body)}
+          >
+            {t("reply.send")}
           </Button>
         </div>
       </div>

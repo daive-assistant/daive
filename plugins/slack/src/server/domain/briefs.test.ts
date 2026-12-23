@@ -1,6 +1,13 @@
 import { describe, expect, it } from "@effect/vitest"
 import { REPLIES_MAX, type Watch, type WatchReply } from "../../shared/index.ts"
-import { type EndedRun, hasMoved, withBrief, withDismissed, withoutAnswered } from "./briefs.ts"
+import {
+  type EndedRun,
+  hasMoved,
+  withBrief,
+  withDismissed,
+  withoutAnswered,
+  withSent,
+} from "./briefs.ts"
 
 const START = 1_766_484_000_000
 const NOW = START + 90_000
@@ -111,6 +118,22 @@ describe("the replies proposed", () => {
       ["run-3-0", THREAD, "proposed"],
       ["run-2-0", THREAD, "dismissed"],
     ])
+  })
+
+  it("are kept as sent once I sent them, and do not come back for what was written before", () => {
+    const first = withBrief(WATCH, run({ replies: proposes(THREAD) }), [], NOW) ?? WATCH
+    const [proposal] = first.replies
+    if (proposal === undefined) throw new Error("nothing proposed")
+    const heard = [wrote(10, false), wrote(91, true)]
+    // What I wrote may be heard before it is marked as sent: the proposal already left.
+    for (const watch of [first, withoutAnswered(first, heard)]) {
+      const held = withSent(watch, proposal, NOW + 1_000)
+      expect(repliesOf(held)).toEqual([["run-2-0", THREAD, "sent"]])
+      const next = run({ replies: proposes(THREAD) }, { id: "run-3", startedAt: NOW + 60_000 })
+      expect(repliesOf(withBrief(held, next, heard, NOW + 90_000))).toEqual([
+        ["run-2-0", THREAD, "sent"],
+      ])
+    }
   })
 
   it("leave once I answered the thread, and say when it moved", () => {

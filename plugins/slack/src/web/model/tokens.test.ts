@@ -25,6 +25,7 @@ const READY: SlackState = {
   who: null,
   scopes: [],
   missing: [],
+  writes: true,
 }
 const pending = (name: string, owner = "slack"): VaultState => ({
   ...OPEN,

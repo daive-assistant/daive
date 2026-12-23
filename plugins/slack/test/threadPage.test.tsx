@@ -53,6 +53,7 @@ const SLACK: SlackState = {
   },
   scopes: [],
   missing: [],
+  writes: true,
 }
 const wrote = (n: number, more: Partial<FeedMessage> = {}): FeedMessage => ({
   id: threadIdOf("C0BACKEND", tsOf(n)),
@@ -215,6 +216,23 @@ describe("the page of a thread", () => {
     await open({ ...VIEW, problem: literal("Slack is down.") })
     expect(text()).toContain("Slack is down.")
     expect(said()).toHaveLength(2)
+  })
+
+  it("offers my reply where I am in the channel, by its button and its key", async () => {
+    const page = await open(VIEW)
+    await act(async () => page.shortcuts.get("slack.thread.reply")?.run())
+    await settle()
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain(
+      "Seen by everyone in #backend",
+    )
+  })
+
+  it("offers no reply in a channel I left", async () => {
+    const page = await open({ ...VIEW, channels: {} })
+    expect(named("Reply")).toBeUndefined()
+    await act(async () => page.shortcuts.get("slack.thread.reply")?.run())
+    await settle()
+    expect(document.querySelector("[role=dialog]")).toBeNull()
   })
 
   it("opens the thread before a session works on it, which goes on reading it", async () => {

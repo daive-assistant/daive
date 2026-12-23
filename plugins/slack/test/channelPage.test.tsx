@@ -75,6 +75,7 @@ const SLACK: SlackState = {
   },
   scopes: [],
   missing: [],
+  writes: true,
 }
 const JOINED: ReadonlyArray<JoinedChannel> = [
   { id: "C0BACKEND", name: "backend", private: false, shared: false },
@@ -237,6 +238,21 @@ const named = (name: string) =>
   [...document.querySelectorAll<HTMLElement>("button, a, [role=option]")].find((one) =>
     (one.getAttribute("aria-label") ?? one.textContent)?.trim().startsWith(name),
   )
+const fields = () => [...document.querySelectorAll<HTMLTextAreaElement>("textarea")]
+const write = async (field: HTMLTextAreaElement | undefined, value: string) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(field, value)
+    field?.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  await settle()
+}
+const enter = async (field: HTMLTextAreaElement | undefined, more: KeyboardEventInit = {}) => {
+  await act(async () => {
+    const init = { key: "Enter", bubbles: true, cancelable: true, ...more }
+    field?.dispatchEvent(new KeyboardEvent("keydown", init))
+  })
+  await settle()
+}
 const press = async (element: HTMLElement | null | undefined) => {
   if (element == null) throw new Error("not there")
   await act(async () => element.click())
@@ -294,10 +310,52 @@ describe("the page of a channel I follow", () => {
     const said = rows[0]?.textContent
     expect(said).toContain("To Ana Diaz")
     expect(said).toContain("“Ana asks whether the export works again.”")
-    expect(said).toContain("The rollback is out, the errors go down.")
+    expect(fields().map((one) => one.value)).toEqual(["The rollback is out, the errors go down."])
     expect(said).toContain("Seen by everyone in #incidents")
+    expect(said).toContain("Slack shows the name of my app beside it")
     expect(said).toContain("The thread moved since.")
     expect(named("Copy the reply")).toBeDefined()
+  })
+
+  it("sends a reply as I corrected it, by Mod+Enter in its field or by its button", async () => {
+    const page = await openChannel({ watches: [watching({ replies: [REPLY] })] })
+    const sent = (body: string) => ["SendReply", { thread: REPLY.thread, body, proposal: "r1" }]
+    await enter(fields()[0])
+    await enter(fields()[0], { metaKey: true, isComposing: true })
+    expect(page.asked).toEqual([])
+    await write(fields()[0], "It is out.")
+    // What I typed outlives what Claude proposes next.
+    await page.say([watching({ replies: [{ ...REPLY, body: "Another one." }] })])
+    expect(fields()[0]?.value).toBe("It is out.")
+    await enter(fields()[0], { metaKey: true })
+    expect(page.asked).toEqual([sent("It is out.")])
+    await press(named("Back to what Claude wrote"))
+    expect(fields()[0]?.value).toBe("Another one.")
+    await press(named("Send as me"))
+    expect(page.asked).toEqual([sent("It is out."), sent("Another one.")])
+    await write(fields()[0], "  ")
+    await enter(fields()[0], { ctrlKey: true })
+    expect(page.asked).toHaveLength(2)
+  })
+
+  it("keeps the reply that did not leave in its field, and says why", async () => {
+    const watches = [watching({ replies: [REPLY] })]
+    await openChannel({ watches, refused: "Slack did not answer." })
+    await write(fields()[0], "It is out.")
+    await press(named("Send as me"))
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("Slack did not answer.")
+    expect(fields()[0]?.value).toBe("It is out.")
+    await write(fields()[0], "It is out!")
+    expect(document.querySelector("[role=alert]")).toBeNull()
+  })
+
+  it("sends nothing while I do not let Daive post, and says where I do", async () => {
+    const watches = [watching({ replies: [REPLY] })]
+    const page = await openChannel({ watches, slack: { writes: false } })
+    expect(named("Send as me")?.hasAttribute("disabled")).toBe(true)
+    await enter(fields()[0], { metaKey: true })
+    expect(page.asked).toEqual([])
+    expect(named("Allow it in the settings")?.getAttribute("href")).toBe("#/settings/plugins/slack")
   })
 
   it("dismisses a reply by its button and by its key, and says why it could not", async () => {
@@ -312,7 +370,7 @@ describe("the page of a channel I follow", () => {
   })
 
   it("dismisses by its key the reply that has the focus, never one of several without it", async () => {
-    const replies = [REPLY, { ...REPLY, id: "r2" }]
+    const replies = [REPLY, { ...REPLY, id: "r2", thread: `${INCIDENTS}:1766484009.000100` }]
     const page = await openChannel({ watches: [watching({ replies })] })
     const dismiss = async () => {
       await act(async () => page.shortcuts.get("slack.channel.dismiss")?.run())

@@ -12,18 +12,21 @@ import { makeFollowed, registerKind } from "./application/kind.ts"
 import { makeLive } from "./application/live.ts"
 import { makeOpened, makeReadThread } from "./application/opened.ts"
 import { registerReads } from "./application/reads.ts"
+import { makeReplies } from "./application/replies.ts"
 import { readConnection } from "./application/settings.ts"
 import { makeState } from "./application/state.ts"
 import { registerThreadKind } from "./application/threadKind.ts"
 import { makeThreads } from "./application/threads.ts"
 import { makeWatches } from "./application/Watches.ts"
 import { makeWatchRules } from "./application/WatchRules.ts"
+import { makeWriter } from "./application/writer.ts"
+import { registerWrites } from "./application/writes.ts"
 
 /**
  * The plugin's parts, built once: the client of Slack's Web API, the connection and its "Test
  * connection", the channels I follow, what is heard in memory, the source `live` that writes it, the
- * live connection that tells it, the threads I opened, the kinds and the reads of the catalog, the
- * automation and the brief of each channel I follow, and what the pages read and ask.
+ * live connection that tells it, the threads I opened, the kinds and the reads of the catalog, the one
+ * write, the automation and the brief of each channel I follow, and what the pages read and ask.
  */
 const Live = Layer.unwrap(
   Effect.gen(function* () {
@@ -61,9 +64,12 @@ const Live = Layer.unwrap(
     const threads = makeThreads({ connection, feed, opened, followed, read })
     yield* registerThreadKind({ threads, followed })
     yield* registerReads({ connection, feed, history, threads })
+    const writer = yield* makeWriter({ web, connection, feed, read, live })
+    yield* registerWrites({ writer, feed, threads })
     const watchRules = yield* makeWatchRules({ watches, feed })
     const briefs = yield* makeBriefs({ watches, feed })
     const following = yield* makeFollowing({ watches, watchRules, feed })
+    const replies = makeReplies({ watches, writer })
     const state = yield* makeState(connection)
     return SlackRpcs.toLayer(
       Effect.succeed({
@@ -77,6 +83,7 @@ const Live = Layer.unwrap(
         PauseWatch: ({ channel, paused }) => following.pause(channel, paused),
         RemoveWatch: ({ channel }) => following.remove(channel),
         DismissReply: ({ channel, reply }) => following.dismiss(channel, reply),
+        SendReply: replies.send,
       }),
     )
   }),

@@ -25,6 +25,7 @@ export const makeState = (
         who: cursor === null ? null : { space: cursor.space, me: cursor.me },
         scopes,
         missing: missingScopesOf(scopes, { post: allowWrites }),
+        writes: allowWrites,
       }
     }).pipe(Effect.provideService(Store, store))
 

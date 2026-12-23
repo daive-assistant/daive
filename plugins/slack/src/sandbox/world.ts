@@ -53,6 +53,11 @@ export const FakeSlack = Schema.Struct({
   revoked: Schema.Boolean,
   /** The connections of the same app that are not this Daive's. */
   others: Schema.Int,
+  /**
+   * What is posted gets no answer (a 503): `lost`, Slack does not take it either; `kept`, it does,
+   * and does not say it on the live connection.
+   */
+  unanswered: Schema.optionalKey(Schema.Literals(["lost", "kept"])),
 })
 export type FakeSlack = typeof FakeSlack.Type
 
@@ -186,6 +191,12 @@ export const lastForMe = (world: FakeSlack): FakeMessage | undefined => {
     .toSorted((a, b) => a.ts.localeCompare(b.ts))
     .at(-1)
 }
+
+/** What is posted is answered no more, or again. */
+export const answering = (
+  { unanswered: _, ...world }: FakeSlack,
+  how: "lost" | "kept" | "no",
+): FakeSlack => (how === "no" ? world : { ...world, unanswered: how })
 
 /** Slack revokes the token. */
 export const revoked = (world: FakeSlack): FakeSlack => ({ ...world, revoked: true })

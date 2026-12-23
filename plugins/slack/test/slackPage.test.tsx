@@ -63,6 +63,7 @@ const READY: SlackState = {
   },
   scopes: ["channels:read", "channels:history", "users:read"],
   missing: [],
+  writes: true,
 }
 const NOW = Date.now()
 const SOURCE = {
@@ -162,7 +163,12 @@ const open = async (
   }
   const links: Array<string> = []
   const launched: Array<LaunchInput> = []
+  const sent: Array<unknown> = []
   const plugin = (tag: string, payload: { readonly link: string }) => {
+    if (tag === "SendReply") {
+      sent.push(payload)
+      return Effect.void
+    }
     if (tag === "WatchSlack") return live({ ...READY, ...given.slack })
     if (tag === "OpenThread") {
       links.push(payload.link)
@@ -213,6 +219,7 @@ const open = async (
     shortcuts,
     links,
     launched,
+    sent,
   }
 }
 
@@ -245,6 +252,58 @@ const scrollTo = async (top: number) => {
     box.dispatchEvent(new Event("scroll"))
   })
 }
+
+describe("my reply, from what happens in Slack", () => {
+  const field = () => document.querySelector<HTMLTextAreaElement>("[role=dialog] textarea")
+  const reply = async (page: Awaited<ReturnType<typeof open>>, line: string) => {
+    const row = lineOf(line)?.closest<HTMLElement>("[data-list-key]")
+    await act(async () => row?.focus())
+    await act(async () => page.shortcuts.get("slack.reply")?.run())
+    await settle()
+    return row
+  }
+
+  it("is written by its key, says who sees it, and leaves for the thread of the message", async () => {
+    const page = await open({
+      feed: feedOf([wrote(1), wrote(3, { thread: idOf(1), reply: true })]),
+    })
+    const row = await reply(page, idOf(3))
+    const said = document.querySelector("[role=dialog]")?.textContent
+    expect(said).toContain("Seen by everyone in #backend")
+    expect(said).toContain("Slack shows the name of my app beside it")
+    expect(document.activeElement).toBe(field())
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        field(),
+        "On it.",
+      )
+      field()?.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await act(async () => {
+      const init = { key: "Enter", metaKey: true, bubbles: true, cancelable: true }
+      field()?.dispatchEvent(new KeyboardEvent("keydown", init))
+    })
+    await settle()
+    expect(page.sent).toEqual([{ thread: idOf(1), body: "On it." }])
+    // Sent, it closes, and I am back where I was.
+    expect(field()).toBeNull()
+    expect(document.activeElement).toBe(row)
+  })
+
+  it("has no way into a direct message, nor a channel I left", async () => {
+    const page = await open({
+      feed: feedOf([
+        wrote(1, { channel: "D0ANA", direct: true }),
+        wrote(2, { channel: "C0LEFT" }),
+        wrote(3),
+      ]),
+    })
+    expect(document.querySelectorAll("[data-reply-to]")).toHaveLength(1)
+    await reply(page, idOf(1, "D0ANA"))
+    await reply(page, idOf(2, "C0LEFT"))
+    expect(field()).toBeNull()
+  })
+})
 
 describe("what happens in Slack, on its page", () => {
   it("shows who wrote what and where, the newest first, and that it is live", async () => {

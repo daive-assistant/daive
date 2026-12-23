@@ -23,6 +23,7 @@ import { MAX_PAGES, type SlackConnection, type SlackWeb } from "../adapters/web.
 import { ChannelsAnswer, channelRowOf, channelTypesOf } from "../domain/answers.ts"
 import { MISSING_SCOPE } from "../domain/errors.ts"
 import { type FeedState, type Intent, movedThreadsOf } from "../domain/feed.ts"
+import type { Written } from "../domain/message.ts"
 import { feedChannelsOf, type SlackFeed } from "./feed.ts"
 import { CLOCKS_MS, type SlackHistory, THREADS_FROM_MS } from "./history.ts"
 import { toldOf } from "./told.ts"
@@ -81,6 +82,11 @@ export interface Live {
   readonly opened: (alone: boolean) => Effect.Effect<void>
   /** It ended. */
   readonly closed: Effect.Effect<void>
+  /**
+   * What Daive itself just wrote in Slack: heard at once, whether or not the live connection says
+   * it, then written and told on its own.
+   */
+  readonly wrote: (said: Written) => Effect.Effect<void>
 }
 
 /**
@@ -112,6 +118,7 @@ export const makeLive = (parts: {
     const { web, connection, feed, history, watches } = parts
     const store = yield* Store
     const journal = yield* Journal
+    const scope = yield* Effect.scope
     /** When Slack was asked last, `null` when the next read is to ask it. */
     let askedAt: number | null = null
     /**
@@ -329,6 +336,18 @@ export const makeLive = (parts: {
         }),
     })
 
+    /** Writes what the feed was given outside of the live connection, and tells it. */
+    const tell = Effect.gen(function* () {
+      isTelling = true
+      yield* source.refresh(LIVE_KEY).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            isTelling = false
+          }),
+        ),
+      )
+    })
+
     /**
      * What was written since `since` in a channel I follow, for the feed to hear, then written and
      * told. Its older threads, one request each, are asked for only when the live connection may
@@ -358,15 +377,7 @@ export const makeLive = (parts: {
         const isNews = yield* feed.caughtUp(messages)
         caughtUpAt.set(channel, at)
         during?.caughtUp.add(channel)
-        if (!isNews) return
-        isTelling = true
-        yield* source.refresh(LIVE_KEY).pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              isTelling = false
-            }),
-          ),
-        )
+        if (isNews) yield* tell
       }).pipe(
         Effect.catch(({ code, reason }) =>
           Effect.logWarning("A channel I follow could not be read again").pipe(
@@ -417,5 +428,8 @@ export const makeLive = (parts: {
       closed: Effect.sync(() => {
         link = null
       }),
+      // Read again even when it was heard already: until then, all that moves in its thread counts
+      // as Daive's own.
+      wrote: (said) => Effect.andThen(feed.caughtUp([said]), Effect.forkIn(tell, scope)),
     }
   })

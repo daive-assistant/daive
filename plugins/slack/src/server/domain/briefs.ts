@@ -73,6 +73,21 @@ const kept = (replies: ReadonlyArray<WatchReply>): ReadonlyArray<WatchReply> => 
 }
 
 /**
+ * The watch once I sent `reply`, at `now`, as it was or as I corrected it: it is kept as sent, even
+ * when what I wrote was heard first and had it leave. What was written before does not bring it back.
+ */
+export const withSent = (watch: Watch, reply: WatchReply, now: number): Watch => {
+  const sent = { ...reply, at: now, state: "sent" as const }
+  const isHeld = watch.replies.some((one) => one.id === reply.id)
+  return {
+    ...watch,
+    replies: isHeld
+      ? watch.replies.map((one) => (one.id === reply.id ? sent : one))
+      : kept([sent, ...watch.replies]),
+  }
+}
+
+/**
  * The watch once `run` gave its brief, at `now`: the brief before it is kept to say what changed, and
  * what was written since the run started is still to be read, even if the run did read it. A reply
  * takes the place of the one proposed to the same thread; one I dismissed or sent does not come
