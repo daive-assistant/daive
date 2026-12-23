@@ -312,6 +312,49 @@ describe("a channel I follow", () => {
   )
 
   it.live(
+    "is read no more once its agent cannot follow it, until it can again",
+    () =>
+      inSandbox(({ letAlone, rule }, home) =>
+        Effect.gen(function* () {
+          yield* letAlone
+          const file = join(home, "authored", "agents", "follow-channel.json")
+          const before = yield* Effect.promise(() => readFile(file, "utf8"))
+          const agent = JSON.parse(before)
+          for (const changed of [
+            { ...agent, tools: [...agent.tools, "slack.post_reply"] },
+            {
+              ...agent,
+              outputs: agent.outputs.filter((one: { name: string }) => one.name !== "summary"),
+            },
+          ]) {
+            yield* Effect.promise(() => writeFile(file, JSON.stringify(changed)))
+            yield* rule((one) => !one.enabled)
+            yield* Effect.promise(() => writeFile(file, before))
+            assert.strictEqual((yield* rule((one) => one.enabled))?.standing, "alone")
+          }
+        }),
+      ),
+    90_000,
+  )
+
+  it.live(
+    "counts what was written while I paused it, which no brief has",
+    () =>
+      inSandbox(({ slack, happen, watch, rule }) =>
+        Effect.gen(function* () {
+          const { unread } = yield* watch(() => true)
+          yield* slack.PauseWatch({ channel: INCIDENTS, paused: true })
+          yield* happen("slack/message", { channel: INCIDENTS, text: "It starts again." })
+          yield* watch((one) => one.unread === unread + 1)
+          yield* slack.PauseWatch({ channel: INCIDENTS, paused: false })
+          yield* rule((one) => one.enabled && (one.held ?? 0) === 0)
+          assert.strictEqual((yield* watch((one) => !one.paused)).unread, unread + 1)
+        }),
+      ),
+    90_000,
+  )
+
+  it.live(
     "is followed from nothing: picked among those I am in, let alone, its brief comes by itself",
     () =>
       inSandbox(({ slack, happen, rule, letAlone, gathered, quiet, watch }) =>

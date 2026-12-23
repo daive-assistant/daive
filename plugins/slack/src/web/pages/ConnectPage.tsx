@@ -37,9 +37,11 @@ import {
   type SlackState,
 } from "../../shared/index.ts"
 import { ObstacleBanner } from "../components/ObstacleBanner.tsx"
-import { checkAtom, slackAtom } from "../data/slack.ts"
+import { Trouble } from "../components/Trouble.tsx"
+import { checkAtom, slackAtom, socketAtom, syncAtom } from "../data/slack.ts"
 import {
   hostOf,
+  isFailing,
   obstacleOf,
   type TokenName,
   type TokenState,
@@ -80,6 +82,7 @@ export const ConnectPage = () => {
 const Steps = ({ slack, vault }: { readonly slack: SlackState; readonly vault: VaultState }) => {
   const t = useT(SlackMessages)
   const obstacle = obstacleOf(slack, vault)
+  const failing = isFailing(useAtomValue(syncAtom), useAtomValue(socketAtom))
   const manifest = useRef<HTMLDivElement | null>(null)
   // The way here from the feed, when the app lacks a scope, asks for the manifest that has it.
   const asked = useQuery().has("manifest")
@@ -94,7 +97,9 @@ const Steps = ({ slack, vault }: { readonly slack: SlackState; readonly vault: V
   }
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      {obstacle === null ? (
+      {failing ? (
+        <Trouble slack={slack} obstacle={obstacle} onShowManifest={showManifest} />
+      ) : obstacle === null ? (
         slack.who === null ? null : (
           <Banner tone="success">
             {t("connect.connected", {

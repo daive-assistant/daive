@@ -1,5 +1,12 @@
 // @vitest-environment happy-dom
-import { coreCatalogs, literal, NO_VAULT, type VaultState } from "@daive/sdk/contracts"
+import {
+  type ChannelStatus,
+  coreCatalogs,
+  type DataSourceStatus,
+  literal,
+  NO_VAULT,
+  type VaultState,
+} from "@daive/sdk/contracts"
 import { CatalogRegistry } from "@daive/sdk/i18n"
 import { I18nProvider } from "@daive/sdk/i18n/react"
 import { componentsCatalogs } from "@daive/sdk/ui"
@@ -54,6 +61,32 @@ const READY: SlackState = {
 }
 const NEW: SlackState = { ...READY, userToken: false, appToken: false, who: null, scopes: [] }
 
+const SOURCE: DataSourceStatus = {
+  id: "slack.live:all",
+  owner: "slack",
+  source: "live",
+  key: "all",
+  label: literal("The channels I am in"),
+  state: "failing",
+  readAt: 1,
+  failingSince: 2,
+  message: literal("Slack refused the token."),
+  nextAt: 3,
+  rows: 0,
+  live: false,
+}
+const SOCKET_REFUSED: ChannelStatus = {
+  id: "slack.socket",
+  owner: "slack",
+  label: literal("Live connection"),
+  sources: ["live"],
+  state: "refused",
+  since: 1,
+  lastSignalAt: null,
+  nextAt: null,
+  message: literal("Slack refused the app-level token."),
+}
+
 const roots = new Set<Root>()
 afterEach(async () => {
   for (const root of roots) await act(async () => root.unmount())
@@ -67,9 +100,15 @@ const settle = () =>
   })
 const live = <A,>(value: A) => Stream.concat(Stream.make(value), Stream.never)
 
-const open = async (state: SlackState, vault: VaultState = OPEN) => {
+const open = async (
+  state: SlackState,
+  vault: VaultState = OPEN,
+  around: { readonly source?: DataSourceStatus; readonly channel?: ChannelStatus } = {},
+) => {
   const core = (tag: string) => {
     if (tag === "WatchVault") return live(vault)
+    if (tag === "WatchDataSources" && around.source !== undefined) return live([around.source])
+    if (tag === "WatchChannels" && around.channel !== undefined) return live([around.channel])
     if (tag !== "CheckPluginSettings") return tag.startsWith("Watch") ? Stream.never : Effect.never
     return Effect.succeed({
       ok: true,
@@ -167,6 +206,23 @@ describe("the page that connects Slack", () => {
   it("says it is not live without the app-level token", async () => {
     await open({ ...READY, appToken: false })
     expect(text()).toContain("Not live: add the app-level token.")
+  })
+
+  it("does not say it is connected while Slack refuses a token", async () => {
+    for (const [around, why] of [
+      [{ source: SOURCE }, "Slack refused the token."],
+      [{ channel: SOCKET_REFUSED }, "Slack refused the app-level token."],
+    ] as const) {
+      await open(READY, OPEN, around)
+      expect(text()).toContain(why)
+      expect(text()).not.toContain("Connected to Acme")
+      // The way out is this very page: no button leads to it.
+      expect(document.querySelector('a[href$="/p/slack/connect"]')).toBeNull()
+      document.body.innerHTML = ""
+    }
+    // One that reads again, or is live, says nothing against it.
+    await open(READY, OPEN, { source: { ...SOURCE, state: "ok", message: null } })
+    expect(text()).toContain("Connected to Acme as ada.")
   })
 
   it("names the workspace and me, and tests the connection", async () => {

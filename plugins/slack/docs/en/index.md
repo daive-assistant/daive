@@ -64,6 +64,7 @@ With the setting `allowWrites` on, and the box **Post replies as me** ticked whe
 
 - It leaves as my own message, in a thread. Slack shows the name of my app beside it.
 - It leaves as it reads: `@someone`, `<!here>` or a hidden link are only text, and notify nobody. 4,000 characters at most.
+- It holds nothing I cannot see: characters that do not show are taken out of a reply the agent proposes, and one that holds some is refused.
 - It is sent once, never again. When Slack does not answer, Daive reads the thread again and says what it knows: the reply is there, or it may have left and I should look in Slack before I send it again.
 
 Daive sends nothing else to Slack: no message outside of a thread, no edit, no reaction, no file.

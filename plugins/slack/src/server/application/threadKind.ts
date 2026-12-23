@@ -14,8 +14,6 @@ import {
   THREAD,
   THREAD_STATES,
   type ThreadState,
-  threadIdOf,
-  threadOfLink,
   threadRoute,
   tsOfThreadId,
 } from "../../shared/index.ts"
@@ -163,16 +161,8 @@ export const threadKind = (input: {
           ? Effect.fail(new TargetMissing({ ref: refOf(id), message: M.text("thread.notOpen") }))
           : Effect.succeed(found)
       }),
-    // Among those of the list only: a link found in a text opens nothing, and asks Slack nothing.
-    parse: (text) =>
-      Effect.map(threads.now, (all) => {
-        const named = text.trim()
-        const found = all.find(({ id, url }) => {
-          const link = url === null ? null : threadOfLink(named, { url })
-          return id === (link?._tag === "Thread" ? threadIdOf(link.channel, link.ts) : named)
-        })
-        return found === undefined ? null : refOf(found.id)
-      }),
+    // Among those Claude may read only: a link found in a text opens nothing, and asks Slack nothing.
+    parse: (text) => Effect.map(threads.named(text), (id) => (id === null ? null : refOf(id))),
     workspaceFor: ({ workspace }, workspaces): WorkspaceChoice =>
       workspace !== null && workspaces.some((one) => one.id === workspace)
         ? { _tag: "Found", workspace }

@@ -227,6 +227,7 @@ describe("a reply I send from Daive", () => {
           const thread = yield* asked
           for (const [reply, why] of [
             [{ thread, body: "  \n" }, "slack.write.empty"],
+            [{ thread, body: "On it.\u{E0044}\u{E0042}" }, "slack.write.unseen"],
             [{ thread, body: "<".repeat(1_001) }, "slack.write.tooLong"],
             [{ thread: "D0ANA:1766484000.000100", body: "Hi." }, "slack.thread.unseen"],
             [{ thread: "C0RANDOM:1766484000.000100", body: "Hi." }, "slack.thread.unseen"],
@@ -285,6 +286,8 @@ describe("a reply Claude posts in a session of mine", () => {
           const card = yield* waiting
           assert.strictEqual(card?.preview?.operation, "slack.post_reply")
           assert.strictEqual(card?.preview?.text, text)
+          // Slack reads no Markdown: the card is not to either, or it would hide some of it.
+          assert.isTrue(card?.preview?.plain)
           assert.deepStrictEqual(
             card?.preview?.facts.map((one) => [textKeyOf(one.label), one.value]),
             [

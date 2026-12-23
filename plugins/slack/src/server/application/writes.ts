@@ -76,6 +76,8 @@ export const writeFunction = (
             label: spec.label,
             target: null,
             text: shown.text,
+            // Slack reads no Markdown: read as such, the card would hide some of what leaves.
+            plain: true,
             facts: shown.facts,
           } satisfies OperationPreview
         }),

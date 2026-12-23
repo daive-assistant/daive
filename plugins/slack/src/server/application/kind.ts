@@ -68,6 +68,10 @@ export const channelNamed = (
   )
 }
 
+/** Whether `text` may name a channel, by what `channelNamed` knows one by, whichever they are. Pure. */
+const mayNameChannel = (text: string): boolean =>
+  /^(#.+|[CG][A-Z0-9]+|https?:\/\/[^\s/]+\/archives\/[CG][A-Z0-9]+\/?)$/.test(text.trim())
+
 /** The channel kind's targets: those of now, and one by its id. */
 export interface FollowedChannels {
   readonly now: Effect.Effect<ReadonlyArray<FollowedChannel>>
@@ -155,11 +159,14 @@ export const channelKind = (input: {
             )
           : Effect.succeed(found)
       }),
+    // The catalog asks it of every address someone writes: the rows are read for few of them.
     parse: (text) =>
-      Effect.map(input.followed.now, (channels) => {
-        const found = channelNamed(channels, text)
-        return found === undefined ? null : entityRefOf(SlackPlugin.id, CHANNEL, found.id)
-      }),
+      !mayNameChannel(text)
+        ? Effect.succeed(null)
+        : Effect.map(input.followed.now, (channels) => {
+            const found = channelNamed(channels, text)
+            return found === undefined ? null : entityRefOf(SlackPlugin.id, CHANNEL, found.id)
+          }),
     workspaceFor: ({ watch }, workspaces): WorkspaceChoice =>
       workspaces.some((one) => one.id === watch.workspace)
         ? { _tag: "Found", workspace: watch.workspace }

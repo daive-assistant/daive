@@ -1,4 +1,4 @@
-import { defineServerPlugin, makeConnection, Store } from "@daive/sdk/server"
+import { defineServerPlugin, Journal, makeConnection, Store } from "@daive/sdk/server"
 import { Effect, Layer } from "effect"
 import { SlackPlugin, SlackRpcs, SOCKET } from "../shared/index.ts"
 import { makeSocket } from "./adapters/socket.ts"
@@ -18,6 +18,7 @@ import { readConnection } from "./application/settings.ts"
 import { makeState } from "./application/state.ts"
 import { registerThreadKind } from "./application/threadKind.ts"
 import { makeThreads } from "./application/threads.ts"
+import { makeTold } from "./application/told.ts"
 import { makeWatches } from "./application/Watches.ts"
 import { makeWatchRules } from "./application/WatchRules.ts"
 import { makeWriter } from "./application/writer.ts"
@@ -47,7 +48,8 @@ const Live = Layer.unwrap(
     })
     const history = makeHistory(web)
     const notices = yield* makeNotices(feed)
-    const live = yield* makeLive({ web, connection, feed, history, watches, notices })
+    const told = makeTold(yield* Journal)
+    const live = yield* makeLive({ web, connection, feed, history, watches, told, notices })
     const socket = yield* makeSocket({
       web,
       connection,
@@ -65,11 +67,11 @@ const Live = Layer.unwrap(
     const opened = yield* makeOpened({ connection, feed, read })
     const threads = makeThreads({ connection, feed, opened, followed, read })
     yield* registerThreadKind({ threads, followed })
-    yield* registerReads({ connection, feed, history, threads })
+    yield* registerReads({ connection, feed, history, threads, told })
     const writer = yield* makeWriter({ web, connection, feed, read, live })
     yield* registerWrites({ writer, feed, threads })
     const watchRules = yield* makeWatchRules({ watches, feed })
-    const briefs = yield* makeBriefs({ watches, feed, notices })
+    const briefs = yield* makeBriefs({ watches, feed, told, notices })
     const following = yield* makeFollowing({ watches, watchRules, feed })
     const replies = makeReplies({ watches, writer })
     const state = yield* makeState(connection)

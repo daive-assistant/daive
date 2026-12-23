@@ -20,7 +20,7 @@ import {
   SlackPlugin,
   type ThreadEvent,
 } from "../../shared/index.ts"
-import { MAX_PAGES, type SlackConnection, type SlackWeb } from "../adapters/web.ts"
+import { InBackground, MAX_PAGES, type SlackConnection, type SlackWeb } from "../adapters/web.ts"
 import { ChannelsAnswer, channelRowOf, channelTypesOf } from "../domain/answers.ts"
 import { MISSING_SCOPE } from "../domain/errors.ts"
 import { type FeedState, type Intent, movedThreadsOf } from "../domain/feed.ts"
@@ -28,7 +28,7 @@ import type { Written } from "../domain/message.ts"
 import { feedChannelsOf, type SlackFeed } from "./feed.ts"
 import { CLOCKS_MS, type SlackHistory, THREADS_FROM_MS } from "./history.ts"
 import type { Notices } from "./notices.ts"
-import { toldOf } from "./told.ts"
+import type { Told } from "./told.ts"
 import type { Watches } from "./Watches.ts"
 
 /** How often Slack is asked for the channels I am in, and what was written in those I follow. */
@@ -115,10 +115,11 @@ export const makeLive = (parts: {
   readonly feed: SlackFeed
   readonly history: SlackHistory
   readonly watches: Watches
+  readonly told: Told
   readonly notices: Pick<Notices, "asked">
 }): Effect.Effect<Live, never, Store | Journal | Scope.Scope> =>
   Effect.gen(function* () {
-    const { web, connection, feed, history, watches, notices } = parts
+    const { web, connection, feed, history, watches, told, notices } = parts
     const store = yield* Store
     const journal = yield* Journal
     const scope = yield* Effect.scope
@@ -327,6 +328,7 @@ export const makeLive = (parts: {
                   ...(message.from === null ? {} : { from: message.from }),
                 },
               })
+              yield* told.recorded(channel)
             }
             if (thread === null || event === null) continue
             const isNew = yield* journal.append(SlackPlugin.events.thread.byName(event.name), {
@@ -371,17 +373,19 @@ export const makeLive = (parts: {
         const isSafe = during?.alone === true && during.caughtUp.has(channel)
         const olderThreads = isSafe
           ? []
-          : movedThreadsOf(yield* feed.now, channel, yield* toldOf(journal, channel))
+          : movedThreadsOf(yield* feed.now, channel, yield* told.of(channel))
               .filter(({ ts }) => msOfTs(ts) <= since - THREADS_FROM_MS)
               .slice(0, OLDER_THREADS_MAX)
               .map(({ ts }) => ts)
-        const { messages } = yield* history.since(slack, {
-          channel,
-          since,
-          olderThreads,
-          maxPages: MAX_PAGES,
-          maxThreads: THREADS_MAX,
-        })
+        const { messages } = yield* history
+          .since(slack, {
+            channel,
+            since,
+            olderThreads,
+            maxPages: MAX_PAGES,
+            maxThreads: THREADS_MAX,
+          })
+          .pipe(Effect.provideService(InBackground, true))
         const isNews = yield* feed.caughtUp(messages)
         caughtUpAt.set(channel, at)
         during?.caughtUp.add(channel)

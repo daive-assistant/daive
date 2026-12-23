@@ -23,7 +23,14 @@ const saved = (watch: Watch, name: string): Rule => ({
   allowed: null,
 })
 const rulesFrom = (more: Partial<Parameters<typeof rulesOf>[0]>) =>
-  rulesOf({ watches: [WATCH], unreadable: [], saved: [], nameOf: () => "incidents", ...more })
+  rulesOf({
+    watches: [WATCH],
+    unreadable: [],
+    saved: [],
+    nameOf: () => "incidents",
+    fits: () => true,
+    ...more,
+  })
 
 describe("the automation of a channel I follow", () => {
   it("gathers what others write there, launches its agent, and starts as asking me", () => {
@@ -54,6 +61,11 @@ describe("the automation of a channel I follow", () => {
     })
     expect(rule).toMatchObject({ enabled: false, name: "#incidents" })
     expect(rulesFrom({ nameOf: () => undefined })[0]?.name).toBe("C0INCIDENTS")
+  })
+
+  it("is off while its agent cannot follow a channel, whatever I set", () => {
+    const [rule] = rulesFrom({ fits: (name) => name !== WATCH.agent })
+    expect(rule).toEqual({ ...ruleOf(WATCH, "#incidents"), enabled: false })
   })
 
   it("stays, off, while its file does not read, and goes with it", () => {

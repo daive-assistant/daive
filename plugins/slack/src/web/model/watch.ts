@@ -9,7 +9,7 @@ import {
   ruleKeyOf,
   type Text,
 } from "@daive/sdk/contracts"
-import { type Feed, SlackPlugin, type WatchView } from "../../shared/index.ts"
+import { type Feed, type FollowProblem, SlackPlugin, type WatchView } from "../../shared/index.ts"
 
 /** Where a channel I follow stands, as its page and the strip say it (pure). */
 
@@ -19,6 +19,8 @@ export type WatchStatus =
   | { readonly _tag: "Left" }
   /** Its agent is not known to Daive now. */
   | { readonly _tag: "AgentGone" }
+  /** Its agent was changed since I picked it, and cannot follow a channel any more. */
+  | { readonly _tag: "AgentUnfit"; readonly problem: FollowProblem }
   /** Its agent reads what came: `count` messages, when it is known. */
   | { readonly _tag: "Reading"; readonly run: string; readonly count: number | null }
   /** A reading waits: for me, or for the reason the queue gives; `count` messages wait with it. */
@@ -39,6 +41,8 @@ export type WatchStatus =
   | { readonly _tag: "Failed"; readonly run: string }
   /** What came waits for the channel to be quiet. */
   | { readonly _tag: "Gathering"; readonly count: number }
+  /** `count` messages are not in the brief, and nothing is to read them until someone writes again. */
+  | { readonly _tag: "Unread"; readonly count: number }
   | { readonly _tag: "UpToDate" }
 
 /** What the core says of a channel's automation; each `undefined` while it is read. */
@@ -49,6 +53,8 @@ export interface WatchAround {
   /** The runs of its rule. */
   readonly runs: ReadonlyArray<RunSummary> | undefined
   readonly queue: QueueView | null
+  /** Why its agent cannot follow a channel, `null` when it can or is not known. */
+  readonly problem: FollowProblem | null
   /** Whether Slack said where I am: before, a channel without a name is not one I left. */
   readonly placed: boolean
   readonly now: number
@@ -71,12 +77,13 @@ const firedBy = ({ owner, rule }: AutomationsView["firings"][number]): string =>
 
 /** `null` while it is not known. */
 export const statusOf = (
-  watch: Pick<WatchView, "name" | "paused">,
-  { rule, firings, runs, queue, placed, now }: WatchAround,
+  watch: Pick<WatchView, "name" | "paused" | "unread">,
+  { rule, firings, runs, queue, problem, placed, now }: WatchAround,
 ): WatchStatus | null => {
   if (placed && watch.name === null) return { _tag: "Left" }
   if (rule === undefined || runs === undefined) return null
   if (rule !== null && rule.sight === null) return { _tag: "AgentGone" }
+  if (problem !== null) return { _tag: "AgentUnfit", problem }
   const gathering = rule?.held ?? 0
   // Those of a time I followed the channel before say nothing of now.
   const since = rule?.createdAt ?? 0
@@ -104,7 +111,9 @@ export const statusOf = (
     return { _tag: "Skipped", note: firing.note }
   }
   if (last?.status === "failed") return { _tag: "Failed", run: last.id }
-  return gathering > 0 ? { _tag: "Gathering", count: gathering } : { _tag: "UpToDate" }
+  if (gathering > 0) return { _tag: "Gathering", count: gathering }
+  // Those of a reading I stopped, or written during a pause: no one holds them any more.
+  return watch.unread > 0 ? { _tag: "Unread", count: watch.unread } : { _tag: "UpToDate" }
 }
 
 /**

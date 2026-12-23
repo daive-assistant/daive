@@ -123,6 +123,7 @@ export const SlackMessages = defineMessages("slack", {
 
     "status.Left": "I am not in it any more",
     "status.AgentGone": "Its agent is gone",
+    "status.AgentUnfit": "Its agent cannot follow it any more",
     "status.Reading": "Reading",
     "status.ReadingOf": (p: { count: number }, f: Formatters) =>
       f.plural(p.count, {
@@ -139,6 +140,11 @@ export const SlackMessages = defineMessages("slack", {
       f.plural(p.count, {
         one: "1 message waits",
         other: `${f.number(p.count)} messages wait`,
+      }),
+    "status.Unread": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "1 message not read yet",
+        other: `${f.number(p.count)} messages not read yet`,
       }),
     "status.UpToDate": "Up to date",
 
@@ -405,6 +411,8 @@ export const SlackMessages = defineMessages("slack", {
     "write.empty": "The reply is empty.",
     "write.tooLong": (p: { max: number }, f: Formatters) =>
       `A reply has ${f.number(p.max)} characters at most.`,
+    "write.unseen":
+      "The reply holds characters that do not show: nothing was sent. Pasted text may hold some: type it again without them.",
     "write.refused": "Slack did not take the reply: nothing was sent.",
     "write.unknown":
       "Slack did not answer. The reply is not in the thread yet, but it may have left: look in Slack before sending it again.",

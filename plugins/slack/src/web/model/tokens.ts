@@ -1,4 +1,4 @@
-import type { VaultState } from "@daive/sdk/contracts"
+import type { ChannelStatus, DataSourceStatus, VaultState } from "@daive/sdk/contracts"
 import { SlackPlugin, type SlackState } from "../../shared/index.ts"
 
 /** The two tokens of the app, by the name of their setting. */
@@ -47,6 +47,14 @@ export const obstacleOf = (state: SlackState, vault: VaultState): Obstacle | nul
 /** Whether nothing of Slack is read while it holds. Otherwise Slack is read, with less than it could. */
 export const isBlocking = (obstacle: Obstacle): boolean =>
   obstacle._tag === "Locked" || (obstacle._tag === "NotAccepted" && obstacle.token === "userToken")
+
+/** Whether what is read of Slack fails, or its live connection is refused, whatever the vault has. */
+export const isFailing = (
+  statuses: ReadonlyArray<Pick<DataSourceStatus, "state" | "message">>,
+  socket: Pick<ChannelStatus, "state"> | null,
+): boolean =>
+  statuses.some((one) => one.state === "failing" && one.message !== null) ||
+  socket?.state === "refused"
 
 /** The host an address reaches, as the page says it; the address itself when it is not one. */
 export const hostOf = (url: string): string => (URL.canParse(url) ? new URL(url).host : url)

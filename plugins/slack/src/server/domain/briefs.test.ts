@@ -4,6 +4,7 @@ import {
   type EndedRun,
   hasMoved,
   newlyProposed,
+  unreadOf,
   withBrief,
   withDismissed,
   withoutAnswered,
@@ -73,7 +74,26 @@ describe("the brief of a channel I follow", () => {
   })
 })
 
+describe("what the brief was not made from", () => {
+  it("is what others wrote since it was read, each message once", () => {
+    const heard = [wrote(-5, false), wrote(5, false), wrote(5, false), wrote(6, true)]
+    const brief = withBrief(WATCH, run({}), [], NOW)?.brief ?? null
+    expect(unreadOf({ brief }, heard)).toBe(1)
+    expect(unreadOf({ brief: null }, heard)).toBe(2)
+  })
+})
+
 describe("the replies proposed", () => {
+  it("hold no character I could not see in the field", () => {
+    const replies = [
+      { thread: THREAD, body: "On it.\u{E0044}\u{E0042}\u200B", why: "Ana asks." },
+      { thread: `C0INCIDENTS:${at(-800)}`, body: "\u{E0044}", why: "Ana asks." },
+    ]
+    expect(withBrief(WATCH, run({ replies }), [], NOW)?.replies.map((one) => one.body)).toEqual([
+      "On it.",
+    ])
+  })
+
   const repliesOf = (watch: Watch | null) =>
     watch?.replies.map((one) => [one.id, one.thread, one.state])
 

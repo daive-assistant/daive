@@ -7,7 +7,7 @@ An agent of mine reads what is written in a channel each time it is quiet again,
 **Follow a channel** (`f` on the page **Slack**) asks for:
 
 - **Channel**: one I am in. A direct message cannot be followed.
-- **Agent**: one of mine that works on a Slack channel, gives a `summary` back and does not have `slack.post_reply` among its tools. When I have none, **Make one from the template** opens the template **Follow a channel** of the agents: I can change its text, its model and its tools, as for any agent of mine.
+- **Agent**: one of mine that works on a Slack channel, gives a `summary` back and does not have `slack.post_reply` among its tools. When I have none, **Make one from the template** opens the template **Follow a channel** of the agents: I can change its text, its model and its tools, as for any agent of mine. One I change later so that it may not follow a channel any more stops reading: the channel says why, and I pick another or change it back.
 - **Folder**: a workspace, which the agent may read to answer a question.
 - **When it is read**: once the channel is quiet for 1 minute, and at the latest 5 minutes after the first message. Twenty messages in two minutes make one reading, not twenty.
 - **At most**: 40 readings a day. Past it, a reading waits for my go-ahead.
@@ -21,7 +21,7 @@ Following a channel is one of Daive's automations: it is listed with the others,
 - **Where it stands**: the brief, when it was written, and the run that wrote it. **What changed** compares it with the one before.
 - **Proposed replies**: each says which thread it answers and why. I correct it in its field, then **Send as me** (`Mod+Enter`), or **Dismiss** (`e`). See [Replying](index.md#replying) for what sending needs.
 - **Live**: the messages of the channel, as they arrive.
-- **Pause** stops the readings and keeps all the rest.
+- **Pause** stops the readings and keeps all the rest. What is written meanwhile is not read when I resume, nor is what a reading I stopped had to read: the page says `12 messages not read yet`, and the next message has them read with it.
 
 A reply leaves the list by itself when I answer the thread, from Slack or from here. When someone else writes in the thread, it stays and says `The thread moved since.` One I dismissed does not come back until someone writes there again. A reply the agent proposes for a thread of another channel is dropped. 20 are kept at most.
 

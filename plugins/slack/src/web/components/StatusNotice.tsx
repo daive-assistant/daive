@@ -41,6 +41,8 @@ export const StatusNotice = ({
         return banner("warning", t("notice.left"))
       case "AgentGone":
         return banner("danger", t("notice.agentGone"), [t("notice.pickAgent"), settings])
+      case "AgentUnfit":
+        return banner("danger", t(`watch.${status.problem}`), [t("notice.pickAgent"), settings])
       case "Cut":
         return banner("warning", t("notice.cut"), runOf(status.run))
       case "Paused":
@@ -90,7 +92,7 @@ export const StatusNotice = ({
         return null
     }
   }
-  const isOff = status?._tag === "Left" || status?._tag === "Paused"
+  const isOff = ["Left", "Paused", "AgentUnfit"].includes(status?._tag ?? "")
   return (
     <>
       {standing()}

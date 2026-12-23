@@ -462,6 +462,21 @@ describe("the page of a channel I follow", () => {
     expect(named("Pick another agent")).toBeDefined()
   })
 
+  it("says its agent may not follow it any more, why, and where I pick another", async () => {
+    const agents = [{ ...AGENT, tools: ["slack.post_reply"] } as unknown as Launchable]
+    await openChannel({ agents, rule: { enabled: false, standing: "changed" } })
+    expect(text()).toContain("Its agent cannot follow it any more")
+    expect(text()).toContain("it may post replies in Slack")
+    expect(text()).not.toContain("it asks me again before each reading")
+    expect(named("Pick another agent")).toBeDefined()
+  })
+
+  it("says how many messages are in no brief", async () => {
+    await openChannel({ watches: [watching({ brief: BRIEF, unread: 3 })] })
+    expect(text()).toContain("3 messages not read yet")
+    expect(text()).not.toContain("Up to date")
+  })
+
   it("says I left the channel, by the name it had", async () => {
     await openChannel({ watches: [watching({ name: null })] })
     expect(document.querySelector("h1")?.textContent).toContain("#incidents")

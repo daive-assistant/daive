@@ -13,6 +13,7 @@ import type { SlackConnection, SlackWeb } from "../src/server/adapters/web.ts"
 import { makeFeed } from "../src/server/application/feed.ts"
 import type { SlackHistory } from "../src/server/application/history.ts"
 import { makeLive } from "../src/server/application/live.ts"
+import { makeTold } from "../src/server/application/told.ts"
 import type { Watches } from "../src/server/application/Watches.ts"
 import { type LiveParams, tsOfMs } from "../src/shared/index.ts"
 import { watchOf } from "./home.ts"
@@ -131,10 +132,12 @@ const setup = (since: (asked: Asked) => ReturnType<SlackHistory["since"]>) =>
       connection,
       followed: () => new Set(following.keys()),
     }).pipe(Effect.provideService(Store, store))
-    const live = yield* makeLive({ ...parts, feed, notices: { asked: () => Effect.void } }).pipe(
-      Effect.provideService(Store, store),
-      Effect.provideService(Journal, journal),
-    )
+    const live = yield* makeLive({
+      ...parts,
+      feed,
+      told: makeTold(journal),
+      notices: { asked: () => Effect.void },
+    }).pipe(Effect.provideService(Store, store), Effect.provideService(Journal, journal))
     let written = 0
     /** Someone writes in a channel, heard live; gives what names the message. */
     const hears = (more: Record<string, unknown> = {}) =>

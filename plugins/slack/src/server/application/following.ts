@@ -2,7 +2,7 @@ import { Refused } from "@daive/sdk/contracts"
 import { Catalog, Workspaces } from "@daive/sdk/server"
 import { Clock, Effect, Stream } from "effect"
 import { SlackMessages as M } from "../../messages.ts"
-import { followProblemOf, isRhythm, type WatchSettings } from "../../shared/index.ts"
+import { agentIn, followProblemOf, isRhythm, type WatchSettings } from "../../shared/index.ts"
 import { withDismissed } from "../domain/briefs.ts"
 import type { SlackFeed } from "./feed.ts"
 import type { Watches } from "./Watches.ts"
@@ -32,9 +32,7 @@ export const makeFollowing = (parts: {
     const checkAgent = (name: string) =>
       Effect.gen(function* () {
         const [snapshot] = yield* Stream.runCollect(Stream.take(catalog.changes, 1))
-        const agent = snapshot?.launchables.find(
-          ({ subject }) => subject.kind === "agent" && subject.name === name,
-        )
+        const agent = agentIn(snapshot?.launchables ?? [], name)
         if (agent === undefined) return yield* refused("watch.noAgent")
         const problem = followProblemOf(agent)
         if (problem !== null) return yield* refused(`watch.${problem}`)
