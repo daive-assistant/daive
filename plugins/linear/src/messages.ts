@@ -425,8 +425,7 @@ export const LinearMessages = defineMessages("linear", {
     "drift.dismiss": "Dismiss",
     "drift.told": "The sentence is in the session's composer. Read it, then send it.",
     "drift.notTold": "The session's composer cannot be reached. Open the session and try again.",
-    "drift.sentence": (p: { key: string; at: number; changes: string }, f: Formatters) =>
-      `${p.key} changed in Linear at ${f.time(p.at)}: ${p.changes}. Read the issue again before going on.`,
+    "drift.thing": "issue",
     "drift.part.state": (p: { from: string; to: string }) => `state ${p.from} → ${p.to}`,
     "drift.part.stateMoved": "state changed",
     "drift.part.assignee": "assignee changed",
