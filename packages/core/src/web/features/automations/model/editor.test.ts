@@ -205,6 +205,14 @@ describe("the editor of an automation", () => {
     expect(specOf("fix-ci", plain, fixCi.subject)).not.toHaveProperty("gather")
   })
 
+  it("keeps that a rule is quiet, on events and at a time", () => {
+    const editing = editingOf(rule({ quiet: true }))
+    expect(specOf("fix-ci", editing, fixCi.subject).quiet).toBe(true)
+    const timed = { ...editing, trigger: "schedule" } as const
+    expect(specOf("fix-ci", timed, fixCi.subject).quiet).toBe(true)
+    expect(specOf("fix-ci", editingOf(rule()), fixCi.subject)).not.toHaveProperty("quiet")
+  })
+
   it("starts alone only when the rule does now, else asks me first", () => {
     const allowed = rule({ allowed: { at: 1, saw: null } })
     expect(editingOf({ ...allowed, standing: "alone" }).start).toBe("alone")

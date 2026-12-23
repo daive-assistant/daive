@@ -80,6 +80,8 @@ Claude can propose a reply in a session (`post_reply`): a card shows it and wait
 
 The last two are off because Slack tells me already: I turn them on in Settings › Notifications. A notification names the channel, never who wrote nor what. A thread that asks me several things has one, the last. A reply proposed again where nobody wrote since is not told again.
 
+A reading of a channel I follow that ends well tells nothing else: the channel's page says when it was read. One that waits for me or fails tells me, as any run.
+
 ## What leaves my machine
 
 Showing the messages sends them nowhere: they come from Slack to this machine, and stay in memory.

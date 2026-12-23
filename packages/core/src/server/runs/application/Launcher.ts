@@ -163,7 +163,7 @@ import {
   startedAlone,
 } from "../domain/grants.ts"
 import { WRITE_NOT_LOGGED } from "../domain/modelTexts.ts"
-import { startedAloneAtATime } from "../domain/notices.ts"
+import { endsInSilence } from "../domain/notices.ts"
 import { repairMessage, worthRepairing } from "../domain/repairMessage.ts"
 import {
   drawnOutputOf,
@@ -1148,9 +1148,9 @@ export class Launcher extends Context.Service<
               grant,
               // A child's sessions say nothing on their own: its parent's line covers them.
               ...(run.parent === null ? {} : { silent: true }),
-              // A rule that starts at a time launched it alone: a turn that ends well says
-              // nothing, its summary waits in the session; a failure or a wait still tells me.
-              ...(startedAloneAtATime(run) ? { quiet: true } : {}),
+              // A quiet rule launched it, or one that starts at a time, alone: a turn that ends
+              // well says nothing, its summary waits in the session; a failure or a wait tells me.
+              ...(endsInSilence(run) ? { quiet: true } : {}),
             })
             const continued = run.continues?.session
             const session =
@@ -3014,6 +3014,7 @@ export class Launcher extends Context.Service<
             ...(firing.released === true ? { released: true } : {}),
             name: rule.name,
             ...(rule.schedule === undefined ? {} : { scheduled: true }),
+            ...(rule.quiet === true ? { quiet: true } : {}),
           },
           // My go-ahead is mine; a rule that fired alone, whoever owns it, has the rule behind it.
           firing.released === true

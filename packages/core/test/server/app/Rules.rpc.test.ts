@@ -30,16 +30,17 @@ import {
   TriggerRpcs,
   WORKSPACE_KIND,
 } from "@daive/sdk/contracts"
-import type { ActionKind, OperationSpec, TargetKind } from "@daive/sdk/server"
+import { type ActionKind, type OperationSpec, RunFailed, type TargetKind } from "@daive/sdk/server"
 import { NodeServices, NodeSocket } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
-import { Effect, FileSystem, Layer, Stream, SubscriptionRef } from "effect"
+import { Effect, Fiber, FileSystem, Layer, Stream, SubscriptionRef } from "effect"
 import { HttpServer } from "effect/http"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import { dueEventOf } from "../../../src/server/app/index.ts"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Alarms } from "../../../src/server/clock/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
+import { sessionNoticeKey } from "../../../src/server/notifications/index.ts"
 import { Launcher, ruleRunIdOf, runNoticeKey } from "../../../src/server/runs/index.ts"
 import {
   AUTOMATION_CHANGED_KIND,
@@ -1644,5 +1645,83 @@ describe("a rule that gathers its events", () => {
         time,
       )
     }),
+  )
+})
+
+/**
+ * The kind `read`: `well` sends Claude a message and ends with its answer; `badly` fails after it.
+ */
+const readKind: ActionKind = {
+  kind: "read",
+  label: literal("Read"),
+  definitions: Stream.concat(Stream.make(["well", "badly"].map(definition)), Stream.never),
+  start: (scope) =>
+    Effect.gen(function* () {
+      const session = yield* scope.openSession({ permissionMode: "default" })
+      const over = yield* Effect.forkChild(
+        session.watch.pipe(
+          Stream.takeUntil(({ event }) => event._tag === "TurnFinished"),
+          Stream.runDrain,
+        ),
+      )
+      yield* session.send("Read it")
+      yield* Fiber.join(over)
+      if (scope.run.subject.name === "badly") {
+        yield* new RunFailed({ message: literal("It failed") })
+      }
+    }).pipe(Effect.catchTag("Refused", ({ message }) => Effect.fail(new RunFailed({ message })))),
+}
+
+describe("a quiet rule", () => {
+  it.live("tells nothing of a run that ends well, nor its session; a wait and a failure tell", () =>
+    withApp((home) =>
+      onApp(home, () =>
+        Effect.gen(function* () {
+          yield* (yield* Catalog).registerActionKind("probe", readKind)
+          const client = yield* coreClient
+          const reads = (name: string, patch: Partial<RuleSpec> = {}) =>
+            rule(name, { subject: { kind: "read", name }, ...patch })
+          /** The run `event` started, once it ended, and the notices kept about it by then. */
+          const ended = (event: string, status: Run["status"]) =>
+            Effect.gen(function* () {
+              const fired = yield* firingOf(event)
+              return yield* runWhen(fired.run ?? "", (run) => run.status === status)
+            })
+          const toldOf = (run: Run) =>
+            Effect.map(first(client.WatchNotifications()), (all) => {
+              const keys = [runNoticeKey(run.id), ...run.sessions.map(sessionNoticeKey)]
+              return all
+                .flatMap((one) => (keys.includes(one.key ?? "") ? [one.kind] : []))
+                .toSorted()
+            })
+
+          yield* saveAlone(reads("well", { quiet: true }))
+          const quiet = yield* ended(yield* ping(), "succeeded")
+          assert.strictEqual(quiet.sessions.length, 1)
+
+          // The same rule, no longer quiet: both tell. By then the quiet one's would be kept.
+          yield* saveAlone(reads("well"))
+          const loud = yield* ended(yield* ping(), "succeeded")
+          yield* noticeOf(loud.id, (one) => one.kind === "run.succeeded")
+          assert.deepStrictEqual(yield* toldOf(loud), ["run.succeeded", "session.finished"])
+          assert.deepStrictEqual(yield* toldOf(quiet), [])
+
+          yield* saveAlone(reads("badly", { quiet: true }))
+          const failed = yield* ended(yield* ping(), "failed")
+          yield* noticeOf(failed.id, (one) => one.kind === "run.failed")
+
+          // Asking first, it waits for me and says so; my go-ahead changes nothing of its silence.
+          const triggers = yield* triggersClient
+          yield* triggers.SaveRule({ rule: reads("well", { quiet: true }), alone: null })
+          const held = yield* firingOf(yield* ping())
+          yield* noticeOf(held.run ?? "", (one) => one.kind === "run.waiting")
+          const { request } = yield* runWhen(held.run ?? "", () => true)
+          yield* client.ApproveRuns({ runs: [{ id: held.run ?? "", seen: request.seen }] })
+          const released = yield* runWhen(held.run ?? "", (run) => run.status === "succeeded")
+          assert.notInclude(yield* toldOf(released), "run.succeeded")
+          assert.notInclude(yield* toldOf(released), "session.finished")
+        }),
+      ),
+    ),
   )
 })

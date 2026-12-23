@@ -40,6 +40,7 @@ describe("the automation of a channel I follow", () => {
         editor: "/p/slack/channel/C0INCIDENTS",
         gather: { quietMs: 60_000, atMostMs: 300_000 },
         perDay: 40,
+        quiet: true,
       },
     ])
   })
@@ -72,6 +73,9 @@ describe("the automation of a channel I follow", () => {
     for (const watches of [[], [{ ...WATCH, perDay: 3 }], [{ ...WATCH, workspace: "web" }]]) {
       expect(isSaved(rulesFrom({ watches }), held)).toBe(false)
     }
+    // One kept before its readings were quiet: written again, once.
+    const { quiet: _, ...before } = saved(WATCH, "#incidents")
+    expect(isSaved(rulesFrom({}), [before])).toBe(false)
     const both = [saved(other, "#backend"), saved(WATCH, "#incidents")]
     const names: Record<string, string> = { C0INCIDENTS: "incidents", C0BACKEND: "backend" }
     const specs = rulesFrom({ watches: [WATCH, other], nameOf: (id) => names[id] })

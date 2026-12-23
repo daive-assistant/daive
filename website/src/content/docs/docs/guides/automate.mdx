@@ -73,6 +73,8 @@ only for what the person set up in the plugin itself.
   one run per target for a burst, once it is quiet or `atMostMs` after the first event at the
   latest, and never while a run of the action is under way there; no event is lost to that run.
   `perDay` (1 to 100) gives the rule its own cap of a day. Neither goes with a `schedule`.
+  `quiet: true` is for a rule that starts often and whose page says what came of it: its runs that
+  end well notify nobody. A run that waits for you or fails still does.
 - `Triggers.launch` launches an action on targets, with no dialog and no go-ahead. Nobody is behind
   such a run: every write of its sessions toward the outside is refused, its sessions run in
   your default permission mode at most, and a write of its own body asks you, unless you approved it
