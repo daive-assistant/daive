@@ -2,7 +2,10 @@ import { type EventKind, literal, type Text } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import {
   agentIssues,
+  availableTemplates,
   documentOfTemplate,
+  GITHUB,
+  GITLAB,
   type OfferableAgent,
   subscriptionProblems,
   templateOf,
@@ -55,5 +58,46 @@ describe("the template Fix the CI", () => {
     assert.strictEqual(subscriptionProblems(fixCi, agents, [conflicts]).length, 1)
     assert.deepStrictEqual(usableSubscriptions(fixCi, agents, [conflicts]), [])
     assert.deepStrictEqual(agentIssues(fixCi), [])
+  })
+})
+
+describe("the templates about a change under review", () => {
+  const kinds = ["workspace", "worktree"]
+  const idsFor = (...more: ReadonlyArray<string>) =>
+    availableTemplates([...kinds, ...more]).map((one) => one.id)
+
+  it("are GitLab's as they always were, GitHub's in its own words, or both", () => {
+    assert.deepStrictEqual(idsFor(), ["implement"])
+    assert.deepStrictEqual(idsFor(GITLAB.kind), [
+      "review",
+      "fix-ci",
+      "address-threads",
+      "implement",
+      "rebase",
+    ])
+    assert.deepStrictEqual(idsFor(GITHUB.kind), [
+      "review-pull-request",
+      "fix-ci-pull-request",
+      "address-threads-pull-request",
+      "implement",
+      "rebase-pull-request",
+    ])
+    assert.lengthOf(idsFor(GITLAB.kind, GITHUB.kind), 9)
+  })
+
+  it("name one forge only: its kind, stages, event and operations", () => {
+    for (const template of availableTemplates([...kinds, GITHUB.kind])) {
+      const document = documentOfTemplate(template, render)
+      assert.deepStrictEqual(agentIssues(document), [], template.id)
+      const { template: _, name: __, ...rest } = document
+      const text = JSON.stringify({ ...rest, instructions: document.instructions })
+      assert.notMatch(text, /gitlab|merge.request|pipeline/i, template.id)
+    }
+    const fix = made("fix-ci-pull-request")
+    assert.include(fix.instructions, "The checks of {{ pr }} failed on branch {{ branch }}.")
+    assert.deepStrictEqual(
+      fix.subscriptions?.map(({ on, offer }) => ({ on, offer })),
+      [{ on: "github.pull_request.conflicts", offer: "rebase-pull-request" }],
+    )
   })
 })

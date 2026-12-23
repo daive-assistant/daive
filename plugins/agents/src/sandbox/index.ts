@@ -17,16 +17,14 @@ import {
   type AgentDocument,
   DOCUMENT_VERSION,
   documentOfTemplate,
-  MERGE_REQUEST,
-  POST_REVIEW,
-  READ_MERGE_REQUEST,
+  GITLAB,
   templateOf,
   textOf,
 } from "../shared/index.ts"
 import { AgentsPlugin } from "../shared/plugin.ts"
 
 /** The event GitLab tells when one of my merge requests starts to conflict: named as text. */
-export const HAS_CONFLICTS = "gitlab.merge_request.conflicts"
+export const HAS_CONFLICTS = GITLAB.conflicts
 
 /**
  * « Fix the pipeline »: an agent on a merge request whose pipeline failed. It reads the merge
@@ -48,19 +46,19 @@ export const FIX_THE_PIPELINE: AgentDocument = {
   effort: "medium",
   limits: { turns: 30 },
   inputs: [
-    { name: "mr", type: { target: MERGE_REQUEST }, label: literal("Merge request") },
+    { name: "mr", type: { target: GITLAB.kind }, label: literal("Merge request") },
     { name: "branch", type: "branch", label: literal("Branch") },
   ],
   bindings: [
     {
-      kind: MERGE_REQUEST,
+      kind: GITLAB.kind,
       role: "mr",
       inputs: { mr: { from: "target" }, branch: { from: "target", field: "source_branch" } },
       recommendAt: ["pipelineFailed"],
     },
   ],
   effects: "external",
-  tools: [READ_MERGE_REQUEST, POST_REVIEW],
+  tools: [GITLAB.tools.read, GITLAB.tools.review],
   // While its session is active, a conflict on its merge request reaches Claude, who may offer Rebase.
   subscriptions: [
     {
@@ -285,12 +283,12 @@ export const AUTHOR_CONVERSATION = conversation("agent-author", {
           instructions:
             "Review the changes of {{ mr }} on branch {{ branch }} for security risks: injections, secrets, permissions. List each risk with its file and line. Change nothing.",
           inputs: [
-            { name: "mr", type: { target: MERGE_REQUEST }, label: { literal: "Merge request" } },
+            { name: "mr", type: { target: GITLAB.kind }, label: { literal: "Merge request" } },
             { name: "branch", type: "branch", label: { literal: "Branch" } },
           ],
           bindings: [
             {
-              kind: MERGE_REQUEST,
+              kind: GITLAB.kind,
               inputs: {
                 mr: { from: "target" },
                 branch: { from: "target", field: "source_branch" },
@@ -402,7 +400,7 @@ const FIX_THEN_REBASE_CONVERSATION = conversation(FIX_THEN_REBASE, {
 })
 
 /** A merge request of the GitLab sandbox's fake, by its id: named as text, as the templates do. */
-const mergeRequest = (id: string) => ({ kind: MERGE_REQUEST, id })
+const mergeRequest = (id: string) => ({ kind: GITLAB.kind, id })
 
 /**
  * The six agents `agents/queue-six` launches, in order, on merge requests of `team/api`: « Fix the
