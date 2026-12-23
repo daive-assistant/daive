@@ -68,7 +68,7 @@ const saveLabel = sessionTool({
   everywhere: true,
   writes: true,
   confirm: {
-    when: () => false,
+    when: () => Effect.succeed(false),
     preview: ({ label }) =>
       Effect.succeed({
         operation: "test.save_label",
@@ -126,15 +126,14 @@ describe("the one question of a write", () => {
         const refused = refusedForSession({ grant })
         assert.strictEqual(refused, grant.behind === "nobody")
         // No value of a grant skips the card: a write that is not refused asks.
-        assert.isTrue(refused || mustConfirm(tool, { label: "x", text: "x" }))
+        assert.isTrue(refused || mustConfirm(tool))
       }
     }
   })
 
   it("asks at every call of a write, whatever its confirmation's `when` says", () => {
-    assert.isTrue(mustConfirm(saveLabel, { label: "x" }))
     assert.isTrue(mustConfirm(saveLabel))
-    assert.isFalse(mustConfirm(readThread, {}))
+    assert.isFalse(mustConfirm(readThread))
   })
 })
 
@@ -562,6 +561,104 @@ describe("a write in a dry run", () => {
       assert.lengthOf(asked, 1)
       assert.lengthOf(held, 0)
       assert.strictEqual(ran.count, 1)
+    }),
+  )
+})
+
+describe("a confirmation judged on the call, of a tool that may act outside", () => {
+  /** Clicks on a page: it asks for an address that is not on this machine. */
+  const click = (ran: Array<boolean>) =>
+    sessionTool({
+      name: "click",
+      description: "Clicks.",
+      parameters: Schema.Struct({ host: Schema.String }),
+      everywhere: true,
+      confirm: {
+        acts: true,
+        when: ({ host }) =>
+          host === "gone"
+            ? Effect.fail(
+                new OperationFailed({
+                  message: literal("Read the page again."),
+                  reason: "Read the page again.",
+                }),
+              )
+            : Effect.succeed(host !== "localhost"),
+        preview: ({ host }) =>
+          Effect.succeed({
+            operation: "test.click",
+            label: literal("Click"),
+            target: null,
+            text: host,
+            facts: [],
+          }),
+      },
+      handler: (_, call) => Effect.sync(() => void ran.push(call.asked === true)),
+    })
+
+  const run = (grant: Grant, host: string) =>
+    Effect.gen(function* () {
+      const ran: Array<boolean> = []
+      const asked: Array<PermissionRequest> = []
+      const held: Array<unknown> = []
+      const exit = yield* Effect.exit(
+        guarded({
+          tool: click(ran),
+          name: "mcp__daive__test_click",
+          args: { host },
+          call: { caller: "Session", session: { grant } as Session },
+          requestId: "request-1",
+          ask: (request) =>
+            Effect.sync(() => {
+              asked.push(request)
+              return new Allow()
+            }),
+          markOutside: Effect.void,
+          hold: (one) => Effect.sync(() => void held.push(one)),
+        }),
+      )
+      const error = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : Option.none()
+      return { ran, asked, held, message: Option.isSome(error) ? error.value.message : null }
+    })
+
+  it.effect("goes on without a card for a call it does not keep, whoever is behind", () =>
+    Effect.gen(function* () {
+      for (const grant of [ME_GRANT, NOBODY, { ...ME_GRANT, shadow: true }]) {
+        const { ran, asked, held } = yield* run(grant, "localhost")
+        assert.deepStrictEqual(ran, [false])
+        assert.lengthOf(asked, 0)
+        assert.lengthOf(held, 0)
+      }
+    }),
+  )
+
+  it.effect("asks for a call it keeps, and tells the handler I said yes", () =>
+    Effect.gen(function* () {
+      const { ran, asked } = yield* run(ME_GRANT, "example.com")
+      assert.lengthOf(asked, 1)
+      assert.deepStrictEqual(ran, [true])
+    }),
+  )
+
+  it.effect("refuses it when nobody is behind, and holds it in a dry run", () =>
+    Effect.gen(function* () {
+      const alone = yield* run(NOBODY, "example.com")
+      assert.include(alone.message ?? "", "nobody")
+      assert.lengthOf(alone.asked, 0)
+      assert.deepStrictEqual(alone.ran, [])
+      const dry = yield* run({ ...ME_GRANT, shadow: true }, "example.com")
+      assert.lengthOf(dry.held, 1)
+      assert.lengthOf(dry.asked, 0)
+      assert.deepStrictEqual(dry.ran, [])
+    }),
+  )
+
+  it.effect("turns the call down with the reason its `when` failed with", () =>
+    Effect.gen(function* () {
+      const { message, asked, ran } = yield* run(ME_GRANT, "gone")
+      assert.strictEqual(message, "Read the page again.")
+      assert.lengthOf(asked, 0)
+      assert.deepStrictEqual(ran, [])
     }),
   )
 })

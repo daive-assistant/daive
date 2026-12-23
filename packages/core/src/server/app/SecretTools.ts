@@ -150,7 +150,8 @@ export const SecretTools = Layer.effectDiscard(
         everywhere: true,
         trust: "outside",
         confirm: {
-          when: (args) => namesInHeaders(args.headers).some((name) => always.has(name)),
+          when: (args) =>
+            Effect.succeed(namesInHeaders(args.headers).some((name) => always.has(name))),
           preview: (args) =>
             Effect.tap(card(readOf(args)), () => Effect.sync(() => void shown.add(args))),
         },
