@@ -1,23 +1,26 @@
-import type { DataSourceStatus, StoreInfo } from "@daive/sdk/contracts"
+import type { ChannelStatus, DataSourceStatus, StoreInfo } from "@daive/sdk/contracts"
 
-/** The instances of one plugin's data sources, as Settings › Data sources lists them. */
+/** One plugin's channels and the instances of its data sources, as Settings › Data sources lists them. */
 export interface SourceGroup {
   readonly owner: string
   /** The plugin's name, its id until its name is known. */
   readonly name: string
+  readonly channels: ReadonlyArray<ChannelStatus>
   readonly sources: ReadonlyArray<DataSourceStatus>
 }
 
 /**
  * The instances grouped by the plugin that reads them, the plugins in the order of their names,
- * the instances of each in the order the server gives them, those of one source together.
+ * the instances of each in the order the server gives them, those of one source together. Its
+ * channels come with them: a plugin that has one is there even while it reads nothing.
  */
 export const sourceGroups = (
   sources: ReadonlyArray<DataSourceStatus>,
   names: ReadonlyMap<string, string>,
+  channels: ReadonlyArray<ChannelStatus> = [],
 ): ReadonlyArray<SourceGroup> => {
   const owners: Array<string> = []
-  for (const source of sources) if (!owners.includes(source.owner)) owners.push(source.owner)
+  for (const { owner } of [...sources, ...channels]) if (!owners.includes(owner)) owners.push(owner)
   const nameOf = (owner: string) => names.get(owner) ?? owner
   return owners
     .map((owner) => {
@@ -27,6 +30,7 @@ export const sourceGroups = (
       return {
         owner,
         name: nameOf(owner),
+        channels: channels.filter((channel) => channel.owner === owner),
         sources: order.flatMap((name) => mine.filter((source) => source.source === name)),
       }
     })

@@ -46,6 +46,24 @@ export const countdownNextDrawOf = (at: number, now: number): number | null => {
 }
 
 /**
+ * The time now, for what counts down to `at` (epoch ms, the server's clock): told again each time a
+ * countdown to it moves, and every 30 s as `useNow` without one.
+ */
+export const useNowUntil = (at: number | null): number => {
+  // The shared clock: a moved offset (a sandbox's clock) redraws it at once.
+  const shared = useNow()
+  const [own, setOwn] = useState(serverNow)
+  const now = Math.max(own, shared)
+  useEffect(() => {
+    const wait = at === null ? null : countdownNextDrawOf(at, now)
+    if (wait === null) return
+    const timer = setTimeout(() => setOwn(serverNow()), wait)
+    return () => clearTimeout(timer)
+  }, [at, now])
+  return now
+}
+
+/**
  * "in 33 min", up to `at` (epoch ms, the server's clock): redrawn alone, each minute, each second
  * under two minutes, never its parent. A screen reader reads the fixed time, never the distance.
  */
@@ -57,16 +75,7 @@ export const Countdown = ({
   readonly className?: string | undefined
 }) => {
   const text = useText()
-  // The shared clock: a moved offset (a sandbox's clock) redraws it at once.
-  const shared = useNow()
-  const [own, setOwn] = useState(serverNow)
-  const now = Math.max(own, shared)
-  useEffect(() => {
-    const wait = countdownNextDrawOf(at, now)
-    if (wait === null) return
-    const timer = setTimeout(() => setOwn(serverNow()), wait)
-    return () => clearTimeout(timer)
-  }, [at, now])
+  const now = useNowUntil(at)
   return (
     <span className={className}>
       <span aria-hidden className="tabular-nums">

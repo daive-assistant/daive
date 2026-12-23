@@ -15,6 +15,38 @@ export const StoreMessages = defineMessages("core.store", {
     "source.limitedNext": (p: { in: string }) => `Rate limited · next read ${p.in}`,
     /** Its next read is due within the minute, or is waiting for its turn. */
     "source.limitedSoon": "Rate limited · next read soon",
+    /** What a sync line says (`syncLineOf`): its reads, and whether its service says what changes. */
+    "source.synced": (p: { at: number; now: number }, f: Formatters) =>
+      `Synced ${f.relativeTime(p.at, p.now)}`,
+    "source.failingSince": (p: { since: number }, f: Formatters) =>
+      `Failing since ${f.time(p.since)}`,
+    "source.live": "Live",
+    "source.notLive": (p: { every: string }) => `Not live · asking every ${p.every}`,
+    /** The same, when how often is not known. */
+    "source.notLiveShort": "Not live",
+    /** How often Daive asks, inside "asking every …". */
+    "every.minute": "minute",
+    "every.minutes": (p: { minutes: number }, f: Formatters) => `${f.number(p.minutes)} minutes`,
+    /** Where a channel stands (`channelLineOf`). */
+    "channel.connecting": "Connecting",
+    "channel.open": (p: { since: number; last: number; now: number }, f: Formatters) =>
+      `Live since ${f.time(p.since)} · last signal ${f.relativeTime(p.last, p.now)}`,
+    "channel.quiet": (p: { since: number }, f: Formatters) =>
+      `Live since ${f.time(p.since)} · no signal yet`,
+    "channel.shared":
+      "Live, but shared: another connection of this app takes some of the signals. Daive keeps asking too.",
+    /** `in`: "in 40 s", or "now" while it is being tried. */
+    "channel.lost": (p: { since: number; in: string }, f: Formatters) =>
+      `Lost at ${f.time(p.since)} · next try ${p.in}. Daive keeps asking meanwhile.`,
+    "channel.refused": (p: { service: string }) =>
+      `${p.service} refused the connection. Check its token in Settings.`,
+    "channel.limited": (p: { at: number }, f: Formatters) =>
+      `Rate limited · next try ${f.time(p.at)}`,
+    "channel.limitedNow": "Rate limited · next try now",
+    "channel.notSetUp": (p: { every: string }) => `Not set up: Daive asks every ${p.every}.`,
+    /** The same, when nothing is asked for, or how often is not known. */
+    "channel.notSetUpShort": "Not set up",
+    "channel.reconnect": "Reconnect",
     unknownSource: "No plugin reads this data source.",
     unknownChannel: "No plugin opens this channel.",
     /** Why a channel is not open, when the core says it and not its plugin. */

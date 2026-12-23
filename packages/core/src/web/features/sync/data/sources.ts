@@ -22,6 +22,9 @@ export const failingSourcesAtom = Atom.make((get): ReadonlyArray<DataSourceStatu
 /** Reads one instance now (`id`), or every one; answers once those reads ended. */
 export const refreshSourceAtom = DaiveClient.mutation("RefreshDataSource")
 
+/** Closes a channel and opens it again now; answers at once, its status says how it goes. */
+export const reconnectChannelAtom = DaiveClient.mutation("ReconnectChannel")
+
 /**
  * Says where this page of Daive stands (shown, hidden, leaving): the pace of the reads. Kept
  * alive: the page says it is leaving as it unmounts.

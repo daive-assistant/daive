@@ -1,4 +1,4 @@
-import type { DataSourceStatus } from "@daive/sdk/contracts"
+import type { ChannelStatus, DataSourceStatus } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { readStateOf, showsKey, sourceGroups, storeRows } from "./dataSources.ts"
 
@@ -41,6 +41,18 @@ describe("Settings › Data sources", () => {
       [
         ["acme", "acme", ["acme.builds:main"]],
         ["zeta", "Alpha", ["zeta.items:a", "zeta.items:b", "zeta.views:x"]],
+      ],
+    )
+  })
+
+  it("has a plugin with a connection there, even while it reads nothing", () => {
+    const channel = { id: "chat.socket", owner: "chat" } as unknown as ChannelStatus
+    const groups = sourceGroups([source("acme", "builds", "main")], new Map(), [channel])
+    assert.deepStrictEqual(
+      groups.map((group) => [group.owner, group.channels.length, group.sources.length]),
+      [
+        ["acme", 0, 1],
+        ["chat", 1, 0],
       ],
     )
   })
