@@ -1,8 +1,4 @@
-import { CORE_SOURCE, type SessionSpec, SPACE_SESSION_KIND } from "@daive/sdk/contracts"
-
-/** Whether `spec` is Buddy's, the session of a space: the core alone opens one (`Spaces.buddy`). */
-const isBuddy = (spec: Pick<SessionSpec, "origin">): boolean =>
-  spec.origin?.plugin === CORE_SOURCE && spec.origin.kind === SPACE_SESSION_KIND
+import { isBuddy, type SessionSpec } from "@daive/sdk/contracts"
 
 /**
  * Whether the session of `spec` is one I opened myself: `CreateSession`, or « New session » of the

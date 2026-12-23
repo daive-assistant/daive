@@ -1,6 +1,8 @@
 import { Schema } from "effect"
 import { Subject } from "../actions/Action.ts"
+import { CORE_SOURCE } from "../notifications/Notification.ts"
 import { RunSummary } from "../runs/Run.ts"
+import type { SessionOrigin } from "../sessions/Session.ts"
 import { LinkCertainty } from "../targets/Link.ts"
 import { TargetRef, TargetSummary, targetKey } from "../targets/Target.ts"
 import { Text } from "../values/Text.ts"
@@ -210,6 +212,14 @@ export type AloneAsked = typeof AloneAsked.Type
 
 /** What `SessionOrigin.kind` says of Buddy's session: its label is the space's id. */
 export const SPACE_SESSION_KIND = "space"
+
+/**
+ * Whether `session` is a Buddy, the one of its space now or one I replaced: the core alone opens
+ * one. It launches the work, any of my actions included those that work as subagents elsewhere,
+ * and edits nothing itself.
+ */
+export const isBuddy = (session: { readonly origin?: SessionOrigin | null }): boolean =>
+  session.origin?.plugin === CORE_SOURCE && session.origin.kind === SPACE_SESSION_KIND
 
 /** The page of the space `id`. */
 export const spaceRoute = (id: string): string => `/focus/${encodeURIComponent(id)}`

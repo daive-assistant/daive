@@ -1,4 +1,5 @@
 import {
+  isBuddy,
   type LabelledRef,
   type LaunchRequest,
   launchableIn,
@@ -51,7 +52,8 @@ interface Held {
  * planner, the runs and the workspaces, which the sessions do not know. A session is offered the
  * actions of a kind that works as a subagent (`ActionKind.subagent`) whose binding takes what it
  * works on: its run's targets, else its worktree and its workspace. Never its own action, never for
- * a session that has none (`SessionSpec.subagents`), that nobody is behind, or of a dry run.
+ * a session that has none (`SessionSpec.subagents`), that nobody is behind, or of a dry run, nor
+ * for Buddy.
  */
 const makeSessionSubagents = Effect.gen(function* () {
   const catalog = yield* Catalog
@@ -105,7 +107,9 @@ const makeSessionSubagents = Effect.gen(function* () {
 
   const heldOf = (session: Session, spec: SessionSpec) =>
     Effect.gen(function* () {
-      // None for a session that asked for none, nobody is behind, or of a dry run (`shadow`).
+      // None for a session that asked for none, nobody is behind, or of a dry run (`shadow`). Nor
+      // for Buddy, one opened in a workspace before included: it launches them apart.
+      if (isBuddy(session)) return []
       if (spec.subagents !== true || session.grant.behind === "nobody" || session.grant.shadow) {
         return []
       }

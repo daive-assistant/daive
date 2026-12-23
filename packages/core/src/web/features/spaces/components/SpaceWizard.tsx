@@ -1,6 +1,5 @@
 import {
   EMPTY_SPACE_DRAFT,
-  launchableFromSession,
   SPACE_LIMITS,
   type SpaceDraftDocument,
   type SpaceDraftEntry,
@@ -157,9 +156,7 @@ export const SpaceWizard = ({ id, entry, claude, onWritten, onMade }: SpaceWizar
   const previewed = useSpacePreview(document.follows)
   const { preview } = previewed
   const places = useWorkspaceNames(preview?.workspaces ?? [])
-  const launchables = (catalog?.launchables ?? []).filter((one) =>
-    launchableFromSession(one, catalog?.actionKinds ?? []),
-  )
+  const launchables = catalog?.launchables ?? []
   /** What I ticked, as it still is: one that changed since asks for another tick. */
   const alone = launchables.filter((one) => ticks.get(subjectKey(one.subject)) === one.digest)
   const suggested = document.suggested.filter((key) =>

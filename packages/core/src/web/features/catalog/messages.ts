@@ -207,6 +207,12 @@ export const CatalogWebMessages = defineMessages("web.catalog", {
         one: "1 uncommitted file is there",
         other: `${f.number(p.count)} uncommitted files are there`,
       })}.`,
+    "draft.away": (p: { workspace: string }) => `Runs in the folder of ${p.workspace}.`,
+    "draft.awayFiles": (p: { workspace: string; count: number }, f: Formatters) =>
+      `Runs in the folder of ${p.workspace}: ${f.plural(p.count, {
+        one: "1 uncommitted file is there",
+        other: `${f.number(p.count)} uncommitted files are there`,
+      })}.`,
     "draft.apart": (p: { base: string }) => `Runs in its own worktree, from ${p.base}.`,
     "draft.outside": "Claude read text written by others in this session. Check the values.",
     "draft.changedScript":

@@ -1,7 +1,12 @@
-import { mergeReceipts, type ReceiptSummary, type Run, type RunChanges } from "@daive/sdk/contracts"
+import {
+  endsAtFirstMessage,
+  mergeReceipts,
+  type ReceiptSummary,
+  type Run,
+  type RunChanges,
+} from "@daive/sdk/contracts"
 import { Context, Effect, Layer, Option } from "effect"
 import { GitReads } from "../../workspaces/index.ts"
-import { SESSION_KIND } from "../domain/notices.ts"
 import { LinkedSessions } from "../ports/LinkedSessions.ts"
 
 /** The longest a read of a receipt waits: past it, the run ends without what it could not read. */
@@ -26,8 +31,8 @@ const UNSEEN: RunSeen = { receipt: null, changed: null }
 /**
  * What Daive saw a run do: where its folder stood as it began (`begin`), and as it ends (`close`)
  * the receipts of its sessions as one and what git counts since then. Neither ever fails, and
- * neither waits longer than 5 s. The core's `session` kind has none: its body ends at the first
- * message, before Claude did anything.
+ * neither waits longer than 5 s. A session I open (`endsAtFirstMessage`) has none: its
+ * run ends before Claude did anything.
  */
 export class RunReceipts extends Context.Service<
   RunReceipts,
@@ -65,7 +70,7 @@ export class RunReceipts extends Context.Service<
         ).pipe(Effect.map((all) => all.filter((one) => one !== null)))
 
       const close = Effect.fn("runs.RunReceipts.close")(function* (run: Run) {
-        if (run.subject.kind === SESSION_KIND) return UNSEEN
+        if (endsAtFirstMessage(run)) return UNSEEN
         const receipt = yield* receiptsOf(run).pipe(
           Effect.map(mergeReceipts),
           Effect.timeoutOption(READ_AT_MOST),

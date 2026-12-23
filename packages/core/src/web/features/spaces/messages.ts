@@ -103,7 +103,7 @@ export const SpacesWebMessages = defineMessages("core.focus", {
       f.plural(p.count, { one: "Starts 1 alone", other: `Starts ${p.count} alone` }),
     "freedom.none": "Asks each time",
     "freedom.help":
-      "What I tick starts without asking me, on what this space holds, as I see it now: an action that changes asks again. Its writes still ask, as for any run.",
+      "What I tick starts without asking me, on what this space holds, as I see it now: an action that changes asks again. Its writes still ask, as for any run. A new session does what Buddy writes to it, in the permission mode of its conversation at most.",
     "freedom.tools":
       "Buddy edits no file itself. It reads the code of the workspaces the space touches without asking; a command follows the permission mode of its conversation, and may change files.",
     "freedom.suggested": "Suggested",

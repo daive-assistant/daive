@@ -1,6 +1,7 @@
 import {
   type ActionDef,
   DEFAULT_PREFERENCES,
+  endsAtFirstMessage,
   fingerprint,
   type InputSpec,
   type LabelledRef,
@@ -13,12 +14,23 @@ import {
   WORKSPACE_KIND,
   WORKTREE_KIND,
 } from "@daive/sdk/contracts"
-import { type ActionKind, RunFailed } from "@daive/sdk/server"
-import { Effect, Layer, Option, Schema, Stream } from "effect"
+import {
+  type ActionKind,
+  type FollowState,
+  type FollowWords,
+  followAgain,
+  followFrom,
+  followTurns,
+  type OwnSession,
+  RunFailed,
+  type RunScope,
+} from "@daive/sdk/server"
+import { Clock, Effect, Layer, Option, Schema, Stream } from "effect"
 import { Catalog, CORE_OWNER } from "../../catalog/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import { workOn } from "../domain/modelTexts.ts"
 import { SESSION_KIND } from "../domain/notices.ts"
+import { LinkedSessions } from "../ports/LinkedSessions.ts"
 
 export { SESSION_KIND } from "../domain/notices.ts"
 
@@ -163,15 +175,48 @@ export const SESSION_DEFINITIONS: ReadonlyArray<ActionDef> = sessionDefinitions(
 /** Where I edit the core's session actions: their defaults. */
 export const SESSION_EDITOR = "/settings/sessions"
 
+/** What the run of a session Claude launched says while it follows it. */
+const WORDS: FollowWords = { asleep: t("run.asleep"), lost: t("run.sessionLost") }
+
+/** What the model reads when I resume such a run (English, model-facing). */
+const CONTINUE = "Continue where you stopped."
+
+const asFailed = (error: { readonly message: RunFailed["message"] }) =>
+  new RunFailed({ message: error.message })
+
+/** Follows `session` from `start` until Claude declares how it ended, unless it is blocked. */
+const follow = (scope: RunScope, session: OwnSession, start: FollowState) =>
+  followTurns(scope, session, start, WORDS, (end) =>
+    Effect.gen(function* () {
+      switch (end._tag) {
+        case "Failed":
+          return yield* new RunFailed({ message: t("run.failed", { reason: literal(end.error) }) })
+        case "Limit":
+          yield* scope.limitReached("turns")
+          return yield* new RunFailed({ message: t("run.limit") })
+        case "Silent":
+          return false
+        case "Declared": {
+          if (end.verdict !== null) yield* scope.result(end.verdict)
+          if (end.verdict?.verdict !== "blocked") return false
+          yield* scope.waitForReply(session.id, t("run.blocked"))
+          return true
+        }
+      }
+    }),
+  )
+
 /**
  * The core's `session` action kind: it opens a session where the run is placed,
  * with the mode and model chosen in the dialog (Settings › Sessions prefills them) and the effort
  * of Settings › Sessions, and sends it the first message. The run records where and on what; the
- * session lives on after the run succeeded.
+ * session lives on after the run succeeded. The run of one Claude launched (Buddy's) follows it
+ * until Claude declared how it ended, as an agent's does, so that Buddy is told.
  */
 export const sessionActionKind = (
   preferences: Preferences["Service"],
   catalog: Catalog["Service"],
+  sessions: Pick<LinkedSessions["Service"], "own">,
   /** What a model calls a target of each kind, now (`TargetKindInfo.modelName`). */
   modelNames: Effect.Effect<ReadonlyMap<string, string>> = Effect.succeed(new Map()),
 ): ActionKind => ({
@@ -189,8 +234,8 @@ export const sessionActionKind = (
     Effect.gen(function* () {
       const value = (n: string) => scope.inputs.find((input) => input.name === n)?.value ?? null
       const title = value("name")
-      const asFailed = (error: { readonly message: RunFailed["message"] }) =>
-        new RunFailed({ message: error.message })
+      const followed = !endsAtFirstMessage(scope.run)
+      const since = yield* Clock.currentTimeMillis
       const defaults = (yield* preferences.get).sessions
       const mode = value("mode")
       const chosen = value("model")
@@ -218,6 +263,7 @@ export const sessionActionKind = (
           canSleep: true,
           // And is offered my actions as subagents, as one I open outside a run is.
           subagents: true,
+          ...(followed ? { result: { verdict: true, outputs: [] } } : {}),
         })
         .pipe(Effect.mapError(asFailed))
       const typed = value("message")
@@ -227,9 +273,31 @@ export const sessionActionKind = (
           : yield* defaultFirstMessage(scope.run.targets, modelNames)
       if (first !== null) {
         yield* session.send(first).pipe(Effect.mapError(asFailed))
+        if (followed) yield* follow(scope, session, followFrom(since - 1, 0))
       }
     }),
+  reattach: (scope) => takeBack(scope, sessions, null),
+  resume: (scope) => takeBack(scope, sessions, CONTINUE),
 })
+
+/**
+ * Follows again the session of a run a restart or my Pause cut, once told `message`. The run of a
+ * session I opened has nothing more to do: it is there, or it never was.
+ */
+const takeBack = (
+  scope: RunScope,
+  sessions: Pick<LinkedSessions["Service"], "own">,
+  message: string | null,
+) =>
+  Effect.gen(function* () {
+    const [id] = scope.run.sessions
+    if (id === undefined) return yield* new RunFailed({ message: t("run.noSession") })
+    if (endsAtFirstMessage(scope.run)) return
+    const session = sessions.own(id)
+    const from = yield* followAgain(scope, session, WORDS)
+    if (message !== null) yield* session.send(message).pipe(Effect.mapError(asFailed))
+    yield* follow(scope, session, from)
+  })
 
 /**
  * The first message when the person wrote none: a session launched on targets (not a workspace or
@@ -254,6 +322,7 @@ export const SessionActionKindLive = Layer.effectDiscard(
   Effect.gen(function* () {
     const catalog = yield* Catalog
     const preferences = yield* Preferences
+    const sessions = yield* LinkedSessions
     const modelNames = Stream.runHead(catalog.snapshot).pipe(
       Effect.map(
         (snapshot) =>
@@ -266,7 +335,7 @@ export const SessionActionKindLive = Layer.effectDiscard(
     )
     yield* catalog.registerActionKind(
       CORE_OWNER,
-      sessionActionKind(preferences, catalog, modelNames),
+      sessionActionKind(preferences, catalog, sessions, modelNames),
     )
   }),
 )

@@ -74,8 +74,14 @@ end. What happened while you were in another space is told once when you come ba
 ## Buddy
 
 **Buddy** is one session of Claude per space. It reads the space (`core_space`), launches your
-workflows, scripts and loops on what it holds, and hears what happens there: with your next message,
-or at once if you let news wake it. An agent, or a new session, is launched by you, from the list.
+agents, workflows, scripts and loops on what it holds, and hears what happens there: with your next
+message, or at once if you let news wake it. When none of them fits, it launches a new session with
+the message it writes.
+
+What it launches works apart, in the workspace of its target, and shows beside the conversation.
+Buddy is told how it ended, and goes on from there; a session is followed until Claude has answered,
+and you may still write to it after. Nothing Buddy launches gets a wider permission mode than its own
+conversation. Anywhere else, your agents stay the subagents of a session.
 
 There is no workspace to choose: Buddy works in a folder of its own, and the space touches the
 workspaces of what it follows. Buddy reads their code without asking, and edits no file itself: its
@@ -95,7 +101,9 @@ It **asks before each launch**. You may let it start an action alone, one by one
 - not when Buddy fills its inputs after reading a text written outside your team;
 - up to a number of launches in 24 hours, 10 unless you say otherwise.
 
-It frees the launch, not what the action writes: each write still asks, as for any run.
+It frees the launch, not what the action writes: each write still asks, as for any run. An agent does
+what you wrote in its file; a new session does what Buddy writes to it, so let that one alone only if
+you would let Buddy write any message there.
 
 ## For a plugin
 

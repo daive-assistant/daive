@@ -15,7 +15,6 @@ export { SpaceAuthor } from "./application/SpaceAuthor.ts"
 export { SpaceDrafts } from "./application/SpaceDrafts.ts"
 export { SpaceStore } from "./application/SpaceStore.ts"
 export { Spaces } from "./application/Spaces.ts"
-export { isBuddy } from "./domain/buddy.ts"
 export { SPACES_FILE_NAME, startedSince } from "./domain/spacesFile.ts"
 export { SpaceHandlers } from "./rpc/handlers.ts"
 

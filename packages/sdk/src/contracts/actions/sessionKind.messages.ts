@@ -33,5 +33,12 @@ export const SessionKindMessages = defineMessages("core.session", {
     "input.mode.auto": "Auto",
     "input.model": "Model",
     "input.model.default": "Default",
+    // The run of a session Claude launched, which follows it until Claude answered.
+    "run.asleep": "Claude sleeps until what it waits for happens, or its deadline.",
+    "run.blocked": "Claude is blocked and waits for my answer.",
+    "run.limit": "Claude reached its turn limit.",
+    "run.failed": (p: { reason: string }) => `Claude Code failed: ${p.reason}`,
+    "run.noSession": "This run opened no session.",
+    "run.sessionLost": "This run's session no longer exists.",
   },
 })

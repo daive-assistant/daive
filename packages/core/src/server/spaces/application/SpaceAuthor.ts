@@ -97,9 +97,7 @@ export class SpaceAuthor extends Context.Service<
             'Lists the actions of the person that Buddy, the conversation of a space, could launch there. "action" is the name to put in "suggested". Reads only: nothing is launched nor allowed.',
           parameters: Schema.Struct({ query: Schema.optionalKey(Schema.String) }),
           handler: ({ query }) =>
-            Effect.map(snapshot, (now) =>
-              foundActions(now?.launchables ?? [], now?.actionKinds ?? [], query, english),
-            ),
+            Effect.map(snapshot, (now) => foundActions(now?.launchables ?? [], query, english)),
         }),
       )
       yield* registry.register(

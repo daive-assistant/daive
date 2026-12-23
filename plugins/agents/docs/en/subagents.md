@@ -8,6 +8,7 @@ A session is offered the agents bound to what it works on: the merge request of 
 
 - A session opened by a script, by the author of an agent or with nobody behind it is offered none.
 - Scripts and workflows are never subagents: they are runs, and Claude cannot launch an agent as a run either. It runs an agent only as a subagent.
+- Buddy, the conversation of a space, is the exception: it is offered no subagent, and launches my agents as runs, each with my yes unless I let it start that one alone in that space.
 - An agent bound to nothing the session works on is not offered there.
 - A name Claude Code already uses (`plan`, `explore`) is written `agent-<name>`, and an agent of Claude Code with the same name as mine hides mine from that session: the list shows it as shadowed and nothing offers it.
 

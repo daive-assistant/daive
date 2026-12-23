@@ -1,7 +1,6 @@
 import {
   ALONE_PER_DAY,
   type Launchable,
-  launchableFromSession,
   SPACE_LIMITS,
   type Space,
   subjectKey,
@@ -35,11 +34,8 @@ export const BuddyFreedom = ({ space }: { readonly space: Space }) => {
     if (failure !== null) toast({ tone: "danger", title: text(failure) })
   }
   const freed = new Map(space.alone.map((one) => [subjectKey(one.subject), one.digest] as const))
-  // What Buddy can start, and what I let it start before, so that I can take it back.
-  const launchables = (catalog?.launchables ?? []).filter(
-    (one) =>
-      launchableFromSession(one, catalog?.actionKinds ?? []) || freed.has(subjectKey(one.subject)),
-  )
+  // Buddy can start every action of mine, agents and new sessions included.
+  const launchables = catalog?.launchables ?? []
   const free = launchables.filter((one) => freed.get(subjectKey(one.subject)) === one.digest).length
   const set = async (launchable: Launchable, on: boolean) => {
     setBusy(true)

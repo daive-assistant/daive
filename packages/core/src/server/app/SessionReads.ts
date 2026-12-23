@@ -1,7 +1,7 @@
-import type { Session } from "@daive/sdk/contracts"
+import { isBuddy, type Session } from "@daive/sdk/contracts"
 import { Effect, Layer, Option, Ref } from "effect"
 import { SessionReads } from "../sessions/index.ts"
-import { isBuddy, Spaces } from "../spaces/index.ts"
+import { Spaces } from "../spaces/index.ts"
 
 /**
  * The adapter of the sessions' port `SessionReads`: Buddy reads the workspaces its space touches
