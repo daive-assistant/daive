@@ -16,7 +16,7 @@ import {
   isTransient,
   makeConnection,
   REMOTE_TIMEOUT,
-  type RemoteError,
+  RemoteError,
   remoteErrorOfStatus,
   retryAfterOf,
   sendRemote,
@@ -49,7 +49,7 @@ describe("remoteErrorOfStatus", () => {
     assert.strictEqual(reasonOf(401), "refused")
     assert.strictEqual(reasonOf(403), "forbidden")
     assert.strictEqual(reasonOf(404), "missing")
-    assert.strictEqual(reasonOf(429), "limited")
+    assert.deepStrictEqual([429, 529].map(reasonOf), ["limited", "limited"])
     assert.deepStrictEqual([502, 503, 504].map(reasonOf), [
       "unreachable",
       "unreachable",
@@ -65,6 +65,7 @@ describe("remoteErrorOfStatus", () => {
     assert.isFalse(isTransient(remoteErrorOfStatus(401)))
     assert.isFalse(isTransient(remoteErrorOfStatus(404)))
     assert.isFalse(isTransient(remoteErrorOfStatus(429)))
+    assert.isFalse(isTransient(remoteErrorOfStatus(529)))
   })
 })
 
@@ -91,32 +92,40 @@ describe("retryAfterOf", () => {
     assert.strictEqual(waits("Sat, 19 Dec 2026 12:00:00 GMT"), 3_600_000)
   })
 
-  it("is carried by a 429 that says it, and by none else", () => {
+  it("is carried by a limit that says it, and by none else", () => {
     assert.strictEqual(remoteErrorOfStatus(429, 120_000).retryAfterMs, 120_000)
+    assert.strictEqual(remoteErrorOfStatus(529, 120_000).retryAfterMs, 120_000)
     assert.isUndefined(remoteErrorOfStatus(429).retryAfterMs)
+    assert.isUndefined(remoteErrorOfStatus(529).retryAfterMs)
     assert.isUndefined(remoteErrorOfStatus(503, 120_000).retryAfterMs)
   })
 
   it.effect("goes from the answer's header to the error, and to the source's failure", () =>
     Effect.gen(function* () {
-      const limited = HttpClient.make((asked) =>
-        Effect.succeed(
-          HttpClientResponse.fromWeb(
-            asked,
-            new Response(null, { status: 429, headers: { "retry-after": "90" } }),
+      for (const status of [429, 529]) {
+        const limited = HttpClient.make((asked) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(
+              asked,
+              new Response(null, { status, headers: { "retry-after": "90" } }),
+            ),
           ),
-        ),
-      )
-      const error = yield* sendRemote(limited, request).pipe(
-        Effect.flatMap(failOnStatus),
-        Effect.flip,
-      )
-      assert.deepStrictEqual([error.reason, error.retryAfterMs], ["limited", 90_000])
-      const bare = yield* sendRemote(answering(429), request).pipe(
-        Effect.flatMap(failOnStatus),
-        Effect.flip,
-      )
-      assert.isUndefined(bare.retryAfterMs)
+        )
+        const error = yield* sendRemote(limited, request).pipe(
+          Effect.flatMap(failOnStatus),
+          Effect.flip,
+        )
+        assert.deepStrictEqual(
+          [error.reason, error.status, error.retryAfterMs],
+          ["limited", status, 90_000],
+        )
+        const bare = yield* sendRemote(answering(status), request).pipe(
+          Effect.flatMap(failOnStatus),
+          Effect.flip,
+        )
+        assert.strictEqual(bare.reason, "limited")
+        assert.isUndefined(bare.retryAfterMs)
+      }
     }),
   )
 })
@@ -212,6 +221,30 @@ describe("sendRemote", () => {
     }),
   )
 
+  it.effect("gives back a gateway's answer the caller names, its body told by no error", () =>
+    Effect.gen(function* () {
+      const Saved = Schema.Struct({ saved: Schema.String })
+      const send = (status: number, body?: string) =>
+        sendRemote(answering(status, body), request, { answers: [503] })
+
+      const saved = yield* send(503, `{"saved":"42"}`)
+      assert.strictEqual(saved.status, 503)
+      assert.deepStrictEqual(yield* decodeRemote(Saved)(saved), { saved: "42" })
+
+      // Its body does not say: the same error as when the caller named nothing.
+      const silent = yield* send(503)
+      const unread = yield* Effect.flip(decodeRemote(Saved)(silent))
+      assert.deepStrictEqual([unread.reason, unread.status], ["unexpected", 503])
+      const failed = yield* Effect.flip(failOnStatus(silent))
+      assert.deepStrictEqual(failed, yield* Effect.flip(sendRemote(answering(503), request)))
+
+      // A status it did not name fails as before.
+      const other = yield* Effect.flip(send(502))
+      assert.deepStrictEqual([other.reason, other.status], ["unreachable", 502])
+      for (const error of [unread, failed, other]) assert.notInclude(toldBy(error), SECRET)
+    }),
+  )
+
   it.effect("gives up on a service that does not answer in time, as unreachable", () =>
     Effect.gen(function* () {
       const waiting = yield* Effect.forkChild(
@@ -301,6 +334,36 @@ describe("makeConnection", () => {
         key: "core.connections.check.unreachable",
         params: { where: "forge.example.com" },
       })
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect("says a failure the plugin knows in its own words, everywhere, and no other", () =>
+    Effect.gen(function* () {
+      const own = { literal: "This secret is a bot's." } as Text
+      const bot = new RemoteError({ reason: "refused", status: null, code: "bot" })
+      const summaryOf = (error: RemoteError) =>
+        Effect.gen(function* () {
+          const checks: Array<SettingsCheck> = []
+          const connection = yield* makeConnection({
+            service: "Forge",
+            read: Effect.succeed({}),
+            probe: () => Effect.fail(error),
+            sayFailure: ({ code }) => (code === "bot" ? own : null),
+          }).pipe(Effect.provideService(PluginSettings, settingsOf(checks)))
+          const [check] = checks
+          if (check === undefined) return yield* Effect.die("the connection registered no check")
+          const { ok, summary } = yield* check
+          assert.isFalse(ok)
+          return { connection, summary }
+        })
+      const { connection, summary } = yield* summaryOf(bot)
+      assert.deepStrictEqual(summary, own)
+      assert.deepStrictEqual(connection.failedOf(bot).message, own)
+      assert.strictEqual(connection.failedOf(bot).reason, "refused")
+      assert.deepStrictEqual(connection.sourceFailedOf(bot).message, own)
+
+      const other = yield* summaryOf(remoteErrorOfStatus(401))
+      assert.strictEqual(keyOf(other.summary), "core.connections.check.refused")
     }).pipe(Effect.scoped),
   )
 

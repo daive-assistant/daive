@@ -85,12 +85,15 @@ export const limitWaitOf = (headers: Headers.Headers, now: number): number | nul
   return milliseconds <= 0 ? null : Math.min(milliseconds, MAX_RETRY_AFTER_MS)
 }
 
+/** Whether a status asks to wait: 429 (too many requests), or 529 (the service is overloaded). */
+export const isLimitStatus = (status: number): boolean => status === 429 || status === 529
+
 /**
- * Whether an answer is a limit: a 429, or a 403 that says it is one (a `Retry-After`, or nothing
+ * Whether an answer is a limit: a 429 or a 529 (`isLimitStatus`), or a 403 that says it is one (a `Retry-After`, or nothing
  * left of the window), as some services answer. A 403 without either is a refusal.
  */
 export const isLimit = (status: number, headers: Headers.Headers): boolean =>
-  status === 429 ||
+  isLimitStatus(status) ||
   (status === 403 &&
     ((headers["retry-after"] ?? "").trim() !== "" ||
       headers["x-ratelimit-remaining"]?.trim() === "0"))
@@ -99,11 +102,11 @@ export const isLimit = (status: number, headers: Headers.Headers): boolean =>
 export const REMOTE_TIMEOUT = Duration.seconds(20)
 
 /**
- * The error of an answer's status: 401 refused, 403 forbidden, 404 missing, 429 limited, and a
- * gateway that cannot reach the service (502, 503, 504) unreachable, not refusing.
+ * The error of an answer's status: 401 refused, 403 forbidden, 404 missing, 429 and 529 limited, and
+ * a gateway that cannot reach the service (502, 503, 504) unreachable, not refusing.
  */
 export const remoteErrorOfStatus = (status: number, retryAfterMs?: number | null): RemoteError =>
-  retryAfterMs !== undefined && retryAfterMs !== null && status === 429
+  retryAfterMs !== undefined && retryAfterMs !== null && isLimitStatus(status)
     ? new RemoteError({ reason: "limited", status, code: null, retryAfterMs })
     : remoteError(
         status === 401
@@ -112,7 +115,7 @@ export const remoteErrorOfStatus = (status: number, retryAfterMs?: number | null
             ? "forbidden"
             : status === 404
               ? "missing"
-              : status === 429
+              : isLimitStatus(status)
                 ? "limited"
                 : status === 502 || status === 503 || status === 504
                   ? "unreachable"
@@ -136,16 +139,23 @@ const unansweredOf = (error: HttpClientError.HttpClientError): RemoteError => {
 /**
  * Sends `request` within `REMOTE_TIMEOUT`. A network failure, a gateway that cannot reach the
  * service (502, 503, 504) and the time running out are unreachable; an address that is not one is
- * failed; a request the vault did not send says why (`secret`). Any other answer comes back, whatever its status: `failOnStatus` fails on 400 and above.
+ * failed; a request the vault did not send says why (`secret`). Any other answer comes back, whatever
+ * its status: `failOnStatus` fails on 400 and above.
+ *
+ * `answers` names the gateway statuses that come back too, for a service that says in the body of
+ * one what became of a write: read it with `decodeRemote`, and when it does not say,
+ * `failOnStatus` fails as unreachable, as without `answers`.
  */
 export const sendRemote = (
   client: HttpClient.HttpClient,
   request: HttpClientRequest.HttpClientRequest,
+  options: { readonly answers?: ReadonlyArray<502 | 503 | 504> } = {},
 ): Effect.Effect<HttpClientResponse.HttpClientResponse, RemoteError> =>
   client.execute(request).pipe(
     Effect.mapError(unansweredOf),
     Effect.flatMap((response) =>
-      response.status === 502 || response.status === 503 || response.status === 504
+      (response.status === 502 || response.status === 503 || response.status === 504) &&
+      !options.answers?.includes(response.status)
         ? Effect.fail(remoteError("unreachable", response.status))
         : Effect.succeed(response),
     ),
@@ -232,6 +242,12 @@ export interface ConnectionSpec<C> {
   readonly where?: (connection: C) => string
   /** Reads who the secret is, and what else the check shows. */
   readonly probe: (connection: C) => Effect.Effect<ConnectionProbe, RemoteError, PluginSettings>
+  /**
+   * The plugin's own sentence for a failure it knows better than the core (by its `code`: a secret
+   * that works but is not the one asked for), said by the check, a page and a source alike; `null`
+   * leaves the core's.
+   */
+  readonly sayFailure?: (error: RemoteError) => Text | null
 }
 
 /** A plugin's connection to its service, its check registered with the core. */
@@ -268,7 +284,7 @@ export const makeConnection = <C>(
     const refusalOf = (error: RemoteError): Text =>
       secretRefusedText(error.refusal ?? new SecretRefused({ code: "locked" }))
 
-    const failedOf = (error: RemoteError, missing?: Text): RemoteFailed => {
+    const commonFailedOf = (error: RemoteError, missing?: Text): RemoteFailed => {
       switch (error.reason) {
         case "unreachable":
           return new RemoteFailed({
@@ -309,9 +325,18 @@ export const makeConnection = <C>(
       }
     }
 
+    const failedOf = (error: RemoteError, missing?: Text): RemoteFailed => {
+      const failed = commonFailedOf(error, missing)
+      const own = spec.sayFailure?.(error) ?? null
+      return own === null ? failed : new RemoteFailed({ message: own, reason: failed.reason })
+    }
+
     const sourceFailedOf = (error: RemoteError): SourceFailed => {
       const message =
-        error.reason === "forbidden" ? say("read.forbidden", { service }) : failedOf(error).message
+        spec.sayFailure?.(error) ??
+        (error.reason === "forbidden"
+          ? say("read.forbidden", { service })
+          : failedOf(error).message)
       // Unreachable or limited for now: the scheduler tries again later.
       return new SourceFailed({
         message,
@@ -346,7 +371,8 @@ export const makeConnection = <C>(
           return {
             ok: false,
             summary:
-              reason === "secret"
+              spec.sayFailure?.(probed.failure) ??
+              (reason === "secret"
                 ? refusalOf(probed.failure)
                 : reason === "refused" || reason === "forbidden"
                   ? say("check.refused", { service })
@@ -354,7 +380,7 @@ export const makeConnection = <C>(
                     ? say("check.limited", { service })
                     : reason === "unreachable"
                       ? say("check.unreachable", { where })
-                      : say("check.failed", { service }),
+                      : say("check.failed", { service })),
             facts: [],
             checkedAt,
           }
