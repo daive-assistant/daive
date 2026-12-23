@@ -182,6 +182,40 @@ export declare const formatDate: (value: string | number) => string
 `
 
 /**
+ * What the declarations of packages name of React's, beside what a view does: enough for their own
+ * props to complete and be checked. What a component takes of an HTML element is of any type.
+ */
+const FOR_PACKAGES = `export type FC<P = {}> = (props: P) => ReactNode
+export type FunctionComponent<P = {}> = (props: P) => ReactNode
+export type NamedExoticComponent<P = {}> = (props: P) => ReactNode
+export type ForwardRefExoticComponent<P = {}> = (props: P) => ReactNode
+export type MemoExoticComponent<T> = T
+export type PropsWithChildren<P = {}> = P & { children?: ReactNode }
+export type Ref<T> = RefObject<T | null> | ((instance: T | null) => void) | null
+export interface RefAttributes<T> { ref?: Ref<T>; key?: Key | null }
+export declare class Component<P = {}, S = {}> {
+  constructor(props: P)
+  readonly props: P
+  readonly state: S
+  setState(state: Partial<S> | ((previous: S, props: P) => Partial<S>)): void
+  render(): ReactNode
+}
+${[
+  "HTMLAttributes",
+  "AllHTMLAttributes",
+  "ButtonHTMLAttributes",
+  "InputHTMLAttributes",
+  "AnchorHTMLAttributes",
+  "SVGAttributes",
+  "SVGProps",
+  "HTMLProps",
+  "DOMAttributes",
+]
+  .map((name) => `export interface ${name}<T> { [attribute: string]: any }`)
+  .join("\n")}
+export interface AriaAttributes { [attribute: string]: any }`
+
+/**
  * What the editor knows of React: the part a view uses, so that it needs no package. With it, the
  * few globals of a browser a view may use.
  */
@@ -197,6 +231,8 @@ export const REACT_TYPES = `declare global {
   function requestAnimationFrame(run: (at: number) => void): number
   function cancelAnimationFrame(id: number): void
 }
+import * as React from "react"
+export { React as default }
 export type Key = string | number
 export interface ReactElement { readonly type: unknown; readonly props: unknown; readonly key: string | null }
 export type ReactNode = ReactElement | string | number | bigint | boolean | null | undefined | Iterable<ReactNode>
@@ -204,6 +240,7 @@ export type Dispatch<A> = (value: A) => void
 export type SetStateAction<S> = S | ((previous: S) => S)
 export interface RefObject<T> { current: T }
 export type ComponentType<P = {}> = (props: P) => ReactNode
+${FOR_PACKAGES}
 export type CSSProperties = { readonly [property: string]: string | number | undefined }
 export declare function useState<S>(initial: S | (() => S)): [S, Dispatch<SetStateAction<S>>]
 export declare function useReducer<S, A>(reducer: (state: S, action: A) => S, initial: S): [S, Dispatch<A>]
@@ -218,7 +255,7 @@ export declare function useDeferredValue<T>(value: T): T
 export declare function memo<P>(component: (props: P) => ReactNode): (props: P) => ReactNode
 export declare const Fragment: (props: { children?: ReactNode }) => ReactNode
 export declare namespace JSX {
-  type ElementType = string | ((props: any) => ReactNode)
+  type ElementType = string | ((props: any) => ReactNode) | (new (props: any) => Component<any, any>)
   type Element = ReactElement
   interface ElementChildrenAttribute { children: {} }
   interface IntrinsicAttributes { key?: Key | null }

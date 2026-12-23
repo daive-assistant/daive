@@ -59,6 +59,11 @@ export const previewAtom = Atom.family((key: string) => {
   return TemplatesClient.query("ListPreview", { subject: subjectOf(subject.join(" ")), digest })
 })
 
+/** The declarations of the packages `names` (sorted, a space between them), for the editor. */
+export const packageTypesAtom = Atom.family((names: string) =>
+  TemplatesClient.query("ListPackageTypes", { names: names === "" ? [] : names.split(" ") }),
+)
+
 /** What a Markdown template has instead: nothing to compile. */
 export const noPreviewAtom: typeof previewAtom extends (key: string) => infer A ? A : never =
   Atom.readable(() => AsyncResult.initial())

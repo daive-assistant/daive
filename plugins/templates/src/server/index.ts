@@ -1,7 +1,7 @@
 import { MyScripts } from "@daive/plugin-scripts/server"
 import { Refused } from "@daive/sdk/contracts"
-import { defineServerPlugin } from "@daive/sdk/server"
-import { Effect, Layer } from "effect"
+import { defineServerPlugin, type PluginContext } from "@daive/sdk/server"
+import { Effect, type FileSystem, Layer, type Path } from "effect"
 import { TemplatesMessages } from "../messages.ts"
 import { TemplatesPlugin } from "../shared/plugin.ts"
 import { type RenderContent, TemplatesRpcs } from "../shared/rpcs.ts"
@@ -9,6 +9,7 @@ import { TemplateAuthor } from "./application/Author.ts"
 import { Compiler } from "./application/Compiler.ts"
 import { ConversationTools } from "./application/ConversationTools.ts"
 import { Forms } from "./application/Forms.ts"
+import { packageTypes } from "./application/packageTypes.ts"
 import { renderOfRun, Shown } from "./application/Shown.ts"
 import { TemplateDrafts } from "./application/TemplateDrafts.ts"
 import { Templates } from "./application/Templates.ts"
@@ -24,6 +25,7 @@ const Handlers = TemplatesRpcs.toLayer(
     const shown = yield* Shown
     const compiler = yield* Compiler
     const forms = yield* Forms
+    const context = yield* Effect.context<PluginContext | FileSystem.FileSystem | Path.Path>()
 
     /** The render `id`, with what it showed, and how the template of now stands to it. */
     const renderOf = (id: string) =>
@@ -80,6 +82,7 @@ const Handlers = TemplatesRpcs.toLayer(
             : templates.read(subject.template)
           return (yield* templates.preview(folder)).compilation
         }),
+      ListPackageTypes: ({ names }) => Effect.provide(packageTypes(names), context),
       CompileTemplate: ({ name }) => templates.compile(name),
       ListRender: ({ id }) => renderOf(id),
       ListFormRender: ({ run }) => renderOf(renderOfRun(run)),
