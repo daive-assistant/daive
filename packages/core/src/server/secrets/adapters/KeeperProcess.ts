@@ -19,12 +19,23 @@ export interface KeeperDoor {
 
 const decodeState = Schema.decodeUnknownEffect(Schema.fromJsonString(VaultState))
 const decodeRefusal = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    ...SecretRefused.fields,
-  }).mapFields(({ _tag, ...fields }) => fields),
+  Schema.fromJsonString(
+    Schema.Struct({
+      ...SecretRefused.fields,
+    }).mapFields(({ _tag, ...fields }) => fields),
+  ),
 )
 
 const unreachable = new SecretRefused({ code: "locked" })
+
+/** The keeper went while it had a request to send: nobody knows whether the service got it. */
+const cut = new SecretRefused({ code: "network", detail: "cut", left: true })
+
+/** Whether nothing listened at all: what was asked of the keeper never reached it. */
+const neverReached = (error: unknown): boolean => {
+  const cause = error instanceof Error ? error.cause : undefined
+  return cause instanceof Error && "code" in cause && cause.code === "ECONNREFUSED"
+}
 
 /**
  * The keeper of the real app, a process the `daive` command started beside this one. Gone, the
@@ -36,7 +47,13 @@ const layer = (door: KeeperDoor): Layer.Layer<Keeper> =>
     Effect.gen(function* () {
       const held = yield* SubscriptionRef.make<VaultState>(NO_VAULT)
 
-      const ask = (path: string, envelope: unknown, body: Uint8Array | null = null) =>
+      /** `lost`: what to say when the keeper goes once it was reached. */
+      const ask = (
+        path: string,
+        envelope: unknown,
+        body: Uint8Array | null = null,
+        lost: SecretRefused = unreachable,
+      ) =>
         Effect.gen(function* () {
           const response = yield* Effect.tryPromise({
             try: (signal) =>
@@ -49,16 +66,11 @@ const layer = (door: KeeperDoor): Layer.Layer<Keeper> =>
                 ...(body === null ? {} : { body: body as Uint8Array<ArrayBuffer> }),
                 signal,
               }),
-            catch: () => unreachable,
+            catch: (error) => (neverReached(error) ? unreachable : lost),
           })
           if (response.ok) return response
-          const refusal = yield* Effect.tryPromise({
-            try: () => response.json() as Promise<unknown>,
-            catch: () => unreachable,
-          }).pipe(
-            Effect.flatMap(decodeRefusal),
-            Effect.mapError(() => unreachable),
-          )
+          const said = yield* Effect.tryPromise({ try: () => response.text(), catch: () => lost })
+          const refusal = yield* Effect.mapError(decodeRefusal(said), () => unreachable)
           return yield* new SecretRefused(refusal)
         })
       const jsonOf = (response: Response) =>
@@ -101,10 +113,10 @@ const layer = (door: KeeperDoor): Layer.Layer<Keeper> =>
           request: BrokeredRequest,
           body: Uint8Array | null,
         ) {
-          const response = yield* ask(SERVER_PATHS.send, request, body)
+          const response = yield* ask(SERVER_PATHS.send, request, body, cut)
           const read = yield* Effect.tryPromise({
             try: () => response.arrayBuffer(),
-            catch: () => new SecretRefused({ code: "network", detail: "cut", left: true }),
+            catch: () => cut,
           })
           const { status, headers } = fromEnvelope(
             response.headers.get(ENVELOPE_HEADER) ?? "",
