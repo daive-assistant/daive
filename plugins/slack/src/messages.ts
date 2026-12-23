@@ -1,4 +1,8 @@
-import { defineMessages } from "@daive/sdk/i18n"
+import { defineMessages, type Formatters } from "@daive/sdk/i18n"
+
+/** A time of day, with its day when it is not the day of `now`. */
+const momentOf = (at: number, now: number, f: Formatters): string =>
+  f.date(at, now) === f.date(now, now) ? f.time(at) : `${f.date(at, now)}, ${f.time(at)}`
 
 /** What the Slack plugin says, namespace `slack`. */
 export const SlackMessages = defineMessages("slack", {
@@ -6,6 +10,57 @@ export const SlackMessages = defineMessages("slack", {
     title: "Slack",
     "nav.slack": "Slack",
     "error.state": "Whether Slack is connected could not be read",
+    "error.feed": "What happens in Slack could not be read",
+
+    "show.label": "Which messages",
+    "show.all": "All",
+    "show.forMe": "For me",
+    "show.forMe.hint": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        zero: "No thread waits for me",
+        one: "1 thread waits for me",
+        other: `${f.number(p.count)} threads wait for me`,
+      }),
+    "show.followed": "Followed",
+    "show.mine": "Mine",
+
+    "feed.label": "Messages",
+    "feed.fresh": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "1 new message", other: `${f.number(p.count)} new messages` }),
+    "feed.gap": (p: { from: number; to: number; now: number }, f: Formatters) =>
+      `Daive was away from ${momentOf(p.from, p.now, f)} to ${momentOf(p.to, p.now, f)}: only the channels I follow were read again`,
+    "feed.empty": "Nothing yet. Messages show here as they arrive.",
+    "feed.empty.forMe": "Nobody waits for me.",
+    "feed.empty.forMe.help":
+      "Someone who mentions me, or replies in a thread I wrote in, shows here until I answer.",
+    "feed.empty.followed": "Nothing yet in a channel I follow.",
+    "feed.empty.mine": "I wrote nothing since Daive listens.",
+    "feed.connect": "See what happens in Slack, as it happens",
+    "feed.connect.help": "Daive reads the channels I am in, through a Slack app of my own.",
+    "feed.connect.action": "Connect Slack",
+    "feed.connection": "Connection",
+
+    "message.me": "Me",
+    "message.someone": "Someone",
+    "message.when": (p: { at: number; now: number }, f: Formatters) => momentOf(p.at, p.now, f),
+    "message.direct": "Direct message",
+    "message.onlyMe": "Only I see this",
+    "message.forMe": "For me",
+    "message.reply": "In a thread",
+    "message.app": "App",
+    "message.edited": "edited",
+    "message.private": "Private channel",
+    "message.shared": "Shared with another organization",
+    "message.noText": "Nothing Daive can show: it is in Slack.",
+    "message.asked": "Waits for me since before Daive started: the words are in Slack.",
+    "message.unfold": "Show the whole message",
+    "message.fold": "Show less",
+    "message.thread": "What was heard of the thread",
+    "message.openInSlack": "Open in Slack",
+    "message.file": (p: { name: string }) => `Open ${p.name} in Slack`,
+
+    "shortcut.group": "Slack",
+    "shortcut.open": "Open the message in Slack",
 
     "connect.title": "Connect Slack",
     "connect.intro":

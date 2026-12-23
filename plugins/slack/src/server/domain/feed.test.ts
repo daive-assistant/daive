@@ -23,9 +23,9 @@ const PLACE: Place = {
   space: { id: "T0ACME", name: "Acme", url: "https://acme.slack.com/" },
   me: { id: "U0ADA", name: "ada" },
   channels: new Map([
-    ["C0BACKEND", { name: "backend", private: false, shared: false }],
-    ["G0OPS", { name: "ops", private: true, shared: false }],
-    ["C0GLOBEX", { name: "globex", private: false, shared: true }],
+    ["C0BACKEND", { name: "backend", private: false, shared: false, followed: false }],
+    ["G0OPS", { name: "ops", private: true, shared: false, followed: false }],
+    ["C0GLOBEX", { name: "globex", private: false, shared: true, followed: false }],
   ]),
 }
 const START: FeedState = { ...NOTHING, place: PLACE }

@@ -111,7 +111,7 @@ describe("what happens in Slack", () => {
             reply: false,
           })
           assert.deepStrictEqual(shown.channels, {
-            C0BACKEND: { name: "backend", private: false, shared: false },
+            C0BACKEND: { name: "backend", private: false, shared: false, followed: false },
           })
           const named = yield* feed((one) => one.people.U0LEO !== undefined)
           assert.strictEqual(named.people.U0LEO, "Léo Martin")

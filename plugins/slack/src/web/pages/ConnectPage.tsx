@@ -13,7 +13,15 @@ import {
   Page,
   PageHeader,
 } from "@daive/sdk/ui"
-import { failureTextOf, loadableOf, VaultButton, vaultAtom } from "@daive/sdk/web"
+import {
+  failureTextOf,
+  hrefOf,
+  loadableOf,
+  pluginRoute,
+  useQuery,
+  VaultButton,
+  vaultAtom,
+} from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -28,10 +36,10 @@ import {
   SlackPlugin,
   type SlackState,
 } from "../../shared/index.ts"
+import { ObstacleBanner } from "../components/ObstacleBanner.tsx"
 import { checkAtom, slackAtom } from "../data/slack.ts"
 import {
   hostOf,
-  type Obstacle,
   obstacleOf,
   type TokenName,
   type TokenState,
@@ -54,6 +62,7 @@ export const ConnectPage = () => {
           title={t("connect.title")}
           documentTitle={t("connect.title")}
           description={t("connect.intro")}
+          breadcrumb={[{ label: t("title"), href: hrefOf(pluginRoute(SlackPlugin.id)) }]}
         />
       }
     >
@@ -72,7 +81,9 @@ const Steps = ({ slack, vault }: { readonly slack: SlackState; readonly vault: V
   const t = useT(SlackMessages)
   const obstacle = obstacleOf(slack, vault)
   const manifest = useRef<HTMLDivElement | null>(null)
-  const [manifestOpen, setManifestOpen] = useState(false)
+  // The way here from the feed, when the app lacks a scope, asks for the manifest that has it.
+  const asked = useQuery().has("manifest")
+  const [manifestOpen, setManifestOpen] = useState(asked)
   // What I ticked; until then, what the app was made with.
   const [ticked, setTicked] = useState<ManifestBoxes | null>(null)
   const made = boxesOf(slack.scopes)
@@ -93,7 +104,7 @@ const Steps = ({ slack, vault }: { readonly slack: SlackState; readonly vault: V
           </Banner>
         )
       ) : (
-        <ObstacleBanner obstacle={obstacle} url={slack.url} onShowManifest={showManifest} />
+        <ObstacleBanner obstacle={obstacle} url={slack.url} manifest={{ onClick: showManifest }} />
       )}
       <AppStep
         boxes={boxes}
@@ -113,71 +124,6 @@ const Steps = ({ slack, vault }: { readonly slack: SlackState; readonly vault: V
       </Step>
     </div>
   )
-}
-
-/** What keeps Slack from being read, in the words of the spec, with its way out. */
-const ObstacleBanner = ({
-  obstacle,
-  url,
-  onShowManifest,
-}: {
-  readonly obstacle: Obstacle
-  readonly url: string
-  readonly onShowManifest: () => void
-}) => {
-  const t = useT(SlackMessages)
-  const about = (name: TokenName) => ({ owner: SlackPlugin.id, name, to: url })
-  switch (obstacle._tag) {
-    case "Locked":
-      return (
-        <Banner
-          tone="waiting"
-          icon={LockKeyhole}
-          actions={<VaultButton size="sm">{t("tokens.openVault")}</VaultButton>}
-        >
-          {t("state.locked")}
-        </Banner>
-      )
-    case "NotAccepted":
-      return (
-        <Banner
-          tone="waiting"
-          actions={
-            <VaultButton size="sm" about={about(obstacle.token)}>
-              {t("tokens.accept")}
-            </VaultButton>
-          }
-        >
-          {t("state.accept", { host: hostOf(url) })}
-        </Banner>
-      )
-    case "ScopeMissing":
-      return (
-        <Banner
-          tone="warning"
-          actions={
-            <Button size="sm" onClick={onShowManifest}>
-              {t("state.showManifest")}
-            </Button>
-          }
-        >
-          {t("scope.missing", { scope: obstacle.scopes.join(", ") })}
-        </Banner>
-      )
-    case "NotLive":
-      return (
-        <Banner
-          tone="waiting"
-          actions={
-            <VaultButton size="sm" about={about("appToken")}>
-              {t("tokens.add")}
-            </VaultButton>
-          }
-        >
-          {t("state.notLive")}
-        </Banner>
-      )
-  }
 }
 
 const Step = ({

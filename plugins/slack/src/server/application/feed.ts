@@ -82,7 +82,12 @@ const heldBefore: Effect.Effect<FeedState, never, Store> = Effect.gen(function* 
 
 /** What the feed shows of the channels I am in. */
 export const feedChannelsOf = (rows: Iterable<readonly [string, ChannelRow]>): Place["channels"] =>
-  new Map(Array.from(rows, ([id, row]) => [id, Struct.pick(row, ["name", "private", "shared"])]))
+  new Map(
+    Array.from(rows, ([id, row]) => [
+      id,
+      Struct.pick(row, ["name", "private", "shared", "followed"]),
+    ]),
+  )
 
 export const makeFeed = (parts: {
   readonly web: SlackWeb
