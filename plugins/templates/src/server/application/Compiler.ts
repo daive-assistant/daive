@@ -24,6 +24,7 @@ import { Compilation, Problem } from "../../shared/rpcs.ts"
 import { VIEW_FILE } from "../../shared/template.ts"
 import { toolchainUrlsOf } from "../domain/toolchain.ts"
 import { digestOfFiles, sha256 } from "./folder.ts"
+import { type ProjectPackages, projectPackages } from "./projectPackages.ts"
 
 /** The compilations, one file each, by key: a cache, made again when it goes. */
 export const COMPILED_FOLDER = "compiled"
@@ -61,8 +62,9 @@ export interface Compiled {
 /**
  * Compiles the code of a template: one script and one stylesheet, by a process of its own
  * (`src/runtime/compile.ts`) which reads the code as text and never runs it. What it gave is kept
- * under the digest of the code and of what compiled it, problems included, so that the same code is
- * compiled once, and a newer Daive compiles anew.
+ * under the digest of the code, of what compiled it and of the project's packages installed then,
+ * problems included, so that the same code is compiled once, and a newer Daive or a package
+ * installed since compiles it anew.
  */
 export class Compiler extends Context.Service<
   Compiler,
@@ -72,7 +74,7 @@ export class Compiler extends Context.Service<
     /** What the compilation `key` gave, if it is still kept. */
     readonly kept: (key: string) => Effect.Effect<Compiled | null>
     /** The key the code of digest `digest` is compiled under now. */
-    readonly keyOf: (digest: string) => string
+    readonly keyOf: (digest: string) => Effect.Effect<string>
   }
 >()("@daive/plugin-templates/Compiler") {
   static readonly layer = Layer.effect(
@@ -89,6 +91,11 @@ export class Compiler extends Context.Service<
       const urls = toolchainUrlsOf(import.meta.url)
       const compiler = fileURLToPath(urls.compiler)
       const library = fileURLToPath(urls.library)
+      /** The project's packages as they are now: it holds the folder the templates are in. */
+      const packagesNow = projectPackages(path.dirname(context.authoredDirectory)).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+      )
       /** Its modules, found from this plugin, never from a template nor from the project. */
       const tools = yield* Effect.sync(() => {
         const resolve = (id: string) => createRequire(import.meta.url).resolve(id)
@@ -98,6 +105,7 @@ export class Compiler extends Context.Service<
           react: resolve("react"),
           jsx: resolve("react/jsx-runtime"),
           dom: resolve("react-dom/client"),
+          reactDom: resolve("react-dom"),
           library,
           theme: resolve("@daive/sdk/theme.css"),
           tailwindCss: resolve("tailwindcss/index.css"),
@@ -120,7 +128,11 @@ export class Compiler extends Context.Service<
         )
         return { modules, digest }
       })
-      const keyOf = (digest: string) => sha256(`${tools.digest}:${digest}`)
+      const keyWith = (packages: ProjectPackages, digest: string) =>
+        sha256(`${tools.digest}:${packages.digest}:${digest}`)
+      const keyOf = Effect.fn("templates.Compiler.keyOf")(function* (digest: string) {
+        return keyWith(yield* packagesNow, digest)
+      })
 
       const fileOf = (key: string) => path.join(root, `${key}.json`)
 
@@ -140,12 +152,14 @@ export class Compiler extends Context.Service<
         new Refused({ message: TemplatesMessages.text("refused.compiler", { reason }) })
 
       /** The process, once: its answer. */
-      const run = (sources: ReadonlyArray<DraftFile>) =>
+      const run = (sources: ReadonlyArray<DraftFile>, packages: ProjectPackages) =>
         Effect.scoped(
           Effect.gen(function* () {
             const job = JSON.stringify({
               files: Object.fromEntries(sources.map((one) => [one.path, one.content])),
               view: VIEW_FILE,
+              packages: packages.names,
+              project: packages.project,
               modules: tools.modules,
             })
             const handle = yield* spawner.spawn(
@@ -194,12 +208,13 @@ export class Compiler extends Context.Service<
         sources: ReadonlyArray<DraftFile>,
       ) {
         const digest = digestOfFiles(sources)
-        const key = keyOf(digest)
+        const packages = yield* packagesNow
+        const key = keyWith(packages, digest)
         return yield* permits.withPermits(1)(
           Effect.gen(function* () {
             const before = yield* kept(key)
             if (before !== null) return before
-            const answer = yield* run(sources)
+            const answer = yield* run(sources, packages)
             const at = yield* Clock.currentTimeMillis
             const compilation: Compilation = answer.ok
               ? (() => {

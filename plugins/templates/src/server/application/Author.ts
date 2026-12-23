@@ -6,8 +6,8 @@ import {
   type Refused,
   TYPE_GUIDE,
 } from "@daive/sdk/contracts"
-import { authorSessions, Sessions, SessionTools } from "@daive/sdk/server"
-import { Context, Effect, Layer } from "effect"
+import { authorSessions, PluginContext, Sessions, SessionTools } from "@daive/sdk/server"
+import { Context, Effect, FileSystem, Layer, Path } from "effect"
 import {
   blankFiles,
   blankMarkdown,
@@ -26,6 +26,7 @@ import {
   VIEW_FILE,
 } from "../../shared/template.ts"
 import { draftRoute, templateRoute } from "../domain/routes.ts"
+import { projectPackages } from "./projectPackages.ts"
 import { TemplateDrafts } from "./TemplateDrafts.ts"
 import { AUTHOR_KIND, Templates } from "./Templates.ts"
 
@@ -54,7 +55,7 @@ Its data: with "data", the declared outputs of that script, by name, when it is 
 A form or a page: with "outputs", the template is a form, which a workflow shows and waits for. It ends by \`onSuccess(outputs)\`, exactly the outputs declared, or by \`onError({ message, code?, details? })\` when it cannot give them, which fails its run with that message: both from a click of the person, never by themselves. Check what was typed first and say what is wrong at its field (\`error\`), without calling \`onError\`; one primary Button at the end sends it. There is no HTML form element to submit. Fill the fields first from the inputs, which the workflow gives. Without "outputs", it is a view or a page the person reads.
 
 The rules of a view:
-- It imports "react" and "${LIBRARY_MODULE}" and the files of its \`src/\`, nothing else.
+- It imports "react" and "${LIBRARY_MODULE}" the files of its \`src/\` and the packages of the project listed at the end, nothing else. Prefer the library: a package is for what it does not do (a diagram, a map of nodes). A package's stylesheet is imported from the view (\`import "<package>/dist/style.css"\`). One that needs Node, the network, a worker or WebAssembly does not run there. When a package that is not listed would serve, say so: the person installs it.
 - It reaches nothing: no network, no image from an address, no storage, no other window. A link does not open: show the address or the reference as text.
 - Prefer the components of the library. For the rest, Tailwind classes on the theme's roles, never a raw color, so that it reads in light and in dark: text-primary, text-secondary, text-tertiary, bg-surface, bg-raised, bg-sunken, border-subtle, border-default, and per tone (neutral, working, waiting, warning, success, danger, info) text-<tone>, bg-<tone>-soft, border-<tone>-line. Sizes: text-display-sm, text-title, text-heading, text-body, text-small, text-caption, font-mono text-mono.
 - A state is never told by color alone: a word goes with it. It reads from 360 px wide up.
@@ -71,6 +72,10 @@ ${EXAMPLE}
 
 An example of a form, whole:
 ${textOf(exampleFiles("form"))}`
+
+/** What the project adds to `AUTHOR_INSTRUCTIONS`: the packages a view may import now. */
+const packagesText = (names: ReadonlyArray<string>): string =>
+  `\n\nThe packages of the project: ${names.length === 0 ? "none" : names.join(", ")}.`
 
 /** What the author of a Markdown template reads instead: no code, a small language. */
 export const MARKDOWN_AUTHOR_INSTRUCTIONS = `You write a Markdown template of Daive with the person: a text made from values, for what comes next (the description of a merge request, a comment, a message for an agent). A workflow or a script launches it and reads its text, the output \`${MARKDOWN_OUTPUT}\`. Your working directory is its folder. The person sees an editor and a live preview beside this conversation, which follow the files as you write them: write the files, never paste them in a message.
@@ -133,6 +138,13 @@ export class TemplateAuthor extends Context.Service<
       const templates = yield* Templates
       const scripts = yield* MyScripts
       const tools = yield* SessionTools
+      const context = yield* PluginContext
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const packages = projectPackages(path.dirname(context.authoredDirectory)).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+      )
 
       const open = Effect.fn("templates.TemplateAuthor.open")(function* (input: {
         readonly subject: Subject
@@ -152,7 +164,10 @@ export class TemplateAuthor extends Context.Service<
           kind: AUTHOR_KIND,
           anyLabel: "templates",
           cwd,
-          instructions: text === null ? AUTHOR_INSTRUCTIONS : MARKDOWN_AUTHOR_INSTRUCTIONS,
+          instructions:
+            text === null
+              ? AUTHOR_INSTRUCTIONS + packagesText((yield* packages).names)
+              : MARKDOWN_AUTHOR_INSTRUCTIONS,
           tools: [CHECK],
           panel: true,
           href: draft ? draftRoute(subject.draft) : templateRoute(subject.template),
