@@ -129,6 +129,10 @@ export class GitHub extends Context.Service<
     readonly idOf: (
       ref: Reference,
     ) => Effect.Effect<{ readonly kind: SyncedKind; readonly id: string } | null, RemoteFailed>
+    /** The same from the store alone: nothing is read nor followed. */
+    readonly heldIdOf: (
+      ref: Reference,
+    ) => Effect.Effect<{ readonly kind: SyncedKind; readonly id: string } | null>
     /** Its threads and its checks beside its row: held, or read again now when `fresh`. */
     readonly wholePullRequest: (
       row: PullRequestRow,
@@ -507,11 +511,16 @@ export class GitHub extends Context.Service<
           return now?._tag === "Issue" ? now.row : null
         })
 
-        const idOf = Effect.fn("github.GitHub.idOf")(function* (ref: Reference) {
+        const heldIdOf = Effect.fn("github.GitHub.heldIdOf")(function* (ref: Reference) {
           const pr = yield* heldBy("pull_request", ref, pullRequestOf)
           if (pr !== null) return { kind: "pull_request" as const, id: pr.row.pullRequest.id }
-          const held = yield* heldBy("issue", ref, issueOf)
-          if (held !== null) return { kind: "issue" as const, id: held.row.issue.id }
+          const one = yield* heldBy("issue", ref, issueOf)
+          return one === null ? null : { kind: "issue" as const, id: one.row.issue.id }
+        })
+
+        const idOf = Effect.fn("github.GitHub.idOf")(function* (ref: Reference) {
+          const held = yield* heldIdOf(ref)
+          if (held !== null) return held
           if ((yield* connection.optional) === null) return null
           const now = yield* referenceNow(ref).pipe(
             Effect.mapError(failedOf),
@@ -777,6 +786,7 @@ export class GitHub extends Context.Service<
           pullRequest,
           issue,
           idOf,
+          heldIdOf,
           wholePullRequest,
           wholeIssue,
           commitsOf,

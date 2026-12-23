@@ -203,14 +203,20 @@ const sharedOf = (input: KindInput, kind: SyncedKind) => {
      * A reference does not say whether it is a pull request or an issue, and both kinds are given
      * it: one read tells, and the other kind answers `null`. An address says it by itself.
      */
-    parse: (text: string): Effect.Effect<TargetRef | null, TargetUnreachable> =>
+    parse: (
+      text: string,
+      from?: { readonly guessed: boolean },
+    ): Effect.Effect<TargetRef | null, TargetUnreachable> =>
       Effect.gen(function* () {
         const origin = yield* input.origin
         if (origin === null) return null
         const ref = parseAnyReference(text, originOf(origin))
         if (ref === null || (ref.kind !== null && ref.kind !== kind)) return null
         const { repository, number } = ref
-        const found = yield* github.idOf({ repository, number }).pipe(Effect.mapError(unreachable))
+        // A guess is anybody's word: it has nothing read nor followed.
+        const found = yield* from?.guessed === true
+          ? github.heldIdOf({ repository, number })
+          : github.idOf({ repository, number }).pipe(Effect.mapError(unreachable))
         return found?.kind === kind ? { kind: whole, id: found.id } : null
       }),
   }
