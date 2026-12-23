@@ -111,6 +111,22 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(happy-dom@21.0.4)(vite@8.4.2(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
+  examples/browser:
+    dependencies:
+      '@daive/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@daive/plugin-browser':
+        specifier: workspace:*
+        version: link:../../plugins/browser
+    devDependencies:
+      '@daive/sandbox':
+        specifier: workspace:*
+        version: link:../../packages/sandbox
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.7
+
   examples/github:
     dependencies:
       '@daive/core':
@@ -558,6 +574,40 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
+
+  plugins/browser:
+    dependencies:
+      agent-browser:
+        specifier: 0.45.1
+        version: 0.45.1
+    devDependencies:
+      '@daive/sandbox':
+        specifier: workspace:*
+        version: link:../../packages/sandbox
+      '@daive/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@effect/atom-react':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(react@19.3.1)(scheduler@0.28.0)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(happy-dom@21.0.4)(vite@8.4.2(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.7
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.3
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0
+      lucide-react:
+        specifier: 'catalog:'
+        version: 1.87.0(@types/react@19.3.3)(react@19.3.1)
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
 
   plugins/github:
     devDependencies:
@@ -1108,6 +1158,45 @@ importers:
         version: 0.35.6(@types/node@24.19.5)
 
 packages:
+
+  '@agent-browser/cli-darwin-arm64@0.45.1':
+    resolution: {integrity: sha512-aXZ6WQx0vTf+vnxytm1B7ycprkcJ82NA8PzCXj9XisvhTeD0OqlJGMeKxgXXtEdZWY1/CI0oEUbMotcX4p2mfg==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@agent-browser/cli-darwin-x64@0.45.1':
+    resolution: {integrity: sha512-p8oXKsVm0upt1GrE0tWNouL4PtrBpW3GI0vfhzACjF8hDodB8kvEdDLj22OrolLUy+Gl0SskbbtAaKQ/hAWYJg==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@agent-browser/cli-linux-arm64-gnu@0.45.1':
+    resolution: {integrity: sha512-9vX0bkQ/HbkJ5fkt/i2Yie2wM8uKZLE2jMn8PhhQwh/J8hTdSJu6yCmmmha2KJFHbefGtAfTu/AYk+8eN4T56A==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@agent-browser/cli-linux-arm64-musl@0.45.1':
+    resolution: {integrity: sha512-5nwemF2F+afFQLzGoK4q+M0KeyU/tbgA9eTWkOizjWPVDj8V8WWLygJHGeBY8t6ewsn9xqnVIy3UoDdZnzaiaQ==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@agent-browser/cli-linux-x64-gnu@0.45.1':
+    resolution: {integrity: sha512-Qx8QtvN/t893L5IlOCPhM5N36k0687ER++Ha+z/80i7k9WiFbEwYM/uPbBuJIRntuoc6mHI5TSxeBNFm4RaQvA==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@agent-browser/cli-linux-x64-musl@0.45.1':
+    resolution: {integrity: sha512-pNTzP0ISDf6u1jhoyqTM9ISfeFp/nE29fx3paYp52kugjG4TiB6dbPAkwX/Dk33rotxGBuUw4+4cp7p+hBDB3A==}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@agent-browser/cli-win32-x64-msvc@0.45.1':
+    resolution: {integrity: sha512-9sarQzsBXqY5RqMi1ub+8IdPe6vHQMH9WaLEr3LQt2hnddsIV81EKLtXkhriAH9NbA36OWk4kb7VgTu9zs2Ydw==}
+    cpu: [x64, arm64]
+    os: [win32]
 
   '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.334':
     resolution: {integrity: sha512-ElK/2wJj5ZjdzxR4k441lbv54V1lbryJIYwPlo9iBocqRwMbMeG8QWtqSm6E7drN/KuB2dL6aVICQEg+atgawQ==}
@@ -3502,6 +3591,11 @@ packages:
     resolution: {integrity: sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng==}
     engines: {node: '>= 0.6'}
 
+  agent-browser@0.45.1:
+    resolution: {integrity: sha512-Uqhols+f/lDzeUCIfbqlAFuDg2i0BoPRLruFN+hoXJVsGENUVfB77Cgs0MI5WgtqIw3Jp+dWFqsgsI+MyaM/6Q==}
+    engines: {node: '>=22.0.0'}
+    hasBin: true
+
   ajv-formats@3.0.1:
     resolution: {integrity: sha512-8iUql50EUR+uUcdRQ3HDqa6EVyo3docL8g5WJ3FNcWmu62IbkGUue/pEyLBW8VGKKucTPgqeks4fIU1DA4yowQ==}
     peerDependencies:
@@ -5210,6 +5304,27 @@ packages:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
 
 snapshots:
+
+  '@agent-browser/cli-darwin-arm64@0.45.1':
+    optional: true
+
+  '@agent-browser/cli-darwin-x64@0.45.1':
+    optional: true
+
+  '@agent-browser/cli-linux-arm64-gnu@0.45.1':
+    optional: true
+
+  '@agent-browser/cli-linux-arm64-musl@0.45.1':
+    optional: true
+
+  '@agent-browser/cli-linux-x64-gnu@0.45.1':
+    optional: true
+
+  '@agent-browser/cli-linux-x64-musl@0.45.1':
+    optional: true
+
+  '@agent-browser/cli-win32-x64-msvc@0.45.1':
+    optional: true
 
   '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.334':
     optional: true
@@ -7270,6 +7385,16 @@ snapshots:
     dependencies:
       mime-types: 3.0.2
       negotiator: 1.1.0
+
+  agent-browser@0.45.1:
+    optionalDependencies:
+      '@agent-browser/cli-darwin-arm64': 0.45.1
+      '@agent-browser/cli-darwin-x64': 0.45.1
+      '@agent-browser/cli-linux-arm64-gnu': 0.45.1
+      '@agent-browser/cli-linux-arm64-musl': 0.45.1
+      '@agent-browser/cli-linux-x64-gnu': 0.45.1
+      '@agent-browser/cli-linux-x64-musl': 0.45.1
+      '@agent-browser/cli-win32-x64-msvc': 0.45.1
 
   ajv-formats@3.0.1(ajv@8.20.0):
     optionalDependencies:
