@@ -181,14 +181,15 @@ describe("a page I open", () => {
         what: { ...board.what, view: null },
       })
       yield* isPublished(QUEUE, true)
-      yield* core.SaveSpace({
-        id: null,
+      yield* core.CreateSpace({
         draft: {
           name: "Queue",
           note: "",
           follows: [{ _tag: "Target", ref: { kind: PAGE_KIND, id: QUEUE }, label: "TASK-37" }],
-          workspace: null,
         },
+        alone: [],
+        message: "",
+        from: null,
       })
       yield* notion.RemoveFollow({ id: all.id })
       yield* isPublished(QUEUE, false)
