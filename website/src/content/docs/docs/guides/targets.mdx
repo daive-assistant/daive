@@ -440,9 +440,15 @@ groups: {
 whoOf: (issue) => issue.assignee,
 ```
 
+A group that is not what `label` says (a view saved in the service, among projects) says what it is
+with `as`, and what to know before following it with `note`: two `Text` of an item of `offered`.
+
+The `views` a kind declares can be followed too: the space holds the targets whose `views` name it.
+Publish a target again when it enters or leaves one, as when the filter of a view changes.
+
 A kind that publishes everything already stops there. One that keeps only the person's own work adds
-`follow`: called at once and on every change with the groups and the targets the spaces follow, it
-keeps reading them, whoever they belong to, and publishes them among its targets.
+`follow`: called at once and on every change with the groups, the views and the targets the spaces
+follow, it keeps reading them, whoever they belong to, and publishes them among its targets.
 
 ## In the sandbox
 

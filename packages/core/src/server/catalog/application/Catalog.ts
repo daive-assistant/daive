@@ -119,13 +119,14 @@ interface RegisteredTarget {
 /** What the spaces follow of one kind (`TargetKind.follow`). */
 export interface Followed {
   readonly groups: ReadonlyArray<string>
+  readonly views: ReadonlyArray<string>
   readonly targets: ReadonlyArray<{ readonly id: string; readonly label: string | null }>
 }
 
 /** How many references of links are parsed at once. */
 const PARSED_AT_ONCE = 6
 
-const FOLLOWS_NOTHING: Followed = { groups: [], targets: [] }
+const FOLLOWS_NOTHING: Followed = { groups: [], views: [], targets: [] }
 
 interface RegisteredAction {
   readonly owner: string

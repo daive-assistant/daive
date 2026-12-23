@@ -195,6 +195,7 @@ import {
   type SessionNoticeLevel,
   SessionNotices,
 } from "../ports/SessionNotices.ts"
+import { EDITING_TOOLS, SessionReads } from "../ports/SessionReads.ts"
 import { type OfferedSubagent, SessionSubagents } from "../ports/SessionSubagents.ts"
 import { WriteNotes } from "../ports/WriteNotes.ts"
 import { type DraftCell, makeDraftCell } from "./Drafts.ts"
@@ -463,6 +464,8 @@ export const SessionsService = Layer.effectContext(
     const firstTurn = Option.getOrNull(yield* Effect.serviceOption(FirstTurn))
     // Optional: a test of the sessions alone has no catalog, and offers no subagent.
     const subagentsPort = Option.getOrNull(yield* Effect.serviceOption(SessionSubagents))
+    // Optional: a test of the sessions alone has no space, and no session reads across them.
+    const readsPort = Option.getOrNull(yield* Effect.serviceOption(SessionReads))
     const redactor = yield* Redactor
     const wouldDos = yield* WouldDos
     const gate = yield* PluginGate
@@ -1845,7 +1848,12 @@ export const SessionsService = Layer.effectContext(
               : (yield* workspaces.get(session.workspace)).path
         const action = spec.action
         // What the session's spec keeps it from, then what plugins keep every session from.
-        const disallowed = [...(spec.disallowedTools ?? []), ...(yield* registry.rules)]
+        const readsAcross = readsPort !== null && (yield* readsPort.foldersOf(session)) !== null
+        const disallowed = [
+          ...(spec.disallowedTools ?? []),
+          ...(yield* registry.rules),
+          ...(readsAcross ? EDITING_TOOLS : []),
+        ]
         // The core's `sleep_until` only to a session that may sleep, with its line of instructions.
         const sleeps = canSleepOf(spec)
         const given = (yield* registry.toolsFor(
@@ -1894,7 +1902,7 @@ export const SessionsService = Layer.effectContext(
             : { origin: { plugin: spec.origin.plugin, kind: spec.origin.kind } }),
           tools: given.map(bound(one)),
           ...(spec.builtinTools === undefined ? {} : { builtinTools: spec.builtinTools }),
-          ...(disallowed.length === 0 ? {} : { disallowedTools: disallowed }),
+          ...(disallowed.length === 0 ? {} : { disallowedTools: [...new Set(disallowed)] }),
           ...(redirects.length === 0 ? {} : { redirects }),
           // The Claude Code plugin folders the active plugins ship, unless isolated.
           plugins: isolated ? [] : yield* registry.claudePlugins,
@@ -1907,6 +1915,9 @@ export const SessionsService = Layer.effectContext(
           // tools keep `ask` (`callOf`), which `guarded` holds before any card when they write.
           ask: dryRun ? heldAsk(one) : ask(one),
           afterWrite: afterWrite(one),
+          ...(readsAcross
+            ? { reads: Effect.map(readsPort.foldersOf(session), (folders) => folders ?? []) }
+            : {}),
           ...(gated
             ? {
                 subagents: offered.map(({ key, look }) => ({ key, look })),

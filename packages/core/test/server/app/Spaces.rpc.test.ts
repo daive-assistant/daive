@@ -3,6 +3,7 @@ import {
   type CatalogSnapshot,
   literal,
   ME_GRANT,
+  SPACE_SESSION_KIND,
   type Space,
   type SpaceFollow,
   type SpaceView,
@@ -14,8 +15,9 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem, Stream, SubscriptionRef } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
-import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
-import { first, keyOf } from "../../helpers.ts"
+import { SpaceStore } from "../../../src/server/spaces/index.ts"
+import { ClaudeCodeCalls, coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
+import { eventually, first, keyOf } from "../../helpers.ts"
 
 vi.setConfig({ testTimeout: 20_000 })
 
@@ -55,6 +57,8 @@ const stage = (id: string) => ({
 /** An issue of a tracker, gathered by project, which names the request that does it. */
 const issueKind: TargetKind<Issue> = {
   ...KIND,
+  views: [{ id: "adas", label: literal("Ada's"), stages: ["todo", "review"] }],
+  viewsOf: (one) => (one.who === "ada" ? ["adas"] : []),
   kind: "issue",
   label: literal("Issue"),
   stages: [stage("todo"), stage("review")],
@@ -132,8 +136,8 @@ const world = Effect.gen(function* () {
     whoOf: (one) => one.who,
     resolve: (id) => Effect.succeed({ id, stage: "draft", who: "bob" }),
     // As a forge does: it publishes a colleague's request once a space asks for it.
-    follow: ({ groups, targets }) =>
-      Effect.sync(() => asked.push({ groups, targets })).pipe(
+    follow: ({ groups, views, targets }) =>
+      Effect.sync(() => asked.push({ groups, views, targets })).pipe(
         Effect.andThen(
           SubscriptionRef.update(requests, (held) => [
             ...held,
@@ -163,10 +167,15 @@ const SUBJECT = { kind: "probe", name: "specify" } as const
 
 const made = (follows = FOLLOWS) =>
   Effect.flatMap(coreClient, (client) =>
-    client.SaveSpace({
-      id: null,
-      draft: { name: " Exports ", note: "CSV first.", follows, workspace: null },
-    }),
+    Effect.map(
+      client.CreateSpace({
+        draft: { name: " Exports ", note: "CSV first.", follows },
+        alone: [],
+        message: "",
+        from: null,
+      }),
+      ({ space }) => space,
+    ),
   )
 
 /** The view of the space once `when` holds. */
@@ -240,7 +249,11 @@ describe("my spaces", () => {
           ],
         )
         // Nobody published the request: its kind was asked to read it.
-        assert.deepStrictEqual(asked.at(-1), { groups: [], targets: [{ id: "r1", label: null }] })
+        assert.deepStrictEqual(asked.at(-1), {
+          groups: [],
+          views: [],
+          targets: [{ id: "r1", label: null }],
+        })
         // What it held when I made it is no news.
         assert.deepStrictEqual(view.news, [])
 
@@ -261,7 +274,7 @@ describe("my spaces", () => {
         // Put aside, it asks nobody for anything.
         yield* client.ParkSpace({ id: space.id, parked: true })
         yield* first(client.WatchSpaces(), (all) => all.every((one) => one.targets === 0))
-        assert.deepStrictEqual(asked.at(-1), { groups: [], targets: [] })
+        assert.deepStrictEqual(asked.at(-1), { groups: [], views: [], targets: [] })
 
         yield* client.RemoveSpace({ id: space.id })
         yield* first(client.WatchSpaces(), (all) => all.length === 0)
@@ -274,14 +287,122 @@ describe("my spaces", () => {
     ),
   )
 
+  it.live("follow what a view lists as it changes, and say when it is gone", () =>
+    app(
+      Effect.gen(function* () {
+        const { issues } = yield* world
+        const client = yield* coreClient
+        const [place] = yield* first(client.WatchWorkspaces())
+        const space = yield* made([
+          { _tag: "View", kind: "probe.issue", view: "adas", label: "Ada's" },
+          { _tag: "View", kind: "probe.issue", view: "old", label: "Old one" },
+        ])
+        const labels = (view: SpaceView) =>
+          view.targets.filter((one) => one.followed).map((one) => one.target.label)
+        const view = yield* viewWhen(space.id, (one) => one.total === 3)
+        assert.deepStrictEqual(labels(view), ["E-1", "E-3"])
+        assert.deepStrictEqual(view.follows, [
+          { key: "view:probe.issue:adas", targets: 2, gone: false },
+          { key: "view:probe.issue:old", targets: 0, gone: true },
+        ])
+        // Where its targets are: nobody says it.
+        assert.deepStrictEqual(view.workspaces, [place?.id ?? ""])
+
+        yield* SubscriptionRef.update(issues, (all) =>
+          all.map((one) => ({ ...one, who: one.id === "E-2" ? "ada" : "bob" })),
+        )
+        const after = yield* viewWhen(space.id, (one) => labels(one).join() === "E-2")
+        assert.strictEqual(after.total, 1)
+      }),
+    ),
+  )
+
+  it.live("show what they would hold before I make one, read as for a space, and stop then", () =>
+    app(
+      Effect.gen(function* () {
+        const { requests, asked } = yield* world
+        const client = yield* coreClient
+        // Nobody published the request: the preview has it read, and suggests nothing it lacks.
+        const preview = yield* first(
+          client.WatchSpacePreview({ follows: FOLLOWS }),
+          (one) => one.total === 3,
+        )
+        assert.deepStrictEqual(
+          preview.targets.map((one) => one.target.label),
+          ["E-1", "E-2", "r1"],
+        )
+        assert.strictEqual(preview.workspaces.length, 1)
+        assert.strictEqual((yield* SubscriptionRef.get(requests)).length, 1)
+        // I looked no longer: nobody is asked for anything, and no space was made.
+        yield* eventually(
+          Effect.sync(() => JSON.stringify(asked.at(-1))),
+          (last) => last === JSON.stringify({ groups: [], views: [], targets: [] }),
+        )
+        assert.deepStrictEqual(asked.at(-1), { groups: [], views: [], targets: [] })
+        assert.deepStrictEqual(yield* first(client.WatchSpaces()), [])
+      }),
+    ),
+  )
+
+  it.live("start with what I let Buddy do and my first message, or not at all", () =>
+    app(
+      Effect.gen(function* () {
+        yield* world
+        const client = yield* coreClient
+        const digest = yield* digestNow()
+        const draft = { name: "Exports", note: "", follows: FOLLOWS }
+        const stale = yield* Effect.flip(
+          client.CreateSpace({
+            draft,
+            alone: [{ subject: SUBJECT, digest: "another" }],
+            message: "Go.",
+            from: null,
+          }),
+        )
+        assert.strictEqual(
+          stale._tag === "Refused" ? keyOf(stale.message) : null,
+          "core.spaces.refused.changed",
+        )
+        assert.deepStrictEqual(yield* first(client.WatchSpaces()), [])
+
+        const quiet = yield* client.CreateSpace({ draft, alone: [], message: "  ", from: null })
+        assert.isNull(quiet.space.buddy)
+        assert.deepStrictEqual(quiet.space.alone, [])
+
+        const { space, unsent } = yield* client.CreateSpace({
+          draft,
+          alone: [{ subject: SUBJECT, digest }],
+          message: "Where does it stand?",
+          from: null,
+        })
+        assert.isNull(unsent)
+        assert.deepStrictEqual(
+          space.alone.map((one) => [subjectKey(one.subject), one.digest]),
+          [[subjectKey(SUBJECT), digest]],
+        )
+        const entries = yield* client.WatchSession({ id: space.buddy ?? "" }).pipe(
+          Stream.takeUntil(({ event }) => event._tag === "UserMessage"),
+          Stream.runCollect,
+        )
+        const message = [...entries].at(-1)?.event
+        assert.strictEqual(
+          message?._tag === "UserMessage" ? message.text : null,
+          "Where does it stand?",
+        )
+      }),
+    ),
+  )
+
   it.live("refuse a space without a name", () =>
     app(
       Effect.gen(function* () {
         const client = yield* coreClient
         const refused = yield* Effect.flip(
-          client.SaveSpace({
-            id: null,
-            draft: { name: "  ", note: "", follows: [], workspace: null },
+          client.CreateSpace({
+            draft: { name: "  ", note: "", follows: [] },
+            alone: [],
+            message: "",
+            from: null,
           }),
         )
         assert.strictEqual(
@@ -308,6 +429,20 @@ describe("Buddy", () => {
 
         const read = JSON.parse((yield* said(session, "call core_space {}")).text)
         assert.strictEqual(read.space, "Exports")
+        const [place] = yield* first(client.WatchWorkspaces())
+        assert.deepStrictEqual(read.folders, [{ name: place?.name, path: place?.path }])
+        // It works in a folder of its own, in none of my workspaces.
+        const buddy = yield* (yield* HeldSessions).get(session)
+        assert.isNull(buddy.workspace)
+        assert.notStrictEqual(buddy.cwd, place?.path)
+        const opened = (yield* ClaudeCodeCalls).opened.findLast((one) => one.sessionId === session)
+        assert.deepStrictEqual(opened?.disallowedTools, [
+          "Write",
+          "Edit",
+          "MultiEdit",
+          "NotebookEdit",
+        ])
+        assert.deepStrictEqual(yield* opened?.reads ?? Effect.succeed([]), [place?.path ?? ""])
         assert.deepStrictEqual(
           read.targets.map((one: { target: string; who: string; linkedTo?: unknown }) => [
             one.target,
@@ -418,6 +553,44 @@ describe("Buddy", () => {
     ),
   )
 
+  it.live("opened in a workspace before, asks to work on the whole of it", () =>
+    app(
+      Effect.gen(function* () {
+        const { definition } = yield* world
+        const client = yield* coreClient
+        const before = yield* digestNow()
+        yield* SubscriptionRef.set(definition, {
+          ...def("Writes the issue."),
+          bindings: [{ kind: "workspace" }],
+        })
+        const digest = yield* digestNow((now) => now !== before)
+        const space = yield* made()
+        yield* viewWhen(space.id, (one) => one.total === 3)
+        yield* client.LetSpaceAlone({ id: space.id, subject: SUBJECT, digest })
+        // As a Buddy opened when a space still said where it worked: in a workspace of mine.
+        const [place] = yield* first(client.WatchWorkspaces())
+        const { id: session } = yield* (yield* HeldSessions).create({
+          cwd: place?.path ?? "",
+          workspace: place?.id ?? "",
+          grant: ME_GRANT,
+          origin: { plugin: "core", kind: SPACE_SESSION_KIND, label: "Exports" },
+        })
+        yield* (yield* SpaceStore).change(space.id, { buddy: session })
+        yield* client.SendToSession({
+          id: session,
+          text: `call core_launch ${JSON.stringify({ action: "probe:specify", why: "All of it." })}`,
+        })
+        const all = yield* first((yield* HeldSessions).changes, (all) =>
+          all.some((one) => one.id === session && one.pending.length > 0),
+        )
+        assert.isDefined(all.find((one) => one.id === session)?.pending[0]?.launch)
+        // Kept as it was, in its folder.
+        const kept = yield* client.OpenSpaceBuddy({ id: space.id })
+        assert.strictEqual(kept.session, session)
+      }),
+    ),
+  )
+
   it.live("is no other session: one I open myself launches nothing alone", () =>
     app(
       Effect.gen(function* () {
@@ -436,6 +609,99 @@ describe("Buddy", () => {
         yield* client.SendToSession({ id, text: launchCall("E-2") })
         yield* first(held.changes, (all) =>
           all.some((one) => one.id === id && one.pending.some((it) => it.launch !== undefined)),
+        )
+      }),
+    ),
+  )
+})
+
+describe("a space made with Claude", () => {
+  const EMPTY = { version: 1, name: "", note: "", follows: [], message: "", suggested: [] } as const
+  const ID = "draft001"
+
+  it.live("is a draft it writes and checks; I create the space, and nothing is let alone", () =>
+    app(
+      Effect.gen(function* () {
+        yield* world
+        const client = yield* coreClient
+        yield* digestNow()
+        const draft = yield* client.CreateSpaceDraft({ id: ID, document: EMPTY })
+        const { session } = yield* client.OpenSpaceAuthor({ draft: ID })
+        assert.strictEqual((yield* client.OpenSpaceAuthor({ draft: ID })).session, session)
+
+        const opened = yield* (yield* HeldSessions).get(session)
+        assert.strictEqual(opened.permissionMode, "acceptEdits")
+        const found = JSON.parse(
+          (yield* said(session, 'call core_find_follows {"query":"exports"}')).text,
+        )
+        assert.deepStrictEqual(
+          found.found.map((one: { follow: unknown }) => one.follow),
+          FOLLOWS,
+        )
+        const one = JSON.parse(
+          (yield* said(session, 'call core_find_follows {"query":"E-3"}')).text,
+        )
+        assert.deepStrictEqual(one.found[0].follow, {
+          _tag: "Target",
+          ref: { kind: "probe.issue", id: "E-3" },
+          label: "E-3",
+        })
+        const actions = JSON.parse((yield* said(session, "call core_find_space_actions {}")).text)
+        assert.deepStrictEqual(
+          actions.actions.map((action: { action: string }) => action.action),
+          ["probe:specify"],
+        )
+
+        // What it writes in its file shows in the assistant, and changes nothing else.
+        const document = {
+          ...EMPTY,
+          name: "Exports",
+          follows: FOLLOWS,
+          message: "Where does it stand?",
+          suggested: ["probe:specify", "probe:none"],
+        }
+        const { digest } = yield* client.WriteSpaceDraft({ id: ID, document, base: draft.digest })
+        const checked = JSON.parse((yield* said(session, "call core_check_space {}")).text)
+        assert.deepStrictEqual(checked.problems, ["There is no action probe:none."])
+        assert.deepStrictEqual(checked.follows, [{ label: "Exports", targets: 2 }])
+        assert.include(
+          checked.targets.map((target: { target: string }) => target.target),
+          "E-2",
+        )
+        assert.deepStrictEqual(yield* first(client.WatchSpaces()), [])
+        const [listed] = yield* first(client.WatchSpaceDrafts(), (all) => all[0]?.title != null)
+        assert.strictEqual(listed?.title, "Exports")
+        // Written since I read it: mine does not go over it.
+        const stale = yield* Effect.flip(
+          client.WriteSpaceDraft({ id: ID, document, base: draft.digest }),
+        )
+        assert.strictEqual(stale._tag, "Refused")
+        assert.notStrictEqual(digest, draft.digest)
+
+        const { space } = yield* client.CreateSpace({
+          draft: { name: document.name, note: "", follows: FOLLOWS },
+          alone: [],
+          message: "",
+          from: ID,
+        })
+        // It suggested an action: only a tick of mine would have let it start alone.
+        assert.deepStrictEqual(space.alone, [])
+        assert.isNull(space.buddy)
+        assert.deepStrictEqual(yield* first(client.WatchSpaceDraft({ id: ID })), {
+          _tag: "Gone",
+          savedAs: space.id,
+        })
+        const after = yield* first(client.WatchSessions(), (all) =>
+          all.some((it) => it.id === session && it.origin?.label === space.id),
+        )
+        assert.isTrue(after.length > 0)
+        // Its tools stay those that read: no launch, no space, no yes.
+        const author = (yield* ClaudeCodeCalls).opened.findLast((it) => it.sessionId === session)
+        assert.isDefined(author)
+        assert.isTrue(
+          author?.tools?.every(
+            (tool) => tool.name.startsWith("core_find_") || tool.name === "core_check_space",
+          ),
         )
       }),
     ),

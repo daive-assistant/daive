@@ -8,3 +8,10 @@ export const FOCUS = "/focus"
 
 export const modeOf = (path: string): Mode =>
   path === FOCUS || path.startsWith(`${FOCUS}/`) || path.startsWith(`${FOCUS}?`) ? "focus" : "build"
+
+/** A new space, step by step; `?claude=1` opens Claude beside it. */
+export const NEW = `${FOCUS}/new`
+const CLAUDE = "?claude=1"
+export const NEW_WITH_CLAUDE = `${NEW}${CLAUDE}`
+export const draftRoute = (id: string, claude = false): string =>
+  `${FOCUS}/drafts/${id}${claude ? CLAUDE : ""}`

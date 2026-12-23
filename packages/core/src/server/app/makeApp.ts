@@ -81,7 +81,14 @@ import {
   SettingsLive,
 } from "../settings/index.ts"
 import { WouldDos } from "../shadow/index.ts"
-import { SpaceStore, type Spaces, SpacesLive } from "../spaces/index.ts"
+import {
+  type SpaceAuthor,
+  type SpaceDrafts,
+  SpaceEditingLive,
+  SpaceStore,
+  type Spaces,
+  SpacesLive,
+} from "../spaces/index.ts"
 import { type DataSources, StoreLive, type StoreReads, type Stores } from "../store/index.ts"
 import { type Rules, type TriggerEngine, TriggersLive } from "../triggers/index.ts"
 import { VariableStore } from "../variables/index.ts"
@@ -98,6 +105,7 @@ import { AccessCheckRoute } from "./AccessCheckRoute.ts"
 import { ActionsNowLive } from "./ActionsNowLive.ts"
 import { AloneStillHolder, AloneStillLive, FillAloneStill } from "./AloneStillLive.ts"
 import { AttentionInputsLive } from "./AttentionInputsLive.ts"
+import { AuthorSessionsLive } from "./AuthorSessionsLive.ts"
 import { AutomationNoticesLive } from "./AutomationNoticesLive.ts"
 import {
   BusyCheckoutsHolder,
@@ -126,12 +134,12 @@ import { RunClockLive } from "./RunClockLive.ts"
 import { RunNoticesLive } from "./RunNoticesLive.ts"
 import { RunStoreReadsLive } from "./RunStoreReadsLive.ts"
 import { ScheduleAlarmsLive } from "./ScheduleAlarmsLive.ts"
-import { SchemaSessionsLive } from "./SchemaSessionsLive.ts"
 import { SchemasNowLive } from "./SchemasNowLive.ts"
 import { SecretTools } from "./SecretTools.ts"
 import { SessionEventsOfCore } from "./SessionEventsOfCore.ts"
 import { SessionListensLive } from "./SessionListensLive.ts"
 import { SessionNoticesLive } from "./SessionNoticesLive.ts"
+import { FillSessionReads, SessionReadsHolder, SessionReadsLive } from "./SessionReads.ts"
 import { SessionSleepTool } from "./SessionSleepTool.ts"
 import {
   SessionSubagentsDoor,
@@ -221,6 +229,8 @@ export type CoreServices =
   | CustomEventAuthor
   | SpaceStore
   | Spaces
+  | SpaceDrafts
+  | SpaceAuthor
 
 export interface MakeAppOptions<E1, E2> {
   readonly home: Layer.Layer<Home, E1, PlatformServices>
@@ -285,6 +295,7 @@ export const makeApp = <E1, E2>(
   const alone = new AloneStillHolder()
   const owners = new RuleOwnersHolder()
   const subagents = new SessionSubagentsHolder()
+  const reads = new SessionReadsHolder()
   // The clock opens last, once every owner of an alarm has set it again.
   const Services = ClockStart.pipe(
     // The sleeps' alarms are set again once the plugins declared their kinds of event; the alarms
@@ -298,6 +309,7 @@ export const makeApp = <E1, E2>(
         SessionListensLive,
         ScheduleAlarmsLive,
         FillRuleOwners(owners),
+        FillSessionReads(reads),
       ),
     ),
     Layer.provideMerge(PluginsLive(options.plugins)),
@@ -311,8 +323,8 @@ export const makeApp = <E1, E2>(
         SessionSleepTool,
         SecretTools,
         EventTools,
-        Layer.merge(SchemaEditingLive, CustomEventEditingLive).pipe(
-          Layer.provide(SchemaSessionsLive),
+        Layer.mergeAll(SchemaEditingLive, CustomEventEditingLive, SpaceEditingLive).pipe(
+          Layer.provide(AuthorSessionsLive),
         ),
       ),
     ),
@@ -378,6 +390,7 @@ export const makeApp = <E1, E2>(
             JournalCursorLive,
             FirstTurnLive,
             SessionSubagentsDoor(subagents),
+            SessionReadsLive(reads),
           ),
         ),
         // A session's first turn takes the start of its changes, for the review.

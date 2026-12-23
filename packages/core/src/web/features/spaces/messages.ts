@@ -104,6 +104,9 @@ export const SpacesWebMessages = defineMessages("core.focus", {
     "freedom.none": "Asks each time",
     "freedom.help":
       "What I tick starts without asking me, on what this space holds, as I see it now: an action that changes asks again. Its writes still ask, as for any run.",
+    "freedom.tools":
+      "Buddy edits no file itself. It reads the code of the workspaces the space touches without asking; a command follows the permission mode of its conversation, and may change files.",
+    "freedom.suggested": "Suggested",
     "freedom.changed": "It changed since I ticked it: Buddy asks again.",
     "freedom.again": "Let it as it is now",
     "freedom.perDay": "Alone, in 24 hours",
@@ -125,31 +128,13 @@ export const SpacesWebMessages = defineMessages("core.focus", {
     awaySee: "See them",
     dismiss: "Hide",
     // The form.
-    "form.newTitle": "New space",
     "form.editTitle": "Edit the space",
     "form.description": "One subject, with everything about it in one place.",
     "form.name": "Name",
     "form.namePlaceholder": "The name of what it follows",
     "form.follows": "What it follows",
-    "form.followsHelp":
-      "A project brings all its issues, and the merge requests linked to them, whoever wrote them.",
-    "form.followsPlaceholder": "Pick a project or a repository",
-    "form.followsNone":
-      "No plugin of this project offers a group to follow yet: it may still be reading.",
-    "form.linked": "Where to look for what is linked",
-    "form.linkedHelp":
-      "A repository here shows only what is linked to the above: a branch that names an issue is enough.",
-    "form.linkedPlaceholder": "Pick a repository",
-    "form.reference": "Or one thing alone",
-    "form.referenceHelp": "A reference or its address: it is added once I pick it.",
-    "form.referencePlaceholder": "A reference",
-    "form.referenceNone": "Nothing answers to this reference.",
-    "form.add": (p: { label: string }) => `Add ${p.label}`,
-    "form.dropped": (p: { label: string }) => `Stop following ${p.label}`,
-    "form.workspace": "Where Buddy works",
-    "form.workspaceHelp": "It reads the code there. It launches my actions wherever they work.",
-    "form.workspaceNone": "Nowhere: it reads no code",
     "form.note": "What it is about",
+    "form.noteLabel": "For Buddy",
     "form.noteHelp": "Buddy reads it: the goal, what matters, what to leave alone.",
     "form.notePlaceholder":
       "Ship the exports before the end of the month. Ask before any migration.",
@@ -158,6 +143,77 @@ export const SpacesWebMessages = defineMessages("core.focus", {
     "form.cancel": "Cancel",
     "form.needsFollow": "I pick at least one thing to follow.",
     "form.needsName": "It needs a name.",
+    // What it follows.
+    "follow.search": "A project, a view, a repository, a reference or an address",
+    "follow.views": "Views",
+    "follow.view": "View",
+    "follow.alone": "One thing alone",
+    "follow.reference": "Found by its reference",
+    "follow.brings": (p: { count: number }, f: Formatters) =>
+      p.count === 0
+        ? "brings nothing now"
+        : f.plural(p.count, { one: "brings 1 thing", other: `brings ${p.count} things` }),
+    "follow.how": (p: { label: string }) => `What to take of ${p.label}`,
+    "follow.all": "Everything in it",
+    "follow.linked": "Only what is linked to the rest",
+    "follow.add": (p: { label: string }) => `Follow ${p.label}`,
+    "follow.drop": (p: { label: string }) => `Stop following ${p.label}`,
+    "follow.gone": "It is no longer offered: it brings nothing. I can take it off.",
+    "follow.many": (p: { max: number }) =>
+      `The space shows ${p.max} things at most. A narrower view shows them all.`,
+    "follow.suggested":
+      "Look there too, only for what is linked to the rest: these are in the same workspaces.",
+    "follow.left": (p: { count: number }) => `${p.count} more: I type a name to find them.`,
+    "follow.looking": "Looking",
+    "follow.none":
+      "No plugin of this project offers anything to follow yet: it may still be reading.",
+    "follow.noMatch": "Nothing has this name, and nothing answers to this reference.",
+    "follow.full": (p: { max: number }) => `A space follows ${p.max} things at most.`,
+    // What it would hold.
+    "preview.title": "What it holds now",
+    "preview.empty": "I pick something to follow, and what it brings shows here.",
+    "preview.nothing": "Nothing now: it fills as things come in.",
+    "preview.failed": "It could not be read",
+    "preview.more": (p: { count: number }) => `and ${p.count} more`,
+    "preview.workspaces": "Workspaces it touches",
+    "preview.noWorkspace": "None of mine yet.",
+    // Making one, step by step.
+    withClaude: "Create with Claude",
+    "wizard.followsHelp":
+      "A project or a view brings what it holds, as it changes, and the merge requests linked to it, whoever wrote them.",
+    "wizard.aboutHelp": "The name I find it by, and what Buddy has to know.",
+    "wizard.in": (p: { places: string }) => `in ${p.places}`,
+    "wizard.buddy": "How Buddy starts",
+    "wizard.buddyHelp":
+      "Buddy is the conversation I run the space from. It launches my actions, and edits no file itself. It reads the code of the workspaces the space touches without asking. A command follows the permission mode of its conversation, and may change files.",
+    "wizard.message": "Its first message",
+    "wizard.messageHelp":
+      "It leaves as mine when I create the space. Empty, nothing leaves, and Buddy waits for me.",
+    "wizard.messagePlaceholder": "Read the space, then tell me what is ready to start",
+    "wizard.suggested":
+      "Claude suggests some of them. None is ticked: only what I tick starts without asking me.",
+    "wizard.createAndSend": "Create and send the message",
+    "wizard.nothingYet": "Nothing is created before the last step.",
+    "wizard.leaves": "The first message leaves with it.",
+    "wizard.leavesNot": "No message leaves.",
+    "wizard.unsent": (p: { reason: string }) =>
+      `The space is there, but its first message did not leave: ${p.reason}`,
+    "wizard.draftFailed": "The draft could not be made",
+    "wizard.broken": "This draft does not read",
+    "wizard.discard": "Throw the draft away",
+    "wizard.gone": "This draft is no longer there",
+    "wizard.goneWhy": "Its space was created, or it was thrown away.",
+    "drafts.discardFailed": (p: { reason: string }) => `The draft is still there: ${p.reason}`,
+    // Claude beside.
+    "claude.title": "Prepare it with Claude",
+    "claude.subtitle": "Writes this draft as we talk",
+    "claude.intro":
+      "Tell me the subject. I find what to follow, I write the draft and you see it here. You create the space, and you alone decide what Buddy may start by itself.",
+    "claude.suggestProject": "Follow a project, and the merge requests linked to it",
+    "claude.suggestMine": "Everything assigned to me",
+    "claude.suggestView": "One of my views",
+    "claude.placeholder": "What do you work on?",
+    "claude.failed": "Claude could not be opened",
     // The keys.
     keys: "Focus",
     "keys.mode": "Switch between Build and Focus",
@@ -168,6 +224,8 @@ export const SpacesWebMessages = defineMessages("core.focus", {
     "keys.board": "Show everything the space holds",
     "keys.live": "Show or hide what happens live",
     "keys.session": "New session in this space",
+    "session.where": "New session in",
+    "session.elsewhere": "Somewhere else",
     nothingWaits: "Nothing waits for me",
     "peek.waiting": "Waiting for me",
     "peek.running": "At work",

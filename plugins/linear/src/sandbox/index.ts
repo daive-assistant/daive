@@ -13,6 +13,7 @@ import { HttpRouter, HttpServerResponse } from "effect/http"
 import { LinearMessages as M } from "../messages.ts"
 import { LinearPlugin } from "../shared/index.ts"
 import { answer } from "./fake.ts"
+import { spaceAuthor } from "./spaceAuthor.ts"
 import {
   ASKED_AT_MOST,
   ASKED_KEY,
@@ -204,6 +205,7 @@ export default defineSandboxPlugin(LinearPlugin, {
   ],
   // `Start` on an issue: Claude reads it, asks me a question, then works until Linear moves.
   conversations: [
+    spaceAuthor,
     conversation("works-on-issue", {
       plays: { action: "session:isolated" },
       turns: [

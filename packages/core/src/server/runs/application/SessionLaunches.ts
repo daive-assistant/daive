@@ -12,6 +12,7 @@ import {
   LaunchMessages,
   LaunchRefused,
   type LaunchRequest,
+  launchableFromSession,
   type Refused,
   type Run,
   requestsOf,
@@ -25,7 +26,7 @@ import { Context, Effect, Layer, Option, Stream, SubscriptionRef } from "effect"
 import { Catalog, Planner } from "../../catalog/index.ts"
 import { grantOf } from "../domain/grants.ts"
 import { englishReader, LAUNCH_TEXTS, needsEnglish } from "../domain/launchTexts.ts"
-import { cardAsks, launchableFromSession, workspaceTargetOf } from "../domain/sessionRuns.ts"
+import { cardAsks, workspaceTargetOf } from "../domain/sessionRuns.ts"
 import { LaunchAlone } from "../ports/LaunchAlone.ts"
 import { LinkedSessions } from "../ports/LinkedSessions.ts"
 import { Launcher } from "./Launcher.ts"

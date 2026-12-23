@@ -1,6 +1,9 @@
 import {
   type CatalogSnapshot,
+  CORE_SOURCE,
   type RunSummary,
+  type Session,
+  SPACE_SESSION_KIND,
   type Space,
   type SpaceTarget,
   subjectKey,
@@ -12,6 +15,13 @@ import {
 export const SPACE_TOOL = "space"
 export const SPACE_TOOL_NAME = `core_${SPACE_TOOL}`
 
+/**
+ * Whether `session` is a Buddy, the one of its space now or one I replaced: it launches the work
+ * and edits nothing itself.
+ */
+export const isBuddy = (session: Pick<Session, "origin">): boolean =>
+  session.origin?.plugin === CORE_SOURCE && session.origin.kind === SPACE_SESSION_KIND
+
 /** What Buddy reads at the end of Claude Code's system prompt. English: a model reads it. */
 export const buddyInstructions = (
   space: Pick<Space, "name" | "note">,
@@ -21,7 +31,8 @@ The space is named ${JSON.stringify(space.name)}.${space.note === "" ? "" : `\nW
 
 How you work:
 - Call ${SPACE_TOOL_NAME} first, and again whenever you need to know where things stand: it lists what the space holds, at which stage, who has it, what is linked to what, and what runs now. Never answer from memory about a state that may have moved.
-- You orchestrate: you do not do the work yourself in this conversation. Call core_find_actions to know the person's workflows, agents and scripts, and core_launch to start the one that fits, on its target. Several targets of one action go in one call. When no action fits, say so and offer to do it here.
+- You orchestrate: you do not do the work yourself in this conversation. Call core_find_actions to know which of the person's actions you can start, and core_launch to start the one that fits, on its target. Several targets of one action go in one call. When none fits, say so, and what the person could launch from the space instead: one of their agents, or a new session with the message you write for it.
+- You read the code, you never edit it: your editing tools are off. The space may touch several workspaces; ${SPACE_TOOL_NAME} gives the folder of each. Read a file there by its absolute path with Read, which asks nothing; a command (ls, grep, git log) asks as the permission mode says.
 - Launching asks the person each time, unless they let you start that action alone in this space. Never ask in words for what a launch card already asks.
 - When the person gives you a goal ("take this project to review"), read the space, then say your plan in a few lines: what starts now, what waits for what, what needs them. Then launch what can start now.
 - A run you launched tells you its end by itself: finish your answer, do not wait in a loop. When it comes, say in one or two sentences what it gave and launch the next step, or say what it needs from the person.
@@ -36,6 +47,8 @@ export const spaceForModel = (
   view: {
     readonly targets: ReadonlyArray<SpaceTarget>
     readonly runs: ReadonlyArray<RunSummary>
+    /** The workspaces it touches. */
+    readonly folders: ReadonlyArray<{ readonly name: string; readonly path: string }>
   },
   catalog: CatalogSnapshot | null,
   {
@@ -58,6 +71,7 @@ export const spaceForModel = (
   return {
     space: space.name,
     ...(space.note === "" ? {} : { about: space.note }),
+    folders: view.folders,
     targets: view.targets.map(({ target, linkedTo }) => ({
       target: target.label,
       kind: kindOf(target.ref.kind)?.modelName ?? target.ref.kind,

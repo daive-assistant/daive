@@ -152,7 +152,9 @@ export interface TargetKind<E> {
   readonly views?: ReadonlyArray<ViewInfo>
   /**
    * The views the person added (`custom: true`), after the fixed ones: at once and then on every
-   * change. An id taken by a fixed view is dropped.
+   * change. An id taken by a fixed view is dropped. Each time it gives them, the views of the
+   * targets published are read again (`viewsOf`): a kind gives them again when what they hold
+   * changed, though no target did.
    */
   readonly addedViews?: Stream.Stream<ReadonlyArray<ViewInfo>>
   /**
@@ -162,7 +164,8 @@ export interface TargetKind<E> {
   readonly viewsOf?: (entity: E) => ReadonlyArray<string>
   /**
    * The filters the person made on the kind: at once and then on every change. The list frame
-   * offers them over every view; a binding's `recommendWhen` names them.
+   * offers them over every view; a binding's `recommendWhen` names them. `filtersOf` is read
+   * again each time it gives them.
    */
   readonly addedFilters?: Stream.Stream<ReadonlyArray<FilterInfo>>
   /**
@@ -177,7 +180,10 @@ export interface TargetKind<E> {
   readonly groups?: {
     readonly label: Text
     readonly plural: Text
-    /** The groups there are, at once and then on every change. */
+    /**
+     * The groups there are, at once and then on every change; `of` is read again each time it
+     * gives them.
+     */
     readonly offered: Stream.Stream<ReadonlyArray<TargetGroup>>
     /** The ids of the groups it is in now. Pure. */
     readonly of: (entity: E) => ReadonlyArray<string>
@@ -187,12 +193,14 @@ export interface TargetKind<E> {
   /**
    * What the spaces follow of the kind now, called at once and on every change: the kind keeps
    * reading these groups whole, and these targets, whoever they belong to, and publishes them
-   * among its targets. A target comes with the label I picked it by, when I named it myself: its
+   * among its targets. It publishes what `views` (its own, by id) list already; it is told of them
+   * for what it says of their targets, their links for one. A target comes with the label I picked it by, when I named it myself: its
    * source may know it by that alone after a restart. Its links are read again after it.
    * Left out: a kind that publishes them all anyway.
    */
   readonly follow?: (asked: {
     readonly groups: ReadonlyArray<string>
+    readonly views: ReadonlyArray<string>
     readonly targets: ReadonlyArray<{ readonly id: string; readonly label: string | null }>
   }) => Effect.Effect<void>
   /**

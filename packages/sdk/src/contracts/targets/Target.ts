@@ -100,6 +100,10 @@ export type ViewInfo = typeof ViewInfo.Type
 export const TargetGroup = Schema.Struct({
   id: Schema.String,
   label: Schema.String,
+  /** What it is, when it is not what `TargetGroups.label` names ("View in Linear"). */
+  as: Schema.optionalKey(Text),
+  /** What I should know before I follow it ("Only the issues Daive copies count"). */
+  note: Schema.optionalKey(Text),
 })
 export type TargetGroup = typeof TargetGroup.Type
 

@@ -1,4 +1,5 @@
-import { isAbsolute, resolve } from "node:path"
+import { realpath } from "node:fs/promises"
+import { isAbsolute, resolve, sep } from "node:path"
 import type {
   CanUseTool,
   HookCallbackMatcher,
@@ -33,7 +34,7 @@ import {
   UserMessage,
 } from "@daive/sdk/contracts"
 import { Effect, Predicate, Schema } from "effect"
-import { MODEL_TEXTS } from "../../platform/index.ts"
+import { isWithin, MODEL_TEXTS } from "../../platform/index.ts"
 import { SESSION_MODEL_TEXTS, SUBAGENT_TEXTS } from "../domain/ModelTexts.ts"
 import { resetTimeOf } from "../domain/pause.ts"
 import { callTextOf } from "../domain/taskEvents.ts"
@@ -1050,16 +1051,73 @@ const redirectMatchersOf = (request: ConversationRequest): ReadonlyArray<HookCal
       hooks: [redirectHookOf(redirect)],
     }))
 
+/** Claude Code's own tools that only read files, by path. */
+const READING_TOOLS: ReadonlyArray<string> = ["Read", "Glob", "Grep"]
+
+/** What a call of a reading tool reads, as an absolute path; `null` when it does not say so. */
+const readPathOf = (tool: string, args: unknown): string | null => {
+  const text = (name: string) => {
+    const value = Predicate.hasProperty(args, name) ? args[name] : undefined
+    return typeof value === "string" && value !== "" ? value : null
+  }
+  if (tool === "Glob") {
+    // A pattern may name a folder of its own, whatever `path` says.
+    const pattern = text("pattern")
+    if (pattern === null || isAbsolute(pattern) || /^~|\.\./.test(pattern)) return null
+  }
+  const path = text(tool === "Read" ? "file_path" : "path")
+  return path !== null && isAbsolute(path) ? path : null
+}
+
+/**
+ * The `PreToolUse` hook of `ConversationRequest.reads`: a read inside one of its folders goes on
+ * without a card, links followed on both sides; anything else is left to the rest, and so is a
+ * read whose path cannot be told.
+ */
+export const readHookOf =
+  (reads: Effect.Effect<ReadonlyArray<string>>, closing: AbortSignal) =>
+  async (
+    input: HookInput,
+    _toolUseId: string | undefined,
+    options: { readonly signal: AbortSignal },
+  ): Promise<HookJSONOutput> => {
+    if (input.hook_event_name !== "PreToolUse" || !READING_TOOLS.includes(input.tool_name)) {
+      return {}
+    }
+    const path = readPathOf(input.tool_name, input.tool_input)
+    if (path === null) return {}
+    try {
+      const real = await realpath(path)
+      const folders = await Effect.runPromise(reads, {
+        signal: AbortSignal.any([options.signal, closing]),
+      })
+      for (const folder of folders) {
+        const root = await realpath(folder).catch(() => null)
+        if (root === null || root === sep || !isWithin(real, root)) continue
+        return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } }
+      }
+    } catch {
+      // No such file, or the session closes: Claude Code decides as usual.
+    }
+    return {}
+  }
+
 /**
  * The hooks of a conversation: what Daive did with a file Claude wrote (`afterWrite`), the
- * redirects of Claude Code's own tools, and the gate on every call of `Agent` of one that has
- * subagents, which blocks the call when it fails. No hook of any of them: no `hooks`.
+ * redirects of Claude Code's own tools, the reads of the folders it reads across, and the gate on
+ * every call of `Agent` of one that has subagents, which blocks the call when it fails. No hook of any of them: no `hooks`.
  */
 const hooksOf = (request: ConversationRequest, closing: AbortSignal) => {
   const written = hookOptions(request, closing)
   const gate = request.gate
   const gated = gate !== undefined && (request.subagents ?? []).length > 0
   const before: Array<HookCallbackMatcher> = [...redirectMatchersOf(request)]
+  if (request.reads !== undefined) {
+    before.push({
+      matcher: READING_TOOLS.join("|"),
+      hooks: [readHookOf(request.reads, closing)],
+    })
+  }
   if (gated) {
     before.push({
       matcher: AGENT_TOOL,

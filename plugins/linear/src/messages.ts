@@ -143,6 +143,9 @@ export const LinearMessages = defineMessages("linear", {
     "kind.issue": "Issue",
     "kind.issues": "Issues",
     "kind.projects": "Projects",
+    "kind.linearView": "View in Linear",
+    "kind.linearViewNote":
+      "Only the issues Daive copies count: those of my teams, and those assigned to me.",
     "kind.missing": "This issue does not exist, or your key cannot see it.",
     "kind.unreachable": "Linear cannot be reached.",
     "field.key": "Key",

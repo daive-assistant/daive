@@ -1,4 +1,4 @@
-import type { SpaceSummary } from "@daive/sdk/contracts"
+import type { SpaceDraftDocument, SpaceFollow, SpaceSummary } from "@daive/sdk/contracts"
 import { attentionAtom, DaiveClient, watchAtom } from "@daive/sdk/web"
 import { AsyncResult, Atom } from "effect/reactivity"
 import { thingLookupAtom } from "../../desk/index.ts"
@@ -19,6 +19,16 @@ export const spacesAtom = watchAtom(DaiveClient, "WatchSpaces", undefined).pipe(
 /** What the space `id` shows (`WatchSpace`). */
 export const spaceViewAtom = Atom.family((id: string) =>
   watchAtom(DaiveClient, "WatchSpace", { id }).pipe(Atom.setIdleTTL(KEPT)),
+)
+
+/**
+ * What a space following these would hold (`WatchSpacePreview`), by the JSON of them: read while it
+ * is looked at, and no longer.
+ */
+export const spacePreviewAtom = Atom.family((follows: string) =>
+  watchAtom(DaiveClient, "WatchSpacePreview", {
+    follows: JSON.parse(follows) as ReadonlyArray<SpaceFollow>,
+  }).pipe(Atom.setIdleTTL("2 seconds")),
 )
 
 const NO_SPACES: ReadonlyArray<SpaceSummary> = []
@@ -52,6 +62,44 @@ export const waitingInAtom = Atom.family((id: string) =>
   ),
 )
 
+/** The spaces I am making, the latest change first. */
+export const spaceDraftsAtom = watchAtom(DaiveClient, "WatchSpaceDrafts", undefined).pipe(
+  Atom.setIdleTTL(KEPT),
+)
+
+/** The draft `id` as its assistant follows it: its file, or gone. */
+export const spaceDraftAtom = Atom.family((id: string) =>
+  watchAtom(DaiveClient, "WatchSpaceDraft", { id }),
+)
+
+export const createSpaceAtom = DaiveClient.mutation("CreateSpace")
+export const createSpaceDraftAtom = DaiveClient.mutation("CreateSpaceDraft")
+export const writeSpaceDraftAtom = DaiveClient.mutation("WriteSpaceDraft")
+export const discardSpaceDraftAtom = DaiveClient.mutation("DiscardSpaceDraft")
+export const openSpaceAuthorAtom = DaiveClient.mutation("OpenSpaceAuthor")
+
+/** What I typed of a draft and what of it is on disk (`saved`, of the digest `base`). */
+export interface SpaceEditing {
+  readonly document: SpaceDraftDocument
+  readonly saved: SpaceDraftDocument
+  readonly base: string | null
+}
+
+/** What the assistant of each draft holds while I am elsewhere; `null` until I change something. */
+export const spaceEditingAtom = Atom.family((_draft: string) =>
+  Atom.make<SpaceEditing | null>(null).pipe(Atom.keepAlive),
+)
+
+export const NO_TICKS: ReadonlyMap<string, string> = new Map()
+
+/**
+ * What I ticked in each draft for Buddy to start alone: the digest I saw, by `subjectKey`. In this
+ * page alone: Claude writes the draft's file, and my yes is never read from there.
+ */
+export const spaceTicksAtom = Atom.family((_draft: string) =>
+  Atom.make<ReadonlyMap<string, string>>(NO_TICKS).pipe(Atom.keepAlive),
+)
+
 export const saveSpaceAtom = DaiveClient.mutation("SaveSpace")
 export const removeSpaceAtom = DaiveClient.mutation("RemoveSpace")
 export const parkSpaceAtom = DaiveClient.mutation("ParkSpace")
@@ -76,10 +124,8 @@ export const lastWaitingAtom = Atom.make<string | null>(null).pipe(Atom.keepAliv
 /** The space I look at while I hold its key, `null` for none. */
 export const peekedAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive)
 
-/** The form of a space: a new one (`id: null`), or one of mine; `null` when closed. */
-export const spaceFormAtom = Atom.make<{ readonly id: string | null } | null>(null).pipe(
-  Atom.keepAlive,
-)
+/** The space whose form is open, by its id; `null` when closed. */
+export const spaceFormAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive)
 
 /** Where I was in each mode: switching goes back there. */
 export const modePathsAtom = Atom.make<Readonly<Record<Mode, string>>>({

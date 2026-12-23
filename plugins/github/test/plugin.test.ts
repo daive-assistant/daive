@@ -139,6 +139,43 @@ describe("the copy", () => {
   )
 })
 
+describe("a space on a view of mine", () => {
+  it.live("holds what its filter lists, again when I change the filter", () =>
+    app(
+      Effect.gen(function* () {
+        const { core, github } = yield* connected()
+        const save = (id: string | null, filter: string) =>
+          github.SavePullRequestView({ id, name: "Web", filter })
+        const { id } = yield* save(null, "repo:acme/web")
+        const { space } = yield* core.CreateSpace({
+          draft: {
+            name: "Web",
+            note: "",
+            follows: [{ _tag: "View", kind: "github.pull_request", view: id, label: "Web" }],
+          },
+          alone: [],
+          message: "",
+          from: null,
+        })
+        const held = (all: ReadonlyArray<string>) =>
+          until(
+            core.WatchSpace({ id: space.id }),
+            (one) =>
+              one.targets
+                .map(({ target }) => target.label)
+                .toSorted()
+                .join() === [...all].toSorted().join(),
+          )
+        yield* held(["acme/web#12", "acme/web#9"])
+        // No pull request moved: the filter did.
+        yield* save(id, "repo:acme/web AND author:me")
+        const after = yield* held(["acme/web#12"])
+        assert.isFalse(after.follows[0]?.gone)
+      }),
+    ),
+  )
+})
+
 describe("the hourly limit", () => {
   it.live("holds the copy when it is near, and reads what I ask; nothing once it is spent", () =>
     app(

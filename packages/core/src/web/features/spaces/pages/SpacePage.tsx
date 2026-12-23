@@ -5,6 +5,7 @@ import {
   EmptyState,
   ErrorState,
   IconButton,
+  Menu,
   PageNotFound,
   Popover,
   Skeleton,
@@ -17,7 +18,7 @@ import {
 import { failureTextOf, hrefOf, loadableOf } from "@daive/sdk/web"
 import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { Archive, MessageSquarePlus, PanelLeft, Radio } from "lucide-react"
+import { Archive, Folder, MessageSquarePlus, PanelLeft, Radio } from "lucide-react"
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
 import { newSession, showLaunchesHere } from "../../catalog/index.ts"
 import { thingLookupAtom } from "../../desk/index.ts"
@@ -28,6 +29,7 @@ import { ClosePane } from "../components/Pane.tsx"
 import { Rail } from "../components/Rail.tsx"
 import { RunPane } from "../components/RunPane.tsx"
 import { SpaceMenu } from "../components/SpaceMenu.tsx"
+import { useWorkspaceNames } from "../components/SpacePreviewPanel.tsx"
 import { TargetPane } from "../components/TargetPane.tsx"
 import { useFocusKey, useNextWaiting } from "../components/useSpaceStage.ts"
 import {
@@ -133,7 +135,15 @@ const Space = ({ summary, view }: { readonly summary: SpaceSummary; readonly vie
     [space.id, keepRun, setStage, text],
   )
 
-  const start = useCallback(() => newSession(space.workspace), [space.workspace])
+  // A space may touch several workspaces: I say which one, when there is a choice.
+  const places = useWorkspaceNames(view.workspaces)
+  const [choosing, setChoosing] = useState(false)
+  const [only] = places
+  const direct = places.length > 1 ? null : (only?.id ?? undefined)
+  const start = useCallback(
+    () => (direct === null ? setChoosing(true) : newSession(direct)),
+    [direct],
+  )
   const toggleBuddy = useCallback(() => setStage((one) => togglePlace(one, BUDDY)), [setStage])
   const showBoard = useCallback(() => show(BOARD), [show])
   const toggleLive = useCallback(() => setLive(!live), [setLive, live])
@@ -222,13 +232,35 @@ const Space = ({ summary, view }: { readonly summary: SpaceSummary; readonly vie
       >
         {space.name}
       </h1>
-      <IconButton
-        size="sm"
-        icon={MessageSquarePlus}
-        label={t("keys.session")}
-        shortcut="c"
-        onClick={start}
-      />
+      {direct === null ? (
+        <Menu
+          align="end"
+          open={choosing}
+          onOpenChange={setChoosing}
+          trigger={
+            <IconButton size="sm" icon={MessageSquarePlus} label={t("keys.session")} shortcut="c" />
+          }
+          items={[
+            { type: "label", key: "where", label: t("session.where") },
+            ...places.map(({ id, name }) => ({
+              key: id,
+              icon: Folder,
+              label: name,
+              onSelect: () => newSession(id),
+            })),
+            { type: "separator", key: "line" },
+            { key: "elsewhere", label: t("session.elsewhere"), onSelect: () => newSession() },
+          ]}
+        />
+      ) : (
+        <IconButton
+          size="sm"
+          icon={MessageSquarePlus}
+          label={t("keys.session")}
+          shortcut="c"
+          onClick={start}
+        />
+      )}
       <IconButton
         size="sm"
         icon={Radio}

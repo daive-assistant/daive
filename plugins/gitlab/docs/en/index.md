@@ -96,7 +96,7 @@ The merge requests I review are in **To review**, **Waiting for the author** (a 
 
 ## In a space
 
-A space of the Focus mode follows a whole project, a project only for what is linked to the rest of the space, or a merge request by its reference. The open merge requests of the projects my spaces follow are read whoever wrote them, besides those of the sync queries. They show in the space only: my views and my notifications stay about mine and those I review.
+A space of the Focus mode follows a whole project, a project only for what is linked to the rest of the space, one of my views as it changes, or a merge request by its reference. The open merge requests of the projects my spaces follow are read whoever wrote them, besides those of the sync queries. They show in the space only: my views and my notifications stay about mine and those I review.
 
 ## Events and notifications
 

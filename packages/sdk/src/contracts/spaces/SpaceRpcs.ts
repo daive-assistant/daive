@@ -1,8 +1,19 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { Subject } from "../actions/Action.ts"
+import { DraftId, DraftSummary } from "../drafts/Draft.ts"
 import { Refused } from "../values/Refused.ts"
-import { Space, SpaceDraft, SpaceSummary, SpaceView } from "./Space.ts"
+import { Text } from "../values/Text.ts"
+import {
+  AloneAsked,
+  Space,
+  SpaceDraft,
+  SpaceFollow,
+  SpacePreview,
+  SpaceSummary,
+  SpaceView,
+} from "./Space.ts"
+import { SpaceDraftDocument, SpaceDraftEntry, SpaceDraftState } from "./SpaceDrafts.ts"
 
 /** The spaces of the Focus mode. */
 export class SpaceRpcs extends RpcGroup.make(
@@ -15,9 +26,76 @@ export class SpaceRpcs extends RpcGroup.make(
     error: Refused,
     stream: true,
   }),
-  /** Saves a space: a new one when `id` is `null`. */
+  /**
+   * What a space that followed `follows` would hold, at once and on every change: while I look, the
+   * plugins read it as they would for a space. It only reads.
+   */
+  Rpc.make("WatchSpacePreview", {
+    payload: { follows: Schema.Array(SpaceFollow) },
+    success: SpacePreview,
+    error: Refused,
+    stream: true,
+  }),
+  /**
+   * Makes a space, with what I let Buddy start alone in it (`alone`, each as I saw it: refused, and
+   * nothing made, when one changed since). A `message` that is not empty opens Buddy and leaves at
+   * once; `unsent` says why when it could not, the space being made all the same. `from`: the draft
+   * it is made of, which goes.
+   */
+  Rpc.make("CreateSpace", {
+    payload: {
+      draft: SpaceDraft,
+      alone: Schema.Array(AloneAsked),
+      message: Schema.String,
+      from: Schema.NullOr(Schema.String),
+    },
+    success: Schema.Struct({ space: Space, unsent: Schema.NullOr(Text) }),
+    error: Refused,
+  }),
+  /** The spaces I am making, the latest change first, at once and on every change. */
+  Rpc.make("WatchSpaceDrafts", { success: Schema.Array(DraftSummary), stream: true }),
+  /**
+   * My first change of a new space, or my first message to Claude about it: its draft on disk.
+   * Asked again with the same `id`, it gives the draft already there, as it is.
+   */
+  Rpc.make("CreateSpaceDraft", {
+    payload: { id: DraftId, document: SpaceDraftDocument },
+    success: SpaceDraftEntry,
+    error: Refused,
+  }),
+  /** The draft `id`, at once and on every change (Claude writes in it); `Gone` last. */
+  Rpc.make("WatchSpaceDraft", {
+    payload: { id: Schema.String },
+    success: SpaceDraftState,
+    error: Refused,
+    stream: true,
+  }),
+  /** Writes the draft `id`; `base` is the digest I read, refused when the file changed since. */
+  Rpc.make("WriteSpaceDraft", {
+    payload: {
+      id: Schema.String,
+      document: SpaceDraftDocument,
+      base: Schema.NullOr(Schema.String),
+    },
+    success: SpaceDraftEntry,
+    error: Refused,
+  }),
+  Rpc.make("DiscardSpaceDraft", { payload: { id: Schema.String }, error: Refused }),
+  /** Opens the session that writes the draft `draft` with me. */
+  Rpc.make("OpenSpaceAuthor", {
+    payload: {
+      draft: Schema.String,
+      /** The session's name, in my words. */
+      title: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))),
+      /** A new conversation, instead of the latest one held about the same draft. */
+      fresh: Schema.optionalKey(Schema.Boolean),
+    },
+    success: Schema.Struct({ session: Schema.String }),
+    error: Refused,
+  }),
+  /** Saves what I wrote of the space `id`. */
   Rpc.make("SaveSpace", {
-    payload: { id: Schema.NullOr(Schema.String), draft: SpaceDraft },
+    payload: { id: Schema.String, draft: SpaceDraft },
     success: Space,
     error: Refused,
   }),

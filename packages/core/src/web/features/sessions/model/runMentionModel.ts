@@ -4,6 +4,7 @@ import {
   type Launchable,
   needsNoTarget,
   type RunSummary,
+  SESSION_KIND,
   type Session,
   type Subject,
   subjectKey,
@@ -20,9 +21,6 @@ import {
 
 /** What follows `@` to reach my actions: `@run-ready`. */
 export const RUN_PREFIX = "run-"
-
-/** The core's `session` kind: never what makes the list "empty". */
-const SESSION_KIND = "session"
 
 /** One action the `@run-` list offers, and the target of the session it would take. */
 export interface RunChoice {

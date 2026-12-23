@@ -12,7 +12,7 @@ import {
   type TargetKind,
   targetKind,
 } from "@daive/sdk/server"
-import { Clock, Effect, Stream } from "effect"
+import { Clock, Effect, Exit, Scope, Semaphore, Stream } from "effect"
 import { LinearMessages as M } from "../../messages.ts"
 import {
   dayOf,
@@ -21,6 +21,7 @@ import {
   type Issue,
   issueRoute,
   keysIn,
+  type LinearView,
   parseIssueUrl,
   parseKey,
   STAGES,
@@ -39,8 +40,9 @@ import { type Following, issueViewOf, MINE_VIEW, type Views, viewInfoOf } from "
  * of the copy (the core publishes them itself). Its stages are what Linear says (`stageOf`). Its
  * branch is the one Linear proposes; `Start` is the core's isolated session on it, from the
  * branch of the open issue that blocks it, in the folder its rules name. Its links: its parent,
- * its blockers and, when it is mine or in a project a space of mine follows, its attachments (a merge request's address, which the kind
- * that owns it recognizes), all certain; and the issues a branch names by their keys (`mentions`),
+ * its blockers and, when it is mine or in a project or a view a space of mine follows, its
+ * attachments (a merge request's address, which the kind that owns it recognizes), all certain;
+ * and the issues a branch names by their keys (`mentions`),
  * which the core links as guessed.
  */
 
@@ -83,6 +85,18 @@ export const linksOf = (issue: Issue, followed = false): ReadonlyArray<LinkDecl>
     }),
   ),
 ]
+
+/**
+ * What names a view saved in Linear among the groups a space may follow, beside the projects: its
+ * id is Linear's, which no view of the catalog may have.
+ */
+const LINEAR_VIEW = "view:"
+
+/** The views saved in Linear among `groups`, by their id there. */
+const linearViewsIn = (groups: ReadonlyArray<string>): ReadonlyArray<string> =>
+  groups.flatMap((group) =>
+    group.startsWith(LINEAR_VIEW) ? [group.slice(LINEAR_VIEW.length)] : [],
+  )
 
 /** The kind's name in the plugin; the core says `linear.issue`. */
 export const ISSUE = "issue"
@@ -129,15 +143,37 @@ export const issueKind = (input: {
   readonly now: () => number
   /** The projects of the copy, by name, at once and then on every change. */
   readonly projects: Stream.Stream<ReadonlyArray<TargetGroup>>
+  /** The views saved in Linear, at once and then on every change. */
+  readonly linearViews: Stream.Stream<ReadonlyArray<LinearView>>
+  /** Keeps reading what these views of Linear hold, and no other for a space. */
+  readonly followLinearViews: (ids: ReadonlyArray<string>) => Effect.Effect<void>
 }): TargetKind<Issue> => {
   const { sync } = input
   const missing = (id: string) =>
     new TargetMissing({ ref: { kind: ISSUE_KIND, id }, message: M.text("kind.missing") })
-  /** What my spaces follow: whole projects, and issues. The copy holds them all already. */
-  let followed: { readonly projects: ReadonlySet<string>; readonly issues: ReadonlySet<string> } = {
-    projects: new Set(),
-    issues: new Set(),
+  /** What my spaces follow: whole projects, views and issues. The copy holds them all already. */
+  let followed: {
+    readonly groups: ReadonlySet<string>
+    readonly views: ReadonlySet<string>
+    readonly issues: ReadonlySet<string>
+  } = { groups: new Set(), views: new Set(), issues: new Set() }
+  const linearViewsWith = (issue: Issue) => input.following.current().get(issue.id) ?? []
+  /** What a space may follow it by: its project, and the views of Linear that hold it. */
+  const groupsOf = (issue: Issue) => [
+    ...(issue.project === null ? [] : [issue.project.id]),
+    ...linearViewsWith(issue).map((id) => `${LINEAR_VIEW}${id}`),
+  ]
+  // The views list open issues only.
+  const viewsOf = (issue: Issue): ReadonlyArray<string> => {
+    if (stageOf(issue) === null) return []
+    const mine = issue.mine ? [MINE_VIEW.id] : []
+    // No view of mine: nothing to read of the issue.
+    if (input.views.current().length === 0) return mine
+    const context = { linearViews: linearViewsWith(issue), today: dayOf(input.now()) }
+    return [...mine, ...input.views.idsOf(fieldsOfIssue(issue, context), input.me())]
   }
+  /** What the views of Linear hold changed: which views and groups an issue is in is read again. */
+  const membership = input.following.membership
   return targetKind<Issue>({
     kind: ISSUE,
     store: { query: { kind: ISSUE, where: { open: true } }, entityOf: issueOfRow },
@@ -280,18 +316,36 @@ export const issueKind = (input: {
       linksOf(
         issue,
         followed.issues.has(issue.id) ||
-          (issue.project !== null && followed.projects.has(issue.project.id)),
+          groupsOf(issue).some((group) => followed.groups.has(group)) ||
+          (followed.views.size > 0 && viewsOf(issue).some((view) => followed.views.has(view))),
       ),
     groups: {
       label: M.text("field.project"),
       plural: M.text("kind.projects"),
-      offered: input.projects,
-      of: (issue) => (issue.project === null ? [] : [issue.project.id]),
+      offered: Stream.zipLatestAll(input.projects, input.linearViews, membership).pipe(
+        Stream.map(([projects, views]) => [
+          ...projects,
+          ...views.map(
+            (view): TargetGroup => ({
+              id: `${LINEAR_VIEW}${view.id}`,
+              label: view.name,
+              as: M.text("kind.linearView"),
+              note: M.text("kind.linearViewNote"),
+            }),
+          ),
+        ]),
+      ),
+      of: groupsOf,
     },
     whoOf: (issue) => issue.assignee?.handle ?? null,
-    follow: ({ groups, targets }) =>
-      Effect.sync(() => {
-        followed = { projects: new Set(groups), issues: new Set(targets.map(({ id }) => id)) }
+    follow: ({ groups, views, targets }) =>
+      Effect.suspend(() => {
+        followed = {
+          groups: new Set(groups),
+          views: new Set(views),
+          issues: new Set(targets.map(({ id }) => id)),
+        }
+        return input.followLinearViews(linearViewsIn(groups))
       }),
     // Pure: the keys of the teams the copy knows, found in the branch, as the copy holds them.
     mentions: (branch) =>
@@ -341,21 +395,10 @@ export const issueKind = (input: {
     workspaceFor: (issue, workspaces) => input.folders.choiceOf(issue, workspaces).choice,
     refresh: () => sync.source.refresh(),
     views: [MINE_VIEW],
-    addedViews: input.views.changes.pipe(
-      Stream.map((made) => made.map((one) => viewInfoOf(issueViewOf(one.made)))),
+    addedViews: Stream.zipLatest(input.views.changes, membership).pipe(
+      Stream.map(([made]) => made.map((one) => viewInfoOf(issueViewOf(one.made)))),
     ),
-    // The views list open issues only.
-    viewsOf: (issue) => {
-      if (stageOf(issue) === null) return []
-      const mine = issue.mine ? [MINE_VIEW.id] : []
-      // No view of mine: nothing to read of the issue.
-      if (input.views.current().length === 0) return mine
-      const context = {
-        linearViews: input.following.current().get(issue.id) ?? [],
-        today: dayOf(input.now()),
-      }
-      return [...mine, ...input.views.idsOf(fieldsOfIssue(issue, context), input.me())]
-    },
+    viewsOf,
   })
 }
 
@@ -427,6 +470,26 @@ export const registerKind = (input: {
             .toSorted((a, b) => a.label.localeCompare(b.label)),
         ),
       )
+    const linearViews = input.sync.state.pipe(
+      Stream.map((state) => (state._tag === "Ready" ? state.linearViews : [])),
+      Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+    )
+    // The views of Linear my spaces follow, held by a scope of their own: the new ones open before
+    // the others close, so that one still followed is not read whole again.
+    let held: { readonly ids: string; readonly scope: Scope.Closeable } | null = null
+    yield* Effect.addFinalizer((exit) =>
+      held === null ? Effect.void : Scope.close(held.scope, exit),
+    )
+    const following = yield* Semaphore.make(1)
+    const followLinearViews = (ids: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        const before = held
+        if ((before?.ids ?? "") === ids.join()) return
+        const scope = yield* Scope.make()
+        yield* Scope.provide(input.following.watch(ids), scope)
+        held = { ids: ids.join(), scope }
+        if (before !== null) yield* Scope.close(before.scope, Exit.void)
+      }).pipe(following.withPermits(1), Effect.uninterruptible)
     const clock = yield* Clock.Clock
     yield* catalog.registerTargetKind(
       issueKind({
@@ -441,6 +504,8 @@ export const registerKind = (input: {
         me: () => me,
         now: () => clock.currentTimeMillisUnsafe(),
         projects,
+        linearViews,
+        followLinearViews,
       }),
     )
   })
