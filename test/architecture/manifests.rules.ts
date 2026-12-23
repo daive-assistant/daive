@@ -4,7 +4,7 @@
  * the first release.
  *
  * The published packages (`@daive/sdk`, `@daive/core`, `@daive/sandbox` and the repository's own
- * plugins, `@daive/plugin-agents`, `@daive/plugin-gitlab`, `@daive/plugin-linear`,
+ * plugins, `@daive/plugin-agents`, `@daive/plugin-github`, `@daive/plugin-gitlab`, `@daive/plugin-linear`,
  * `@daive/plugin-loops`, `@daive/plugin-multiplex`, `@daive/plugin-schedules`,
  * `@daive/plugin-scripts`, `@daive/plugin-vault`, `@daive/plugin-vscode` and `@daive/plugin-workflows`) carry their
  * license, the Node they ask for and where their sources are (`repository`, with their folder),
@@ -26,6 +26,7 @@ export const PUBLISHED: ReadonlyArray<string> = [
   "packages/sandbox",
   "packages/sdk",
   "plugins/agents",
+  "plugins/github",
   "plugins/gitlab",
   "plugins/linear",
   "plugins/loops",

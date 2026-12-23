@@ -2,7 +2,7 @@
 
 A local web app around Claude Code, built from plugins. A project lists its plugins in `daive.config.ts`; the `daive` command serves the app on `127.0.0.1` only.
 
-This repository holds the three packages, the plugin mechanism, the web shell, sessions with Claude Code, a store for what a plugin reads from an outside service, events, notifications, agents, scripts and automations, and three example projects: `hello`, `gitlab` and `team`.
+This repository holds the three packages, the plugin mechanism, the web shell, sessions with Claude Code, a store for what a plugin reads from an outside service, events, notifications, agents, scripts and automations, and example projects, `hello`, `gitlab`, `github` and `team` among them.
 
 ## Requirements
 
@@ -27,6 +27,8 @@ pnpm sandbox:gitlab
 ```
 
 This one runs `examples/gitlab` against a fake GitLab: a list of merge requests, their pages, and cues (`daive happen pipeline-fails` from `examples/gitlab`) that make something happen and tell you.
+
+`pnpm sandbox:github` does the same with `examples/github` and a fake GitHub: pull requests, their pages, and issues.
 
 ```bash
 pnpm sandbox:team
@@ -91,6 +93,7 @@ My tokens are in a vault, a process of its own that makes the requests that need
 | Plugin | What it does |
 |---|---|
 | `@daive/plugin-gitlab` | My open merge requests and those I review, read from GitLab, with notifications; the functions my scripts read and write them with, each write off until I allow it. See [its docs](plugins/gitlab/docs/en/index.md). |
+| `@daive/plugin-github` | My open pull requests, those I review and my issues, read from GitHub or a GitHub Enterprise server, with notifications; five operations for Claude and the functions my scripts call, each write off until I allow it and asking first. See [its docs](plugins/github/docs/en/index.md). |
 | `@daive/plugin-agents` | The agents I write, launched on a target by me or by an automation. See [its docs](plugins/agents/docs/en/index.md). |
 | `@daive/plugin-scripts` | The scripts I write, alone or with Claude: TypeScript programs that read targets and the plugins' stores, call the plugins' functions (a write asks, unless the script declares it and I approved it) and launch agents. See [its docs](plugins/scripts/docs/en/index.md). |
 | `@daive/plugin-linear` | The issues of my Linear teams, copied and kept current with a personal API key, sorted by what happens to them in Daive; my views, five operations for Claude and the functions my scripts call, each write off until I allow it and asking first. See [its docs](plugins/linear/docs/en/index.md). |
