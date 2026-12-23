@@ -1,4 +1,4 @@
-import { literal } from "@daive/sdk/contracts"
+import { type EventKind, literal } from "@daive/sdk/contracts"
 import { describe, expect, it } from "@effect/vitest"
 import { WorkflowsMessages } from "../messages.ts"
 import { adviceOf, issuesOf } from "./check.ts"
@@ -40,6 +40,39 @@ const issues = (document: WorkflowDocument, name = "test") =>
 
 const codes = (document: WorkflowDocument, name = "test") =>
   issues(document, name).map(([code]) => code)
+
+describe("a step that records an event of mine", () => {
+  const events: ReadonlyArray<EventKind> = [
+    {
+      name: "custom.build_finished",
+      owner: "custom",
+      label: literal("Build finished"),
+      description: "",
+      data: { record: { branch: "string", failures: "number" }, required: ["branch"] },
+      version: 1,
+    },
+  ]
+  const problems = (event: string, inputs?: { readonly [name: string]: Given }) =>
+    issuesOf(
+      "test",
+      doc([{ id: "tell", kind: "event", event, ...(inputs === undefined ? {} : { inputs }) }]),
+      { ...catalog, events },
+    ).map((one) => [one.code.replace("workflows.issue.", ""), one.at])
+
+  it("is right with its required fields, by its name or its whole name", () => {
+    expect(problems("custom.build_finished", { branch: "main" })).toEqual([])
+    expect(problems("build_finished", { branch: "main", failures: 2 })).toEqual([])
+  })
+
+  it("names an event I declared, with its fields only", () => {
+    expect(problems("")).toEqual([["eventEmpty", "steps.0.event"]])
+    expect(problems("custom.gone")).toEqual([["eventGone", "steps.0.event"]])
+    expect(problems("custom.build_finished", { other: 1 })).toEqual([
+      ["inputMissing", "steps.0.inputs.branch"],
+      ["eventField", "steps.0.inputs.other"],
+    ])
+  })
+})
 
 /** `fix-until-green`, whose conditions read in the grammar of the catalog. */
 const fixUntilGreen = doc(

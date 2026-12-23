@@ -15,6 +15,7 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "step.action": "Action",
     "step.function": "Function",
     "step.code": "Code",
+    "step.event": "Record an event",
     "step.ask": "Ask me",
     "step.if": "If",
     "step.parallel": "In parallel",
@@ -136,6 +137,8 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "add.logic": "Logic",
     "add.me": "Me and time",
     "add.functions": "Functions",
+    "add.event": "Records one of my events, which my automations may start on",
+    "add.events": "My events to record",
 
     // The editor
     "editor.untitled": "Untitled workflow",
@@ -288,6 +291,10 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "bench.messageLast": (p: { message: string }) => `Last sent: ${p.message}`,
     "step.goesOnIn": (p: { step: string }) => `Goes on in ${p.step}`,
     "bench.pickFunction": "Pick a function",
+    "bench.event": "Event",
+    "bench.pickEvent": "Pick an event",
+    "bench.noEvents": "I have no event yet.",
+    "bench.openEvents": "Create one in Events",
     "bench.code": "Its code",
     "bench.codeHelp":
       "A TypeScript module, run as a script is: its default export takes what the step gets, and returns what it gives. Each write it makes through Daive asks me.",
@@ -512,6 +519,10 @@ export const WorkflowsMessages = defineMessages("workflows", {
       p.draft === 1
         ? `${p.action} is a draft: a step calls only what is kept. Save it first.`
         : `${p.action} is not in this project.`,
+    "issue.eventEmpty": "Pick the event it records",
+    "issue.eventGone": (p: { event: string }) => `No event of mine is called ${p.event}`,
+    "issue.eventField": (p: { event: string; field: string }) =>
+      `${p.event} has no field ${p.field}`,
     "issue.functionGone": (p: { function: string }) =>
       `The function ${p.function} is not in this project.`,
     "issue.refUnknown": (p: { ref: string }) => `Nothing is called ${p.ref} here.`,

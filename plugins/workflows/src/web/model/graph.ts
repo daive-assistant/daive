@@ -13,6 +13,7 @@ import {
   allSteps,
   type BlockStep,
   DEFAULT_AT_ONCE,
+  eventOf,
   isBlock,
   type Step,
   type StepKind,
@@ -535,6 +536,8 @@ export const titleOf = (step: Step, catalog: CatalogSnapshot | null = null): Tex
     }
     case "function":
       return catalog?.functions.find((one) => one.id === step.function)?.label ?? literal(step.id)
+    case "event":
+      return (catalog === null ? null : eventOf(catalog, step.event))?.label ?? text("step.event")
     case "if":
     case "parallel":
     case "repeat":
@@ -563,6 +566,8 @@ export const summaryOf = (step: Step): Text | null => {
         : text("step.goesOnIn", { step: step.session })
     case "function":
       return written(step.function)
+    case "event":
+      return written(step.event)
     case "code":
       // Its first line that says something: a comment tells what it does.
       return written(

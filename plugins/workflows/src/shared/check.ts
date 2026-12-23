@@ -3,6 +3,7 @@ import {
   bindingFor,
   type CatalogSnapshot,
   checkValue,
+  eventInputSpecs,
   type FieldType,
   type InputSpec,
   type Issue,
@@ -29,6 +30,7 @@ import {
   allSteps,
   childrenOf,
   DEFAULT_AT_ONCE,
+  eventOf,
   type Given,
   isBlock,
   LIMITS,
@@ -38,6 +40,7 @@ import {
   unknownKeysOf,
   type WorkflowDocument,
 } from "./document.ts"
+import { inputSpecsOf } from "./keep.ts"
 import {
   canContinue,
   grammarOf,
@@ -379,6 +382,28 @@ export const issuesOf = (
         }
         checkFields(step.outputs ?? [], `${at}.outputs`, GIVEN_BY_ALL)
         break
+      case "event": {
+        if (step.event === "") {
+          add(text("issue.eventEmpty"), `${at}.event`)
+          break
+        }
+        const event = eventOf(catalog, step.event)
+        if (event === null) {
+          add(text("issue.eventGone", { event: step.event }), `${at}.event`)
+          break
+        }
+        const specs = eventInputSpecs(event)
+        checkInputs(known, step.inputs, specs, new Set(), at)
+        // An event is recorded with exactly its fields: one it no longer has would be refused.
+        for (const input of Object.keys(step.inputs ?? {})) {
+          if (specs.some((one) => one.name === input)) continue
+          add(
+            text("issue.eventField", { event: event.name, field: input }),
+            `${at}.inputs.${input}`,
+          )
+        }
+        break
+      }
       case "ask":
         if (step.question.trim() === "") add(text("issue.questionEmpty"), `${at}.question`)
         checkGiven(known, step.question, `${at}.question`)
@@ -467,14 +492,14 @@ export const adviceOf = (
     step.kind === "function" && isWrite(catalog, step) && !allowed.has(step.function)
   /** The fields an object may leave out that `step` reads where it needs a value. */
   const optionalsOf = (step: Step) => {
-    if (step.kind !== "action" && step.kind !== "function") return
+    if (step.kind !== "action" && step.kind !== "function" && step.kind !== "event") return
     if (step.kind === "action" && step.session !== undefined) return
     const specs =
       (step.kind === "action"
         ? actionOf(catalog, step.action)?.action.inputs
-        : functionOf(catalog, step.function)?.inputs) ?? []
+        : inputSpecsOf(step, catalog)) ?? []
     const needed: ReadonlyArray<readonly [input: string, given: Given | undefined]> = [
-      ["target", step.target],
+      ["target", step.kind === "event" ? undefined : step.target],
       ...specs
         .filter((spec) => isRequired(spec) && spec.default === undefined)
         .map((spec) => [spec.name, step.inputs?.[spec.name]] as const),

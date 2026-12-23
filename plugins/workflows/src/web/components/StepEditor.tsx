@@ -306,7 +306,10 @@ export const StepEditor = ({
     "target" in spec.type &&
     takes.kind === spec.type.target &&
     inputs[spec.name] === undefined
-  const inputs = step.kind === "action" || step.kind === "function" ? (step.inputs ?? {}) : {}
+  const inputs =
+    step.kind === "action" || step.kind === "function" || step.kind === "event"
+      ? (step.inputs ?? {})
+      : {}
 
   const body = (() => {
     switch (step.kind) {
@@ -346,6 +349,30 @@ export const StepEditor = ({
                 placeholder={t("bench.pickFunction")}
                 options={catalog.functions.map((one) => ({ value: one.id, label: one.id }))}
                 onChange={(value: string) => set({ function: value })}
+              />
+            )}
+          </Field>
+        )
+      }
+      case "event": {
+        const events = catalog.events ?? []
+        return events.length === 0 ? (
+          <p className="text-small text-secondary">
+            {t("bench.noEvents")}{" "}
+            <a className="text-accent underline" href="/events" data-leaves>
+              {t("bench.openEvents")}
+            </a>
+          </p>
+        ) : (
+          <Field label={t("bench.event")}>
+            {(ids) => (
+              <Select
+                id={ids.id}
+                aria-describedby={ids.describedBy}
+                value={step.event}
+                placeholder={t("bench.pickEvent")}
+                options={events.map((one) => ({ value: one.name, label: text(one.label) }))}
+                onChange={(value: string) => set({ event: value })}
               />
             )}
           </Field>
@@ -569,7 +596,7 @@ export const StepEditor = ({
   })()
 
   const code = step.kind === "code"
-  const calls = step.kind === "action" || step.kind === "function"
+  const calls = step.kind === "action" || step.kind === "function" || step.kind === "event"
   const fn =
     step.kind === "function" ? catalog.functions.find((one) => one.id === step.function) : undefined
   return (
@@ -656,7 +683,7 @@ export const StepEditor = ({
                 label: WorkflowsMessages.text("given.target"),
                 type: { target: takes.kind },
               }}
-              value={calls ? step.target : undefined}
+              value={calls && step.kind !== "event" ? step.target : undefined}
               known={known}
               last={undefined}
               fromTarget={workflowKind === null ? null : t("given.workflowTarget")}

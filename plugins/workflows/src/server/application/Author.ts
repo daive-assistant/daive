@@ -3,6 +3,7 @@ import {
   coreCatalogs,
   draftLabelOf,
   draftOfLabel,
+  eventInputSpecs,
   fenceUntrusted,
   type Issue,
   isRequired,
@@ -48,7 +49,7 @@ export const AUTHOR_TOOLS = [
 ] as const
 
 /**
- * What the Author reads of a workflow's file, in English (a model reads it): its fields, its nine
+ * What the Author reads of a workflow's file, in English (a model reads it): its fields, its ten
  * kinds of step, its references and its conditions. An author gets no tool of the core: what it
  * needs of Daive is here and in its tools.
  */
@@ -65,11 +66,12 @@ The document (version 1):
 - outputs: { "<name>": "{{ <reference> }}" }: what a run gives, optional.
 - steps: the steps, in order (${LIMITS.steps} at most, ${LIMITS.nesting} blocks inside each other at most).
 
-A key no step of its kind has is a problem, never ignored. Every step has id (lower case letters, digits and dashes, unique in the file, never input, target, item, turn or vars), kind, and optional label and ifFails ("stop", the default, or "continue"). The nine kinds:
+A key no step of its kind has is a problem, never ignored. Every step has id (lower case letters, digits and dashes, unique in the file, never input, target, item, turn or vars), kind, and optional label and ifFails ("stop", the default, or "continue"). The ten kinds:
 - action: { action: "<kind>:<name>" (e.g. "agent:review"), target?: "{{ <reference> }}", inputs?: { "<input>": <value> } }. Launches an agent, a script or another workflow; without target, the workflow's own when the action takes its kind.
   An action step can instead go on in the session an earlier agent step opened: { action: "<the same agent>", session: "<id of that step>", message: "<text, with references>" }, without target nor inputs (it keeps those of that step). Claude reads the message with everything it knows already, in the same session and folder, and gives the agent's outputs again. From then on {{ <that step>.<output> }} is what the last such step that ended well gave (so the next turn of a repeat reads the revised value), while {{ <this step>.<output> }} is what this one gave. session names the step that opened the session, never another that goes on in it, and not a step inside an each read from outside. ${toolOf("find_references")} lists the sessions a step may name.
 - function: { function: "<plugin>.<name>", target?, inputs?, retries?: 1 to 3 }. Calls a plugin's function. A write asks the person every time unless they allowed it, and is never tried again.
 - code: { code: ["<line>", …], inputs?: { "<name>": <value> }, outputs?: [{ name, type, label: { literal }, description }], timeout?: seconds (120, 3600 at most) }. A small program for this step alone: parse a text, build a message, call an address. code: the lines of a TypeScript module Node runs as is, whose default export is \`async (input) => ({ <output>: … })\`; it may import \`daive:core\`, \`daive:<plugin>\` and, by their names, the variables of the project (\`daive:variables\`) as a script does. References are never read inside its code: pass each value by inputs, read as input.<name>. Prefer an action or a function when one does it; each write it makes through Daive asks the person.
+- event: { event: "custom.<name>", inputs?: { "<field>": <value> } }. Records one of the person's own events (declared in Tooling › Events), which their automations may start on. Every required field is given, and no other; it gives no output.
 - ask: { question, show?: Markdown, choices?: [{ name, label }], fields?: [inputs] }. Asks the person, and waits.
 - if: { cases: [{ when: <condition>, label?, steps }], otherwise?: steps }. The first case that holds.
 - parallel: { branches: [{ label, steps }] }. Its branches at once.
@@ -93,7 +95,7 @@ export const authorInstructions =
 
 How you work:
 - Call ${toolOf("check_workflow")} first: it says whether the file reads as a workflow and the problems Daive sees. Read the file, change it with your editing tools (valid JSON, two spaces), then call ${toolOf("check_workflow")} again. Fix the problems until it says none.
-- Call ${toolOf("find_actions")} to find the actions a step may launch and the functions it may call, with their inputs and outputs: name only those it gives. Call ${toolOf("find_references")} with a step's id before you write a reference in it.
+- Call ${toolOf("find_actions")} to find the actions a step may launch, the functions it may call and the events it may record, with their inputs and outputs: name only those it gives. Call ${toolOf("find_references")} with a step's id before you write a reference in it.
 - Call ${toolOf("read_last_try")} to see what a step was given and gave in the person's last try: write the next step from those real values.
 - You launch nothing and run no command: the person tries each step from the bench (Run to here), and keeps the workflow when it is right.
 - Ask only what you cannot infer. Write the labels and the questions in the language the person writes to you in. Answer briefly: the person reads the change on the canvas.
@@ -177,7 +179,7 @@ export const AuthorTools = Layer.effectDiscard(
       handler: ({ query }) =>
         Effect.gen(function* () {
           const snapshot = yield* snapshotOf(catalog)
-          if (snapshot === undefined) return { actions: [], functions: [] }
+          if (snapshot === undefined) return { actions: [], functions: [], events: [] }
           const words = (query ?? "").trim().toLowerCase()
           const matches = (...texts: ReadonlyArray<string>) =>
             words === "" || texts.some((one) => one.toLowerCase().includes(words))
@@ -228,7 +230,23 @@ export const AuthorTools = Layer.effectDiscard(
               },
             ]
           })
-          return { actions, functions }
+          const events = (snapshot.events ?? []).flatMap((one) => {
+            const label = english(one.label)
+            if (!matches(one.name, label, one.description)) return []
+            return [
+              {
+                event: one.name,
+                label,
+                description: one.description,
+                inputs: eventInputSpecs(one).map((input) => ({
+                  name: input.name,
+                  type: input.type,
+                  required: isRequired(input),
+                })),
+              },
+            ]
+          })
+          return { actions, functions, events }
         }),
     })
 

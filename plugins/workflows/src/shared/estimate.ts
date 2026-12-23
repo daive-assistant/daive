@@ -72,6 +72,7 @@ export const estimateOf = (
         return history.get(step.action) ?? null
       case "function":
       case "code":
+      case "event":
       case "ask":
       case "wait":
         return 0

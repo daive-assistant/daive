@@ -183,6 +183,8 @@ export const newStep = (document: WorkflowDocument, kind: StepKind, base: string
       return { id, kind, function: "" }
     case "code":
       return { id, kind, code: NEW_CODE }
+    case "event":
+      return { id, kind, event: "" }
     case "ask":
       return { id, kind, question: "" }
     case "wait":

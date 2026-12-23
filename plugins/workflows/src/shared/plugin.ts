@@ -12,7 +12,7 @@ export const WorkflowsPlugin = definePlugin("workflows", {
   tools: {
     find_actions: tool({
       description:
-        "Lists the actions a workflow's `action` step may launch (my agents, scripts and workflows), each with its key (`action`), what it does, its inputs, its outputs the kinds of target it takes, and `goesOn: true` when a later step can send a message to the session it opened (`session`, `message`); and the functions a `function` step may call, with whether each writes. `query` keeps those whose key, label or description holds it.",
+        "Lists the actions a workflow's `action` step may launch (my agents, scripts and workflows), each with its key (`action`), what it does, its inputs, its outputs the kinds of target it takes, and `goesOn: true` when a later step can send a message to the session it opened (`session`, `message`); and the functions a `function` step may call, with whether each writes; and the events of mine an `event` step may record, with their fields. `query` keeps those whose key, label or description holds it.",
       parameters: Schema.Struct({
         query: Schema.optionalKey(
           Schema.String.annotate({ description: "Words to look for, e.g. review or pipeline." }),

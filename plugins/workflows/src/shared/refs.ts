@@ -301,6 +301,8 @@ const ownValues = (
           trust: "outside" as Trust,
         })),
       ]
+    case "event":
+      return base
     case "ask":
       return [
         ...base,
@@ -734,6 +736,7 @@ const rewriteStep = (step: Step, by: Rewrite): Step => {
         ...(step.inputs === undefined ? {} : { inputs: rewriteRecord(step.inputs, by) }),
       }
     case "code":
+    case "event":
       return {
         ...step,
         id,
@@ -915,6 +918,7 @@ const readsOf = (
     case "function":
       return { given: [step.target ?? "", ...Object.values(step.inputs ?? {})], conditions: [] }
     case "code":
+    case "event":
       return { given: Object.values(step.inputs ?? {}), conditions: [] }
     case "ask":
       return { given: [step.question, step.show ?? ""], conditions: [] }
