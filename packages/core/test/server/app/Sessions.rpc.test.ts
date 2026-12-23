@@ -1220,3 +1220,72 @@ layer(
     }),
   )
 })
+
+describe("a turn whose Claude Code process is still opening", () => {
+  /**
+   * A session told `text` by `HeldSessions`, as a run's body does, its process held as it opens;
+   * `then` gets the fiber that sent it, and what lets the process open.
+   */
+  const opening = <A, E, R>(
+    text: string,
+    then: (
+      id: string,
+      sender: Fiber.Fiber<unknown, unknown>,
+      open: Effect.Effect<void>,
+    ) => Effect.Effect<A, E, R>,
+  ) =>
+    Effect.gen(function* () {
+      const hub = yield* Scripted
+      const sessions = yield* HeldSessions
+      const latch = yield* Deferred.make<void>()
+      hub.holdOpen = latch
+      const { id } = yield* sessions.create({ cwd: FOLDER, grant: ME_GRANT })
+      const sender = yield* Effect.forkChild(sessions.send(id, text))
+      while (!hub.opened.some((one) => one.sessionId === id)) yield* Effect.sleep("5 millis")
+      hub.holdOpen = null
+      return yield* then(id, sender, Effect.asVoid(Deferred.succeed(latch, undefined)))
+    }).pipe(Effect.provide(TestApp()), Effect.scoped, Effect.provide(NodeServices.layer))
+
+  it.live("stops when I ask, and my next message is answered", () =>
+    opening(HANG_CUE, (id, _sender, open) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const stopping = yield* Effect.forkChild(client.InterruptSession({ id }))
+        yield* Effect.sleep("50 millis")
+        yield* open
+        yield* Fiber.join(stopping)
+        const stopped = yield* sessionWhen(id, (one) => one.status === "idle")
+        assert.isNumber(stopped.stoppedAt)
+        yield* client.SendToSession({ id, text: "again" })
+        // Claude read the first message, as the conversation shows, and answers the second alone.
+        assert.deepStrictEqual(yield* conversationOf(client.WatchSession({ id }), 2), [
+          `UserMessage: ${HANG_CUE}`,
+          "TurnFinished",
+          "UserMessage: again",
+          "AssistantText: echo: again",
+          "TurnFinished",
+        ])
+        assert.lengthOf(
+          (yield* Scripted).opened.filter((one) => one.sessionId === id),
+          1,
+        )
+      }),
+    ),
+  )
+
+  it.live("goes on when who sent the message is gone", () =>
+    opening("hello", (id, sender, open) =>
+      Effect.gen(function* () {
+        // As a run paused, or a page closed, while its message leaves.
+        yield* Fiber.interrupt(sender)
+        yield* open
+        const client = yield* coreClient
+        assert.deepStrictEqual(yield* conversationOf(client.WatchSession({ id })), [
+          "UserMessage: hello",
+          "AssistantText: echo: hello",
+          "TurnFinished",
+        ])
+      }),
+    ),
+  )
+})

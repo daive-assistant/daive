@@ -20,11 +20,12 @@ import { SpaceStore } from "../../../src/server/spaces/index.ts"
 import {
   ClaudeCodeCalls,
   coreClient,
+  HANG_CUE,
   HeldSessions,
   Scripted,
   TestApp,
 } from "../../../src/testing/index.ts"
-import { eventually, first, keyOf } from "../../helpers.ts"
+import { conversation as conversationOf, eventually, first, keyOf } from "../../helpers.ts"
 
 vi.setConfig({ testTimeout: 20_000 })
 
@@ -236,12 +237,6 @@ const done = step.result({ verdict: "ok", summary: "The CSV export works.", url:
 const WORK = conversation("work", {
   turns: [[step.waitCue({ name: WORKED }), step.say("Done."), done]],
 })
-/** A cue no test gives. */
-const NEVER = "never"
-/** Cut in its first answer, it ends its second. */
-const CUT = conversation("cut", {
-  turns: [[step.waitCue({ name: NEVER })], [step.say("Going on."), done]],
-})
 
 /** An agent, as its plugin declares its kind: a subagent of the sessions that have some. */
 const agentKind: ActionKind = {
@@ -288,14 +283,7 @@ const sessionLaunched = (buddy: string, message: string) =>
       },
     })
     const id = runs[0]?.id ?? ""
-    const run = yield* first(client.WatchRun({ id }), (it) => it.sessions.length === 1)
-    // Claude works on its message.
-    const hub = yield* Scripted
-    yield* eventually(
-      Effect.sync(() => hub.waitedFor),
-      (cues) => cues.some((cue) => cue === WORKED || cue === NEVER),
-    )
-    return run
+    return yield* first(client.WatchRun({ id }), (it) => it.sessions.length === 1)
   })
 
 const launchCall = (target: string) => launching("probe:specify", target)
@@ -305,7 +293,7 @@ const app = <A, E, R>(test: Effect.Effect<A, E, R>) =>
     turns = 0
     return test
   }).pipe(
-    Effect.provide(TestApp({ conversations: [WORK, CUT] })),
+    Effect.provide(TestApp({ conversations: [WORK] })),
     Effect.scoped,
     Effect.provide(NodeServices.layer),
   )
@@ -755,7 +743,12 @@ describe("the agents and the sessions Buddy launches", () => {
         // Its run shows in the space while Claude works.
         yield* viewWhen(space.id, (one) => one.runs[0]?.status === "running")
 
-        yield* (yield* Scripted).happen(WORKED)
+        const hub = yield* Scripted
+        yield* eventually(
+          Effect.sync(() => hub.waitedFor),
+          (cues) => cues.includes(WORKED),
+        )
+        yield* hub.happen(WORKED)
         const over = yield* first(client.WatchRun({ id: run.id }), (it) => it.status !== "running")
         assert.strictEqual(over.status, "succeeded")
         assert.strictEqual(over.result?.summary, "The CSV export works.")
@@ -770,12 +763,20 @@ describe("the agents and the sessions Buddy launches", () => {
     app(
       Effect.gen(function* () {
         const { client, session } = yield* withBuddy
-        const { id } = yield* sessionLaunched(session, "/conversation cut")
+        const { id, sessions } = yield* sessionLaunched(session, HANG_CUE)
+        // At once: its Claude Code may still be opening.
         yield* client.PauseRun({ id })
         yield* first(client.WatchRun({ id }), (it) => it.status === "interrupted")
         yield* client.ResumeRun({ id })
-        const over = yield* first(client.WatchRun({ id }), (it) => it.status === "succeeded")
-        assert.strictEqual(over.result?.summary, "The CSV export works.")
+        yield* first(client.WatchRun({ id }), (it) => it.status === "succeeded")
+        const lines = yield* conversationOf(client.WatchSession({ id: sessions[0] ?? "" }), 2)
+        assert.deepStrictEqual(lines, [
+          `UserMessage: ${HANG_CUE}`,
+          "TurnFinished",
+          "UserMessage: Continue where you stopped.",
+          "AssistantText: echo: Continue where you stopped.",
+          "TurnFinished",
+        ])
       }),
     ),
   )
