@@ -227,8 +227,8 @@ export const SQL = {
   /** Whether an instance holds a row of a kind it reads at the top of a batch. */
   member:
     "SELECT 1 AS held FROM memberships WHERE store = ? AND source = ? AND key = ? AND kind = ? AND id = ? LIMIT 1",
-  /** Whether an instance holds a row of an owned kind: through the row that owns it. */
-  ownedMember: `SELECT 1 AS held FROM entities AS owned JOIN memberships AS held
+  /** The row through which an instance holds a row of an owned kind: the one that owns it. */
+  ownedMember: `SELECT held.kind AS kind, held.id AS id FROM entities AS owned JOIN memberships AS held
       ON held.store = owned.store AND held.kind = owned.owner_kind AND held.id = owned.owner_id
     WHERE owned.store = ? AND owned.kind = ? AND owned.id = ? AND held.source = ? AND held.key = ?
     LIMIT 1`,

@@ -8,9 +8,12 @@ import {
   type Text,
 } from "@daive/sdk/contracts"
 import type {
+  Batch,
+  BatchRow,
   DataSourceHandle,
   DataSourceReader,
   ReadContext,
+  RowRef,
   SourceFailed,
   Store,
 } from "@daive/sdk/server"
@@ -54,6 +57,7 @@ import {
   writeBegun,
   writeEnded,
 } from "../domain/ownWrites.ts"
+import { distinctRows, gathered, ROWS_MAX, type Rung, ringDueAt, rungOf } from "../domain/ring.ts"
 import { type RowId, scrubbedText, stableJson } from "../domain/rows.ts"
 import { AppliedOwnWrites } from "./OwnWrites.ts"
 import { Stores, type Written } from "./Stores.ts"
@@ -68,6 +72,8 @@ export const UNOPENED_GRACE_MS = 10 * 60_000
 interface Wanted {
   /** Someone asked for it (`ReadContext.asked`), not the core. */
   readonly asked: boolean
+  /** The rows wanted, and only them; `null` for the whole instance. */
+  readonly rows: ReadonlyArray<RowRef> | null
   /** Told once that read ended. */
   readonly done: Deferred.Deferred<void> | null
 }
@@ -89,6 +95,12 @@ interface Instance {
   epoch: number
   /** The reads wanted now: taken by the next read, which answers them when it ends. */
   wanted: ReadonlyArray<Wanted>
+  /** What the signals of its service told it to read again, gathered; `null` for nothing. */
+  rung: Rung | null
+  /** When its last read of rows ended, `null` while there was none. */
+  rowsAt: number | null
+  /** Until when the service asked to wait at its last read of rows, `null` when it did not. */
+  rowsLimitedUntil: number | null
   /** Rung when a read is wanted or the cadence changed: what an instance that waits hears. */
   readonly bell: Queue.Queue<void>
   /** Done when it is closed: nobody waits for a read of it any more. */
@@ -130,6 +142,21 @@ const limitOf = (cause: Cause.Cause<SourceFailed | Refused>): number | null =>
         : null,
   })
 
+/** The rows a batch gives, those under another included, by `markKeyOf`. */
+const givenBy = (batch: Batch): ReadonlySet<string> => {
+  const given = new Set<string>()
+  const add = (rows: Readonly<Record<string, ReadonlyArray<BatchRow>>>) => {
+    for (const [kind, some] of Object.entries(rows)) {
+      for (const row of some) {
+        given.add(markKeyOf(kind, row.id))
+        if ("children" in row && row.children !== undefined) add(row.children)
+      }
+    }
+  }
+  add(batch.rows)
+  return given
+}
+
 /**
  * The reads of every plugin's data sources, on a cadence: an interval per instance and per pace,
  * hot while a page of Daive is shown, warm while pages are open but hidden, idle when none is
@@ -137,10 +164,15 @@ const limitOf = (cause: Cause.Cause<SourceFailed | Refused>): number | null =>
  * instance waiting at a colder pace reads at once when the pace gets warmer and its read is due
  * by then.
  *
- * An instance is read at once when it is opened, then one read at a time. What a read gives is
- * written by `Stores`, and the reader hears what it changed (`applied`) once it is written: one
- * write and its telling at a time for a source, never cut short once the write is done. Where an
- * instance stood (its last read, what it holds) is the store's, so a restart goes on from there.
+ * An instance is read at once when it is opened, then one read at a time. Between two of its reads
+ * some of its rows may be read again alone, when its reader can (`readRows`): because someone asked
+ * (`refreshRowOf`), or because its service said they moved (`ring`). That is no read of the
+ * instance: its cadence, its status and its failures stay as they were.
+ *
+ * What a read gives is written by `Stores`, and the reader hears what it changed (`applied`) once
+ * it is written: one write and its telling at a time for a source, never cut short once the write
+ * is done. Where an instance stood (its last read, what it holds) is the store's, so a restart
+ * goes on from there.
  *
  * A plugin's own writes to its service are marked (`DataSourceHandle.writing`): while a row is,
  * its reader hears it as its own (`Applied.mine`), and what records an event about it during
@@ -171,12 +203,30 @@ export class DataSources extends Context.Service<
      */
     readonly refreshOf: (owner: string, source?: string) => Effect.Effect<void>
     /**
-     * Reads again, now, the open instances of the plugin `owner` that hold the row `id` of `kind`
-     * (for an owned kind, through the row that owns it), each once, and answers once those reads
-     * ended. `false`, with nothing read, when no instance holds the row. A kind `owner` did not
-     * declare dies: the caller checks it.
+     * Reads the row `id` of `kind` of the plugin `owner` again, now, and answers once that ended.
+     * Among the open instances that hold it (for an owned kind, through the row that owns it), the
+     * first whose reader can reads that row alone, and the others see it as it is then; when none
+     * can, each of them is read in whole, once. `false`, with nothing read, when no instance holds
+     * the row. A kind `owner` did not declare dies: the caller checks it.
      */
     readonly refreshRowOf: (owner: string, kind: string, id: RowId) => Effect.Effect<boolean>
+    /**
+     * The service of the plugin `owner` says something of its data source `source` moved: what it
+     * names is read again soon. No row: the whole instance; no key: every open instance. A row
+     * several instances hold is read by one; one that none holds may be new, and has them read in
+     * whole.
+     *
+     * Answered at once: the signals of a burst are gathered into one read, spaced out from the
+     * last one (`domain/ring.ts`). A read under way is followed by one more, never two; while the
+     * service asks to wait, they wait for the same hour; an instance that was never read or that
+     * fails reads in its own time, and what it was told is left. A source that has no reader now,
+     * or an instance that is not open, is told nothing.
+     */
+    readonly ring: (
+      owner: string,
+      source: string,
+      what?: { readonly key?: string; readonly rows?: ReadonlyArray<RowRef> },
+    ) => Effect.Effect<void>
     /**
      * What the open page `page` says of itself: shown, hidden, or leaving (`away`). A page says
      * it again every minute: one not heard from for `PRESENCE_TTL_MS` is gone.
@@ -226,8 +276,17 @@ export class DataSources extends Context.Service<
           else marks.set(owner, next)
         }
 
-        /** Whether the read of `instance` that wrote `written` saw the row of `mark`. */
-        const saw = (source: Registered, instance: Instance, written: Written, mark: Mark) =>
+        /**
+         * Whether the read of `instance` that wrote `written` saw the row of `mark`. A read of the
+         * instance saw every row it holds; one of some rows, those it gave (`given`) alone.
+         */
+        const saw = (
+          source: Registered,
+          instance: Instance,
+          written: Written,
+          given: ReadonlySet<string> | null,
+          mark: Mark,
+        ) =>
           Effect.gen(function* () {
             const changes = written.kinds[mark.kind]
             const changed =
@@ -236,6 +295,7 @@ export class DataSources extends Context.Service<
                 changes.changed.some((pair) => String(pair.after.id) === mark.id) ||
                 changes.gone.some((gone) => String(gone.row.id) === mark.id))
             if (changed) return true
+            if (given !== null) return given.has(markKeyOf(mark.kind, mark.id))
             return yield* stores.holds(source.owner, source.name, instance.key, mark.kind, mark.id)
           })
 
@@ -248,13 +308,14 @@ export class DataSources extends Context.Service<
           instance: Instance,
           startedAt: number,
           written: Written,
+          given: ReadonlySet<string> | null,
         ) =>
           Effect.gen(function* () {
             const candidates = clearableBy(marksOf(source.owner), startedAt)
             if (candidates.length === 0) return
             const seen = new Set<string>()
             for (const mark of candidates) {
-              if (yield* saw(source, instance, written, mark)) {
+              if (yield* saw(source, instance, written, given, mark)) {
                 seen.add(markKeyOf(mark.kind, mark.id))
               }
             }
@@ -325,6 +386,71 @@ export class DataSources extends Context.Service<
             : nextReadAfterLimit(instance.intervals[paceAt(now)], instance.limitedMs, ended)
 
         /**
+         * Writes what a read of `instance` gave and tells its reader what it changed: `rowsOnly`
+         * for a read of some rows. None when the read is no longer the instance's. Once written,
+         * what it changed is told whatever stops the instance meanwhile.
+         */
+        const keep = (
+          source: Registered,
+          instance: Instance,
+          batch: Batch,
+          read: { readonly epoch: number; readonly startedAt: number; readonly rowsOnly: boolean },
+        ) =>
+          source.telling.withPermits(1)(
+            Effect.uninterruptible(
+              Effect.gen(function* () {
+                const written = yield* stores.apply(
+                  source.owner,
+                  source.name,
+                  instance.key,
+                  batch,
+                  {
+                    current: () => isCurrent(source, instance) && instance.epoch === read.epoch,
+                    rowsOnly: read.rowsOnly,
+                  },
+                )
+                if (Option.isNone(written)) return written
+                const owner = source.owner
+                const mine = (kind: string, row: RowId) => isMarked(marksOf(owner), kind, row)
+                if (source.reader.applied !== undefined) {
+                  yield* source.reader
+                    .applied({
+                      source: source.name,
+                      key: instance.key,
+                      params: instance.params,
+                      // As the write found it: a store emptied since the read began
+                      // makes it a first one.
+                      first: written.value.first,
+                      full: batch.full,
+                      kinds: written.value.kinds,
+                      mine,
+                    })
+                    .pipe(
+                      Effect.provideService(AppliedOwnWrites, { owner, mine }),
+                      Effect.catchCause((cause) =>
+                        Effect.flatMap(prettyOf(cause), (pretty) =>
+                          Effect.logError(
+                            `${idOf(source, instance)} was written, and telling what it changed failed`,
+                            pretty,
+                          ),
+                        ),
+                      ),
+                    )
+                }
+                // Told as its own; the next reads of these rows are news again.
+                yield* settle(
+                  source,
+                  instance,
+                  read.startedAt,
+                  written.value,
+                  read.rowsOnly ? givenBy(batch) : null,
+                )
+                return written
+              }),
+            ),
+          )
+
+        /**
          * One read of `instance`, `asked` when someone asked for it: the status follows it, a
          * success is written and told. Gives when it ended.
          */
@@ -346,51 +472,7 @@ export class DataSources extends Context.Service<
             const exit = yield* Effect.exit(
               Effect.gen(function* () {
                 const batch = yield* source.reader.read(instance.params, context)
-                // Once written, what it changed is told whatever stops the instance meanwhile.
-                return yield* source.telling.withPermits(1)(
-                  Effect.uninterruptible(
-                    Effect.gen(function* () {
-                      const written = yield* stores.apply(
-                        source.owner,
-                        source.name,
-                        instance.key,
-                        batch,
-                        { current: () => isCurrent(source, instance) && instance.epoch === epoch },
-                      )
-                      if (Option.isNone(written)) return written
-                      const owner = source.owner
-                      const mine = (kind: string, row: RowId) => isMarked(marksOf(owner), kind, row)
-                      if (source.reader.applied !== undefined) {
-                        yield* source.reader
-                          .applied({
-                            source: source.name,
-                            key: instance.key,
-                            params: instance.params,
-                            // As the write found it: a store emptied since the read began
-                            // makes it a first one.
-                            first: written.value.first,
-                            full: batch.full,
-                            kinds: written.value.kinds,
-                            mine,
-                          })
-                          .pipe(
-                            Effect.provideService(AppliedOwnWrites, { owner, mine }),
-                            Effect.catchCause((cause) =>
-                              Effect.flatMap(prettyOf(cause), (pretty) =>
-                                Effect.logError(
-                                  `${id} was written, and telling what it changed failed`,
-                                  pretty,
-                                ),
-                              ),
-                            ),
-                          )
-                      }
-                      // Told as its own; the next reads of these rows are news again.
-                      yield* settle(source, instance, startedAt, written.value)
-                      return written
-                    }),
-                  ),
-                )
+                return yield* keep(source, instance, batch, { epoch, startedAt, rowsOnly: false })
               }),
             )
             const at = yield* Clock.currentTimeMillis
@@ -408,6 +490,7 @@ export class DataSources extends Context.Service<
               const { rows } = exit.value.value
               instance.cadence = afterSuccess(instance.cadence, at)
               instance.limitedMs = null
+              instance.rowsLimitedUntil = null
               yield* setStatus(id, (status) => ({
                 ...status,
                 state: "ok",
@@ -485,6 +568,93 @@ export class DataSources extends Context.Service<
             return at
           })
 
+        /** For each of `rows`, the row of its source's kinds through which `instance` holds it. */
+        const heldThrough = (source: Registered, instance: Instance, rows: ReadonlyArray<RowRef>) =>
+          Effect.forEach(rows, (row) =>
+            stores.heldThrough(source.owner, source.name, instance.key, row.kind, row.id),
+          )
+
+        /** Whether `instance` holds every one of `rows`; `false` when the store does not answer. */
+        const holdsAll = (source: Registered, instance: Instance, rows: ReadonlyArray<RowRef>) =>
+          heldThrough(source, instance, rows).pipe(
+            Effect.map((through) => !through.includes(null)),
+            Effect.catchCause((cause) =>
+              Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.succeed(false),
+            ),
+          )
+
+        /**
+         * Reads the rows `rows` of `instance` again, and only them: its cadence, when it was last
+         * read and its failures stay as they were. `whole` when that takes a whole read instead;
+         * `limited` when the service asked to wait. A row the instance no longer holds is left.
+         */
+        const readRowsOnce = (
+          source: Registered,
+          instance: Instance,
+          rows: ReadonlyArray<RowRef>,
+          asked: boolean,
+        ): Effect.Effect<"read" | "whole" | "limited"> =>
+          Effect.gen(function* () {
+            const { readRows } = source.reader
+            if (readRows === undefined) return "whole" as const
+            const through = yield* heldThrough(source, instance, rows)
+            const held = distinctRows(through.filter((row) => row !== null))
+            if (held.length === 0) return "read" as const
+            if (held.length > ROWS_MAX) return "whole" as const
+            const id = idOf(source, instance)
+            const epoch = instance.epoch
+            // Before the service is asked, as for a whole read.
+            const startedAt = nextStep()
+            const batch = yield* readRows(instance.params, held, {
+              key: instance.key,
+              first: false,
+              asked,
+              known: (kind) => stores.known(source.owner, source.name, instance.key, kind),
+            })
+            if (batch === null) return "whole" as const
+            if (batch.full) {
+              yield* Effect.logError(
+                `${id} gave a full batch for a read of some rows: a bug of the plugin, not written`,
+              )
+              return "read" as const
+            }
+            const written = yield* keep(source, instance, batch, {
+              epoch,
+              startedAt,
+              rowsOnly: true,
+            })
+            instance.rowsLimitedUntil = null
+            if (Option.isSome(written) && isCurrent(source, instance)) {
+              const total = written.value.rows
+              yield* setStatus(id, (status) => ({ ...status, rows: total }))
+            }
+            return "read" as const
+          }).pipe(
+            Effect.catchCause((cause) =>
+              Effect.gen(function* () {
+                if (Cause.hasInterruptsOnly(cause)) return yield* Effect.interrupt
+                // The rows stay as they were; the next whole read says what goes wrong.
+                const pretty = yield* prettyOf(cause)
+                const told = `${idOf(source, instance)} could not read some rows again`
+                yield* Option.exists(
+                  Cause.findErrorOption(cause),
+                  (failed) => failed._tag === "SourceFailed",
+                )
+                  ? Effect.logDebug(told, pretty)
+                  : Effect.logError(told, pretty)
+                const limit = limitOf(cause)
+                if (limit === null) return "read" as const
+                instance.rowsLimitedUntil = (yield* Clock.currentTimeMillis) + limit
+                return "limited" as const
+              }),
+            ),
+            Effect.tap(() =>
+              Effect.map(Clock.currentTimeMillis, (at) => {
+                instance.rowsAt = at
+              }),
+            ),
+          )
+
         /** Waits until the pace changes from the change `seen` on. */
         const paceChanged = (seen: number) =>
           SubscriptionRef.changes(paceChanges).pipe(
@@ -508,15 +678,91 @@ export class DataSources extends Context.Service<
           })
 
         /**
-         * Reads, then waits the interval of the pace, or less when someone asks or the pace gets
-         * warmer meanwhile: what is due by the new pace's interval is read at once.
+         * Waits until `instance`, whose last read ended at `ended`, is to be read again, by the
+         * interval of the pace or less when someone asks, a signal comes or the pace gets warmer
+         * meanwhile: what is due by the new pace's interval is read at once. The rows wanted or
+         * rung are read meanwhile, unless they take a whole read.
          */
-        const loop = (source: Registered, instance: Instance) =>
+        const untilNextRead = (source: Registered, instance: Instance, ended: number) =>
           Effect.gen(function* () {
             const id = idOf(source, instance)
+            // What the read's own status said, unless the read counted for nothing.
+            let shown: number | null = dueAfter(instance, ended, ended)
+            while (isCurrent(source, instance)) {
+              const seen = yield* SubscriptionRef.get(paceChanges)
+              const now = yield* Clock.currentTimeMillis
+              const due = dueAfter(instance, ended, now)
+              // What is wanted is read where it is kept, never off the bell: a ring may be lost
+              // to the race below, a wanted read may not.
+              const { wanted } = instance
+              const rows = wanted.flatMap((one) => one.rows ?? [])
+              if (due <= now || wanted.some((one) => one.rows === null)) return
+              if (wanted.length > 0) {
+                instance.wanted = []
+                const asked = wanted.some((one) => one.asked)
+                if ((yield* readRowsOnce(source, instance, rows, asked)) === "whole") {
+                  instance.wanted = [...wanted, ...instance.wanted]
+                  return
+                }
+                yield* tellDone(wanted)
+                continue
+              }
+              if (due !== shown) {
+                shown = due
+                yield* setStatus(id, (status) => ({ ...status, nextAt: due }))
+              }
+              // An instance that fails reads when its backoff says: that read covers the signals.
+              if (instance.cadence.failures > 0) instance.rung = null
+              const { rung } = instance
+              let wakeAt = due
+              if (rung !== null) {
+                const { limitedMs, rowsLimitedUntil } = instance
+                // A row it does not hold may be a new one: only a whole read finds it, and says
+                // it when the store does not answer.
+                const whole =
+                  rung.whole ||
+                  limitedMs !== null ||
+                  source.reader.readRows === undefined ||
+                  !(yield* holdsAll(source, instance, rung.rows))
+                const rungDue = ringDueAt({
+                  since: rung.since,
+                  whole,
+                  wholeAt: ended,
+                  rowsAt: instance.rowsAt,
+                  limitedUntil: limitedMs === null ? rowsLimitedUntil : ended + limitedMs,
+                })
+                if (rungDue <= now) {
+                  if (whole) return
+                  instance.rung = null
+                  const outcome = yield* readRowsOnce(source, instance, rung.rows, false)
+                  // Still to be read: in whole, or once the service lets it. What rang meanwhile
+                  // is gathered with it.
+                  if (outcome !== "read") {
+                    instance.rung = gathered(instance.rung, {
+                      ...rung,
+                      whole: outcome === "whole",
+                    })
+                  }
+                  continue
+                }
+                wakeAt = Math.min(due, rungDue)
+              }
+              yield* Effect.raceFirst(
+                Effect.sleep(wakeAt - now),
+                Effect.raceFirst(Queue.take(instance.bell), paceChanged(seen)),
+              )
+            }
+          })
+
+        /** Reads, waits until the next read is due or wanted, and so on. */
+        const loop = (source: Registered, instance: Instance) =>
+          Effect.gen(function* () {
             let answering: ReadonlyArray<Wanted> = []
             // Until it is closed or opened again: what stops it may not reach it at once.
             while (isCurrent(source, instance)) {
+              // What rang until now is covered by this read; what rings from now on may not be.
+              const covered = instance.rung
+              instance.rung = null
               const ended = yield* readOnce(
                 source,
                 instance,
@@ -529,28 +775,11 @@ export class DataSources extends Context.Service<
                 ),
                 Effect.ensuring(tellDone(answering)),
               )
-              // What the read's own status said, unless the read counted for nothing.
-              let shown: number | null = dueAfter(instance, ended, ended)
-              // What is wanted is read where it is kept, never off the bell: a ring may be lost
-              // to the race below, a wanted read may not.
-              while (instance.wanted.length === 0) {
-                const seen = yield* SubscriptionRef.get(paceChanges)
-                const now = yield* Clock.currentTimeMillis
-                const due = dueAfter(instance, ended, now)
-                if (due !== shown) {
-                  shown = due
-                  yield* setStatus(id, (status) => ({ ...status, nextAt: due }))
-                }
-                if (due <= now) break
-                const woke = yield* Effect.raceFirst(
-                  Effect.as(Effect.sleep(due - now), "due" as const),
-                  Effect.raceFirst(
-                    Effect.as(Queue.take(instance.bell), "rung" as const),
-                    Effect.as(paceChanged(seen), "pace" as const),
-                  ),
-                )
-                if (woke === "due") break
+              // Unless the service asked to wait: it is read once that passed.
+              if (covered !== null && instance.limitedMs !== null) {
+                instance.rung = gathered(instance.rung, covered)
               }
+              yield* untilNextRead(source, instance, ended)
               answering = instance.wanted
               instance.wanted = []
             }
@@ -585,16 +814,22 @@ export class DataSources extends Context.Service<
             yield* Effect.forkDetach(Scope.close(instance.scope, Exit.void))
           })
 
-        /** Asks `instance` for a read now, and waits until it ended or the instance closed. */
-        const readNow = (instance: Instance) =>
+        /**
+         * Asks `instance` for a read now, of `rows` alone when given, and waits until it ended or
+         * the instance closed.
+         */
+        const readNow = (instance: Instance, rows: ReadonlyArray<RowRef> | null = null) =>
           Effect.gen(function* () {
             const done = yield* Deferred.make<void>()
-            yield* want(instance, { asked: true, done })
+            yield* want(instance, { asked: true, rows, done })
             yield* Effect.raceFirst(Deferred.await(done), Deferred.await(instance.stopped))
           })
 
         const readAll = (instances: ReadonlyArray<Instance>) =>
-          Effect.forEach(instances, readNow, { concurrency: "unbounded", discard: true })
+          Effect.forEach(instances, (instance) => readNow(instance), {
+            concurrency: "unbounded",
+            discard: true,
+          })
 
         const openInstance = <P>(
           source: Registered,
@@ -626,6 +861,9 @@ export class DataSources extends Context.Service<
                 limitedMs: null,
                 epoch: 0,
                 wanted: [],
+                rung: null,
+                rowsAt: null,
+                rowsLimitedUntil: null,
                 bell: yield* Queue.sliding<void>(1),
                 stopped: yield* Deferred.make<void>(),
                 scope: yield* Scope.fork(source.scope),
@@ -780,18 +1018,69 @@ export class DataSources extends Context.Service<
           kind: string,
           id: RowId,
         ) {
-          const holding: Array<Instance> = []
+          const holding: Array<{ readonly one: Registered; readonly instance: Instance }> = []
           for (const one of registered.values()) {
             if (one.owner !== owner) continue
             for (const instance of [...one.instances.values()]) {
               if (yield* stores.holds(owner, one.name, instance.key, kind, id)) {
-                holding.push(instance)
+                holding.push({ one, instance })
               }
             }
           }
           if (holding.length === 0) return false
-          yield* readAll(holding)
+          const alone = holding.filter(({ one }) => one.reader.readRows !== undefined)
+          if (alone.length === 0) {
+            yield* readAll(holding.map(({ instance }) => instance))
+            return true
+          }
+          // One reads it for all. Should the row leave that one, whoever still holds it reads it:
+          // it would otherwise stay there as it was.
+          const others = holding.filter((held) => !alone.includes(held))
+          for (const { one, instance } of [...alone, ...others]) {
+            if (!(yield* stores.holds(owner, one.name, instance.key, kind, id))) continue
+            yield* readNow(instance, one.reader.readRows === undefined ? null : [{ kind, id }])
+            if (yield* stores.holds(owner, one.name, instance.key, kind, id)) break
+          }
           return true
+        })
+
+        const ring = Effect.fn("store.DataSources.ring")(function* (
+          owner: string,
+          name: string,
+          what: { readonly key?: string; readonly rows?: ReadonlyArray<RowRef> } = {},
+        ) {
+          const one = registered.get(sourceKey(owner, name))
+          if (one === undefined) return
+          const { key } = what
+          const open = [...one.instances.values()].filter(
+            (instance) => key === undefined || instance.key === key,
+          )
+          const now = yield* Clock.currentTimeMillis
+          const tell = (instance: Instance, rows: ReadonlyArray<RowRef> | null) =>
+            Effect.suspend(() => {
+              instance.rung = gathered(instance.rung, rungOf(rows, now))
+              return Effect.asVoid(Queue.offer(instance.bell, undefined))
+            })
+          const kinds = (yield* stores.schema(owner))?.kinds
+          const rows = what.rows ?? []
+          if (rows.length === 0 || rows.some((row) => kinds?.has(row.kind) !== true)) {
+            yield* Effect.forEach(open, (instance) => tell(instance, null), { discard: true })
+            return
+          }
+          for (const row of rows) {
+            let holder: Instance | undefined
+            for (const instance of open) {
+              if (yield* stores.holds(owner, name, instance.key, row.kind, row.id)) {
+                holder = instance
+                break
+              }
+            }
+            yield* Effect.forEach(
+              holder === undefined ? open : [holder],
+              (instance) => tell(instance, [row]),
+              { discard: true },
+            )
+          }
         })
 
         const setPresence = Effect.fn("store.DataSources.setPresence")(function* (
@@ -827,7 +1116,7 @@ export class DataSources extends Context.Service<
               readAt: null,
               rows: 0,
             }))
-            yield* want(instance, { asked: false, done: null })
+            yield* want(instance, { asked: false, rows: null, done: null })
           }
         })
 
@@ -871,6 +1160,7 @@ export class DataSources extends Context.Service<
           refresh,
           refreshOf,
           refreshRowOf,
+          ring,
           setPresence,
           rebuild,
           facetOf,

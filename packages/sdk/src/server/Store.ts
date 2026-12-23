@@ -63,6 +63,12 @@ export interface Batch {
   readonly gone?: Readonly<Record<string, ReadonlyArray<RowId>>>
 }
 
+/** A row by its kind, as the plugin declared it, and its id. */
+export interface RowRef {
+  readonly kind: string
+  readonly id: RowId
+}
+
 /** What a read knows besides its parameters. */
 export interface ReadContext {
   /** The instance being read. */
@@ -108,7 +114,7 @@ export interface Applied<P> {
   readonly params: P
   /** `ReadContext.first` of the read. */
   readonly first: boolean
-  /** `Batch.full` of the read. */
+  /** `Batch.full` of the read; `false` for one of some rows (`DataSourceReader.readRows`). */
   readonly full: boolean
   /** By kind, the owned kinds too; a kind nothing changed in has three empty lists or is absent. */
   readonly kinds: Readonly<Record<string, KindChanges>>
@@ -138,6 +144,25 @@ export class SourceFailed extends Schema.TaggedError<SourceFailed>()("SourceFail
 export interface DataSourceReader<P> {
   /** Reads the instance of parameters `params`. A failure keeps what the store holds. */
   readonly read: (params: P, context: ReadContext) => Effect.Effect<Batch, SourceFailed>
+  /**
+   * Reads these rows again, and only them: a partial batch, or `null` when it cannot say without
+   * a whole read, which is then made. 10 rows at most, each of a kind its source reads (an owned
+   * row is asked for by the row that owns it) and held by the instance. One the service no longer
+   * has goes in `gone`. Each row is given as `read` gives it: a change is told once, by whichever
+   * finds it first.
+   *
+   * Such a read takes its turn among the reads of the instance and is told to `applied` like any
+   * other, but it is no read of the instance: `DataSourceStatus.readAt`, the next whole read and
+   * the count of its failures stay as they were, and what it fails of is left for the next whole
+   * read to say. A batch that says it is `full` is a bug of the plugin: logged, never written.
+   *
+   * Without it, what asks for a row reads the whole instance.
+   */
+  readonly readRows?: (
+    params: P,
+    rows: ReadonlyArray<RowRef>,
+    context: ReadContext,
+  ) => Effect.Effect<Batch | null, SourceFailed>
   /**
    * Called once the batch is written, in the order of the reads and one at a time: where a plugin
    * tells what changed (an event, a notification), unless `first`. Its failure is logged and

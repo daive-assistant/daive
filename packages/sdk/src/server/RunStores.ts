@@ -66,10 +66,11 @@ export interface RunStores {
    */
   readonly refresh: (source: string) => Effect.Effect<void, StoreRefused>
   /**
-   * Reads again, now, the open instances (of any data source of the kind's plugin) that hold the
-   * row `id` of `kind` (its whole name), as `refresh` does for a source, and answers once those
-   * reads ended, whatever they found: a read that failed keeps the row as it was. `true` when at
-   * least one instance held it and was read; `false`, with nothing read, when none does (the row
+   * Reads the row `id` of `kind` (its whole name) again, now, and answers once that ended, whatever
+   * it found: a read that failed keeps the row as it was. Alone, by one of the open instances that
+   * hold it, when its plugin can read a row by itself (`DataSourceReader.readRows`); otherwise
+   * every open instance that holds it is read in whole, as `refresh` does for a source. `true` when
+   * at least one instance held it and was read; `false`, with nothing read, when none does (the row
    * is not followed, or not there at all): a body that waits for the row to change knows then
    * that nothing will change it. Like `refresh`, it gives no row, writes nothing itself and so
    * marks nothing, never `readOutside`: the reads that follow do. What `refresh` says of how long
