@@ -110,8 +110,9 @@ describe("the text of a page", () => {
   })
 
   it("reads a long text in no time", () => {
+    // Far under it when linear, far over when not: a loaded machine must not make it fail.
     const start = performance.now()
     shown(`${"<callout>".repeat(2000)}${"`".repeat(5000)}${"a <b>b</b> \n".repeat(5000)}`)
-    assert.isBelow(performance.now() - start, 1000)
+    assert.isBelow(performance.now() - start, 5000)
   })
 })

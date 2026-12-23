@@ -5,8 +5,16 @@ import {
   sourceStatusAtom,
   watchAtom,
 } from "@daive/sdk/web"
+import { Effect } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
-import { FOLLOWED, NotionPlugin, OPENED, type PagesPage } from "../../shared/index.ts"
+import {
+  FOLLOWED,
+  type NoteAbout,
+  NotionPlugin,
+  OPENED,
+  type PagesPage,
+} from "../../shared/index.ts"
+import { isShownAt, referencesOf } from "../model/note.ts"
 
 /** The client of the plugin's RPCs, on its own WebSocket. */
 export const NotionClient = pluginClient(NotionPlugin)
@@ -58,3 +66,28 @@ export const openedSyncAtom = sourceStatusAtom(NotionPlugin, OPENED)
 
 /** Reads one instance of a source now; answers once its read ended. */
 export const refreshAtom = DaiveClient.mutation("RefreshDataSource")
+
+/** Keeps a note as I type it, sends it once, throws it away. */
+export const saveNoteAtom = NotionClient.mutation("SaveNoteDraft")
+export const sendNoteAtom = NotionClient.mutation("SendNote")
+export const dropNoteAtom = NotionClient.mutation("DropNote")
+
+/** I reacted to what changed in a page under a session. */
+export const dismissDriftAtom = NotionClient.mutation("DismissDrift")
+
+/** The target whose page in Daive is the route shown, whatever its kind; `null`: none. */
+export const lookedAtAtom = Atom.family((route: string) =>
+  DaiveClient.runtime.atom(
+    Effect.gen(function* () {
+      const client = yield* DaiveClient
+      for (const text of referencesOf(route)) {
+        const targets = yield* client("ListParsedTargets", { text })
+        const found = targets.find((one) => one.href !== null && isShownAt(one.href, route))
+        if (found === undefined) continue
+        const about: NoteAbout = { ...found.ref, label: found.label, url: found.url }
+        return about
+      }
+      return null
+    }),
+  ),
+)
