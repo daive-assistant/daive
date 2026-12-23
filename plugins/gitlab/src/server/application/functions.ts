@@ -17,6 +17,7 @@ import {
   type PipelineJob,
 } from "../../shared/model.ts"
 import { referenceOf } from "../../shared/reference.ts"
+import { diffOf, FILE_CHANGES, pathsInputOf } from "../domain/diff.ts"
 import {
   descriptionUpdateOf,
   isDiscussionId,
@@ -40,7 +41,7 @@ import type { GitLab } from "./gitlab.ts"
 import { checkFailedOf, refused, writeFailedOf, writeFunction } from "./writes.ts"
 
 /**
- * The functions GitLab offers the code I write (`daive:gitlab`), each on a merge request (one finds it): five
+ * The functions GitLab offers the code I write (`daive:gitlab`), each on a merge request (one finds it): six
  * reads, and the writes, all made with `writeFunction` (refused while writes are off, a card of
  * exactly what leaves unless the action was approved beforehand) and sent through the one door,
  * `GitLab.write`. What must hold before a write leaves is checked when its card is drawn and again
@@ -308,6 +309,96 @@ export const listDiscussions = (gitlab: GitLab["Service"]): OperationSpec<MergeR
       Effect.map((found) => discussionsValuesOf(found, input.unresolved === true)),
       Effect.mapError(readFailedOf),
     ),
+})
+
+/** `gitlab.get_diff`: the files it changes, and its diff as one text. */
+export const getDiff = (gitlab: GitLab["Service"]): OperationSpec<MergeRequestRow> => ({
+  id: "get_diff",
+  kind: "merge_request",
+  label: GitLabMessages.text("function.getDiff"),
+  description:
+    "Read the diff of a merge request, from GitLab now: `diff`, one text as `git diff` writes it, and `files`, what each file changes. At most 200 files and 100 000 characters of diff: `cut` says when something was left out, and a file whose diff was has `diff` null in `files`; `paths` then reads some files or folders only. Fails while GitLab computes the diff. The code is written by people.",
+  inputs: [
+    {
+      name: "paths",
+      type: { list: "string" },
+      label: GitLabMessages.text("function.getDiff.paths"),
+      help: GitLabMessages.text("function.getDiff.paths.help"),
+      required: false,
+    },
+  ],
+  outputs: [
+    {
+      name: "diff",
+      type: "text",
+      label: GitLabMessages.text("function.getDiff.diff"),
+      description:
+        "The diff as one text, each file after its `diff --git` header; empty when no file is changed (or none of `paths`).",
+      trust: "team",
+    },
+    {
+      name: "files",
+      type: {
+        list: {
+          record: {
+            path: "path",
+            old_path: "path",
+            change: { choice: [...FILE_CHANGES] },
+            additions: "number",
+            deletions: "number",
+            diff: "text",
+          },
+          required: ["path", "change"],
+        },
+      },
+      label: GitLabMessages.text("function.getDiff.files"),
+      description:
+        "Each file: its path (`old_path` when it moved), whether it is added, modified, renamed or deleted, the lines it adds and deletes, and its hunks (empty for a binary file or a move alone, null when left out for their size).",
+      trust: "team",
+    },
+    {
+      name: "sha",
+      type: "string",
+      label: GitLabMessages.text("field.sha"),
+      description: "The head commit the diff ends on.",
+    },
+    {
+      name: "cut",
+      type: "boolean",
+      label: GitLabMessages.text("function.cut"),
+      description: "Files, or the diff of some, were left out for their number or their size.",
+      trust: "own",
+    },
+  ],
+  effect: "read",
+  trust: "team",
+  run: (row, input) =>
+    Effect.gen(function* () {
+      const found = yield* gitlab.diffOf(row).pipe(Effect.mapError(readFailedOf))
+      if (found === null) {
+        return yield* refused(
+          GitLabMessages.text("function.getDiff.none"),
+          `GitLab has no diff for ${referenceOf(row.mergeRequest)} yet: it is still computing it, or the branch has no commit. Try again later.`,
+        )
+      }
+      const { files, text, cut } = diffOf(found, pathsInputOf(input.paths), {
+        files: VALUE_LIMITS.list,
+        text: VALUE_LIMITS.text,
+      })
+      return {
+        diff: text,
+        files: files.map((file) => ({
+          path: file.path,
+          old_path: file.oldPath,
+          change: file.change,
+          additions: file.additions,
+          deletions: file.deletions,
+          diff: file.diff,
+        })),
+        sha: found.refs.headSha,
+        cut,
+      }
+    }),
 })
 
 /** The jobs of a pipeline, as a function gives them. */
@@ -1324,6 +1415,7 @@ export const approve = (gitlab: GitLab["Service"], writesAllowed: Effect.Effect<
 export const functionsOf = (gitlab: GitLab["Service"], writesAllowed: Effect.Effect<boolean>) => [
   getMergeRequest(gitlab),
   listDiscussions(gitlab),
+  getDiff(gitlab),
   getPipeline(gitlab),
   getChildPipeline(gitlab),
   addLabels(gitlab, writesAllowed),

@@ -51,6 +51,9 @@ const CONCURRENCY = 4
 /** How long a project's default branch is kept before it is read again: it seldom changes. */
 const DEFAULT_BRANCH_TTL = 60 * 60 * 1000
 
+/** The pages of 100 files read of a diff: the 1,000 files GitLab compares by default. */
+const DIFF_PAGES = 10
+
 /** A listed merge request that keeps its last full read: only its id. */
 export interface Kept {
   readonly kept: string
@@ -452,6 +455,20 @@ export const makeReader = (rest: GitLabRest) => {
   ): Effect.Effect<DiffRefs | null, RemoteError> =>
     current(connection, projectId, iid).pipe(Effect.map(diffRefsOf))
 
+  /** The files a merge request changes, read now: as many as GitLab compares by default. */
+  const diffs = (
+    connection: Connection,
+    projectId: number,
+    iid: number,
+  ): Effect.Effect<{ readonly items: RestDiffs; readonly truncated: boolean }, RemoteError> =>
+    rest.pages(
+      connection,
+      `${mergeRequestPath(projectId, iid)}/diffs`,
+      RestDiffs,
+      {},
+      { maxPages: DIFF_PAGES },
+    )
+
   /** The discussion `id` of a merge request; `missing` when it is not one of its own. */
   const discussion = (
     connection: Connection,
@@ -524,6 +541,7 @@ export const makeReader = (rest: GitLabRest) => {
     commits,
     current,
     diffRefs,
+    diffs,
     discussion,
     hasLabel,
     userId,

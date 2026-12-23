@@ -207,9 +207,21 @@ export const approvalRulesOf = (state: RestApprovalState | null): ReadonlyArray<
       }
     })
 
-/** `GET /projects/:id/merge_requests/:iid/diffs`: a file's diff, without its header lines. */
+/**
+ * `GET /projects/:id/merge_requests/:iid/diffs`: a file's diff, without its header lines. GitLab
+ * leaves out the one of a file past its limits (`collapsed`, `too_large`).
+ */
 export const RestDiffs = Schema.Array(
   Schema.Struct({
+    old_path: Schema.String,
+    new_path: Schema.String,
+    a_mode: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    b_mode: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    new_file: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+    renamed_file: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+    deleted_file: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+    collapsed: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+    too_large: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
     diff: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
 )
@@ -217,7 +229,7 @@ export type RestDiffs = typeof RestDiffs.Type
 
 /** The lines a diff adds and deletes, as GitLab's "+120 −30". */
 export const diffStatsOf = (
-  diffs: RestDiffs,
+  diffs: ReadonlyArray<Pick<RestDiffs[number], "diff">>,
 ): { readonly additions: number; readonly deletions: number } => {
   let additions = 0
   let deletions = 0

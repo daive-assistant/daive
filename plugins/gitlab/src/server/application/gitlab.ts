@@ -39,6 +39,7 @@ import { failedJobsMarkdown, readForModel } from "../domain/markdown.ts"
 import {
   headPipelineIdOf,
   pipelineOf,
+  type RestDiffs,
   type RestDiscussion,
   type RestMergeRequest,
 } from "../domain/rest.ts"
@@ -134,6 +135,18 @@ export class GitLab extends Context.Service<
     readonly forOperation: (mr: MergeRequestRow) => Effect.Effect<ForOperation, RemoteFailed>
     /** The SHAs of its diff, read now: a comment on a line is positioned against them. */
     readonly diffRefs: (mr: MergeRequestRow) => Effect.Effect<DiffRefs | null, RemoteFailed>
+    /**
+     * The files it changes, read now, with the SHAs they are between; `null` while GitLab has no
+     * diff for it: still being computed, or no commit.
+     */
+    readonly diffOf: (mr: MergeRequestRow) => Effect.Effect<
+      {
+        readonly refs: DiffRefs
+        readonly items: RestDiffs
+        readonly truncated: boolean
+      } | null,
+      RemoteFailed
+    >
     /**
      * It read from GitLab now, as its row would hold it: what a function gives when asked `fresh`.
      * The store is left as it is.
@@ -504,6 +517,15 @@ export class GitLab extends Context.Service<
             .pipe(Effect.mapError((error) => connection.failedOf(error, missing)))
         })
 
+        const diffOf = Effect.fn("gitlab.GitLab.diffOf")(function* (mr: MergeRequestRow) {
+          const gitlab = yield* connection.current
+          const [refs, { items, truncated }] = yield* Effect.all(
+            [reader.diffRefs(gitlab, mr.project, mr.iid), reader.diffs(gitlab, mr.project, mr.iid)],
+            { concurrency: 2 },
+          ).pipe(Effect.mapError((error) => connection.failedOf(error, missing)))
+          return refs === null ? null : { refs, items, truncated }
+        })
+
         const forOperation = Effect.fn("gitlab.GitLab.forOperation")(function* (
           mr: MergeRequestRow,
         ) {
@@ -727,6 +749,7 @@ export class GitLab extends Context.Service<
           commitsOf,
           forOperation,
           diffRefs,
+          diffOf,
           readAgain,
           pipelineNow,
           childPipelineNow,
