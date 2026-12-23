@@ -1,4 +1,5 @@
 import {
+  endsAtFirstMessage,
   NewNotification,
   type Run,
   RunMessages,
@@ -94,7 +95,7 @@ const hrefOf = (run: Run): string =>
 
 /** The notice of `run` entering its status, whoever owes it. */
 const statusNoticeOf = (run: Run): NewNotification | null => {
-  if (run.status === "succeeded" && run.subject.kind === SESSION_KIND) return null
+  if (run.status === "succeeded" && endsAtFirstMessage(run)) return null
   if (run.status === "succeeded" && run.page !== null) return null
   if (run.status === "waiting" && !run.waitingForMe) return null
   // My own pause is not news.

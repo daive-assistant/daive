@@ -4,6 +4,7 @@ import {
   type FieldType,
   fenceUntrusted,
   type HoldReason,
+  isBuddy,
   isEnded,
   isRequired,
   type Launchable,
@@ -145,13 +146,22 @@ export const cardAsks = (need: Need): boolean => {
 }
 
 /**
- * What `core_find_actions` gives for `query`: the actions whose name, label and description hold
+ * Whether Claude may launch an action from `session`, my actions being of `kinds`: those that run
+ * apart from any session of mine (`launchableFromSession`); from Buddy's, all of them. It has no
+ * folder to work in, so an agent works apart, never as its subagent, and so does a new session.
+ */
+export const launchableFrom =
+  (session: Pick<Session, "origin">, kinds: ReadonlyArray<ActionKindInfo>) =>
+  (launchable: Pick<Launchable, "subject">): boolean =>
+    isBuddy(session) || launchableFromSession(launchable, kinds)
+
+/**
+ * What `core_find_actions` gives of `launchables` for `query`: those whose name, label and description hold
  * every word of it (all of them without one), sorted by label, `FOUND_AT_MOST` at most, and how
- * many matched. Only those Claude may launch from a session (`launchableFromSession`, on `kinds`).
+ * many matched. The caller gives those Claude may launch (`launchableFrom`).
  */
 export const foundActions = (
   launchables: ReadonlyArray<Launchable>,
-  kinds: ReadonlyArray<ActionKindInfo>,
   query: string | undefined,
   english: English,
 ): { readonly actions: ReadonlyArray<ActionForModel>; readonly total: number } => {
@@ -160,8 +170,7 @@ export const foundActions = (
     .split(/\s+/)
     .filter((word) => word !== "")
   const found = launchables
-    .filter((launchable) => launchableFromSession(launchable, kinds))
-    .map((launchable) => actionForModel(launchable, english))
+    .map((one) => actionForModel(one, english))
     .filter((action) => {
       const text = `${action.action} ${action.label} ${action.description}`.toLowerCase()
       return words.every((word) => text.includes(word))

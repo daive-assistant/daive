@@ -103,7 +103,8 @@ scripts, and ask to launch one on a target of the conversation, such as a merge 
   message; a chip above the composer says so.
 - **What Claude cannot launch.** Your agents (they work in the conversation, as subagents: see
   below), the test of a script, an action you keep out of the lists, and anything from a session that was
-  itself opened by a run. Claude can stop only the runs it launched, never one you launched. A write
+  itself opened by a run. [Buddy](/daive/docs/concepts/spaces/#buddy), the conversation of a space, is
+  the exception: it launches your agents and new sessions too, each a run apart. Claude can stop only the runs it launched, never one you launched. A write
   asks you as it always does, unless the script you approved declares it.
 - **You can launch too.** `@run-` in the composer lists the same actions and puts the same card above
   the composer, with a choice: wake Claude when it ends, or give it the result with your next message.
@@ -112,7 +113,7 @@ scripts, and ask to launch one on a target of the conversation, such as a merge 
 
 ## Your agents as subagents
 
-Claude cannot launch one of your agents as a run, but it can run it **inside the conversation**, as
+Outside of a space, Claude cannot launch one of your agents as a run, but it can run it **inside the conversation**, as
 a subagent of the session. The session is offered the agents bound to what it works on, such as the
 merge request of its run.
 

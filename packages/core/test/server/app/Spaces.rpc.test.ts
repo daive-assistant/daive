@@ -10,13 +10,20 @@ import {
   subjectKey,
   type Workspace,
 } from "@daive/sdk/contracts"
+import { conversation, step } from "@daive/sdk/sandbox"
 import type { ActionKind, TargetKind } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem, Stream, SubscriptionRef } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { SpaceStore } from "../../../src/server/spaces/index.ts"
-import { ClaudeCodeCalls, coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
+import {
+  ClaudeCodeCalls,
+  coreClient,
+  HeldSessions,
+  Scripted,
+  TestApp,
+} from "../../../src/testing/index.ts"
 import { eventually, first, keyOf } from "../../helpers.ts"
 
 vi.setConfig({ testTimeout: 20_000 })
@@ -222,14 +229,86 @@ const said = (id: string, text: string) =>
     return last === undefined ? yield* Effect.die("no tool result") : last
   })
 
-const launchCall = (target: string, inputs: Record<string, unknown> = {}) =>
-  `call core_launch ${JSON.stringify({ action: "probe:specify", targets: [target], inputs, why: "It is next." })}`
+/** The cue the session Buddy launches waits for before it answers. */
+const WORKED = "worked"
+const done = step.result({ verdict: "ok", summary: "The CSV export works.", url: null })
+/** What that session plays: it works until `WORKED`, then declares how it went. */
+const WORK = conversation("work", {
+  turns: [[step.waitCue({ name: WORKED }), step.say("Done."), done]],
+})
+/** A cue no test gives. */
+const NEVER = "never"
+/** Cut in its first answer, it ends its second. */
+const CUT = conversation("cut", {
+  turns: [[step.waitCue({ name: NEVER })], [step.say("Going on."), done]],
+})
+
+/** An agent, as its plugin declares its kind: a subagent of the sessions that have some. */
+const agentKind: ActionKind = {
+  kind: "probe_agent",
+  label: literal("Agent"),
+  definitions: Stream.concat(
+    Stream.make([{ ...def("Fixes the issue."), name: "fix", label: literal("Fix") }]),
+    Stream.never,
+  ),
+  subagent: {
+    look: (one) => Effect.succeed({ label: one.name, description: "Fixes." }),
+    brief: () => Effect.succeed("Fix it."),
+  },
+  start: () => Effect.void,
+}
+
+/** `action` launched by Claude on `target`, from the session it is sent to. */
+const launching = (action: string, target: string, inputs: Record<string, unknown> = {}) =>
+  `call core_launch ${JSON.stringify({ action, targets: [target], inputs, why: "It is next." })}`
+
+/** The launch card the session `id` waits on. */
+const cardOf = (id: string) =>
+  Effect.gen(function* () {
+    const all = yield* first((yield* HeldSessions).changes, (held) =>
+      held.some((one) => one.id === id && one.pending.some((it) => it.launch !== undefined)),
+    )
+    const card = all.find((one) => one.id === id)?.pending[0]
+    return card ?? (yield* Effect.die("no card"))
+  })
+
+/** The run of the session Buddy launched on E-2 with `message`, once I said yes; under way. */
+const sessionLaunched = (buddy: string, message: string) =>
+  Effect.gen(function* () {
+    const client = yield* coreClient
+    const text = launching("session:new", "E-2", { message, mode: "auto" })
+    yield* client.SendToSession({ id: buddy, text })
+    const card = yield* cardOf(buddy)
+    const { runs } = yield* client.AnswerLaunch({
+      session: buddy,
+      card: card.id,
+      answer: {
+        _tag: "Launch",
+        requests: card.launch?.planned.map((one) => one.request) ?? [],
+      },
+    })
+    const id = runs[0]?.id ?? ""
+    const run = yield* first(client.WatchRun({ id }), (it) => it.sessions.length === 1)
+    // Claude works on its message.
+    const hub = yield* Scripted
+    yield* eventually(
+      Effect.sync(() => hub.waitedFor),
+      (cues) => cues.some((cue) => cue === WORKED || cue === NEVER),
+    )
+    return run
+  })
+
+const launchCall = (target: string) => launching("probe:specify", target)
 
 const app = <A, E, R>(test: Effect.Effect<A, E, R>) =>
   Effect.suspend(() => {
     turns = 0
     return test
-  }).pipe(Effect.provide(TestApp()), Effect.scoped, Effect.provide(NodeServices.layer))
+  }).pipe(
+    Effect.provide(TestApp({ conversations: [WORK, CUT] })),
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+  )
 
 describe("my spaces", () => {
   it.live("hold a project's issues and the requests linked to them, a colleague's too", () =>
@@ -615,6 +694,116 @@ describe("Buddy", () => {
   )
 })
 
+describe("the agents and the sessions Buddy launches", () => {
+  /** The space over the world, with an agent, and its Buddy. */
+  const withBuddy = Effect.gen(function* () {
+    yield* world
+    yield* (yield* Catalog).registerActionKind("probe", agentKind)
+    const client = yield* coreClient
+    const space = yield* made()
+    yield* viewWhen(space.id, (one) => one.total === 3)
+    const { launchables } = yield* first(client.WatchCatalog(), (it) =>
+      ["probe_agent:fix", "session:new"].every((key) =>
+        it.launchables.some((one) => subjectKey(one.subject) === key),
+      ),
+    )
+    const digestOf = (key: string) =>
+      launchables.find((one) => subjectKey(one.subject) === key)?.digest ?? ""
+    const { session } = yield* client.OpenSpaceBuddy({ id: space.id })
+    return { client, space, session, digestOf }
+  })
+
+  it.live("are found by Buddy, and by no session I open", () =>
+    app(
+      Effect.gen(function* () {
+        const { client, session } = yield* withBuddy
+        const found = (text: string): ReadonlyArray<string> =>
+          JSON.parse(text).actions.map((one: { action: string }) => one.action)
+        const forBuddy = found((yield* said(session, "call core_find_actions {}")).text)
+        assert.include(forBuddy, "probe_agent:fix")
+        assert.include(forBuddy, "session:new")
+        const [place] = yield* first(client.WatchWorkspaces())
+        const { id } = yield* (yield* HeldSessions).create({
+          cwd: place?.path ?? "",
+          grant: ME_GRANT,
+        })
+        turns = 0
+        assert.deepStrictEqual(found((yield* said(id, "call core_find_actions {}")).text), [
+          "probe:specify",
+        ])
+        for (const action of ["probe_agent:fix", "session:new"]) {
+          const refused = yield* said(id, launching(action, "E-2"))
+          assert.isTrue(refused.isError, action)
+        }
+        assert.lengthOf((yield* (yield* HeldSessions).get(id)).pending, 0)
+      }),
+    ),
+  )
+
+  it.live("start with my yes, a session followed until Claude answered, Buddy told", () =>
+    app(
+      Effect.gen(function* () {
+        const { client, session, space } = yield* withBuddy
+        const run = yield* sessionLaunched(session, "/conversation work")
+        const held = yield* HeldSessions
+        const opened = yield* held.get(run.sessions[0] ?? "")
+        // Apart, where its target is; never wider than Buddy, whatever mode it asked.
+        const [place] = yield* first(client.WatchWorkspaces())
+        assert.strictEqual(opened.workspace, place?.id)
+        assert.strictEqual(opened.permissionMode, (yield* held.get(session)).permissionMode)
+        assert.isFalse(opened.grant.gesture)
+        // Its run shows in the space while Claude works.
+        yield* viewWhen(space.id, (one) => one.runs[0]?.status === "running")
+
+        yield* (yield* Scripted).happen(WORKED)
+        const over = yield* first(client.WatchRun({ id: run.id }), (it) => it.status !== "running")
+        assert.strictEqual(over.status, "succeeded")
+        assert.strictEqual(over.result?.summary, "The CSV export works.")
+        yield* first(client.WatchSession({ id: session }), ({ event }) =>
+          JSON.stringify(event).includes("The CSV export works."),
+        )
+      }),
+    ),
+  )
+
+  it.live("go on when I resume the session I paused", () =>
+    app(
+      Effect.gen(function* () {
+        const { client, session } = yield* withBuddy
+        const { id } = yield* sessionLaunched(session, "/conversation cut")
+        yield* client.PauseRun({ id })
+        yield* first(client.WatchRun({ id }), (it) => it.status === "interrupted")
+        yield* client.ResumeRun({ id })
+        const over = yield* first(client.WatchRun({ id }), (it) => it.status === "succeeded")
+        assert.strictEqual(over.result?.summary, "The CSV export works.")
+      }),
+    ),
+  )
+
+  it.live("start alone once I let them, on what the space holds only", () =>
+    app(
+      Effect.gen(function* () {
+        const { client, session, space, digestOf } = yield* withBuddy
+        const subject = { kind: "probe_agent", name: "fix" }
+        yield* client.LetSpaceAlone({
+          id: space.id,
+          subject,
+          digest: digestOf("probe_agent:fix"),
+        })
+        const answer = yield* said(session, launching("probe_agent:fix", "E-2"))
+        assert.isFalse(answer.isError, answer.text)
+        const { runs } = yield* viewWhen(space.id, (one) => one.runs.length === 1)
+        const kept = yield* first(client.WatchRun({ id: runs[0]?.id ?? "" }))
+        assert.deepStrictEqual(kept.subject, subject)
+        assert.strictEqual(kept.grant.behind, "rule")
+        // E-3 is in no project: outside of the space, it asks.
+        yield* client.SendToSession({ id: session, text: launching("probe_agent:fix", "E-3") })
+        assert.deepStrictEqual((yield* cardOf(session)).launch?.subject, subject)
+      }),
+    ),
+  )
+})
+
 describe("a space made with Claude", () => {
   const EMPTY = { version: 1, name: "", note: "", follows: [], message: "", suggested: [] } as const
   const ID = "draft001"
@@ -649,7 +838,8 @@ describe("a space made with Claude", () => {
         const actions = JSON.parse((yield* said(session, "call core_find_space_actions {}")).text)
         assert.deepStrictEqual(
           actions.actions.map((action: { action: string }) => action.action),
-          ["probe:specify"],
+          // What Buddy could launch there: a new session too.
+          ["session:new", "session:isolated", "session:branch", "probe:specify"],
         )
 
         // What it writes in its file shows in the assistant, and changes nothing else.

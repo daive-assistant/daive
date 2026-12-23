@@ -426,7 +426,6 @@ export class Spaces extends Context.Service<
             cwd: yield* home.folder(`spaces/${id}`),
             title: `Buddy · ${space.name}`,
             grant: ME_GRANT,
-            subagents: true,
             tools: [SPACE_TOOL_NAME],
             instructions: buddyInstructions(space),
             origin: new SessionOrigin({

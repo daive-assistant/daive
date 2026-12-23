@@ -32,6 +32,7 @@ import { RunsWebMessages } from "../messages.ts"
 import {
   actionLabelOf,
   filterOf,
+  isPlainSession,
   kindCounts,
   queryOf,
   RUN_TABS,
@@ -127,7 +128,7 @@ const RunsPage = () => {
           )
           const hidden =
             filter.kind === null && action === null
-              ? (presentKinds.find((one) => one.kind === SESSION_KIND)?.count ?? 0)
+              ? runs.filter((run) => run.parent === null && isPlainSession(run)).length
               : 0
           const filtered = filter.tab !== "all" || filter.kind !== null || (filter.q ?? "") !== ""
           return (

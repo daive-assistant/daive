@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect"
-import { type Launchable, Subject, subjectKey } from "../actions/Action.ts"
+import { type Launchable, SESSION_KIND, Subject, subjectKey } from "../actions/Action.ts"
 import { DrawnOutput } from "../actions/DrawnOutput.ts"
 import { OperationPreview } from "../actions/OperationPreview.ts"
 import { OutputSpec } from "../actions/Specs.ts"
@@ -479,6 +479,15 @@ export const RUN_TRANSITIONS: Readonly<Record<RunStatus, ReadonlyArray<RunStatus
   cancelled: [],
   interrupted: ["preparing", "running", "cancelled"],
 }
+
+/**
+ * Whether the body of `run` ends with the first message of the session it opens, which goes on
+ * without it: a session of the core's own kind. Never one Claude launched (Buddy, in its space):
+ * its run follows it until Claude answered, so that its end says what came of it.
+ */
+export const endsAtFirstMessage = (run: Pick<Run, "subject" | "launchedBy">): boolean =>
+  run.subject.kind === SESSION_KIND &&
+  !(run.launchedBy._tag === "Session" && run.launchedBy.by === "claude")
 
 /** Whether a run may go from `from` to `to`. */
 export const canMove = (from: RunStatus, to: RunStatus): boolean =>

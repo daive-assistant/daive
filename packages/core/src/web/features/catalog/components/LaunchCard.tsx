@@ -74,6 +74,7 @@ import {
   readinessOf,
   typedInputsOf,
   valuesOf,
+  workspaceName,
 } from "../model/launchModel.ts"
 import {
   LaunchForm,
@@ -85,12 +86,14 @@ import {
 import { TargetChip } from "./TargetChip.tsx"
 
 /**
- * Where a plan runs: this session's folder (with how many files are uncommitted there, when git
- * says), its own worktree, or the checkout it names.
+ * Where a plan runs: this session's folder, or the one of the workspace `away` when the session is
+ * not in it, as Buddy is in none (with how many files are uncommitted there, when git says), its
+ * own worktree, or the checkout it names.
  */
 const placementText = (
   placement: PlannedPlacement | null | undefined,
   uncommitted: number | null,
+  away: string | null,
 ): Text | null => {
   const checkout = placement?.checkout
   if (checkout === undefined) return null
@@ -98,6 +101,11 @@ const placementText = (
   switch (checkout._tag) {
     case "Main":
     case "Existing":
+      if (away !== null) {
+        return uncommitted !== null && uncommitted > 0
+          ? CatalogWebMessages.text("draft.awayFiles", { workspace: away, count: uncommitted })
+          : CatalogWebMessages.text("draft.away", { workspace: away })
+      }
       return uncommitted !== null && uncommitted > 0
         ? CatalogWebMessages.text("draft.hereFiles", { count: uncommitted })
         : CatalogWebMessages.text("draft.here")
@@ -386,6 +394,8 @@ interface DraftPlan {
   readonly planned: ReadonlyArray<Planned> | null
   /** The targets read again, `null` while they are read. */
   readonly lookups: ReadonlyArray<TargetLookup> | null
+  /** The workspace of the session, `null` when it is in none. */
+  readonly home: string | null
   readonly refresh: () => void
 }
 
@@ -450,6 +460,7 @@ const useDraftPlan = ({
   return {
     planned,
     lookups,
+    home: workspace,
     refresh: () => {
       setReads({})
       refreshTargets()
@@ -471,7 +482,7 @@ const DraftForm = ({
   initial,
   set,
   reads,
-  plan: { planned, lookups, refresh },
+  plan: { planned, lookups, home, refresh },
   busy,
   mine = false,
 }: {
@@ -536,7 +547,9 @@ const DraftForm = ({
       all.findIndex((other) => JSON.stringify(other) === JSON.stringify(one)) === index,
   )
   const uncommitted = useUncommitted(first?.plan.placement)
-  const placement = placementText(first?.plan.placement, uncommitted)
+  const at = first?.plan.placement?.workspace ?? null
+  const away = at === null || at === home ? null : workspaceName(menu.context.workspaces, at)
+  const placement = placementText(first?.plan.placement, uncommitted, away)
   const heldTargets = useHeldTargets(launchable, edits.targets)
   const changed = draftChanged(draft, edits, initial)
   const available = workspacesFor(launchable, menu.context.workspaces).filter(

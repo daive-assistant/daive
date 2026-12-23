@@ -18,7 +18,6 @@ export { AgentStore, entryOf, textOf } from "./application/AgentStore.ts"
 export { makeAgentKind } from "./application/agentKind.ts"
 export * from "./domain/agent.ts"
 export * from "./domain/rehearsal.ts"
-export * from "./domain/turns.ts"
 
 /** The agents' RPCs: a hand over to the store, the drafts and the author. */
 const Handlers = AgentRpcs.toLayer(

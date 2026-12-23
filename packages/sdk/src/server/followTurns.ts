@@ -1,13 +1,21 @@
-import type {
-  ResultDeclared,
-  RunResult,
-  SessionEntry,
-  TurnFinished,
-  Usage,
-} from "@daive/sdk/contracts"
+import { Clock, Effect, Stream } from "effect"
+import {
+  isSleeping,
+  type ResultDeclared,
+  type RunResult,
+  type SessionEntry,
+  type Text,
+  type TurnFinished,
+  type Usage,
+} from "../contracts/index.ts"
+import { RunFailed, type RunScope } from "./Runs.ts"
+import type { OwnSession } from "./Sessions.ts"
 
 /**
- * How one answer of an agent's session ended, read from its conversation:
+ * How a run follows the session it opened, answer by answer, for a kind whose run is one
+ * conversation with Claude (an agent, a session Buddy launched).
+ *
+ * How one answer of such a session ended, read from its conversation:
  * - `Declared`: Claude declared its result; `verdict` is `null` when the spec asked none.
  * - `Silent`: it ended without declaring one.
  * - `Limit`: it stopped at its turn limit (`maxTurns`).
@@ -110,3 +118,87 @@ export const linkOf = (verdict: RunResult | null): string | null => {
   const url = verdict?.url ?? null
   return url !== null && /^https?:\/\//i.test(url) ? url : null
 }
+
+/** The run's wait while its session sleeps: the session's deadline is its `until`. */
+const SLEEP_WAIT = "sleep"
+
+/** What the run says, in the words of its kind. */
+export interface FollowWords {
+  /** Why it waits while its session sleeps. */
+  readonly asleep: Text
+  /** Its session is gone: it can no longer be followed. */
+  readonly lost: Text
+}
+
+/**
+ * Follows `session` for `scope` from `start`, `onEnded` saying at the end of each answer whether
+ * the next one is followed too. While Claude sleeps, the run waits, not for me, until the
+ * session's deadline, and goes on when it wakes: `onEnded` is not asked. What each answer cost is
+ * added to the run's usage. Entries at or before `start.since` only feed the state.
+ */
+export const followTurns = <E, R>(
+  scope: RunScope,
+  session: OwnSession,
+  start: FollowState,
+  words: FollowWords,
+  onEnded: (end: Exclude<TurnEnd, { readonly _tag: "Asleep" }>) => Effect.Effect<boolean, E, R>,
+): Effect.Effect<void, E | RunFailed, R> =>
+  Effect.gen(function* () {
+    const lost = () => new RunFailed({ message: words.lost })
+    let state = start
+    let done = false
+    yield* session.watch.pipe(
+      Stream.mapError(lost),
+      Stream.runForEachWhile((entry) =>
+        Effect.gen(function* () {
+          const [next, step] = advance(state, entry)
+          state = next
+          if (step === null) return true
+          if (step._tag === "Woke") {
+            yield* scope.unwait(SLEEP_WAIT)
+            return true
+          }
+          const { end, usage } = step.ended
+          yield* scope.addUsage(usage)
+          if (end._tag === "Asleep") {
+            const { sleep } = yield* session.summary.pipe(Effect.mapError(lost))
+            yield* scope.wait({
+              id: SLEEP_WAIT,
+              reason: words.asleep,
+              forMe: false,
+              until: sleep?.deadline ?? null,
+            })
+            return true
+          }
+          const goOn = yield* onEnded(end)
+          done = !goOn
+          return goOn
+        }),
+      ),
+    )
+    // The conversation ended before an answer did: its session was removed.
+    if (!done) return yield* lost()
+  })
+
+/**
+ * Where a follower starts on a session that already exists: after its history, which the core
+ * replays (and dates anew) when it loads the session after a restart. Loads it first, so that
+ * `since` is after the replay. A session that still sleeps wakes the run with it; one that woke
+ * meanwhile takes the run's wait away.
+ */
+export const followAgain = (
+  scope: RunScope,
+  session: OwnSession,
+  words: FollowWords,
+): Effect.Effect<FollowState, RunFailed> =>
+  Effect.gen(function* () {
+    const loaded = yield* session.summary.pipe(
+      Effect.mapError(() => new RunFailed({ message: words.lost })),
+    )
+    yield* session.watch.pipe(Stream.runHead, Effect.ignore)
+    const now = yield* Clock.currentTimeMillis
+    const asleep = isSleeping(loaded.sleep)
+    const waited = scope.run.waits.some((it) => it._tag === "Kind" && it.id === SLEEP_WAIT)
+    if (!asleep && waited) yield* scope.unwait(SLEEP_WAIT)
+    return { ...followFrom(now, loaded.costUsd), asleep }
+  })

@@ -2,6 +2,7 @@ import {
   branchOfPlacement,
   canAbandon,
   canPause,
+  endsAtFirstMessage,
   type FieldType,
   type InputSpec,
   isListType,
@@ -43,9 +44,12 @@ const IN_TAB: Readonly<Record<RunTab, (run: RunSummary) => boolean>> = {
   interrupted: (run) => run.status === "interrupted",
 }
 
-/** A run of the core's plain session action: hidden from the list unless asked. */
-export const isPlainSession = (run: Pick<RunSummary, "subject">): boolean =>
-  run.subject.kind === SESSION_KIND
+/**
+ * A session I opened, as a run: hidden from the list unless asked. One Buddy launched is work it
+ * follows to its end, shown as any other.
+ */
+export const isPlainSession = (run: Pick<RunSummary, "subject" | "launchedBy">): boolean =>
+  endsAtFirstMessage(run)
 
 /** The last runs of one action kind, newest first, `limit` at most ("Recent runs"). */
 export const recentRunsOf = (

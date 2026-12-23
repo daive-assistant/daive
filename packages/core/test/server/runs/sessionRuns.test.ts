@@ -1,11 +1,11 @@
 import {
   type HoldReason,
   type Launchable,
-  launchableFromSession,
   literal,
   ME_GRANT,
   type Run,
   type RunStatus,
+  type Session,
   UNTRUSTED_NOTICE,
 } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
@@ -21,6 +21,7 @@ import {
   dueLetters,
   FOUND_AT_MOST,
   foundActions,
+  launchableFrom,
   nextOf,
   reportedRuns,
   runForModel,
@@ -127,15 +128,14 @@ describe("englishReader", () => {
 })
 
 describe("the actions Claude finds", () => {
-  it("leaves out the core's session kind, and finds by every word of the query", () => {
+  it("finds by every word of the query", () => {
     const all = [
-      launchable("session", "new"),
       launchable("script", "summarize", { effects: "external" }),
       launchable("script", "ready-for-review", {
         description: literal("Puts a merge request up for review."),
       }),
     ]
-    const found = foundActions(all, [], undefined, english)
+    const found = foundActions(all, undefined, english)
     assert.deepStrictEqual(
       found.actions.map((one) => one.action),
       ["script:ready-for-review", "script:summarize"],
@@ -143,32 +143,38 @@ describe("the actions Claude finds", () => {
     assert.strictEqual(found.total, 2)
     assert.isTrue(found.actions[1]?.writesOutside)
     assert.deepStrictEqual(
-      foundActions(all, [], "MERGE review", english).actions.map((one) => one.action),
+      foundActions(all, "MERGE review", english).actions.map((one) => one.action),
       ["script:ready-for-review"],
     )
-    assert.deepStrictEqual(foundActions(all, [], "deploy", english), { actions: [], total: 0 })
+    assert.deepStrictEqual(foundActions(all, "deploy", english), { actions: [], total: 0 })
   })
 
-  it("leaves out every kind whose definitions work as subagents, whatever the session", () => {
-    const all = [launchable("agent", "rebase"), launchable("script", "summarize")]
+  it("launches from a session what runs apart from it, and from Buddy's every action", () => {
+    const all = [
+      launchable("session", "new"),
+      launchable("agent", "rebase"),
+      launchable("script", "summarize"),
+    ]
     const kinds = [
       { kind: "agent", plugin: "agents", label: literal("Agent"), subagents: true },
       { kind: "script", plugin: "scripts", label: literal("Script") },
     ]
-    assert.deepStrictEqual(
-      foundActions(all, kinds, undefined, english).actions.map((one) => one.action),
-      ["script:summarize"],
-    )
-    assert.deepStrictEqual(foundActions(all, kinds, "rebase", english), { actions: [], total: 0 })
-    assert.isFalse(launchableFromSession(all[0] as (typeof all)[number], kinds))
-    assert.isTrue(launchableFromSession(all[0] as (typeof all)[number], []))
+    const from = (origin: Session["origin"], known: typeof kinds | [] = kinds) =>
+      all.filter(launchableFrom({ origin }, known)).map((one) => one.subject.name)
+    assert.deepStrictEqual(from(null), ["summarize"])
+    assert.deepStrictEqual(from(null, []), ["rebase", "summarize"])
+    const buddy = { plugin: "core", kind: "space", label: "space-1" }
+    assert.deepStrictEqual(from(buddy), ["new", "rebase", "summarize"])
+    // A plugin's own session is no Buddy, whatever kind it says it is.
+    assert.deepStrictEqual(from({ ...buddy, plugin: "agents" }), ["summarize"])
+    assert.deepStrictEqual(from({ ...buddy, kind: "space-author" }), ["summarize"])
   })
 
   it("gives twenty at most, and how many matched", () => {
     const many = Array.from({ length: 30 }, (_, index) =>
       launchable("script", `s${String(index).padStart(2, "0")}`),
     )
-    const found = foundActions(many, [], undefined, english)
+    const found = foundActions(many, undefined, english)
     assert.strictEqual(found.actions.length, FOUND_AT_MOST)
     assert.strictEqual(found.total, 30)
   })
@@ -191,7 +197,6 @@ describe("the actions Claude finds", () => {
           issues: [{ code: "script.fileGone" }],
         }),
       ],
-      [],
       undefined,
       english,
     ).actions

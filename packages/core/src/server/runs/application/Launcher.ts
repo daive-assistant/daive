@@ -18,6 +18,7 @@ import {
   checksIssues,
   checkValue,
   claimsOf,
+  endsAtFirstMessage,
   failedNamesOf,
   type GateRun,
   type Grant,
@@ -162,7 +163,7 @@ import {
   startedAlone,
 } from "../domain/grants.ts"
 import { WRITE_NOT_LOGGED } from "../domain/modelTexts.ts"
-import { SESSION_KIND, startedAloneAtATime } from "../domain/notices.ts"
+import { startedAloneAtATime } from "../domain/notices.ts"
 import { repairMessage, worthRepairing } from "../domain/repairMessage.ts"
 import {
   drawnOutputOf,
@@ -1114,7 +1115,7 @@ export class Launcher extends Context.Service<
               readOutside: marked,
             } = yield* boundsOf(run)(spec.permissionMode)
             // A session I asked for ("New session") has no origin to show: I opened it.
-            const mine = run.subject.kind === SESSION_KIND
+            const mine = endsAtFirstMessage(run)
             // What a parent gives its child's sessions: its tools after the kind's, its
             // instructions after the kind's.
             const given = run.fromParent
@@ -1702,7 +1703,7 @@ export class Launcher extends Context.Service<
             // Where its folder stands as it begins, so that its end counts what changed since. A
             // folder of its own is in no repository, whatever holds the home.
             const base =
-              run.subject.kind === SESSION_KIND || placed.value.workspace === null
+              endsAtFirstMessage(run) || placed.value.workspace === null
                 ? null
                 : yield* receipts.begin(placed.value.path)
             // Its real placement; marked once it read outside text: a marked parent's child, an
@@ -2432,7 +2433,7 @@ export class Launcher extends Context.Service<
           }),
         )
         // A session I open starts at once: its task is a conversation, which no place holds.
-        if (by._tag === "Me" && run.subject.kind === SESSION_KIND) yield* startAdmitted(run.id)
+        if (by._tag === "Me" && endsAtFirstMessage(run)) yield* startAdmitted(run.id)
         return run
       })
 
@@ -2507,7 +2508,7 @@ export class Launcher extends Context.Service<
           else refused.push({ index: one.index, needs: outcome.failure.needs })
         })
         // Sessions I open start at once, as one launched alone does.
-        for (const run of kept) if (run.subject.kind === SESSION_KIND) yield* startAdmitted(run.id)
+        for (const run of kept) if (endsAtFirstMessage(run)) yield* startAdmitted(run.id)
         return {
           group,
           launched,
@@ -2685,7 +2686,7 @@ export class Launcher extends Context.Service<
           }),
         )
         // A session I open from a session's composer starts at once, as one launched alone does.
-        for (const run of kept) if (run.subject.kind === SESSION_KIND) yield* startAdmitted(run.id)
+        for (const run of kept) if (endsAtFirstMessage(run)) yield* startAdmitted(run.id)
         return kept
       })
 
