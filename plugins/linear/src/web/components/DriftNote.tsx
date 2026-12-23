@@ -1,6 +1,6 @@
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
 import { Banner, Button, StatusBadge } from "@daive/sdk/ui"
-import { navigate, useHost } from "@daive/sdk/web"
+import { useTellSession as useTold } from "@daive/sdk/web"
 import { useAtomSet } from "@effect/atom-react"
 import { TriangleAlert } from "lucide-react"
 import { LinearMessages } from "../../messages.ts"
@@ -13,14 +13,10 @@ import { dismissDriftAtom } from "../data/linear.ts"
  * it. The sentence names the fields, the states and the time: never the text Linear holds.
  */
 
-/** How long `Tell the session` tries to reach the composer of the session it opened. */
-const INSERT_WITHIN = 3_000
-const INSERT_EVERY = 100
-
 /**
  * The words of a drift: its lines as the banner says them (`State In Progress → Canceled ·
- * Description edited`), and the sentence for the session (`ENG-31 changed in Linear at 14:02: state
- * In Progress → Canceled, description edited. Read the issue again before going on.`).
+ * Description edited`), and its parts in the sentence for the session (`ENG-31 changed in Linear at
+ * 14:02: state In Progress → Canceled, description edited. Read the issue again before going on.`).
  */
 export const useDriftWords = () => {
   const t = useT(LinearMessages)
@@ -31,20 +27,14 @@ export const useDriftWords = () => {
           ? t("drift.state", { from: drift.from.name, to: drift.to.name })
           : t(`drift.field.${field}`),
       ),
-    sentence: (key: string, drift: Drift): string =>
-      t("drift.sentence", {
-        key,
-        at: drift.at,
-        changes: drift.fields
-          .map((field) =>
-            field === "state"
-              ? drift.from !== null && drift.to !== null
-                ? t("drift.part.state", { from: drift.from.name, to: drift.to.name })
-                : t("drift.part.stateMoved")
-              : t(`drift.part.${field}`),
-          )
-          .join(", "),
-      }),
+    parts: (drift: Drift): ReadonlyArray<string> =>
+      drift.fields.map((field) =>
+        field === "state"
+          ? drift.from !== null && drift.to !== null
+            ? t("drift.part.state", { from: drift.from.name, to: drift.to.name })
+            : t("drift.part.stateMoved")
+          : t(`drift.part.${field}`),
+      ),
   }
 }
 
@@ -60,29 +50,21 @@ export const DriftChip = () => {
  * be reached.
  */
 export const useTellSession = () => {
+  const t = useT(LinearMessages)
   const words = useDriftWords()
-  const host = useHost()
   const dismiss = useAtomSet(dismissDriftAtom)
+  const tell = useTold({
+    service: "Linear",
+    thing: t("drift.thing"),
+    told: LinearMessages.text("drift.told"),
+    notTold: LinearMessages.text("drift.notTold"),
+  })
   return (issue: Pick<Issue, "id" | "key">, drift: Drift) => {
     const session = drift.sessions[0]
     if (session === undefined) return
-    const text = words.sentence(issue.key, drift)
-    const told = () => {
-      dismiss({ payload: { ids: [issue.id] } })
-      host.toast({ title: LinearMessages.text("drift.told"), tone: "success" })
-    }
-    if (host.composer.insert(session, text, { focus: true })) return told()
-    navigate(`/sessions/${session}`)
-    const deadline = Date.now() + INSERT_WITHIN
-    const retry = () => {
-      if (host.composer.insert(session, text, { focus: true })) return told()
-      if (Date.now() < deadline) {
-        setTimeout(retry, INSERT_EVERY)
-        return
-      }
-      host.toast({ title: LinearMessages.text("drift.notTold"), tone: "danger" })
-    }
-    setTimeout(retry, INSERT_EVERY)
+    tell({ session, key: issue.key, at: drift.at, changes: words.parts(drift) }, () =>
+      dismiss({ payload: { ids: [issue.id] } }),
+    )
   }
 }
 

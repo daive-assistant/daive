@@ -12,6 +12,11 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     noVault: "The vault does not run.",
     seePlugins: "See plugins",
     insertedBy: (p: { plugin: string }) => `Inserted by ${p.plugin}`,
+    "tellSession.changed": (
+      p: { key: string; service: string; thing: string; at: number; changes: string },
+      f: Formatters,
+    ) =>
+      `${p.key} changed in ${p.service} at ${f.time(p.at)}: ${p.changes}. Read the ${p.thing} again before going on.`,
     /** A tree of work: the first `x` on a row, or the first click of its Stop. */
     "workTree.stopArmed": (p: { name: string }) => `Press x again to stop ${p.name}`,
     "workTree.stopped": (p: { name: string }) => `Stopped: ${p.name}`,
