@@ -389,8 +389,7 @@ export const NotionMessages = defineMessages("notion", {
     "drift.part.text": "text",
     "drift.part.title": "title",
     "drift.part.status": "status",
-    "drift.sentence": (p: { key: string; at: number; changes: string }, f: Formatters) =>
-      `${p.key} changed in Notion at ${f.time(p.at)}: ${p.changes}. Read the page again before going on.`,
+    "drift.thing": "page",
     "drift.tell": "Tell the session",
     "drift.told": "The sentence is in the session, not sent",
     "drift.unreachable": "The session could not be opened",

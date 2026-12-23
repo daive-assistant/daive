@@ -1,6 +1,6 @@
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
 import { Banner, Button, Diff, parsePatch } from "@daive/sdk/ui"
-import { navigate, useHost } from "@daive/sdk/web"
+import { useHost, useTellSession as useTold } from "@daive/sdk/web"
 import { RegistryContext, useAtomSet } from "@effect/atom-react"
 import { AsyncResult, type AtomRegistry } from "effect/reactivity"
 import { TriangleAlert } from "lucide-react"
@@ -15,9 +15,8 @@ import { dismissDriftAtom, pageAtom } from "../data/notion.ts"
  * names the page by its key, what moved and when: never the title nor the text Notion holds.
  */
 
-/** How long `Tell the session` tries to read the page, then to reach the composer it opened. */
+/** How long `Tell the session` tries to read the page. */
 const WITHIN = 3_000
-const INSERT_EVERY = 100
 
 /** The most lines of the difference shown before I ask for the rest. */
 const LINES_AT_MOST = 40
@@ -73,6 +72,12 @@ export const useTellSession = (): ((page: string) => void) => {
   const t = useT(NotionMessages)
   const host = useHost()
   const registry = useContext(RegistryContext)
+  const tell = useTold({
+    service: "Notion",
+    thing: t("drift.thing"),
+    told: NotionMessages.text("drift.told"),
+    notTold: NotionMessages.text("drift.unreachable"),
+  })
   return (id) => {
     const notTold = () =>
       host.toast({ title: NotionMessages.text("drift.unreachable"), tone: "danger" })
@@ -83,26 +88,15 @@ export const useTellSession = (): ((page: string) => void) => {
       if (drift === null) return
       const session = drift.sessions[0]
       if (session === undefined) return notTold()
-      const sentence = t("drift.sentence", {
-        key: pageNameOf(page),
-        at: drift.at,
-        changes: drift.fields.map((field) => t(`drift.part.${field}`)).join(", "),
-      })
-      const insert = () => {
-        if (!host.composer.insert(session, sentence, { focus: true })) return false
-        dismiss(registry, id)
-        host.toast({ title: NotionMessages.text("drift.told"), tone: "success" })
-        return true
-      }
-      if (insert()) return
-      navigate(`/sessions/${session}`)
-      const deadline = Date.now() + WITHIN
-      const retry = () => {
-        if (insert()) return
-        if (Date.now() < deadline) setTimeout(retry, INSERT_EVERY)
-        else notTold()
-      }
-      setTimeout(retry, INSERT_EVERY)
+      tell(
+        {
+          session,
+          key: pageNameOf(page),
+          at: drift.at,
+          changes: drift.fields.map((field) => t(`drift.part.${field}`)),
+        },
+        () => dismiss(registry, id),
+      )
     })
   }
 }

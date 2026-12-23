@@ -65,7 +65,7 @@ import {
 } from "../domain/rows.ts"
 import { filterOfView } from "../domain/viewFilter.ts"
 import type { Drifts } from "./drift.ts"
-import { type DatabaseFollow, type Follows, isDatabase } from "./follows.ts"
+import { type DatabaseFollow, type Follows, isDatabase, useOfPage } from "./follows.ts"
 import { connectionTokenError, readSettings, sayFailure } from "./settings.ts"
 import type { Shown } from "./shown.ts"
 import type { Work } from "./work.ts"
@@ -697,7 +697,11 @@ export const makeSources = ({
             if (write.active > 0 || write.ended > read.step) return
             writes.delete(applied.key)
           }
-          const { title, status } = pageOf(row, useOf(row.source))
+          // By the same properties as what a session was given, or its status would seem to move.
+          const { title, status } = pageOf(
+            row,
+            useOfPage(follows.all(), row.source, shownBy(row.id)),
+          )
           yield* drifts.seen(applied.key, { title, status, text: read.text })
         }),
     })
@@ -851,20 +855,19 @@ export const makeSources = ({
 
     // ——— What the copy holds ———
 
-    /** The properties a page of `source` is read by: those of the first thing that follows it. */
-    const useOf = (source: string | null) =>
-      source === null ? undefined : databases().find((one) => one.what.source === source)?.what.use
-
     const database = Effect.fn("notion.Sources.database")(function* (source: string) {
       const row = yield* store.get("database", source)
       return Option.isSome(row) ? databaseRowOf(row.value) : null
     })
 
+    /** The followed thing the page `id` is shown by, the first when there are several. */
+    const shownBy = (id: string): Follow | null => {
+      const why = shown.why(id)
+      return why?._tag === "Followed" ? follows.byId(why.follow) : null
+    }
+
     const heldOf = (row: PageRow, follow: Follow | null, info: DatabaseInfo | null): HeldPage => ({
-      page: pageOf(
-        row,
-        follow !== null && isDatabase(follow) ? follow.what.use : useOf(row.source),
-      ),
+      page: pageOf(row, useOfPage(follows.all(), row.source, follow)),
       follow,
       database: info,
       locked: row.locked,
@@ -874,12 +877,7 @@ export const makeSources = ({
       const found = yield* store.get(PAGE, id)
       const row = Option.isSome(found) ? pageRowOf(found.value) : null
       if (row === null) return null
-      const why = shown.why(id)
-      return heldOf(
-        row,
-        why?._tag === "Followed" ? follows.byId(why.follow) : null,
-        row.source === null ? null : yield* database(row.source),
-      )
+      return heldOf(row, shownBy(id), row.source === null ? null : yield* database(row.source))
     })
 
     const text = Effect.fn("notion.Sources.text")(function* (id: string) {

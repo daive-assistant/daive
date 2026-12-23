@@ -23,7 +23,7 @@ import {
 } from "../domain/places.ts"
 import { type NotionWrite, type Parent, requestOf } from "../domain/writes.ts"
 import type { Drifts } from "./drift.ts"
-import { type Follows, isDatabase } from "./follows.ts"
+import { type Follows, isDatabase, useOfPage } from "./follows.ts"
 import { readSettings } from "./settings.ts"
 import type { Shown } from "./shown.ts"
 import type { Sources } from "./sources.ts"
@@ -511,8 +511,11 @@ export const makeWriter = (input: {
               )
             }
           }
-          const follow = (yield* sources.held(page))?.follow ?? null
-          const status = follow !== null && isDatabase(follow) ? follow.what.use.status : null
+          const shownAs = yield* sources.held(page)
+          const status =
+            shownAs === null
+              ? null
+              : useOfPage(follows.all(), shownAs.page.source, shownAs.follow)?.status
           return {
             write: {
               _tag: "Properties",

@@ -440,6 +440,15 @@ describe("set_properties", () => {
     }).pipe(Effect.scoped),
   )
 
+  it.live("tells a status of its own on a row the view leaves out too", () =>
+    Effect.gen(function* () {
+      const it = yield* writing
+      it.state.outOfView.add(TASK)
+      yield* done(it, "set_properties", TASK, set({ name: "Status", value: "Done" }))
+      assert.deepStrictEqual(it.state.wrote, [[TASK, { _tag: "Status", status: "Done" }]])
+    }).pipe(Effect.scoped),
+  )
+
   it.live("refuses a value that moved since the card", () =>
     Effect.gen(function* () {
       const it = yield* writing

@@ -50,6 +50,8 @@ export const writing = Effect.gen(function* () {
     connected: true,
     shown: new Set([TASK, taskId(33), taskId(34), taskId(36)]),
     follows: seededFollows(null) as ReadonlyArray<Follow>,
+    /** The pages only opened: rows of a followed database that its view leaves out. */
+    outOfView: new Set<string>(),
     /** What happens while the text of a page is read. */
     reading: Effect.void as Effect.Effect<void>,
     /** What happens just before a write leaves. */
@@ -96,7 +98,12 @@ export const writing = Effect.gen(function* () {
       const row = yield* real.page(notion, id)
       const follow = followOf(row.source)
       const use = follow !== null && isDatabase(follow) ? follow.what.use : undefined
-      return { page: pageOf(row, use), follow, database: null, locked: row.locked }
+      return {
+        page: pageOf(row, use),
+        follow: state.outOfView.has(id) ? null : follow,
+        database: null,
+        locked: row.locked,
+      }
     }).pipe(Effect.orElseSucceed(() => null))
   const sources = {
     account: () => ({ user: ME, workspace: { id: "w", name: "Acme" } }),
