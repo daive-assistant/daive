@@ -8,6 +8,7 @@ export const GitLabMessages = defineMessages("gitlab", {
   en: {
     "kind.mergeRequest": "Merge request",
     "kind.mergeRequests": "Merge requests",
+    "kind.projects": "Projects",
     "kind.missing": "Daive no longer holds this merge request: open it again by its reference.",
     "field.iid": "Number",
     "field.project": "Project",
@@ -673,6 +674,7 @@ export const GitLabMessages = defineMessages("gitlab", {
     "cue.merged": (p: { reference: string }) => `${p.reference} is merged.`,
     "cue.reviewRequested": (p: { reference: string }) =>
       `A colleague opens ${p.reference} and asks me for a review.`,
+    "cue.opened": "A colleague opens a merge request and asks nobody for a review.",
     "cue.threadsAdded": (p: { reference: string }) =>
       `A colleague opens two threads on ${p.reference}.`,
     "cue.threadReplied": (p: { reference: string }) =>

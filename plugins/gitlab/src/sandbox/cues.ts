@@ -266,7 +266,7 @@ export const reviewRequested = (world: FakeWorld, now: number): FakeWorld => {
   }
 }
 
-/** What `review-requested` may say of the merge request it opens; the rest is made up. */
+/** What `review-requested` and `opened` may say of the merge request they open; the rest is made up. */
 export interface ReviewRequest {
   readonly title?: string | undefined
   /** The world's first project by default (`team/api`); an unknown path changes nothing. */
@@ -289,6 +289,7 @@ export const reviewRequestedWith = (
   world: FakeWorld,
   now: number,
   args: ReviewRequest = {},
+  reviewers: ReadonlyArray<string> = [world.me],
 ): FakeWorld => {
   const path = args.project ?? world.projects[0]?.path
   const project = path === undefined ? undefined : projectAt(world, path)
@@ -312,7 +313,7 @@ export const reviewRequestedWith = (
     targetBranch: project.defaultBranch ?? "main",
     author,
     assignees: [],
-    reviewers: [world.me],
+    reviewers,
     labels: ["RFR"],
     draft: false,
     hasConflicts: false,
@@ -329,6 +330,13 @@ export const reviewRequestedWith = (
   const green = { ...mr, pipeline: { id, status: "success", sha: headShaOf(mr) } }
   return { ...world, nextId: id + 10, mergeRequests: [...world.mergeRequests, green] }
 }
+
+/**
+ * A colleague opens a merge request that is none of my business yet: nobody is asked to review it,
+ * so no view of mine lists it. What shows it is what it is about: the issue its branch names.
+ */
+export const opened = (world: FakeWorld, now: number, args: ReviewRequest): FakeWorld =>
+  reviewRequestedWith(world, now, args, [])
 
 /** A thread `threads-added` opens: on a line of a file. */
 export interface NewThread {

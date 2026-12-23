@@ -1,4 +1,9 @@
-import { remotePathOf, type Workspace, type WorkspaceChoice } from "@daive/sdk/contracts"
+import {
+  remotePathOf,
+  type TargetGroup,
+  type Workspace,
+  type WorkspaceChoice,
+} from "@daive/sdk/contracts"
 import { GitLabMessages } from "../../messages.ts"
 import { sameProject } from "../../shared/reference.ts"
 
@@ -39,4 +44,26 @@ export const workspaceFor = (
   const [only] = available
   if (available.length === 1 && only !== undefined) return { _tag: "Found", workspace: only.id }
   return { _tag: "Pick", options: matching.map((workspace) => workspace.id), linked: [] }
+}
+
+/**
+ * The projects a space may follow: those of the merge requests read (`rows` of kind `project`), and
+ * those my workspaces are clones of on the instance `url`. Each once, by path.
+ */
+export const projectGroupsOf = (
+  rows: ReadonlyArray<{ readonly data: Readonly<Record<string, unknown>> }>,
+  workspaces: ReadonlyArray<Pick<Workspace, "remote">>,
+  url: string | null,
+): ReadonlyArray<TargetGroup> => {
+  const host = url === null ? null : new URL(url).hostname
+  const paths = [
+    ...rows.map((row) => row.data.path),
+    ...workspaces.map(({ remote }) => {
+      const at = remote === null ? null : remotePathOf(remote)
+      return at === null || at.host !== host ? null : at.path
+    }),
+  ].filter((path) => typeof path === "string")
+  const once = new Map<string, string>()
+  for (const path of paths) if (!once.has(path.toLowerCase())) once.set(path.toLowerCase(), path)
+  return [...once.values()].toSorted().map((path) => ({ id: path, label: path }))
 }

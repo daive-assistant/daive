@@ -28,7 +28,12 @@ import { GitLabMessages } from "../../messages.ts"
 import { filterMatches, listScopeOf, parseFilter, subjectOf } from "../../shared/filter.ts"
 import type { Discussion, MergeRequest, SyncCut } from "../../shared/model.ts"
 import { GitLabPlugin } from "../../shared/plugin.ts"
-import { mergeRequestRouteOf, originOf } from "../../shared/reference.ts"
+import {
+  type MergeRequestReference,
+  mergeRequestRouteOf,
+  originOf,
+  referenceOf,
+} from "../../shared/reference.ts"
 import { SYNCED_KEY } from "../../shared/store.ts"
 import type { Connection as GitLabConnection } from "../adapters/rest.ts"
 import { type Activity, activityOf } from "../domain/activity.ts"
@@ -59,7 +64,9 @@ import { readSettings } from "./settings.ts"
  * - `synced` (`SYNCED_KEY`): the open merge requests the sync queries of the settings keep. Each
  *   query is one GitLab list, narrowed by what GitLab can narrow (`listScopeOf`); a merge request
  *   is kept once read when it passes one of the queries, as the views' matcher says
- *   (`filterMatches`). The views I make read nothing: they filter these rows.
+ *   (`filterMatches`). The views I make read nothing: they filter these rows. It holds too what my
+ *   spaces follow (`ask`): the open merge requests of whole projects, and some one by one, whoever
+ *   wrote them.
  * - `opened`, by reference: a merge request whose page I read and that the sync does not hold;
  *   closed once the sync holds it, or once its page has not been read for a day. `OPENED_MAX` at
  *   most: the one read the longest ago is closed for a new one.
@@ -80,6 +87,13 @@ export interface OpenedParams {
   readonly iid: number
 }
 
+/** What my spaces follow, beside the sync queries. */
+export interface Asked {
+  /** Projects by their path: every open merge request of each. */
+  readonly projects: ReadonlyArray<string>
+  readonly mergeRequests: ReadonlyArray<MergeRequestReference>
+}
+
 export interface Sources {
   readonly synced: DataSourceHandle<SyncedParams>
   readonly opened: DataSourceHandle<OpenedParams>
@@ -93,6 +107,8 @@ export interface Sources {
    * `OPENED_MAX`, the one whose page was read the longest ago is closed.
    */
   readonly follow: (reference: string, project: string, iid: number) => Effect.Effect<void>
+  /** What `synced` holds too from now on; read again when it asks for more. */
+  readonly ask: (asked: Asked) => Effect.Effect<void>
   /** Reads every open instance again now, as asked. */
   readonly refresh: Effect.Effect<void>
 }
@@ -132,6 +148,7 @@ export const makeSources = (input: {
     const outside = new Map<string, KeptRead>()
     /** The instances whose next write tells nothing: they were read by another account. */
     const silent = new Set<string>()
+    let asked: Asked = { projects: [], mergeRequests: [] }
     /** The merge requests opened by their reference, with when their page was last read. */
     const opened = new Map<string, { project: string; iid: number; at: number }>()
 
@@ -183,13 +200,18 @@ export const makeSources = (input: {
         const rows = yield* knownOf(context)
         if ([...rows.values()].some((row) => row.me !== username)) silent.add(instance)
         // A query that no longer parses brings none: the settings refuse to save one.
-        const queries = params.queries.flatMap((query) => {
+        const following = asked
+        const queries = [
+          ...params.queries,
+          ...following.projects.map((project) => `project:${project}`),
+        ].flatMap((query) => {
           const parsed = parseFilter(query)
           return parsed._tag === "Error"
             ? []
             : [{ query, filter: parsed.filter, scope: listScopeOf(parsed.filter, username) }]
         })
-        const listed = yield* reader.synced(gitlab, queries)
+        const listed = yield* reader.synced(gitlab, queries, following.mergeRequests)
+        const named = new Set(following.mergeRequests.map(referenceOf))
         yield* SubscriptionRef.set(cut, listed.cut)
         const summaries = new Map(listed.items.map((item) => [String(item.id), summaryOf(item)]))
         if (full) outside.clear()
@@ -217,6 +239,7 @@ export const makeSources = (input: {
           },
         })
         const kept = (mr: MergeRequest) =>
+          named.has(referenceOf(mr)) ||
           queries.some(({ filter }) =>
             filterMatches(filter, subjectOf(mr, stagesOf(mr, settings)), username),
           )
@@ -551,7 +574,20 @@ export const makeSources = (input: {
         )
       })
 
-    return { synced, opened: openedSource, me, cut, follow, refresh }
+    const ask: Sources["ask"] = (next) =>
+      Effect.gen(function* () {
+        const before = new Set([...asked.projects, ...asked.mergeRequests.map(referenceOf)])
+        const more = [...next.projects, ...next.mergeRequests.map(referenceOf)].some(
+          (one) => !before.has(one),
+        )
+        asked = next
+        // What a query left out before is asked for now.
+        outside.clear()
+        // Less asked for: what goes leaves at the next read.
+        if (more) yield* Effect.forkIn(synced.refresh(), scope)
+      })
+
+    return { synced, opened: openedSource, me, cut, follow, ask, refresh }
   })
 
 const isKept = (read: FullRead | Kept): read is Kept => "kept" in read

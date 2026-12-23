@@ -108,6 +108,7 @@ describe("the sandbox of the GitLab plugin", () => {
               "gitlab-up",
               "many",
               "merged",
+              "opened",
               "pipeline-fails",
               "pipeline-passes",
               "pipeline-runs",
