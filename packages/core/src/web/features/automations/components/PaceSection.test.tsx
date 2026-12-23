@@ -3,6 +3,7 @@ import { coreCatalogs, type RuleSpec } from "@daive/sdk/contracts"
 import { CatalogRegistry } from "@daive/sdk/i18n"
 import { I18nProvider } from "@daive/sdk/i18n/react"
 import { componentsCatalogs } from "@daive/sdk/ui"
+import { sdkWebCatalogs } from "@daive/sdk/web"
 import { act, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, describe, expect, it } from "vitest"
@@ -16,7 +17,12 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const catalogs = new CatalogRegistry()
-for (const catalog of [...coreCatalogs, ...componentsCatalogs, AutomationsWebMessages]) {
+for (const catalog of [
+  ...coreCatalogs,
+  ...componentsCatalogs,
+  ...sdkWebCatalogs,
+  AutomationsWebMessages,
+]) {
   catalogs.register(catalog)
 }
 

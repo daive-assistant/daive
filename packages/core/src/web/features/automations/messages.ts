@@ -226,9 +226,6 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "pace.gather": "Start once for a burst of events",
     "pace.gatherHelp":
       "For each target, and never while its run is under way there: what happens meanwhile starts one run after it.",
-    "pace.quiet": "Wait until it is quiet for",
-    "pace.atMost": "At most",
-    "pace.atMostHelp": "It then starts even if it is not quiet.",
     "pace.perDay": "Starts alone, at most",
     "pace.perDayHelp":
       "Beyond, a run waits for my go-ahead. Empty, the limit of Settings › Automations applies.",

@@ -1,14 +1,13 @@
 import type { Run } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { Button, toast } from "@daive/sdk/ui"
-import { failureTextOf } from "@daive/sdk/web"
+import { failureTextOf, folderLabelOf } from "@daive/sdk/web"
 import { useAtomSet } from "@effect/atom-react"
 import { Play } from "lucide-react"
 import { type KeyboardEvent, useState } from "react"
 import { answerSettling, markAnswerSent } from "../../sessions/index.ts"
 import { approveRunsAtom } from "../data/queue.ts"
 import { RunsWebMessages } from "../messages.ts"
-import { folderLabelOf } from "../model/queueModel.ts"
 import { PlanChanges } from "./PlanChanges.tsx"
 
 /**

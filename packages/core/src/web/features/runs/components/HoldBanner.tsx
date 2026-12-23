@@ -1,7 +1,7 @@
 import type { Run } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { Banner, Button, toast } from "@daive/sdk/ui"
-import { failureTextOf } from "@daive/sdk/web"
+import { failureTextOf, type ReasonContext, reasonText } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { ArrowUpToLine, Hourglass, Play, ShieldQuestionMark, X } from "lucide-react"
@@ -14,13 +14,7 @@ import {
 } from "../data/queue.ts"
 import { stopRunAtom } from "../data/runs.ts"
 import { RunsWebMessages } from "../messages.ts"
-import {
-  canStartNow,
-  heldByMe,
-  type ReasonContext,
-  reasonText,
-  targetLabelOf,
-} from "../model/queueModel.ts"
+import { canStartNow, heldByMe, targetLabelOf } from "../model/queueModel.ts"
 import { PlanChanges } from "./PlanChanges.tsx"
 import { useStartNow } from "./StartAnywayDialog.tsx"
 

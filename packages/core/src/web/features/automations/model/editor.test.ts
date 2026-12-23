@@ -38,13 +38,11 @@ import {
   startOf,
   startValueOf,
   stepOf,
-  waitsOf,
   watchesUntargeted,
   withEventNames,
   withEventWhere,
   withInput,
   withoutInput,
-  withQuiet,
   withSubject,
   worksNowhere,
 } from "./editor.ts"
@@ -205,16 +203,6 @@ describe("the editor of an automation", () => {
     const plain = editingOf(rule())
     expect(plain).toMatchObject({ gathers: false, perDay: "" })
     expect(specOf("fix-ci", plain, fixCi.subject)).not.toHaveProperty("gather")
-  })
-
-  it("offers waits within bounds, the one it has among them, the longest never under the quiet", () => {
-    const waits = waitsOf(60_000)
-    expect([waits[0], waits.at(-1)]).toEqual([10_000, 3_600_000])
-    expect(waitsOf(45_000)).toContain(45_000)
-    expect(waitsOf(300_000, 120_000)[0]).toBe(120_000)
-    const gather = { quietMs: 60_000, atMostMs: 300_000 }
-    expect(withQuiet(gather, 120_000)).toEqual({ quietMs: 120_000, atMostMs: 300_000 })
-    expect(withQuiet(gather, 600_000)).toEqual({ quietMs: 600_000, atMostMs: 600_000 })
   })
 
   it("starts alone only when the rule does now, else asks me first", () => {
