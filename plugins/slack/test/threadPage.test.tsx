@@ -290,6 +290,13 @@ describe("a link I paste", () => {
     const page = await paste("Daive opens no direct message.")
     expect(page.closed()).toBe(0)
     expect(text()).toContain("Daive opens no direct message.")
-    expect(document.querySelector("input")?.getAttribute("aria-invalid")).toBe("true")
+    const input = document.querySelector("input")
+    expect(input?.getAttribute("aria-invalid")).toBe("true")
+    // Said to a screen reader too, and nothing on the field that HTML does not know.
+    const why = document.getElementById(input?.getAttribute("aria-describedby") ?? "")
+    expect(why?.textContent).toContain("Daive opens no direct message.")
+    expect(input?.getAttributeNames()).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/^(labelid|describedby)$/i)]),
+    )
   })
 })

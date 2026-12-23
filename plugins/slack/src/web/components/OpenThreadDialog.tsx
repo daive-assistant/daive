@@ -66,7 +66,9 @@ export const OpenThreadDialog = ({
         >
           {(ids) => (
             <Input
-              {...ids}
+              id={ids.id}
+              aria-describedby={ids.describedBy}
+              invalid={ids.invalid}
               value={link}
               placeholder={t("open.placeholder")}
               spellCheck={false}
