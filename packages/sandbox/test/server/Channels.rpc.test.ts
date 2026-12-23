@@ -152,7 +152,7 @@ describe("a plugin's channel", () => {
 
           // Cut with its service still up, and asked to come back: it opens again by itself.
           for (const [cueName, title] of [
-            ["connection-cut", "Third"],
+            ["channel-drops", "Third"],
             ["come-back", "Fourth"],
           ] as const) {
             const { since } = yield* channel((one) => one.state === "open")
@@ -172,11 +172,19 @@ describe("a plugin's channel", () => {
     () =>
       inSandbox(
         Effect.gen(function* () {
-          const { core, channel, open, source, fault, mend, reconnect } = yield* clients
+          const { core, channel, open, source, cue, fault, mend, reconnect } = yield* clients
+          // No connection is open yet to be refused, and no other plugin has a fake service.
+          for (const args of [undefined, { plugin: "nobody" }]) {
+            const early = yield* Effect.flip(cue("channel-refused", args))
+            assert.isTrue(
+              early._tag === "Refused" &&
+                isTextKey(early.message) &&
+                early.message.key === "core.sandbox.cueFailed",
+            )
+          }
           yield* open
 
-          yield* fault(401)
-          yield* reconnect
+          yield* cue("channel-refused")
           const refused = yield* channel((one) => one.state === "refused")
           assert.isNull(refused.nextAt)
           yield* mend
@@ -264,7 +272,7 @@ describe("a plugin's channel", () => {
         yield* open
         yield* cue("item-pushed", { title: "Second" })
         yield* channel((one) => one.lastSignalAt !== null)
-        yield* cue("connection-cut")
+        yield* cue("channel-drops")
         yield* fault("unreachable")
         kept.push(JSON.stringify(yield* channel((one) => one.state === "lost")))
         kept.push(JSON.stringify(yield* until(core.WatchEvents({ filter: {} }), () => true)))

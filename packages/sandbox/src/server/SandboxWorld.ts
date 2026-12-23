@@ -122,6 +122,68 @@ export const CORE_CUES: ReadonlyArray<Cue<unknown>> = [
   }) as Cue<unknown>,
 ]
 
+/** Whose channel a cue concerns: the plugin's, every one that is open without it. */
+const ChannelOf = Schema.Struct({ plugin: Schema.optionalKey(Schema.String) })
+
+/**
+ * The signals about the connection a plugin's channel holds to its fake remote, the same for every
+ * plugin: `core/channel-drops` cuts it, and Daive opens another; `core/channel-refused` cuts it and
+ * has the remote refuse every request (its 401 fault, seen and removed in the Devtools). None when
+ * no plugin has a remote.
+ */
+export const channelCues = (options: {
+  /** The plugins whose fake remote the sandbox serves. */
+  readonly remotes: ReadonlyArray<string>
+  readonly pushOf: (plugin: string) => FakePush["Service"]
+  readonly faults: Pick<SandboxFaults["Service"], "set">
+}): ReadonlyArray<Cue<unknown>> => {
+  if (options.remotes.length === 0) return []
+  const concerned = ({ plugin }: typeof ChannelOf.Type) =>
+    Effect.gen(function* () {
+      if (plugin !== undefined) {
+        return options.remotes.includes(plugin)
+          ? [plugin]
+          : yield* Effect.fail(new Error(`The plugin ${plugin} has no fake remote.`))
+      }
+      const open = yield* Effect.filter(options.remotes, (id) =>
+        Effect.map(options.pushOf(id).open, (count) => count > 0),
+      )
+      return open.length > 0 ? open : yield* Effect.fail(new Error("No channel is open."))
+    })
+  return [
+    defineCue({
+      name: "channel-drops",
+      description: SandboxMessages.text("cue.channelDrops"),
+      args: ChannelOf,
+      run: (args) =>
+        Effect.flatMap(concerned(args), (ids) =>
+          Effect.forEach(ids, (id) => options.pushOf(id).drop, { discard: true }),
+        ),
+    }) as Cue<unknown>,
+    defineCue({
+      name: "channel-refused",
+      description: SandboxMessages.text("cue.channelRefused"),
+      args: ChannelOf,
+      run: (args) =>
+        Effect.flatMap(concerned(args), (ids) =>
+          Effect.forEach(
+            ids,
+            (plugin) =>
+              options.faults
+                .set({
+                  _tag: "Remote",
+                  plugin,
+                  latencyMs: 0,
+                  error: { _tag: "Status", status: 401, retryAfterSeconds: null },
+                })
+                .pipe(Effect.andThen(options.pushOf(plugin).drop)),
+            { discard: true },
+          ),
+        ),
+    }) as Cue<unknown>,
+  ]
+}
+
 /** How often `SandboxControl.launch` plans again while its action or targets are not there yet. */
 const LAUNCH_TRIES = { every: "500 millis", times: 60 } as const
 
@@ -485,7 +547,14 @@ export class SandboxWorld extends Context.Service<
           discard: true,
         }).pipe(Effect.forkIn(scope, { startImmediately: true }))
 
-        const cues = cuesOf(options.plugins)
+        const cues = cuesOf(options.plugins, [
+          ...CORE_CUES,
+          ...channelCues({
+            remotes: Object.keys(remotes),
+            pushOf: (plugin) => Context.get(envOf(plugin), FakePush),
+            faults,
+          }),
+        ])
 
         const happen = Effect.fn("sandbox.SandboxWorld.happen")(function* (
           name: string,
