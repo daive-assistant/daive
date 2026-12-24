@@ -1,12 +1,14 @@
 import {
+  ANY_KIND,
   type FieldType,
   type Issue,
+  identityText,
   isListType,
   issueOf,
-  type LabelledRef,
   newDraftId,
   type RecordType,
   type Refused,
+  readTargets,
   type Value,
 } from "@daive/sdk/contracts"
 import { Catalog, Events, PluginContext, PluginFiles } from "@daive/sdk/server"
@@ -33,9 +35,9 @@ import {
 } from "../../shared/items.ts"
 import { StoresPlugin } from "../../shared/plugin.ts"
 import { type ItemsPage, type ItemsQuery, MOST_ITEMS } from "../../shared/query.ts"
-import { isStoreName } from "../../shared/store.ts"
+import { fieldLabel, isStoreName } from "../../shared/store.ts"
 import { type ItemIndex, indexItems, runQuery } from "../domain/query.ts"
-import { type OpenStore, refused, Stores } from "./Stores.ts"
+import { type OpenStore, openOf, refused, Stores } from "./Stores.ts"
 
 const t = StoresMessages.text
 
@@ -69,8 +71,15 @@ const SPEC = {
   mode: 0o600,
 } as const
 
-const targetKindOf = (type: FieldType): string | null =>
-  typeof type === "object" && "target" in type ? type.target : null
+/** The type `value` is read as: a filter gives one value of a list, or several of what holds one. */
+const readAs = (type: FieldType, value: Value): FieldType =>
+  isListType(type)
+    ? Array.isArray(value)
+      ? type
+      : type.list
+    : Array.isArray(value)
+      ? { list: type }
+      : type
 
 /**
  * The items of my stores, one JSON file each in the plugin's data (`items/<store>/<id>.json`), on
@@ -86,7 +95,7 @@ export class Items extends Context.Service<
     readonly find: (store: string, query: ItemsQuery) => Effect.Effect<ItemsPage, Refused>
     readonly watch: (store: string, query: ItemsQuery) => Stream.Stream<ItemsPage, Refused>
     readonly get: (store: string, id: string) => Effect.Effect<Item, Refused>
-    /** `values` with each reference to a target written as a text read as that target. */
+    /** `values` with each target or item written as a text read as it: a reference, a key, a label. */
     readonly settled: (type: RecordType, values: Values) => Effect.Effect<Values, Refused>
     /** What a write would do, checked and not done: what a card shows before it asks. */
     readonly prepare: (
@@ -209,25 +218,39 @@ export class Items extends Context.Service<
           return runQuery(items, index, bounded, store.document.list?.sort)
         })
 
-      const get = (all: AllHeld, store: string, id: string) => {
-        const found = heldOf(all, store).get(id)
-        return found === undefined
-          ? Effect.fail(refused(t("refused.itemUnknown", { id })))
-          : Effect.succeed(found)
+      /** The item of `store` whose key is `key`, beside the item `but`. */
+      const keyed = ({ type, keyField }: OpenStore, items: Held, key: string, but?: string) => {
+        if (keyField === null) return undefined
+        const field = type.record[keyField]
+        for (const item of items.values()) {
+          if (item.id !== but && identityText(item.values[keyField], field) === key) return item
+        }
+        return undefined
       }
 
-      const targetOf = (field: string, kind: string, value: Value) =>
+      /** The item `id` of `store`; the key its schema says names it too. */
+      const get = (all: AllHeld, store: string, id: string) =>
         Effect.gen(function* () {
-          if (typeof value !== "string" || value.trim() === "") return value
-          const found = (yield* catalog.parse(value)).filter(
-            ({ ref }) => kind === "*" || ref.kind === kind,
-          )
-          const [only] = found
-          if (only === undefined || found.length > 1) {
-            const message = t("refused.target", { text: value.slice(0, 80) })
-            return yield* refused(message, [issueOf(message, field)])
-          }
-          return { ...only.ref, label: only.label } satisfies LabelledRef
+          const held = heldOf(all, store)
+          const found = held.get(id)
+          if (found !== undefined) return found
+          const open = (yield* stores.now).find((one) => one.name === store)
+          const opened = open === undefined ? null : openOf(open)
+          const called = opened === null ? undefined : keyed(opened, held, id)
+          return called ?? (yield* refused(t("refused.itemUnknown", { id })))
+        })
+
+      /** Refused when another item of `store` has the key `values` gives. */
+      const checkKey = (store: OpenStore, values: Values, but?: string) =>
+        Effect.gen(function* () {
+          const { keyField, type } = store
+          if (keyField === null) return
+          const key = identityText(values[keyField], type.record[keyField])
+          if (key === null) return
+          const items = heldOf(yield* ready(store.name), store.name)
+          if (keyed(store, items, key, but) === undefined) return
+          const message = t("refused.key", { field: fieldLabel(type, keyField), key })
+          return yield* refused(message, [issueOf(message, keyField)])
         })
       const settled = Effect.fn("stores.Items.settled")(function* (
         type: RecordType,
@@ -237,14 +260,22 @@ export class Items extends Context.Service<
         for (const [field, value] of Object.entries(values)) {
           const held = type.record[field]
           if (held === undefined) continue
-          const kind = targetKindOf(isListType(held) ? held.list : held)
-          if (kind === null) continue
-          next[field] =
-            isListType(held) && Array.isArray(value)
-              ? yield* Effect.forEach(value as ReadonlyArray<Value>, (one) =>
-                  targetOf(field, kind, one),
-                )
-              : yield* targetOf(field, kind, value)
+          const read = yield* readTargets(readAs(held, value), value, (text, kind) =>
+            text.trim() === ""
+              ? Effect.succeed([])
+              : Effect.map(catalog.parse(text, kind), (all) => {
+                  // A text that names several says none of them.
+                  const found = all.filter(({ ref }) => kind === ANY_KIND || ref.kind === kind)
+                  return found.length === 1 ? found : []
+                }),
+          )
+          const unknown = read.unknown.find((one) => one.text.trim() !== "")
+          if (unknown !== undefined) {
+            const message = t("refused.target", { text: unknown.text.slice(0, 80) })
+            const at = unknown.at === "" ? field : `${field}.${unknown.at}`
+            return yield* refused(message, [issueOf(message, at)])
+          }
+          next[field] = read.value
         }
         return next
       })
@@ -263,6 +294,7 @@ export class Items extends Context.Service<
           .map((field): Issue => issueOf(t("issue.field", { field }), field))
         const issues = [...unknown, ...itemIssues(store.type, next)]
         if (issues.length > 0) return yield* refused(t("refused.item"), issues)
+        yield* checkKey(store, next, before?.id)
         return { store, before, given, values: next } satisfies Prepared
       })
 
@@ -303,7 +335,7 @@ export class Items extends Context.Service<
         settled,
         prepare,
         add: Effect.fn("stores.Items.add")(function* (store: string, given: Values, hand: Hand) {
-          const { values } = yield* prepare(store, given)
+          const { store: open, values } = yield* prepare(store, given)
           const at = yield* Clock.currentTimeMillis
           const item: Item = {
             id: newDraftId(at, yield* Random.next),
@@ -313,7 +345,8 @@ export class Items extends Context.Service<
             ...marked(hand.outside),
           }
           yield* ready(store)
-          yield* lock.withPermits(1)(write(store, item))
+          // Checked again where nothing else is written: another add may have taken the key.
+          yield* lock.withPermits(1)(Effect.andThen(checkKey(open, values), write(store, item)))
           yield* tell(itemAdded, store, item.id, hand)
           return item
         }),
@@ -324,7 +357,7 @@ export class Items extends Context.Service<
               if (base !== undefined && before.updatedAt !== base) {
                 return yield* refused(t("refused.itemChanged"))
               }
-              const prepared = yield* prepare(store, values, id)
+              const prepared = yield* prepare(store, values, before.id)
               const after: Item = {
                 ...before,
                 // Always another moment: it is what a change made meanwhile is told by.
@@ -336,14 +369,20 @@ export class Items extends Context.Service<
               return after
             }),
           )
-          yield* tell(itemChanged, store, id, hand)
+          yield* tell(itemChanged, store, item.id, hand)
           return item
         }),
         remove: Effect.fn("stores.Items.remove")(function* (store, ids, hand) {
           const gone = yield* lock.withPermits(1)(
             Effect.gen(function* () {
-              const held = heldOf(yield* ready(store), store)
-              const there = ids.filter((id) => held.has(id))
+              const all = yield* ready(store)
+              const found = yield* Effect.forEach(ids, (id) =>
+                get(all, store, id).pipe(
+                  Effect.map((item) => [item.id]),
+                  Effect.orElseSucceed((): ReadonlyArray<string> => []),
+                ),
+              )
+              const there = [...new Set(found.flat())]
               if (there.length === 0) {
                 return yield* refused(t("refused.itemUnknown", { id: ids.join(", ") }))
               }

@@ -55,13 +55,13 @@ export interface ReadTargets {
 /**
  * `value` with the targets it names read by `parse` (`Catalog.parse`), wherever `type` holds a
  * target: itself, in a list, in an object, at any depth. A text that reads as several targets is
- * the one of the kind its type wants, else the first, and each text is read once. The one way a
+ * the one of the kind its type wants, else the first, and each text is read once per kind. The one way a
  * reference written by a model, a script or an agent becomes a target.
  */
 export const readTargets = <E, R>(
   type: FieldType,
   value: Value,
-  parse: (text: string) => Effect.Effect<ReadonlyArray<TargetSummary>, E, R>,
+  parse: (text: string, kind: string) => Effect.Effect<ReadonlyArray<TargetSummary>, E, R>,
 ): Effect.Effect<ReadTargets, E, R> =>
   Effect.gen(function* () {
     const named: Array<NamedTarget> = []
@@ -71,15 +71,18 @@ export const readTargets = <E, R>(
     })
     if (named.length === 0) return { value, unknown: [] }
     const read: Record<string, ReadonlyArray<TargetSummary>> = {}
-    for (const { text } of named) {
-      if (!Object.hasOwn(read, text)) read[text] = yield* parse(text)
+    const keyOf = ({ text, kind }: NamedTarget) => `${kind} ${text}`
+    for (const one of named) {
+      const key = keyOf(one)
+      if (!Object.hasOwn(read, key)) read[key] = yield* parse(one.text, one.kind)
     }
-    const found = ({ text, kind }: NamedTarget): LabelledRef | undefined => {
-      const all = read[text] ?? []
-      const one = all.find(({ ref }) => kind === ANY_KIND || ref.kind === kind) ?? all[0]
-      return one === undefined
+    const found = (one: NamedTarget): LabelledRef | undefined => {
+      const { kind } = one
+      const all = read[keyOf(one)] ?? []
+      const target = all.find(({ ref }) => kind === ANY_KIND || ref.kind === kind) ?? all[0]
+      return target === undefined
         ? undefined
-        : { kind: one.ref.kind, id: one.ref.id, label: one.label }
+        : { kind: target.ref.kind, id: target.ref.id, label: target.label }
     }
     return {
       value: withNamedTargets(type, value, found),

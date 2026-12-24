@@ -39,11 +39,13 @@ import {
 } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { StoresMessages } from "../../messages.ts"
-import { formOf, known, listOf, pageOf } from "../../shared/layout.ts"
+import { formOf, known, listOf, pageOf, shownPaths } from "../../shared/layout.ts"
+import { type Shapes, widened } from "../../shared/paths.ts"
 import { StoresPlugin } from "../../shared/plugin.ts"
 import { EVERYTHING } from "../../shared/query.ts"
 import type { StoreEntry } from "../../shared/rpcs.ts"
 import {
+  calledBy,
   itemTypeOf,
   type StoreDocument,
   storeIssues,
@@ -54,12 +56,20 @@ import { DeleteStore } from "../components/DeleteDialogs.tsx"
 import { ItemForm } from "../components/ItemForm.tsx"
 import { ItemsCards, ItemsTable } from "../components/ItemsList.tsx"
 import { ItemSection } from "../components/ItemView.tsx"
+import { WithRelated } from "../components/related.tsx"
 import { GeneralFields, issueAt, SchemaField } from "../components/settings/GeneralFields.tsx"
 import { ListEditor } from "../components/settings/ListEditor.tsx"
 import { SectionsEditor } from "../components/settings/SectionsEditor.tsx"
 import { Loading, Missing, Unread } from "../components/states.tsx"
 import { useLeaveGuard } from "../components/useLeaveGuard.ts"
-import { itemSchemasAtom, itemsAtom, itemsKey, saveStoreAtom, storesAtom } from "../data/atoms.ts"
+import {
+  itemSchemasAtom,
+  itemsAtom,
+  itemsKey,
+  saveStoreAtom,
+  shapesAtom,
+  storesAtom,
+} from "../data/atoms.ts"
 import { sampleItem } from "../model/draft.ts"
 import { lookOf } from "../model/look.ts"
 import { listRoute, settingsRoute, storeRoute } from "../routes.ts"
@@ -87,11 +97,13 @@ const Preview = ({
   name,
   tab,
   type,
+  shapes,
   document,
 }: {
   readonly name: string
   readonly tab: Exclude<Tab, "general">
   readonly type: RecordType
+  readonly shapes: Shapes
   readonly document: StoreDocument
 }) => {
   const t = useT(StoresMessages)
@@ -100,9 +112,10 @@ const Preview = ({
   const mine = AsyncResult.isSuccess(result) ? result.value.items : []
   const items = mine.length > 0 ? mine : [sampleItem(type, made)]
   const first = items[0] ?? sampleItem(type, made)
-  const layout = listOf(type, document)
+  const wide = widened(type, shownPaths(document), shapes)
+  const layout = listOf(type, document, wide)
   const View = layout.layout === "cards" ? ItemsCards : ItemsTable
-  const sections = pageOf(type, document)
+  const sections = pageOf(type, document, wide)
   return (
     <section
       aria-label={t("preview.title")}
@@ -116,14 +129,18 @@ const Preview = ({
       </p>
       <div inert className="@container min-w-0">
         {tab === "list" ? (
-          <View
-            store={name}
-            type={type}
-            titleField={titleFieldOf(type, document)}
-            columns={layout.columns}
-            items={items}
-            label={t("preview.title")}
-          />
+          <WithRelated type={type} shapes={shapes} paths={layout.columns} items={items}>
+            {(shown, held) => (
+              <View
+                store={name}
+                type={shown}
+                titleField={titleFieldOf(type, document)}
+                columns={layout.columns}
+                items={held}
+                label={t("preview.title")}
+              />
+            )}
+          </WithRelated>
         ) : tab === "form" ? (
           <ItemForm
             type={type}
@@ -132,21 +149,30 @@ const Preview = ({
             onChange={() => {}}
           />
         ) : (
-          <div className="flex flex-col gap-4 @md:flex-row @md:items-start">
-            {[false, true].map((aside) => {
-              const held = sections.filter((one) => (one.aside === true) === aside)
-              return held.length === 0 ? null : (
-                <div
-                  key={String(aside)}
-                  className={`flex min-w-0 flex-col gap-4 ${aside ? "@md:w-2/5 @md:shrink-0" : "flex-1"}`}
-                >
-                  {held.map((section, at) => (
-                    <ItemSection key={at} type={type} section={section} item={first} />
-                  ))}
-                </div>
-              )
-            })}
-          </div>
+          <WithRelated
+            type={type}
+            shapes={shapes}
+            paths={sections.flatMap((one) => one.fields.map(({ field }) => field))}
+            items={[first]}
+          >
+            {(shown, [item = first]) => (
+              <div className="flex flex-col gap-4 @md:flex-row @md:items-start">
+                {[false, true].map((aside) => {
+                  const held = sections.filter((one) => (one.aside === true) === aside)
+                  return held.length === 0 ? null : (
+                    <div
+                      key={String(aside)}
+                      className={`flex min-w-0 flex-col gap-4 ${aside ? "@md:w-2/5 @md:shrink-0" : "flex-1"}`}
+                    >
+                      {held.map((section, at) => (
+                        <ItemSection key={at} type={shown} section={section} item={item} />
+                      ))}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </WithRelated>
         )}
       </div>
     </section>
@@ -198,7 +224,11 @@ const Settings = ({
   }
   useLeaveGuard(dirty && !pending)
   const schema = schemas.find((one) => one.name === document.schema)
+  const shapes = useAtomValue(shapesAtom)
   const type = schema === undefined ? null : itemTypeOf(schema.type)
+  // As it shows: its items called by the label of the schema while I say no other field.
+  const shown = schema === undefined ? document : calledBy(document, schema)
+  const wide = type === null ? null : widened(type, shownPaths(document), shapes)
   const issues = storeIssues(document, type)
   const title = titleOf(name, saved)
   const look = lookOf(document)
@@ -226,21 +256,29 @@ const Settings = ({
   }
 
   const editor =
-    type === null || tab === "general" ? null : tab === "list" ? (
+    type === null || wide === null || tab === "general" ? null : tab === "list" ? (
       <>
         <Automatic mine={document.list !== undefined} onReset={() => without("list")} />
-        <ListEditor type={type} document={document} onChange={setDocument} />
+        <ListEditor
+          type={type}
+          shapes={shapes}
+          document={document}
+          layout={listOf(type, shown, wide)}
+          title={titleFieldOf(type, shown)}
+          onChange={setDocument}
+        />
       </>
     ) : (
       <>
         <Automatic mine={document[tab] !== undefined} onReset={() => without(tab)} />
         <SectionsEditor
           type={type}
+          shapes={shapes}
           what={tab}
           sections={
             document[tab] === undefined
-              ? (tab === "form" ? formOf : pageOf)(type, document)
-              : known(type, document[tab] ?? [])
+              ? (tab === "form" ? formOf : pageOf)(type, shown)
+              : known(tab === "form" ? type : wide, document[tab] ?? [])
           }
           onChange={(sections) => setDocument({ ...document, [tab]: sections })}
         />
@@ -329,7 +367,7 @@ const Settings = ({
         ) : (
           <div className="grid items-start gap-6 @4xl:grid-cols-[22rem_minmax(0,1fr)]">
             <div className="flex min-w-0 flex-col gap-5">{editor}</div>
-            <Preview name={name} tab={tab} type={type} document={document} />
+            <Preview name={name} tab={tab} type={type} shapes={shapes} document={shown} />
           </div>
         )}
         <FormActionBar

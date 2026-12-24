@@ -66,6 +66,28 @@ describe("schemaIssues", () => {
     expect(codesOf(of({ list: "file" }))).toEqual([["schema", "file"]])
   })
 
+  it("takes as a key a line each item has, as a label any line", () => {
+    const type: FieldType = {
+      record: { email: "string", nick: "string", notes: "markdown" },
+      required: ["email", "notes"],
+    }
+    expect(codesOf(of(type, { keyField: "email", labelField: "nick" }))).toEqual([])
+    expect(codesOf(of(type, { keyField: "nick", labelField: "notes" }))).toEqual([
+      ["keyField", "key"],
+      ["labelField", "labelField"],
+    ])
+    expect(codesOf(of(type, { keyField: "gone", labelField: "gone" }))).toEqual([
+      ["keyField", "key"],
+      ["labelField", "labelField"],
+    ])
+    const kept = of(type, { keyField: "email", labelField: "nick" })
+    expect(readSchemaFile(schemaFileText(kept))).toEqual(Result.succeed(kept))
+  })
+
+  it("may point to itself, by a relation", () => {
+    expect(codesOf(of({ record: { up: { target: mySchemaName("finding") } } }))).toEqual([])
+  })
+
   it("refuses a schema that holds itself, at any depth", () => {
     const itself: FieldType = { choice: ["a"], named: mySchemaName("finding") }
     expect(codesOf(of({ record: { a: { list: { record: { b: itself } } } } }))).toEqual([

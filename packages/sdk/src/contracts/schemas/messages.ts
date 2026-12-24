@@ -16,6 +16,10 @@ export const SchemasMessages = defineMessages("core.schemas", {
     "issue.itself": "This schema holds itself: take it out.",
     "issue.copy": "This whole schema only refers to another one: detach it, or use the other one.",
     "issue.file": "A schema holds no file: only an input asks for one.",
+    "issue.key": (p: { field: string }) =>
+      `${p.field} cannot be the key: it takes a field of this schema that is always filled, a line of text or a whole number.`,
+    "issue.labelField": (p: { field: string }) =>
+      `${p.field} cannot be the label: it takes a field of this schema that reads on one line.`,
     "issue.unreadable": (p: { reason: string }) => `This file does not read: ${p.reason}`,
     "refused.invalid": "This schema has problems: fix them, then save.",
     "refused.unknown": (p: { name: string }) => `There is no schema named ${p.name}.`,

@@ -1,5 +1,6 @@
 export * from "./items.ts"
 export * from "./layout.ts"
+export * from "./paths.ts"
 export * from "./plugin.ts"
 export * from "./query.ts"
 export * from "./rpcs.ts"

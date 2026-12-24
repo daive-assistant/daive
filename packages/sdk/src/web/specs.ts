@@ -2,6 +2,7 @@
 // function from specs, or from a type, to the next.
 
 import {
+  ANY_KIND,
   type FieldAbout,
   type FieldType,
   type InputSpec,
@@ -64,7 +65,7 @@ export const freeName = (taken: ReadonlyArray<string>, base: string): string => 
 
 // ——— Types ———
 
-/** The types a field is given here. A target or a file stays as it is, and is written as JSON. */
+/** The types a field is given here. A file stays as it is, and is written as JSON. */
 export const TYPE_KEYS = [
   "string",
   "text",
@@ -78,22 +79,32 @@ export const TYPE_KEYS = [
   "url",
   "branch",
   "path",
+  "target",
   "record",
   "list",
 ] as const
 export type TypeKey = (typeof TYPE_KEYS)[number]
 
 /** The type as its choice says it. */
-export const typeKeyOf = (type: FieldType): TypeKey | "target" | "file" => {
+export const typeKeyOf = (type: FieldType): TypeKey | "file" => {
   if (typeof type === "string") return type
   if ("choice" in type) return "choice"
   if ("target" in type) return "target"
   return isListType(type) ? "list" : "record"
 }
 
-/** The type a choice starts with; a choice begins with two values, to write over. */
-export const typeOfKey = (key: TypeKey, first: ReadonlyArray<string>): FieldType => {
+/**
+ * The type a choice starts with: a choice begins with two values, to write over, and a relation
+ * points to `to`.
+ */
+export const typeOfKey = (
+  key: TypeKey,
+  first: ReadonlyArray<string>,
+  to: string = ANY_KIND,
+): FieldType => {
   switch (key) {
+    case "target":
+      return { target: to }
     case "choice":
       return { choice: [...first] }
     case "list":
@@ -103,6 +114,16 @@ export const typeOfKey = (key: TypeKey, first: ReadonlyArray<string>): FieldType
     default:
       return key
   }
+}
+
+/** What a type points to, one item or several; `null` when it is no relation. */
+export const relationIn = (
+  type: FieldType,
+): { readonly to: string; readonly many: boolean } | null => {
+  const one = isListType(type) ? type.list : type
+  return typeof one === "object" && "target" in one
+    ? { to: one.target, many: isListType(type) }
+    : null
 }
 
 /**

@@ -1,5 +1,5 @@
 import { Plus, Quote, X } from "lucide-react"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react"
 import { cx } from "../internal/cx.ts"
 import { useT } from "../internal/i18n.tsx"
 import { isText, type TextOrNode, useWords, useWordsString } from "../internal/text.tsx"
@@ -19,6 +19,7 @@ import { FormSection } from "./FormSection.tsx"
 import { JsonField } from "./JsonField.tsx"
 import { ListField } from "./ListField.tsx"
 import { type PathEntry, PathField } from "./PathField.tsx"
+import { RelationControl } from "./RelationControl.tsx"
 import { SecretField, type SecretStatusLike } from "./SecretField.tsx"
 import {
   controlOf,
@@ -453,6 +454,8 @@ const SchemaField = ({
                 render={inside}
               />
             )
+          case "relation":
+            return <RelationInput ids={ids} field={field} value={value} onChange={onChange} />
           case "json":
             return <JsonInput ids={ids} value={value} onChange={onChange} />
           case "toggle":
@@ -555,6 +558,58 @@ const ItemsInput = ({
         </Button>
       </span>
     </fieldset>
+  )
+}
+
+/** What an item a relation holds is called, when nothing here can pick one. */
+const calledOf = (value: unknown): string =>
+  typeof value === "object" && value !== null && "label" in value
+    ? String(value.label)
+    : typeof value === "string"
+      ? value
+      : ""
+
+const RelationInput = ({
+  ids,
+  field,
+  value,
+  onChange,
+}: {
+  readonly ids: FieldIds
+  readonly field: Extract<FieldDescriptor, { readonly kind: "relation" }>
+  readonly value: unknown
+  readonly onChange: (value: unknown) => void
+}) => {
+  const Control = useContext(RelationControl)
+  if (Control !== null) {
+    return (
+      <Control
+        {...controlProps(ids)}
+        of={field.of}
+        many={field.many}
+        value={value}
+        onChange={onChange}
+      />
+    )
+  }
+  if (!field.many) {
+    return (
+      <Input
+        {...controlProps(ids)}
+        value={calledOf(value)}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    )
+  }
+  const held: ReadonlyArray<unknown> = Array.isArray(value) ? value : []
+  return (
+    <ListField
+      {...controlProps(ids)}
+      value={held.map(calledOf)}
+      onChange={(next) =>
+        onChange(next.map((text) => held.find((one) => calledOf(one) === text) ?? text))
+      }
+    />
   )
 }
 

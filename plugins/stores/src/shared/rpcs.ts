@@ -49,7 +49,7 @@ export const StoresRpcs = RpcGroup.make(
     error: Refused,
     stream: true,
   }),
-  /** The same, read once: what a field that picks an item offers. */
+  /** The same, read once. */
   Rpc.make("ListItems", {
     payload: { ...Store, query: ItemsQuery },
     success: ItemsPage,

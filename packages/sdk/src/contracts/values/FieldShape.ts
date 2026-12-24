@@ -13,7 +13,9 @@ import { Schema } from "effect"
  *   `FILE_LIMITS.bytes`: what an operation may attach (a feedback's recording on the issue it
  *   creates). Only an operation's input takes it: no field of a target, no output, no list of files.
  * - `{ choice }`: one of the strings. `{ target }`: a target of that kind (`"*"`: any kind), as a
- *   `LabelledRef`.
+ *   `LabelledRef`. It is also a relation: the name of a schema of the catalog (`schemas.contact`,
+ *   `gitlab.project.row`) says an item of that schema, by its key (`schemaIdentity.ts`), and the
+ *   name of a kind is that of its schema. A list of them is a relation to several.
  * - `{ list }`: a list of any type; `item` says in words what one of them is.
  * - `{ record, required? }`: an object of named fields, each of any type
  *   (`{ "record": { "file": "path", "line": "number", "tags": { "list": "string" } },
@@ -50,6 +52,7 @@ const ChoiceType: Schema.Codec<ChoiceType> = Schema.Struct({
   choice: Schema.Array(Schema.String).check(Schema.isMinLength(1)),
   ...REFERENCE,
 })
+/** A target of a kind, or an item of a schema: a relation to it. */
 const TargetType = Schema.Struct({ target: Schema.String })
 
 export const ScalarType = Schema.Union([

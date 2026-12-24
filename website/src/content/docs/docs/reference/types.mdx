@@ -20,7 +20,7 @@ for its actions, operations and functions, have a type. It is a `FieldType` of
 | `"date"` | A day, with its time or not. | `"format": "date"` |
 | | A day and its time. | `"format": "date-time"` |
 | `{ "choice": ["small", "large"] }` | One of these texts. | `{ "enum": ["small", "large"] }` |
-| `{ "target": "gitlab.merge_request" }` | A target of this kind; `"*"` for any. | `{ "type": "object", "x-daive-target": "gitlab.merge_request" }` |
+| `{ "target": "gitlab.merge_request" }` | A target of this kind, `"*"` for any, or an item of the schema of this name: [a relation](#relations). | `{ "type": "object", "x-daive-target": "gitlab.merge_request" }` |
 | `{ "list": "string" }` | A list. | `{ "type": "array", "items": { … } }` |
 | `{ "record": { "file": "path" }, "required": ["file"] }` | An object of named fields. | `{ "type": "object", "properties": { … }, "required": ["file"] }` |
 
@@ -75,6 +75,32 @@ One of mine is `schemas/<name>.json` in the project, in git, read again as soon 
 It is edited as fields or as JSON, with a value to try beside it, or written with Claude. A new one is
 a draft until I create it. The type of any input or output, or of a field in one, can then be a
 schema, and a schema may hold others, never itself.
+
+### Relations
+
+A field may **point to** an item kept elsewhere instead of holding a copy of it. In the editor, its
+type is **Relation**, to one item or to several; in a file, a target whose name is that of a schema:
+
+```json
+"company": { "type": "object", "x-daive-target": "schemas.company" }
+```
+
+It may name any object Daive keeps items of: one of mine (the items of my stores made of it), a kind
+of target (`gitlab.merge_request`), or a row of a plugin's store (`gitlab.project.row`). A schema may
+point to itself: the manager of an employee is one too. What a function takes or gives is kept
+nowhere, so nothing points to it.
+
+Wherever I fill such a field in, I pick the item in a list searched as I type, or several of them. Two
+fields of the schema say how, both optional, under **Its items** in the editor:
+
+| In the file | What it is | Without it |
+| --- | --- | --- |
+| `keyField` | The key of an item: a line of text or a whole number each one must have. No two items of a store have the same. | The id Daive gives each item |
+| `labelField` | What an item is called in the lists where I pick one: any field that reads on one line. | Its `title`, `name` or `label`, else its first text |
+
+The value kept is `{ "kind": "schemas.company", "id": "<key>", "label": "<label>" }`. Claude or a script
+may write the key alone, or the label when only one item has it. A key that changes is another item:
+what pointed to the former one keeps its label, and leads nowhere.
 
 **What uses a schema refers to it** by its name (`"x-daive-schema": "schemas.severity"`) and follows
 it: a schema I change, or a `git pull` does, changes at once every input, output, field and variable

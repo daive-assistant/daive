@@ -20,7 +20,7 @@ const REFERENCE = `A store is one JSON file, \`<name>.json\`. Its name is lower 
   "schema": "schemas.contact",            // the whole name of an object schema of the project
   "titleField": "name",                   // optional: the field an item is called by
   "indexes": ["status", "company"],       // the fields the person filters by
-  "list": { "layout": "table", "columns": ["status", "company"], "sort": { "field": "name" } },
+  "list": { "layout": "table", "columns": ["status", "company", "company.sector"], "sort": { "field": "name" } },
   "form": [{ "title": "Who", "fields": [{ "field": "name", "width": "half" }, { "field": "notes" }] }],
   "page": [{ "fields": [{ "field": "notes" }] }, { "aside": true, "title": "About", "fields": [{ "field": "status" }] }]
 }
@@ -28,7 +28,8 @@ const REFERENCE = `A store is one JSON file, \`<name>.json\`. Its name is lower 
 - "schema" must exist first: write the schema (an object with its fields, each with a title and a description, and its required ones), then the store. The labels and helps of the form are those of the schema.
 - "indexes" takes fields that read on one line (text, choice, number, date, yes or no, a target, a list of these), never a long text or an object.
 - "list", "form" and "page" are optional: leave out each one the person asks nothing special of, and Daive makes it from the schema and follows it. "layout" is "table" or "cards". "sort" takes a field, "$created" or "$changed", and "descending": true. A field with "width": "half" shares its line. "aside" puts a section of the page in the column on the right.
-- A field of type { "target": "stores.<name>" } in a schema links an item to one of another store.
+- "columns" and the fields of "page" also take a path into what a field holds or points to, three names at most: "company.sector" for a relation, "lines.label" for an object or each item of a list. "form", "indexes", "titleField" and "sort" take the fields of the item alone.
+- A relation is a field of the schema that points to an item kept elsewhere: { "type": "object", "x-daive-target": "schemas.company" } for one, an array of it for several. The person picks the item in a list. The schema it points to says its "keyField" and its "labelField".
 
 The items are not in the file: ${add_item.fullName} adds one, ${list_stores.fullName} says what there is.`
 

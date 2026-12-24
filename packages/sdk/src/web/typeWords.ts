@@ -1,12 +1,14 @@
 import { useAtomValue } from "@effect/atom-react"
-import { type FieldType, isListType, schemaOf } from "../contracts/index.ts"
+import { ANY_KIND, type FieldType, isListType, schemaOf } from "../contracts/index.ts"
 import { useT, useText } from "../i18n/react.tsx"
 import { namedSchemasAtom } from "./catalog.ts"
 import { SdkWebMessages } from "./messages.ts"
 import { typeKeyOf } from "./specs.ts"
 
-/** How a type reads, whatever its depth: "Number", "List: object", "Target (gitlab.merge_request)",
- * a copy of a named schema by its label. */
+/**
+ * How a type reads, whatever its depth: "Number", "List: object", "Relation to Contact", a copy of a
+ * named schema by its label.
+ */
 export const useTypeWords = (): ((type: FieldType) => string) => {
   const t = useT(SdkWebMessages)
   const show = useText()
@@ -19,7 +21,10 @@ export const useTypeWords = (): ((type: FieldType) => string) => {
     }
     if (isListType(type)) return t("type.listOf", { of: wordsOf(type.list) })
     if (typeof type === "object" && "target" in type) {
-      return type.target === "*" ? t("type.target") : t("type.targetOf", { kind: type.target })
+      const to = schemas.find((one) => one.name === type.target)
+      return type.target === ANY_KIND
+        ? t("type.target")
+        : t("type.targetOf", { to: to === undefined ? type.target : show(to.label) })
     }
     return t(`type.${typeKeyOf(type)}`)
   }

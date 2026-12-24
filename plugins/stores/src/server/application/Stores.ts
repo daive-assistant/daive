@@ -2,6 +2,7 @@ import {
   checkedType,
   type Issue,
   issueOf,
+  type NamedSchema,
   namedSchemasOf,
   type RecordType,
   Refused,
@@ -17,6 +18,7 @@ import { Context, Effect, Layer, Semaphore, Stream, SubscriptionRef } from "effe
 import { StoresMessages } from "../../messages.ts"
 import type { StoreEntry } from "../../shared/rpcs.ts"
 import {
+  calledBy,
   isStoreName,
   itemSchemasOf,
   itemTypeOf,
@@ -32,8 +34,8 @@ export const refused = (message: Text, issues?: ReadonlyArray<Issue>) =>
 
 /** A store as its file and its schema are now. */
 export interface StoreNow extends Omit<StoreEntry, "count"> {
-  /** The shape of an item; `null` when its schema is not there or is no object. */
-  readonly type: RecordType | null
+  /** The schema of an item as it is now; `null` when it is not there or is no object. */
+  readonly shape: Shape | null
 }
 
 /** A store whose items can be read and written. */
@@ -41,18 +43,29 @@ export interface OpenStore {
   readonly name: string
   readonly document: StoreDocument
   readonly type: RecordType
+  /** The field of its schema that is the key of an item, its own in the store; `null` without one. */
+  readonly keyField: string | null
 }
 
 /** `store` when it opens. */
-export const openOf = ({ name, document, type }: StoreNow): OpenStore | null =>
-  document === null || type === null ? null : { name, document, type }
+export const openOf = ({ name, document, shape }: StoreNow): OpenStore | null =>
+  document === null || shape === null
+    ? null
+    : {
+        name,
+        document: calledBy(document, shape),
+        type: shape.type,
+        keyField: shape.keyField ?? null,
+      }
 
-type Shapes = ReadonlyMap<string, RecordType>
+/** A schema a store can be made of, with the fields that are its key and its label. */
+type Shape = Pick<NamedSchema, "keyField" | "labelField"> & { readonly type: RecordType }
+type Shapes = ReadonlyMap<string, Shape>
 
 const storesOf = (folder: AuthoredFolder<StoreDocument>, shapes: Shapes): ReadonlyArray<StoreNow> =>
   [
     ...folder.files.map(({ id, file, value, digest }): StoreNow => {
-      const type = shapes.get(value.schema) ?? null
+      const shape = shapes.get(value.schema) ?? null
       const named = isStoreName(id) ? [] : [issueOf(t("issue.name"), "name")]
       return {
         name: id,
@@ -60,8 +73,8 @@ const storesOf = (folder: AuthoredFolder<StoreDocument>, shapes: Shapes): Readon
         document: value,
         digest,
         // A name that is not one is the kind of nothing: its file is to be renamed first.
-        type: named.length > 0 ? null : type,
-        issues: [...named, ...storeIssues(value, type)],
+        shape: named.length > 0 ? null : shape,
+        issues: [...named, ...storeIssues(value, shape?.type ?? null)],
       }
     }),
     ...folder.unreadable.map(
@@ -70,7 +83,7 @@ const storesOf = (folder: AuthoredFolder<StoreDocument>, shapes: Shapes): Readon
         file,
         document: null,
         digest: "",
-        type: null,
+        shape: null,
         issues: [issueOf(t("issue.unreadable", { reason }))],
       }),
     ),
@@ -113,10 +126,23 @@ export class Stores extends Context.Service<
 
       const shapes = catalog.changes.pipe(
         Stream.map((snapshot) =>
-          itemSchemasOf(namedSchemasOf(snapshot)).flatMap(({ name, type }) => {
-            const shape = itemTypeOf(checkedType(type))
-            return shape === null ? [] : [[name, shape] as const]
-          }),
+          itemSchemasOf(namedSchemasOf(snapshot)).flatMap(
+            ({ name, type, keyField, labelField }) => {
+              const shape = itemTypeOf(checkedType(type))
+              return shape === null
+                ? []
+                : [
+                    [
+                      name,
+                      {
+                        type: shape,
+                        ...(keyField === undefined ? {} : { keyField }),
+                        ...(labelField === undefined ? {} : { labelField }),
+                      },
+                    ] as const,
+                  ]
+            },
+          ),
         ),
         Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
         Stream.map((all): Shapes => new Map(all)),
@@ -180,7 +206,7 @@ export class Stores extends Context.Service<
               if (!isStoreName(name)) {
                 return yield* refused(t("issue.name"), [issueOf(t("issue.name"), "name")])
               }
-              const type = (yield* shapesNow).get(document.schema) ?? null
+              const type = (yield* shapesNow).get(document.schema)?.type ?? null
               const issues = storeIssues(document, type)
               if (issues.length > 0) return yield* refused(t("refused.issues"), issues)
               const all = yield* now

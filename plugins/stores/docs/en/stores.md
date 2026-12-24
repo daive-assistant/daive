@@ -22,7 +22,15 @@ The list shows 50 items at a time. I search their words, filter them, and click 
 
 When two of us change an item at once (Claude, a script or another tab), the second save is refused and nothing is lost: the first one stays, and what I typed stays in the form.
 
-A field of the schema whose type is an item of another store links the two: I pick the item by its name, and its name leads to its page. A target of another plugin (a merge request, an issue) is given by its link or its reference. A file has no control in the form.
+A file has no control in the form.
+
+## Relations {#relations}
+
+A field of the schema whose type is a **Relation** points to something kept elsewhere: an item of another store, a merge request, an issue. The form then has a list I search as I type, to pick one, or several when the relation holds several. I can also paste an address. What I picked leads to its page.
+
+In the schema, a relation goes to another **schema**: every item of the stores made of it can be picked. **Its items**, in the editor of that schema, says which field is their **key** and which one they are **shown as**. A key is its own for each item of a store: a second one with the same is refused. An item that had one before I said so is left as it is.
+
+The list and the page of an item show what a field holds or points to as well: the sector of a contact's company, the label of each line of an invoice. I add them in [Customize](#customize), under names such as **Company › Sector**, up to three deep. Through a list, each value shows, side by side. They follow the item they come from, so they are never out of date; the list does not sort nor filter by them.
 
 ## Filters {#filters}
 
@@ -37,9 +45,9 @@ My scripts and Claude filter by the same fields.
 | Tab | What I choose |
 | --- | --- |
 | **General** | The names, the description, the icon, the color and the schema |
-| **List** | A table or cards, the field an item is called by, the fields shown and their order, the order at first, the filters |
+| **List** | A table or cards, the field an item is called by, the fields shown and their order, those of an object or a relation included, the order at first, the filters |
 | **Form** | The sections, with a title and a description, the fields of each, their order, and those that share a line |
-| **Page** | The same, and which sections are in the column on the right |
+| **Page** | The same, the fields of an object or a relation, and which sections are in the column on the right |
 
 I move a field by its handle, or from its menu, which also sends it to another section or hides it. A field that every item must have cannot leave the form.
 
@@ -71,10 +79,12 @@ await contacts_add({ values: { name: "Ada Moreau", status: "active" } })
 | Function | What it does |
 | --- | --- |
 | `<store>_list` | Finds items: `search`, `where` for the value of an index, `from` and `to` for a number or a date, `offset`, `limit` (200 at most) |
-| `<store>_get` | Reads one by its `id` |
+| `<store>_get` | Reads one by its `id`, or by its key |
 | `<store>_add` | Adds one, and gives its `id` |
 | `<store>_update` | Changes the fields given; `null` empties one |
 | `<store>_remove` | Deletes one, for good |
+
+A relation is written as the key of the item, its label when one item alone has it, or the whole `{ kind, id, label }`.
 
 The last three ask me, unless the script declares them and I approved it.
 

@@ -10,6 +10,7 @@ export const SCHEMAS: ReadonlyArray<SchemaDocument> = [
     name: "company",
     label: "Company",
     description: "A company I work with.",
+    keyField: "name",
     schema: {
       record: {
         name: "string",
@@ -58,6 +59,7 @@ export const SCHEMAS: ReadonlyArray<SchemaDocument> = [
         state: { choice: ["to read", "reading", "read"] },
         rating: "integer",
         topics: { list: "string" },
+        recommended_by: { list: { target: "schemas.contact" } },
         summary: "text",
       },
       required: ["title", "state"],
@@ -93,7 +95,7 @@ export const STORES: Readonly<Record<string, StoreDocument>> = {
     indexes: ["status", "company", "tags", "last_talk"],
     list: {
       layout: "table",
-      columns: ["status", "company", "tags", "last_talk"],
+      columns: ["status", "company", "company.sector", "tags", "last_talk"],
       sort: { field: "last_talk", descending: true },
     },
     form: [
@@ -125,6 +127,7 @@ export const STORES: Readonly<Record<string, StoreDocument>> = {
         fields: [
           { field: "status" },
           { field: "company" },
+          { field: "company.website" },
           { field: "email" },
           { field: "last_talk" },
           { field: "tags" },
@@ -142,7 +145,10 @@ export const STORES: Readonly<Record<string, StoreDocument>> = {
     color: "orange",
     schema: "schemas.book",
     indexes: ["state", "topics", "rating"],
-    list: { layout: "cards", columns: ["author", "state", "rating", "topics"] },
+    list: {
+      layout: "cards",
+      columns: ["author", "state", "rating", "recommended_by", "recommended_by.company"],
+    },
   },
 }
 
@@ -153,6 +159,9 @@ const LUMEN = company("lumen", "Lumen Health")
 const ORBIT = company("orbit", "Orbit Software")
 const HARVEST = company("harvest", "Harvest Market")
 const TIDE = company("tide", "Tide Energy")
+
+/** Someone of Contacts, as a relation to their schema keeps them. */
+const person = (id: string, label: string) => ({ kind: "schemas.contact", id, label })
 
 const COMPANIES: Readonly<Record<string, Values>> = {
   lumen: {
@@ -246,6 +255,7 @@ const BOOKS: ReadonlyArray<Values> = [
     state: "read",
     rating: 5,
     topics: ["design"],
+    recommended_by: [person("ada", "Ada Moreau")],
     summary: "Deep modules: a small interface over a lot of work.",
   },
   {
@@ -253,6 +263,7 @@ const BOOKS: ReadonlyArray<Values> = [
     author: "Martin Kleppmann",
     state: "reading",
     topics: ["data", "design"],
+    recommended_by: [person("bruno", "Bruno Keller"), person("dev", "Dev Anand")],
   },
   {
     title: "The Mythical Man-Month",

@@ -14,6 +14,7 @@ import {
 } from "../targets/Target.ts"
 import { Refused } from "../values/Refused.ts"
 import { Text } from "../values/Text.ts"
+import { Value } from "../values/Value.ts"
 import { ProjectVariable } from "../variables/ProjectVariable.ts"
 import { WorkspaceId } from "../workspaces/Workspace.ts"
 import { ReadRequest, ReadState } from "./Launch.ts"
@@ -72,6 +73,19 @@ export const TargetLookup = Schema.TaggedUnion({
 })
 export type TargetLookup = typeof TargetLookup.Type
 
+/**
+ * An item a relation points to (`{ target }`), as Daive holds it now: its reference (the name of the
+ * schema and its key), its label, its page, and what it holds by field of that schema.
+ */
+export const RelationItem = Schema.Struct({
+  target: TargetSummary,
+  values: Schema.Record(Schema.String, Value),
+})
+export type RelationItem = typeof RelationItem.Type
+
+/** How many items one search of a relation gives. */
+export const RELATION_ITEMS = 50
+
 export const ReadResult = Schema.Struct({ key: Schema.String, state: ReadState })
 export type ReadResult = typeof ReadResult.Type
 
@@ -106,6 +120,21 @@ export class CatalogRpcs extends RpcGroup.make(
     payload: { text: Schema.String },
     success: Schema.Array(TargetSummary),
     error: Refused,
+  }),
+  /**
+   * The items a relation to `kind` (a kind of target, the name of a schema, `*` for any target) may
+   * point to, those whose label, title or key holds the words of `search`, `RELATION_ITEMS` at most:
+   * what Daive holds now, and what the kinds read of `search` itself (a URL).
+   */
+  Rpc.make("ListRelationItems", {
+    payload: { kind: Schema.String, search: Schema.String },
+    success: Schema.Array(TargetSummary),
+  }),
+  /** The items these relations point to, those Daive holds, then again each time one changes. */
+  Rpc.make("WatchRelationItems", {
+    payload: { refs: Schema.Array(TargetRef) },
+    success: Schema.Array(RelationItem),
+    stream: true,
   }),
   /** Performs a plan's reads: lazy fields. Each result is `Done` or `Failed`, never an RPC error. */
   Rpc.make("ListLaunchReads", {

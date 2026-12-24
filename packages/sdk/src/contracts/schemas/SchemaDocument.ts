@@ -1,5 +1,6 @@
 import { Effect, Schema, SchemaGetter } from "effect"
 import { isNameable, schemaOf } from "../launch/namedSchemas.ts"
+import { keyFieldsOf, labelFieldsOf } from "../launch/schemaIdentity.ts"
 import {
   FieldShape,
   FieldType,
@@ -38,6 +39,13 @@ export const SchemaDocument = Schema.Struct({
   /** One sentence of what a value of it is; may be empty. */
   description: Schema.String,
   schema: WrittenSchema,
+  /**
+   * The field that is the key of an item, its own among all: what a relation to it keeps. Without
+   * one, an item is known by the id Daive gives it.
+   */
+  keyField: Schema.optionalKey(Schema.String),
+  /** The field an item is called by, where one is picked or shown; without one, it is guessed. */
+  labelField: Schema.optionalKey(Schema.String),
 })
 export type SchemaDocument = typeof SchemaDocument.Type
 
@@ -83,6 +91,14 @@ export const schemaIssues = (document: SchemaDocument): ReadonlyArray<Issue> => 
   if (someType(schema, isFileType)) add(SchemasMessages.text("issue.file"), "schema")
   if (someType(schema, (type) => type !== schema && schemaOf(type) === mySchemaName(name))) {
     add(SchemasMessages.text("issue.itself"), "schema")
+  }
+  const { keyField, labelField } = document
+  const fields = isRecordType(schema) ? schema : { record: {} }
+  if (keyField !== undefined && !keyFieldsOf(fields).includes(keyField)) {
+    add(SchemasMessages.text("issue.key", { field: keyField }), "keyField")
+  }
+  if (labelField !== undefined && !labelFieldsOf(fields).includes(labelField)) {
+    add(SchemasMessages.text("issue.labelField", { field: labelField }), "labelField")
   }
   return found
 }

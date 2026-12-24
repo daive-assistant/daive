@@ -79,6 +79,8 @@ export const namedOf = (entries: ReadonlyArray<SchemaEntry>): ReadonlyArray<Name
             label: literal(document.label),
             description: document.description,
             type: document.schema,
+            ...(document.keyField === undefined ? {} : { keyField: document.keyField }),
+            ...(document.labelField === undefined ? {} : { labelField: document.labelField }),
             mine: true as const,
             href: schemaRoute(document.name),
           },

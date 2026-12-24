@@ -26,6 +26,8 @@ describe("the RPCs of the catalog and of the runs", () => {
         "ListTargets",
         "WatchTargets",
         "ListParsedTargets",
+        "ListRelationItems",
+        "WatchRelationItems",
         "ListLaunchReads",
         "WatchRelatedTargets",
         "ListLinks",

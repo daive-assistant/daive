@@ -26,7 +26,8 @@ import {
 } from "lucide-react"
 import { StoresMessages } from "../../../messages.ts"
 import { placed, unplacedIn } from "../../../shared/layout.ts"
-import { fieldLabel, type Section } from "../../../shared/store.ts"
+import { fieldAt, pathsOf, type Shapes } from "../../../shared/paths.ts"
+import type { PlacedField, Section } from "../../../shared/store.ts"
 import {
   addSection,
   place,
@@ -36,6 +37,7 @@ import {
   takeOut,
   widen,
 } from "../../model/arrange.ts"
+import { FieldAdder } from "./FieldAdder.tsx"
 
 type Sections = ReadonlyArray<Section>
 
@@ -45,17 +47,27 @@ type Sections = ReadonlyArray<Section>
  */
 export const SectionsEditor = ({
   type,
+  shapes,
   what,
   sections,
   onChange,
 }: {
   readonly type: RecordType
+  readonly shapes: Shapes
   readonly what: "form" | "page"
   readonly sections: Sections
   readonly onChange: (sections: Sections) => void
 }) => {
   const t = useT(StoresMessages)
   const hidden = unplacedIn(type, sections)
+  const calledOf = (path: string) => fieldAt(type, path, shapes)?.label ?? path
+  // A form holds the fields of the item; a page shows what they hold and point to as well.
+  const inPlace = new Set(sections.flatMap((one) => one.fields.map(({ field }) => field)))
+  const paths = what === "form" ? [] : pathsOf(type, shapes).filter((path) => !inPlace.has(path))
+  const add = (field: PlacedField) =>
+    onChange(
+      sections.length === 0 ? [{ fields: [field] }] : place(sections, field, sections.length - 1),
+    )
   const nameOf = (section: Section, at: number) =>
     section.title ?? t("arrange.section", { n: at + 1 })
 
@@ -176,7 +188,7 @@ export const SectionsEditor = ({
                   items={section.fields}
                   getKey={(one) => one.field}
                   sortable={{
-                    nameOf: (one) => fieldLabel(type, one.field),
+                    nameOf: (one) => calledOf(one.field),
                     onMove: async (moving, to) => {
                       const order = movedTo(names, moving, to.index)
                       onChange(
@@ -195,7 +207,7 @@ export const SectionsEditor = ({
                     },
                   }}
                   renderRow={(one, { sort }) => {
-                    const name = fieldLabel(type, one.field)
+                    const name = calledOf(one.field)
                     const half = one.width === "half"
                     return (
                       <Row
@@ -240,24 +252,20 @@ export const SectionsEditor = ({
           <p className="text-small text-secondary">{t("arrange.hiddenHelp")}</p>
           <div className="flex flex-wrap gap-2">
             {hidden.map((name) => (
-              <Button
-                key={name}
-                size="sm"
-                icon={Plus}
-                onClick={() =>
-                  onChange(
-                    sections.length === 0
-                      ? [{ fields: [placed(type, name)] }]
-                      : place(sections, placed(type, name), sections.length - 1),
-                  )
-                }
-              >
-                {fieldLabel(type, name)}
+              <Button key={name} size="sm" icon={Plus} onClick={() => add(placed(type, name))}>
+                {calledOf(name)}
               </Button>
             ))}
           </div>
         </section>
       )}
+      <FieldAdder
+        type={type}
+        shapes={shapes}
+        paths={paths}
+        label={t("arrange.addInside")}
+        onAdd={(field) => add({ field })}
+      />
     </div>
   )
 }

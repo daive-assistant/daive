@@ -9,7 +9,7 @@ import { LAUNCH_TEXTS } from "../domain/launchTexts.ts"
 export const namedInputs = (
   specs: ReadonlyArray<InputSpec>,
   given: Readonly<Record<string, Value>>,
-  parse: (text: string) => Effect.Effect<ReadonlyArray<TargetSummary>>,
+  parse: (text: string, kind: string) => Effect.Effect<ReadonlyArray<TargetSummary>>,
 ) =>
   Effect.gen(function* () {
     const inputs: Record<string, Value> = { ...given }

@@ -4,6 +4,7 @@ import { useAtomValue } from "@effect/atom-react"
 import { Plus, RefreshCw, Search, Shapes } from "lucide-react"
 import { createContext, type ReactNode, useContext, useRef, useState } from "react"
 import {
+  ANY_KIND,
   changesSeen,
   depthOf,
   type FieldType,
@@ -14,22 +15,35 @@ import {
   isRecordType,
   issueText,
   referenceTo,
+  relatableSchemas,
   type SpecsKind,
   schemaOf,
   someType,
   TYPE_LIMITS,
 } from "../contracts/index.ts"
 import { TextView, useT, useText } from "../i18n/react.tsx"
-import { Button, Field, Input, ListField, Select, Switch } from "../ui/index.ts"
+import {
+  Button,
+  Combobox,
+  type ComboboxOption,
+  Field,
+  Input,
+  ListField,
+  SegmentedControl,
+  Select,
+  Switch,
+} from "../ui/index.ts"
 import { namedSchemasAtom } from "./catalog.ts"
 import { FIELD_ROWS, FieldRow, NameField } from "./FieldRows.tsx"
 import { SdkWebMessages } from "./messages.ts"
 import { ReferencedType, SchemaDialog } from "./NamedTypes.tsx"
+import { usePluginName } from "./pluginName.ts"
 import {
   type Entry,
   entriesOf,
   freeName,
   recordOf,
+  relationIn,
   TYPE_KEYS,
   type TypeKey,
   typeKeyOf,
@@ -284,8 +298,8 @@ const TextLine = ({
   </Field>
 )
 
-/** A type picked in the list: a plain one, the one it is (`target`, `file`, a reference), or a schema. */
-type TypeChoice = TypeKey | "target" | "file" | "more" | `schema:${string}`
+/** A type picked in the list: a plain one, the one it is (`file`, a reference), or a schema. */
+type TypeChoice = TypeKey | "file" | "more" | `schema:${string}`
 
 /**
  * The type of a field or of an item: a plain one, or a reference to a named schema, mine at hand and the
@@ -321,7 +335,13 @@ const TypeSelect = ({
   )
   const mine = schemas.filter((one) => one.mine === true)
   const from = schemaOf(type)
-  const key: TypeChoice = from === null ? typeKeyOf(type) : `schema:${from}`
+  const key: TypeChoice =
+    from !== null
+      ? `schema:${from}`
+      : // Several items are one relation still: how many is said under it.
+        relationIn(type) !== null
+        ? "target"
+        : typeKeyOf(type)
   const offered = TYPE_KEYS.filter(
     (one) => depth < TYPE_LIMITS.depth || (one !== "record" && one !== "list") || one === key,
   )
@@ -338,9 +358,7 @@ const TypeSelect = ({
             options={[
               ...offered.map((one) => ({ value: one, label: t(`type.${one}`) })),
               // Written in the JSON, or by a template: it stays until another one is chosen.
-              ...(key === "target" || key === "file"
-                ? [{ value: key, label: typeWords(type) }]
-                : []),
+              ...(key === "file" ? [{ value: key, label: typeWords(type) }] : []),
               ...mine.map((one) => ({
                 value: `schema:${one.name}` as const,
                 label: show(one.label),
@@ -355,14 +373,20 @@ const TypeSelect = ({
                 : [{ value: "more" as const, label: t("schemas.more"), icon: Search, group }]),
             ]}
             onChange={(next) => {
-              if (next === key || next === "target" || next === "file") return
+              if (next === key || next === "file") return
               if (next === "more") return setSearching(true)
               if (next.startsWith("schema:")) {
                 const schema = schemas.find((one) => `schema:${one.name}` === next)
                 if (schema !== undefined) onChange(referenceTo(schema))
                 return
               }
-              onChange(typeOfKey(next as TypeKey, [t("specs.first"), t("specs.second")]))
+              onChange(
+                typeOfKey(
+                  next as TypeKey,
+                  [t("specs.first"), t("specs.second")],
+                  relatableSchemas(all)[0]?.name,
+                ),
+              )
             }}
           />
           {searching ? (
@@ -407,6 +431,69 @@ export const TypeEditor = ({
   </div>
 )
 
+/** What a relation points to, and whether it holds one item or several. */
+const RelationDetails = ({
+  to,
+  many,
+  single,
+  onChange,
+}: {
+  readonly to: string
+  readonly many: boolean
+  /** Only one can be held here. */
+  readonly single: boolean
+  readonly onChange: (to: string, many: boolean) => void
+}) => {
+  const t = useT(SdkWebMessages)
+  const show = useText()
+  const pluginName = usePluginName()
+  const schemas = relatableSchemas(useAtomValue(namedSchemasAtom))
+  const options: ReadonlyArray<ComboboxOption<string>> = [
+    ...schemas.map((one) => ({
+      value: one.name,
+      label: show(one.label),
+      icon: Shapes,
+      meta: one.mine === true ? t("schemas.custom") : pluginName(one.plugin),
+      ...(one.description === "" ? {} : { description: one.description }),
+      keywords: [one.name],
+    })),
+    { value: ANY_KIND, label: t("relation.any"), description: t("relation.anyHelp") },
+  ]
+  return (
+    <div className={NESTED}>
+      <Field label={t("relation.to")} help={t("relation.toHelp")}>
+        {(ids) => (
+          <Combobox
+            id={ids.id}
+            aria-describedby={ids.describedBy}
+            size="sm"
+            options={options}
+            value={to}
+            // A relation to nothing is not one: the last one stays.
+            onChange={(next) => {
+              if (next !== null) onChange(next, many)
+            }}
+          />
+        )}
+      </Field>
+      <Field label={t("relation.count")}>
+        {() => (
+          <SegmentedControl
+            aria-label={t("relation.count")}
+            size="sm"
+            value={many ? "many" : "one"}
+            onChange={(next) => onChange(to, next === "many")}
+            options={[
+              { value: "one", label: t("relation.one") },
+              { value: "many", label: t("relation.many"), disabled: single && !many },
+            ]}
+          />
+        )}
+      </Field>
+    </div>
+  )
+}
+
 /** What a type is made of: the values of a choice, the items of a list, the fields of an object. */
 export const TypeDetails = ({
   type,
@@ -433,6 +520,22 @@ export const TypeDetails = ({
   const t = useT(SdkWebMessages)
   if (schemaOf(type) !== null) {
     return <ReferencedType type={type} onChange={(next) => onChange(next, null)} />
+  }
+  const relation = relationIn(type)
+  if (relation !== null) {
+    return (
+      <RelationDetails
+        {...relation}
+        // Several are a list: one level more.
+        single={depth >= TYPE_LIMITS.depth}
+        onChange={(to, many) =>
+          onChange(
+            many ? { ...(isListType(type) ? type : {}), list: { target: to } } : { target: to },
+            null,
+          )
+        }
+      />
+    )
   }
   if (isListType(type)) {
     return (

@@ -37,7 +37,7 @@ const scalarField = (base: Base, type: ScalarType, looks: Looks): FieldDescripto
   if (typeof type === "object") {
     return "choice" in type
       ? { ...base, kind: "select", options: choiceOptions(type.choice, looks.choiceLabels) }
-      : { ...base, kind: "text" }
+      : { ...base, kind: "relation", of: type.target, many: false }
   }
   if (type === "number") return { ...base, kind: "number" }
   if (type === "integer") return { ...base, kind: "number", step: 1 }
@@ -50,10 +50,6 @@ const scalarField = (base: Base, type: ScalarType, looks: Looks): FieldDescripto
   return { ...base, kind: TEXT_KIND[type] ?? "text" }
 }
 
-/** A value that names something else than what is typed: a target by its reference, a file. */
-const isHandle = (type: FieldType): boolean =>
-  isFileType(type) || (typeof type === "object" && "target" in type)
-
 /** The words of a field of an object: what the person says of it, else its name. */
 const aboutBase = (name: string, about: FieldAbout | undefined, required: boolean): Base => ({
   name,
@@ -62,9 +58,9 @@ const aboutBase = (name: string, about: FieldAbout | undefined, required: boolea
   required,
 })
 
-/** The control of a type inside another: what only the core reads from words is given as JSON. */
+/** The control of a type inside another: a file, which no control gives, is said by its JSON. */
 const insideField = (base: Base, type: FieldType): FieldDescriptor =>
-  isHandle(type) ? { ...base, kind: "json" } : fieldOf(base, type, {})
+  isFileType(type) ? { ...base, kind: "json" } : fieldOf(base, type, {})
 
 const fieldOf = (base: Base, type: FieldType, looks: Looks): FieldDescriptor => {
   if (isRecordType(type)) {
@@ -89,7 +85,10 @@ const fieldOf = (base: Base, type: FieldType, looks: Looks): FieldDescriptor => 
       many: true,
     }
   }
-  if (isTextType(item) || item === "date" || item === "datetime" || isTargetType(item)) {
+  if (typeof item === "object" && "target" in item) {
+    return { ...base, kind: "relation", of: item.target, many: true }
+  }
+  if (isTextType(item) || item === "date" || item === "datetime") {
     return { ...base, kind: "list", item: item === "branch" ? "branch" : "text" }
   }
   const { label, description } = type.item ?? {}
@@ -108,13 +107,11 @@ const fieldOf = (base: Base, type: FieldType, looks: Looks): FieldDescriptor => 
   }
 }
 
-const isTargetType = (type: FieldType): boolean => typeof type === "object" && "target" in type
-
 /**
  * The field of each input that has a control: its name, label, help and whether it is required,
  * and the control of its type (a `choice` a select, a list of choices a checklist, a list of texts
  * a row of chips, another list its items one by one, an object its own fields, `text` a text
- * area…). A file has no control here: a run's step or an operation gives it. Where a value comes
+ * area, a target or a relation a search among what there is, for one or for several…). A file has no control here: a run's step or an operation gives it. Where a value comes
  * from, its group and whether it is missing are the caller's (the launch dialog adds them from its
  * plan).
  */

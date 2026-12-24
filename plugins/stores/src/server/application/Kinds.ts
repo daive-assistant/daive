@@ -101,6 +101,11 @@ const kindOf = (store: OpenStore, items: Items["Service"]) => {
           value,
         ]),
       ),
+    // A relation to the schema points to the items too, by the key it says.
+    shaped: {
+      schema: document.schema,
+      values: (item) => fittingValues(type, item.values),
+    },
     outside: (item) => item.outside === true,
     resolve: (id) =>
       items
@@ -134,7 +139,7 @@ const record = (value: Value | undefined): Values =>
 
 /** What the code I write does with the items of `store`: `<store>_list`, `_get`, `_add`, `_update`, `_remove`. */
 const functionsOf = (store: OpenStore, items: Items["Service"]) => {
-  const { name, document, type } = store
+  const { name, document, type, keyField } = store
   const title = titleOf(name, document)
   const singular = singularOf(name, document)
   const base = { kind: name, targetless: true, trust: "team" } as const
@@ -179,7 +184,7 @@ const functionsOf = (store: OpenStore, items: Items["Service"]) => {
       ...base,
       id: `${name}_get`,
       label: t("fn.get", { name: singular }),
-      description: `Reads one item of the store ${title} by its id.`,
+      description: `Reads one item of the store ${title} by its id${keyField === null ? "" : `, or by its ${keyField}`}.`,
       inputs: [id],
       outputs: [output("item", itemTypeFor(type), literal(singular), "The item.")],
       effect: "read",
@@ -258,12 +263,14 @@ const functionsOf = (store: OpenStore, items: Items["Service"]) => {
 }
 
 /** What the catalog is told of a store: anything else of its file changes nothing there. */
-const keyOf = ({ name, document, type }: OpenStore): string =>
+const keyOf = ({ name, document, type, keyField }: OpenStore): string =>
   JSON.stringify([
     singularOf(name, document),
     titleOf(name, document),
     titleFieldOf(type, document),
     document.indexes,
+    document.schema,
+    keyField,
     type,
   ])
 

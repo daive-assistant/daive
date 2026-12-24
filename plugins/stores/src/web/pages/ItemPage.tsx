@@ -30,11 +30,13 @@ import { EllipsisVertical, Pencil, Quote, Trash2 } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { StoresMessages } from "../../messages.ts"
 import { type Item, itemIssues, itemTitle } from "../../shared/items.ts"
-import { pageOf } from "../../shared/layout.ts"
+import { pageOf, shownPaths } from "../../shared/layout.ts"
+import { widened } from "../../shared/paths.ts"
 import { StoresPlugin } from "../../shared/plugin.ts"
 import { singularOf, titleFieldOf } from "../../shared/store.ts"
 import { DeleteItems, type Doomed } from "../components/DeleteDialogs.tsx"
 import { ItemSection } from "../components/ItemView.tsx"
+import { WithRelated } from "../components/related.tsx"
 import { Loading, Missing, type OpenStore, WithStore } from "../components/states.tsx"
 import { Unfit } from "../components/Unfit.tsx"
 import { itemAtom } from "../data/atoms.ts"
@@ -77,13 +79,22 @@ const Details = ({ item }: { readonly item: Item }) => {
 
 const Shown = ({ store, item }: { readonly store: OpenStore; readonly item: Item }) => {
   const t = useT(StoresMessages)
-  const { name, title, document, type } = store
+  const { name, title, document, type, shapes } = store
   const [doomed, setDoomed] = useState<Doomed | null>(null)
   const target = { kind: `${StoresPlugin.id}.${name}`, id: item.id }
   const called = itemTitle(item, type, titleFieldOf(type, document))
   const look = lookOf(document)
-  const sections = pageOf(type, document)
-  const beside = sections.filter((one) => one.aside === true)
+  const sections = pageOf(type, document, widened(type, shownPaths(document), shapes))
+  const paths = sections.flatMap((one) => one.fields.map(({ field }) => field))
+  const sectionsOf = (aside: boolean) => (
+    <WithRelated type={type} shapes={shapes} paths={paths} items={[item]}>
+      {(wide, [held = item]) =>
+        sections
+          .filter((one) => (one.aside === true) === aside)
+          .map((section, at) => <ItemSection key={at} type={wide} section={section} item={held} />)
+      }
+    </WithRelated>
+  )
   const issues = itemIssues(type, item.values)
   usePageContext({
     owner: StoresPlugin.id,
@@ -142,9 +153,7 @@ const Shown = ({ store, item }: { readonly store: OpenStore; readonly item: Item
       }
       aside={
         <>
-          {beside.map((section, at) => (
-            <ItemSection key={at} type={type} section={section} item={item} />
-          ))}
+          {sectionsOf(true)}
           <Details item={item} />
           <TargetLinks target={target} />
         </>
@@ -152,11 +161,7 @@ const Shown = ({ store, item }: { readonly store: OpenStore; readonly item: Item
     >
       <div className="flex min-w-0 flex-col gap-5">
         {issues.length === 0 ? null : <Unfit issues={issues} />}
-        {sections
-          .filter((one) => one.aside !== true)
-          .map((section, at) => (
-            <ItemSection key={at} type={type} section={section} item={item} />
-          ))}
+        {sectionsOf(false)}
       </div>
       <WhatRanHere target={target} />
       <DeleteItems

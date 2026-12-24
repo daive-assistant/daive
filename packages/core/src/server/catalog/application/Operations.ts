@@ -63,7 +63,7 @@ const NO_RUNS: RunsHook = {
 
 /** What a call needs of the catalog. */
 export interface OperationDeps {
-  readonly parse: (text: string) => Effect.Effect<ReadonlyArray<TargetSummary>>
+  readonly parse: (text: string, kind?: string) => Effect.Effect<ReadonlyArray<TargetSummary>>
   readonly resolve: (ref: TargetRef) => Effect.Effect<
     | {
         readonly _tag: "Found"

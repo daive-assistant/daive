@@ -205,6 +205,86 @@ describe("stores", () => {
     ),
   )
 
+  it.live("offers the items of a schema to a relation, and keeps its key for one", () =>
+    onSandbox(
+      Effect.gen(function* () {
+        yield* seeded
+        yield* catalogWhen((one) => kindsIn(one).length === 3)
+        const core = yield* coreClient
+        const stores = yield* pluginClient(StoresPlugin)
+        const offered = (kind: string, search: string) =>
+          Effect.map(core.ListRelationItems({ kind, search }), (all) =>
+            all.map(({ ref, label }) => [ref.kind, ref.id, label]),
+          )
+        // A company is known by its name, the key of its schema; a contact by its id.
+        assert.deepStrictEqual(yield* offered("schemas.company", "lum"), [
+          ["schemas.company", "Lumen Health", "Lumen Health"],
+        ])
+        assert.deepStrictEqual(yield* offered("schemas.contact", "moreau"), [
+          ["schemas.contact", "ada", "Ada Moreau"],
+        ])
+        assert.deepStrictEqual(yield* offered("stores.contacts", "moreau"), [
+          ["stores.contacts", "ada", "Ada Moreau"],
+        ])
+        assert.deepStrictEqual(yield* offered("schemas.gone", ""), [])
+
+        const ref = { kind: "schemas.contact", id: "ada" }
+        const [ada] = yield* until(
+          core.WatchRelationItems({ refs: [ref, { ...ref, id: "nobody" }] }),
+          (all) => all.length === 1,
+        )
+        assert.strictEqual(ada?.target.href, "/p/stores/s/contacts/i/ada")
+        assert.strictEqual(ada?.values.status, "active")
+
+        // What a script or Claude writes as words is the item they name.
+        const { id } = yield* stores.AddItem({
+          store: "reading_list",
+          values: { title: "Thinking", state: "read", recommended_by: ["Ada Moreau", "dev"] },
+        })
+        const book = yield* until(
+          stores.WatchItem({ store: "reading_list", id }),
+          (one) => one !== null,
+        )
+        assert.deepStrictEqual(book?.values.recommended_by, [
+          { kind: "schemas.contact", id: "ada", label: "Ada Moreau" },
+          { kind: "schemas.contact", id: "dev", label: "Dev Anand" },
+        ])
+        assert.strictEqual(
+          yield* refusal(
+            stores.UpdateItem({
+              store: "reading_list",
+              id,
+              values: { recommended_by: ["Nobody"] },
+              base: book?.updatedAt ?? 0,
+            }),
+          ),
+          "stores.refused.target",
+        )
+
+        const add = (name: string) =>
+          stores.AddItem({ store: "companies", values: { name, sector: "retail" } })
+        assert.strictEqual(yield* refusal(add("Lumen Health")), "stores.refused.key")
+        // Two at once: one alone has the key.
+        const both = yield* Effect.all([Effect.exit(add("Nova")), Effect.exit(add("Nova"))], {
+          concurrency: "unbounded",
+        })
+        assert.deepStrictEqual(both.map((one) => one._tag).toSorted(), ["Failure", "Success"])
+        const [nova] = (yield* itemsOf("companies", { search: "nova" })).items
+        assert.strictEqual(
+          yield* refusal(
+            stores.UpdateItem({
+              store: "companies",
+              id: nova?.id ?? "",
+              values: { name: "Lumen Health" },
+              base: nova?.updatedAt ?? 0,
+            }),
+          ),
+          "stores.refused.key",
+        )
+      }),
+    ),
+  )
+
   it.live("Claude reads my stores, and asks me before it writes", () =>
     onSandbox(
       Effect.gen(function* () {

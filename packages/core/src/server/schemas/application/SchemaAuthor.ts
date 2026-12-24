@@ -1,6 +1,7 @@
 import {
   draftLabelOf,
   draftOfLabel,
+  identityOf,
   isUnderWay,
   mySchemaName,
   namedSchemasOf,
@@ -37,6 +38,10 @@ export const SCHEMA_REFERENCE = `The file (version 1):
 - name: its key and file name, lower case letters, digits and _, 40 at most (e.g. "finding"). Do not change the name of a schema already saved unless the person asks.
 - label: its title in the editors; description: one sentence of what a value of it is.
 - schema: a JSON Schema whose root is an object with fields, an array, or a string with an enum.
+- keyField (optional, for an object): the field that is the key of an item, required and a line of text or an integer, its own for each item (an email, a number); without it, Daive gives each item an id.
+- labelField (optional, for an object): the field an item is called by when the person picks one; without it, its title, name or label.
+
+A relation is a field that points to an item kept elsewhere instead of holding it: { "type": "object", "x-daive-target": "<name>" }, where the name is that of any object schema (schemas.contact, gitlab.project.row) or of a kind of target (gitlab.merge_request). An array of those is a relation to several. The person then picks the item, or the items, in a list. Prefer it to a copy when the other thing lives on its own.
 
 Types: ${TYPE_GUIDE}
 In this file, always write the JSON Schema form. No field is a file.
@@ -112,11 +117,13 @@ export class SchemaAuthor extends Context.Service<
           parameters: Schema.Struct({}),
           handler: () =>
             Effect.map(listed, (all) =>
-              all.map(({ name, label, description, mine }) => ({
-                name,
-                label: wordsOf(label),
-                description,
-                mine: mine === true,
+              all.map((one) => ({
+                name: one.name,
+                label: wordsOf(one.label),
+                description: one.description,
+                mine: one.mine === true,
+                // Whether a relation can point to it.
+                relatable: identityOf(one) !== null,
               })),
             ),
         }),
@@ -138,7 +145,15 @@ export class SchemaAuthor extends Context.Service<
               if (found === undefined) {
                 return yield* Effect.fail({ message: `No schema is named ${name}.` })
               }
-              return { name, description: found.description, schema: schemaOfType(found.type) }
+              const identity = identityOf(found)
+              return {
+                name,
+                description: found.description,
+                schema: schemaOfType(found.type),
+                ...(identity === null
+                  ? {}
+                  : { keyField: identity.key, labelField: identity.label }),
+              }
             }),
         }),
       )

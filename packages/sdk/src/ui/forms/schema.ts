@@ -70,6 +70,8 @@ export type FieldDescriptor =
   | (FieldBase & { readonly kind: "object"; readonly fields: ReadonlyArray<FieldDescriptor> })
   /** A list of what `item` describes, a control each. Its issues are at `<name>.<index>`. */
   | (FieldBase & { readonly kind: "array"; readonly item: FieldDescriptor })
+  /** An item kept elsewhere, or several, picked with the control `RelationControl` gives. */
+  | (FieldBase & { readonly kind: "relation"; readonly of: string; readonly many: boolean })
   /** A value only its JSON says. While the text is not JSON, the value is that text. */
   | (FieldBase & { readonly kind: "json" })
 
@@ -87,6 +89,7 @@ export type ControlKind =
   | "radio"
   | "fields"
   | "items"
+  | "relation"
   | "json"
 
 export const controlOf = (field: FieldDescriptor): ControlKind => {
@@ -116,6 +119,8 @@ export const controlOf = (field: FieldDescriptor): ControlKind => {
       return "fields"
     case "array":
       return "items"
+    case "relation":
+      return "relation"
     case "json":
       return "json"
   }
@@ -135,6 +140,8 @@ export const emptyValueOf = (field: FieldDescriptor): unknown => {
     case "array":
     case "list":
       return []
+    case "relation":
+      return field.many ? [] : null
     case "object":
       return Object.fromEntries(
         field.fields.flatMap((one) => {
@@ -239,6 +246,7 @@ export const shownValue = (field: FieldDescriptor, raw: unknown): unknown => {
       return isObject(raw) ? raw : {}
     case "items":
       return Array.isArray(raw) ? raw : []
+    case "relation":
     case "json":
       return raw ?? null
     case "chips":

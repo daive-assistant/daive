@@ -1,5 +1,6 @@
 import { isRequiredField, type RecordType } from "@daive/sdk/contracts"
 import {
+  isColumn,
   isShort,
   type ListLayout,
   type PlacedField,
@@ -68,9 +69,16 @@ export const formOf = (type: RecordType, document: StoreDocument): ReadonlyArray
   return without([...sections, { fields: missing.map((name) => placed(type, name)) }])
 }
 
-/** The page of an item: its long texts in the middle, the rest beside them. */
-export const pageOf = (type: RecordType, document: StoreDocument): ReadonlyArray<Section> => {
-  if (document.page !== undefined) return without(known(type, document.page))
+/**
+ * The page of an item: its long texts in the middle, the rest beside them. `wide`: its schema with
+ * the paths I arranged (`widened`).
+ */
+export const pageOf = (
+  type: RecordType,
+  document: StoreDocument,
+  wide: RecordType = type,
+): ReadonlyArray<Section> => {
+  if (document.page !== undefined) return without(known(wide, document.page))
   const title = titleFieldOf(type, document)
   const names = Object.keys(type.record).filter((name) => name !== title)
   const long = names.filter((name) => isLong(type, name))
@@ -82,17 +90,36 @@ export const pageOf = (type: RecordType, document: StoreDocument): ReadonlyArray
   ])
 }
 
-/** The list of the items: the columns after the title, what sorts items in groups first. */
-export const listOf = (type: RecordType, document: StoreDocument): ListLayout => {
+/**
+ * The list of the items: the columns after the title, what sorts items in groups first. `wide`: its
+ * schema with the paths I arranged (`widened`).
+ */
+export const listOf = (
+  type: RecordType,
+  document: StoreDocument,
+  wide: RecordType = type,
+): ListLayout => {
   const title = titleFieldOf(type, document)
+  if (document.list !== undefined) {
+    const columns = [...new Set(document.list.columns)].filter((name) => {
+      const field = wide.record[name]
+      return field !== undefined && name !== title && isColumn(field)
+    })
+    return { ...document.list, columns }
+  }
   const shown = (name: string): boolean => {
     const field = type.record[name]
     return field !== undefined && name !== title && isShort(field)
-  }
-  if (document.list !== undefined) {
-    return { ...document.list, columns: [...new Set(document.list.columns)].filter(shown) }
   }
   const first = suggestedIndexes(type)
   const names = [...first, ...Object.keys(type.record).filter((name) => !first.includes(name))]
   return { layout: "table", columns: names.filter(shown).slice(0, COLUMNS) }
 }
+
+/** What the list and the page of a store show, paths included, for `widened`. */
+export const shownPaths = (document: StoreDocument): ReadonlyArray<string> => [
+  ...new Set([
+    ...(document.list?.columns ?? []),
+    ...(document.page ?? []).flatMap((one) => one.fields.map(({ field }) => field)),
+  ]),
+]
