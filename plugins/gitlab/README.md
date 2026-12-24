@@ -15,3 +15,5 @@ It reads with a token kept in Daive's vault, and writes only once I allow it in 
 ## License
 
 MIT
+
+<!-- trial of the CI -->

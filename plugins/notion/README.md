@@ -13,3 +13,5 @@ What Claude reads of a page leaves the machine as it is: see [What leaves my mac
 ## License
 
 MIT
+
+<!-- trial of the CI -->
