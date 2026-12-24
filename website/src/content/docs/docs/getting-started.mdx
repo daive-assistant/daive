@@ -11,14 +11,14 @@ an early version: what it offers may change from one release to the next.
 ## With the command
 
 `daive new` makes a project and asks what its plugins need: an address, an API key, a bridge to where
-your secrets are. It is written in Go (1.24 or later) and built from [its repository](https://github.com/daive-assistant/daive-cli):
+your secrets are. Install it, or update it, with:
 
 ```sh
-git clone https://github.com/daive-assistant/daive-cli.git
-cd daive-cli && go install ./cmd/daive
+mkdir -p ~/.local/bin && curl -fsSL "https://github.com/daive-assistant/daive-cli/releases/latest/download/daive_$(uname -s)_$(uname -m).tar.gz" | tar -xz -C ~/.local/bin daive
 ```
 
-`daive` is then in `$(go env GOPATH)/bin`, which must be on your `PATH`. Make a project, and run it:
+`~/.local/bin` must be on your `PATH`. The [readme of the command](https://github.com/daive-assistant/daive-cli#install)
+has the archives, and how to build it from its sources. Make a project, and run it:
 
 ```sh
 daive new my-project
