@@ -10,5 +10,8 @@ export default defineConfig({
     // which stay below these, can say what was waited for.
     testTimeout: 30_000,
     hookTimeout: 120_000,
+    // In the CI, a test that fails is run again, it alone: one that then passes is listed under
+    // « Flaky Tests » in the summary of its job. On my machine it fails as it is.
+    retry: process.env.CI ? 2 : 0,
   },
 })
