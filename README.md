@@ -42,7 +42,11 @@ Daive is opened through the link its command prints at start (its address follow
 
 The packages are on npm, in an early version: what they offer may change from one release to the next.
 
-The command `daive` ([daive-cli](https://github.com/daive-assistant/daive-cli), in Go) makes a project step by step: its plugins, their addresses, and the vault with its bridge and the first keys. Once it is installed:
+The command `daive` ([daive-cli](https://github.com/daive-assistant/daive-cli), in Go) makes a project step by step: its plugins, their addresses, and the vault with its bridge and the first keys. It goes in `~/.local/bin`, which must be on the `PATH`:
+
+```bash
+mkdir -p ~/.local/bin && curl -fsSL "https://github.com/daive-assistant/daive-cli/releases/latest/download/daive_$(uname -s)_$(uname -m).tar.gz" | tar -xz -C ~/.local/bin daive
+```
 
 ```bash
 daive new my-project
