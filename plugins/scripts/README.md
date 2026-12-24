@@ -15,3 +15,5 @@ A script is a folder of the project, `scripts/<name>/`, written in Daive's edito
 ## License
 
 MIT
+
+<!-- trial of the CI -->
