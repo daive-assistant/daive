@@ -1,6 +1,6 @@
 {
   "name": "@daive/plugin-skills",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "My Claude Code skills, my workspaces' and my plugins': see them, write them, call them with / in a session, make one an agent.",
   "license": "MIT",
   "homepage": "https://daive-assistant.github.io/daive/",

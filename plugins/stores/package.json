@@ -1,6 +1,6 @@
 {
   "name": "@daive/plugin-stores",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "My own data in Daive: stores of items shaped by a schema, with a list, a page and a form I arrange, that my scripts, my agents and Claude can use.",
   "license": "MIT",
   "homepage": "https://daive-assistant.github.io/daive/",

@@ -1,6 +1,6 @@
 {
   "name": "@daive/plugin-pages",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "My own pages in Daive: a view of mine and the script behind it, opened from the menu or from a target, made with Claude.",
   "license": "MIT",
   "homepage": "https://daive-assistant.github.io/daive/",

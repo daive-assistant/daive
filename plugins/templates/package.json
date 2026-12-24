@@ -1,6 +1,6 @@
 {
   "name": "@daive/plugin-templates",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Rich views I write in React with Claude: they take inputs, read what my scripts give, and show in a conversation or in an HTML file.",
   "license": "MIT",
   "homepage": "https://daive-assistant.github.io/daive/",
