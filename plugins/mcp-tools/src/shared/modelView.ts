@@ -109,7 +109,7 @@ export const mustGive = (input: InputSpec): boolean =>
 // --- What the model reads -----------------------------------------------------------------------
 // The core derives a made tool's JSON Schema from its inputs. A page cannot ask it for a tool that
 // is not saved yet, so the same words are put here on the same types (`modelSchemaOf`);
-// `test/plugin.test.ts` holds it to the schema a session is really given.
+// `test/plugin.team.test.ts` holds it to the schema a session is really given.
 
 /** What the model reads of a parameter: its words, the words of its choices, its default. */
 export const describedParameter = (input: InputSpec): string => {

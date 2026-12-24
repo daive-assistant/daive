@@ -40,4 +40,4 @@ The agent plays the conversation `follows-the-channel`. The others go another wa
 
 ## In tests
 
-`SandboxTestApp({ project, seed: "follow" })` of `@daive/sandbox/testing` runs the same sandbox in the test's process, on a temporary home. `plugins/slack/test/sandbox.test.ts` goes through the whole journey on `examples/slack`, and `plugins/slack/test/nowords.test.ts` proves that no word of a message is in a file of Daive.
+`SandboxTestApp({ project, seed: "follow" })` of `@daive/sandbox/testing` runs the same sandbox in the test's process, on a temporary home. `plugins/slack/test/sandbox.team.test.ts` goes through the whole journey on `examples/slack`, and `plugins/slack/test/nowords.team.test.ts` proves that no word of a message is in a file of Daive.
