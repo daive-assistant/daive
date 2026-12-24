@@ -129,6 +129,7 @@ const TARGET_KINDS = {
   "@daive/plugin-gitlab": ["gitlab.merge_request"],
   "@daive/plugin-linear": ["linear.issue"],
   "@daive/plugin-notion": ["notion.page"],
+  "@daive/plugin-stores": ["stores.contacts"],
 }
 
 /**
@@ -142,6 +143,7 @@ const AUTHORED_BY_SEED = {
   "@daive/plugin-pages": "its seed ready writes three pages as mine",
   "@daive/plugin-schedules": "its seed ready writes its schedules as mine",
   "@daive/plugin-scripts": "its seed ready writes its scripts as mine, each in its folder",
+  "@daive/plugin-stores": "its seed ready writes three stores as mine",
   "@daive/plugin-templates": "its seed ready writes its templates as mine, each in its folder",
   "@daive/plugin-workflows": "its seed ready writes two workflows as mine",
 }

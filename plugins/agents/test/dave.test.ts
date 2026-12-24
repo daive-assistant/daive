@@ -24,6 +24,7 @@ const KINDS = [
   "pages.page",
   "schedules.schedule",
   "scripts.script",
+  "stores.store",
   "templates.template",
   "workflows.workflow",
 ]

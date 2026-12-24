@@ -19,6 +19,7 @@
     "@daive/plugin-schedules": "workspace:*",
     "@daive/plugin-scripts": "workspace:*",
     "@daive/plugin-skills": "workspace:*",
+    "@daive/plugin-stores": "workspace:*",
     "@daive/plugin-templates": "workspace:*",
     "@daive/plugin-workflows": "workspace:*"
   },
