@@ -4,12 +4,8 @@
  * the first release.
  *
  * The published packages (`@daive/sdk`, `@daive/core`, `@daive/sandbox` and the repository's own
- * plugins, `@daive/plugin-agents`, `@daive/plugin-github`, `@daive/plugin-gitlab`,
- * `@daive/plugin-linear`, `@daive/plugin-loops`, `@daive/plugin-multiplex`, `@daive/plugin-notion`,
- * `@daive/plugin-schedules`, `@daive/plugin-scripts`, `@daive/plugin-vault`,
- * `@daive/plugin-vscode` and `@daive/plugin-workflows`) carry their
- * license, the Node they ask for and where their sources are (`repository`, with their folder),
- * publish as public, and have no `private` flag. Everything else (the root, the examples, every
+ * plugins, all of them: `PUBLISHED`) carry their license, the Node they ask for and where their
+ * sources are (`repository`, with their folder), publish as public, and have no `private` flag. Everything else (the root, the examples, every
  * plugin of an example) is private. In the repository every `exports` points at `src`, which Node
  * runs as it is; an installed package holds JavaScript, so `publishConfig` names `dist`, the
  * mirror of `src` that `scripts/build-packages.mjs` emits before a pack (`prepack`). The mirror is
@@ -27,8 +23,10 @@ export const PUBLISHED: ReadonlyArray<string> = [
   "packages/sandbox",
   "packages/sdk",
   "plugins/agents",
+  "plugins/browser",
   "plugins/github",
   "plugins/gitlab",
+  "plugins/knowledge",
   "plugins/linear",
   "plugins/loops",
   "plugins/mcp-tools",
@@ -38,6 +36,7 @@ export const PUBLISHED: ReadonlyArray<string> = [
   "plugins/schedules",
   "plugins/scripts",
   "plugins/skills",
+  "plugins/slack",
   "plugins/stores",
   "plugins/templates",
   "plugins/vault",
@@ -79,6 +78,7 @@ export const PUBLISHED_SOURCES: Readonly<Record<string, Readonly<Record<string, 
 export const PLUGIN_FILES: Readonly<Record<string, string>> = {
   [MANIFEST_FILE]: "the plugin's manifest, which the host reads to know what it is",
   docs: "the plugin's documentation, which the app reads by its name",
+  claude: "the Claude Code plugin whose skills it gives the sessions (`SessionSkills`)",
 }
 
 export interface Manifest {

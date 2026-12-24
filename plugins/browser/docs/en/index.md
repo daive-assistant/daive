@@ -15,6 +15,17 @@ In any session, with the tools `browser_…`:
 
 A page that is not on my machine is read as text written by others: the session is marked so.
 
+## Install it
+
+`daive new` takes care of it. In a project I already have, pnpm first wants an answer about the install script of agent-browser, which only fetches a program pnpm installs anyway. In the project's `pnpm-workspace.yaml`:
+
+```yaml
+allowBuilds:
+  agent-browser: false
+```
+
+Then `pnpm add @daive/plugin-browser`, and its name in `daive.config.ts`.
+
 ## The panel
 
 `⌥B` opens it beside the conversation, `⌥⇧B` closes it; the browser goes on. The bar has the address (one I type opens without a card), where the page is (`Local`, `Trusted` or `Outside`), stop, full page. **As text** shows what Claude reads, word for word: it is also what a screen reader can read, since the picture cannot be read.

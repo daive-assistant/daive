@@ -1,9 +1,18 @@
 {
   "name": "@daive/plugin-slack",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.2.0",
   "description": "The Slack channels I am in, as they move, read with a Slack app of my own.",
+  "license": "MIT",
+  "homepage": "https://daive-assistant.github.io/daive/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/daive-assistant/daive.git",
+    "directory": "plugins/slack"
+  },
   "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
   "exports": {
     "./shared": "./src/shared/index.ts",
     "./server": "./src/server/index.ts",
@@ -11,8 +20,14 @@
     "./messages": "./src/messages.ts",
     "./sandbox": "./src/sandbox/index.ts"
   },
+  "files": [
+    "dist",
+    "daive-plugin.json",
+    "docs"
+  ],
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepack": "node ../../scripts/build-packages.mjs ."
   },
   "peerDependencies": {
     "@daive/sdk": "workspace:*",
@@ -35,5 +50,15 @@
     "lucide-react": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      "./shared": "./dist/shared/index.js",
+      "./server": "./dist/server/index.js",
+      "./web": "./dist/web/index.js",
+      "./messages": "./dist/messages.js",
+      "./sandbox": "./dist/sandbox/index.js"
+    }
   }
 }

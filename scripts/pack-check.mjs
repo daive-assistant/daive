@@ -69,8 +69,8 @@ import { fileURLToPath } from "node:url"
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url))
 
-/** The folders a plugin is read from by name, beside its code: its documentation. */
-const PLUGIN_FOLDERS = ["docs"]
+/** The folders a plugin is read from by name, beside its code: its documentation, its skills. */
+const PLUGIN_FOLDERS = ["docs", "claude"]
 const PLUGIN_MANIFEST = "daive-plugin.json"
 
 /**
@@ -102,6 +102,13 @@ const REQUIRED_FILES = {
     "dist/runtime/index.js",
     "dist/runtime/words.js",
   ],
+  // The fake agent-browser its sandbox runs, found from the entry's own file.
+  "@daive/plugin-browser": ["dist/runtime/fakes/agent-browser.js"],
+  // The skill it gives the sessions: a Claude Code plugin, whose manifest is in a hidden folder.
+  "@daive/plugin-knowledge": [
+    "claude/.claude-plugin/plugin.json",
+    "claude/skills/knowledge/SKILL.md",
+  ],
   // The Daive extension the plugin writes for VS Code from its runtime's modules, read by their
   // URL (no export names them), and the fake programs its sandbox finds as its `clis`.
   "@daive/plugin-vscode": [
@@ -129,6 +136,7 @@ const TARGET_KINDS = {
   "@daive/plugin-gitlab": ["gitlab.merge_request"],
   "@daive/plugin-linear": ["linear.issue"],
   "@daive/plugin-notion": ["notion.page"],
+  "@daive/plugin-slack": ["slack.channel", "slack.thread"],
   "@daive/plugin-stores": ["stores.contacts"],
 }
 
@@ -138,6 +146,7 @@ const TARGET_KINDS = {
  */
 const AUTHORED_BY_SEED = {
   "@daive/plugin-agents": "its seed ready writes the template agents as mine",
+  "@daive/plugin-knowledge": "its seed ready writes an ontology as mine",
   "@daive/plugin-loops": "its seed ready writes a kept loop as mine",
   "@daive/plugin-mcp-tools": "its seed ready writes three tools as mine",
   "@daive/plugin-pages": "its seed ready writes three pages as mine",

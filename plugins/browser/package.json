@@ -1,8 +1,14 @@
 {
   "name": "@daive/plugin-browser",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Claude opens a web page beside the conversation, reads it, clicks and types, and I watch it live.",
-  "private": true,
+  "license": "MIT",
+  "homepage": "https://daive-assistant.github.io/daive/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/daive-assistant/daive.git",
+    "directory": "plugins/browser"
+  },
   "type": "module",
   "engines": {
     "node": ">=22.18"
@@ -14,8 +20,14 @@
     "./messages": "./src/messages.ts",
     "./sandbox": "./src/sandbox/index.ts"
   },
+  "files": [
+    "dist",
+    "daive-plugin.json",
+    "docs"
+  ],
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepack": "node ../../scripts/build-packages.mjs ."
   },
   "dependencies": {
     "agent-browser": "0.45.1"
@@ -37,5 +49,15 @@
     "effect": "catalog:",
     "lucide-react": "catalog:",
     "react": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      "./shared": "./dist/shared/index.js",
+      "./server": "./dist/server/index.js",
+      "./web": "./dist/web/index.js",
+      "./messages": "./dist/messages.js",
+      "./sandbox": "./dist/sandbox/index.js"
+    }
   }
 }
