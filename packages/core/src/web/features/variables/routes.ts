@@ -16,12 +16,10 @@ export const routes: ReadonlyArray<CoreRoute> = [
     pattern: "/variables/new",
     page: VariablePage,
     title: VariablesWebMessages.text("editor.newTitle"),
-    layout: "fill",
   },
   {
     pattern: "/variables/v/:name",
     page: VariablePage,
     title: VariablesWebMessages.text("title"),
-    layout: "fill",
   },
 ]
