@@ -40,7 +40,15 @@ Daive is opened through the link its command prints at start (its address follow
 
 ## A project of my own
 
-The packages are on npm, in an early version: what they offer may change from one release to the next. A project is a folder and a git repository of its own:
+The packages are on npm, in an early version: what they offer may change from one release to the next.
+
+The command `daive` ([daive-cli](https://github.com/daive-assistant/daive-cli), in Go) makes a project step by step: its plugins, their addresses, and the vault with its bridge and the first keys. Once it is installed:
+
+```bash
+daive new my-project
+```
+
+In a project, `daive dev` and `daive start` (`--port` picks the port) run it. The same by hand: a project is a folder and a git repository of its own:
 
 ```bash
 mkdir my-project && cd my-project && git init && pnpm init

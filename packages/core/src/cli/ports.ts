@@ -35,22 +35,43 @@ export const FORBIDDEN_PORTS: ReadonlyArray<number> = [3101, 5273, 7101, 9273]
 export const offsetOf = (path: string): number =>
   10 + (createHash("sha1").update(path).digest().readUInt16BE(0) % 62) * 10
 
+/** A port that cannot be taken, said in its own words: no stack follows. */
+export class PortRefused extends Error {}
+
 /** The first port from `port` up, below `limit`, that nothing listens on, on the server's address. */
 export const freePort = (port: number, limit: number): Promise<number> =>
   new Promise((resolve, reject) => {
     if (port >= limit) {
-      reject(new Error(`No free port below ${limit}: stop a Daive or set the port by hand.`))
+      reject(new PortRefused(`No free port below ${limit}: stop a Daive or set the port by hand.`))
       return
     }
     const probe = createServer()
-    probe.once("error", (error: NodeJS.ErrnoException) =>
-      error.code === "EADDRINUSE" ? resolve(freePort(port + 1, limit)) : reject(error),
-    )
+    probe.once("error", (error: NodeJS.ErrnoException) => {
+      if (error.code === "EADDRINUSE") return resolve(freePort(port + 1, limit))
+      reject(
+        error.code === "EACCES"
+          ? new PortRefused(`The system keeps the port ${port} for itself: set another port.`)
+          : error,
+      )
+    })
     probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(port)))
   })
 
 /**
- * A port set by hand (`given`) is kept as is; otherwise the first free one of `range` from its
+ * The ports of the real app set by hand: `port` (`--port`) is the one of the address I open, the
+ * server's when it serves the interface (`built`), else Vite's; the environment says the rest.
+ */
+export const portsGiven = (
+  port: string | null,
+  built: boolean,
+  env: Readonly<Record<string, string | undefined>>,
+): { readonly server: string | undefined; readonly web: string | undefined } => ({
+  server: (built ? port : null) ?? env.DAIVE_SERVER_PORT,
+  web: (built ? null : port) ?? env.DAIVE_WEB_PORT,
+})
+
+/**
+ * A port set by hand (`given`) is that one or none; otherwise the first free one of `range` from its
  * base plus `offset`.
  */
 export const portOf = async (
@@ -61,10 +82,17 @@ export const portOf = async (
   if (given === undefined) return freePort(range.base + offset, range.limit)
   const port = Number(given)
   if (!Number.isInteger(port) || port <= 0 || port > 65535) {
-    throw new Error(`${given} is not a port.`)
+    throw new PortRefused(`${given} is not a port.`)
   }
   if (FORBIDDEN_PORTS.includes(port)) {
-    throw new Error(`${port} belongs to the Daive and the tools run every day: set another port.`)
+    throw new PortRefused(
+      `${port} belongs to the Daive and the tools run every day: set another port.`,
+    )
+  }
+  if ((await freePort(port, 65_536)) !== port) {
+    throw new PortRefused(
+      `The port ${port} is taken: stop what listens on it, or set another port.`,
+    )
   }
   return port
 }

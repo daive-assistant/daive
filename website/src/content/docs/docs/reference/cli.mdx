@@ -5,8 +5,13 @@ sidebar:
   order: 1
 ---
 
+A project installs its own `daive` (`pnpm exec daive`). The command below, written in Go and
+[installed once on a machine](/daive/docs/getting-started/#with-the-command), adds `daive new` and
+hands every other command to the one of the project it is run in.
+
 | Command | What it does |
 | --- | --- |
+| `daive new [folder]` | Makes a project, step by step: see [below](#daive-new). |
 | `daive dev` | Runs the project, and follows its sources as they change: a plugin written in the project whose server side changed is reloaded in place, what is not a plugin's server side starts the server again, even after it failed, and some files restart nothing (a plugin's `src/runtime/`, a `tsconfig`, a plugin without a server side). Uses the real Claude Code. |
 | `daive start` | Builds the interface once and serves it. Uses the real Claude Code. |
 | `daive build` | Builds the project's web interface. |
@@ -18,12 +23,31 @@ sidebar:
 - `--project <folder>`: the project. By default, the nearest `daive.config.ts` from the current
   folder up.
 - `--home <folder>`: where Daive keeps its state. By default, `DAIVE_HOME`, else `<project>/.daive`.
+- `--port <port>`: for `daive dev` and `daive start`, the port of the address you open. By default, a
+  free one. A port that is taken is refused, never replaced by another.
 
 `daive dev` and `daive start` write where they listen in `<project>/.daive-dev.json`, removed when
 they stop.
 
 Both run the [vault](/daive/docs/concepts/secrets/) in a process of its own, and print the link of its
 page while it waits for your passphrase.
+
+## `daive new`
+
+It asks where the project goes and which plugins it lists, adds those they need, writes the project,
+makes it a git repository and installs it with pnpm. Then it asks what the plugins you picked cannot
+work without, as each declares it:
+
+- an address, such as your GitLab's, is written in `daive.config.ts`;
+- a secret, such as Linear's API key, goes to the project's
+  [vault](/daive/docs/concepts/secrets/), whose passphrase you choose then. You type it, or say how a
+  bridge finds it. It is sent to the address shown, and to no other;
+- with `@daive/plugin-vault`, a bridge to Infisical: what you call it, its address and its
+  credentials, tried at once.
+
+Anything can be left for later: it is in Daive's settings and on the vault's page. A change of the
+plugins is made in `daive.config.ts`. `daive new` talks to the project through `daive setup`, which
+is not for you to run.
 
 ## `daive sandbox`
 

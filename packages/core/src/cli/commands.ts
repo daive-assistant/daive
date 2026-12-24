@@ -41,6 +41,8 @@ interface CommandRow {
   readonly entry: ServerEntry | null
   /** Whether it runs on the project's state (`--home`), which only the real app has. */
   readonly state: boolean
+  /** Whether I may choose the port of the address I open (`--port`). */
+  readonly port: boolean
   readonly about: string
 }
 
@@ -48,27 +50,43 @@ export const COMMANDS = {
   dev: {
     entry: "main",
     state: true,
+    port: true,
     about: "the project, its server started again as its sources change, even after it failed",
   },
   start: {
     entry: "main",
     state: true,
+    port: true,
     about: "the project, its interface built once and served by its server",
   },
-  build: { entry: null, state: true, about: "the project's interface, built" },
+  build: { entry: null, state: true, port: false, about: "the project's interface, built" },
+  setup: {
+    entry: null,
+    state: true,
+    port: false,
+    about: "for `daive new`: what the plugins ask (questions), what the vault keeps (secrets)",
+  },
   sandbox: {
     entry: "sandbox",
     state: false,
+    port: false,
     about: "the project on a home of its own, for trying it (its own options follow)",
   },
   happen: {
     entry: "sandbox",
     state: false,
+    port: false,
     about: "a cue happens in the project's running sandbox (its own options follow)",
   },
 } as const satisfies Record<string, CommandRow>
 
 export type Command = keyof typeof COMMANDS
+
+/**
+ * The two halves of `daive setup`, each a run of its own: `questions` loads the code of the
+ * plugins, so it is never the one that reads what I type for the vault.
+ */
+export const SETUP_STEPS = ["questions", "secrets"] as const
 
 const isCommand = (word: string): word is Command => Object.hasOwn(COMMANDS, word)
 
@@ -82,6 +100,7 @@ export const USAGE = [
   "",
   "  --project  the project's folder (without it, the nearest daive.config.ts from here up)",
   "  --home     where Daive keeps its state (without it, DAIVE_HOME, else <project>/.daive)",
+  "  --port     dev and start: the port of the address I open (without it, a free one)",
   "",
   "daive sandbox [--home <folder>] [--keep] [--watch] [--built] [--seed <name>] [--pace <ms>]",
   "  --home     the sandbox's home (without it, a temporary folder, removed when it stops)",
@@ -129,6 +148,8 @@ export interface Asked {
   readonly project: string | null
   /** `--home`, as given, for a command that runs on the project's state. */
   readonly home: string | null
+  /** `--port`, as given, for a command that opens an address. */
+  readonly port: string | null
   /** What follows, for the entry point: a sandbox and `happen` keep their own options, `--home` too. */
   readonly rest: ReadonlyArray<string>
 }
@@ -150,20 +171,36 @@ export const parse = (argv: ReadonlyArray<string>): Parsed => {
   if (!COMMANDS[word].state) {
     return {
       _tag: "Run",
-      asked: { command: word, project: project.value, home: null, rest: project.rest },
+      asked: { command: word, project: project.value, home: null, port: null, rest: project.rest },
     }
   }
   const home = take(project.rest, "--home")
   if (home.bare) return { _tag: "Usage", problem: "--home names a folder." }
-  if (home.rest.length > 0) {
+  const port = COMMANDS[word].port
+    ? take(home.rest, "--port")
+    : { value: null, rest: home.rest, bare: false }
+  if (port.bare) return { _tag: "Usage", problem: "--port is a number." }
+  if (word === "setup") {
+    const step = SETUP_STEPS.find((one) => port.rest.length === 1 && one === port.rest[0])
+    if (step === undefined) {
+      return { _tag: "Usage", problem: `daive setup takes one of ${SETUP_STEPS.join(", ")}.` }
+    }
+  } else if (port.rest.length > 0) {
+    const options = COMMANDS[word].port ? "--project, --home and --port" : "--project and --home"
     return {
       _tag: "Usage",
-      problem: `daive ${word} takes --project and --home only, not ${home.rest.join(" ")}.`,
+      problem: `daive ${word} takes ${options} only, not ${port.rest.join(" ")}.`,
     }
   }
   return {
     _tag: "Run",
-    asked: { command: word, project: project.value, home: home.value, rest: home.rest },
+    asked: {
+      command: word,
+      project: project.value,
+      home: home.value,
+      port: port.value,
+      rest: port.rest,
+    },
   }
 }
 
@@ -195,6 +232,9 @@ export const serverEnv = (
 
 /** The keeper of the vault: a process of its own, started and never imported. */
 export const KEEPER_ENTRY = "../keeper/main.ts"
+
+/** The keeper of a project being installed, likewise. */
+export const KEEPER_SETUP_ENTRY = "../keeper/setup.ts"
 
 /** How a machine reaches the network, for the requests the keeper makes. */
 const KEEPER_ALLOW: ReadonlyArray<string> = [
