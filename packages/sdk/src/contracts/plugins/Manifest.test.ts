@@ -1,6 +1,12 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Exit } from "effect"
-import { categoryOf, decodeManifest, FALLBACK_CATEGORY, NAV_CATEGORIES } from "./Manifest.ts"
+import {
+  categoryOf,
+  decodeManifest,
+  FALLBACK_CATEGORY,
+  NAV_CATEGORIES,
+  PLUGIN_READS,
+} from "./Manifest.ts"
 
 const manifest = (extra: Record<string, unknown>) =>
   JSON.stringify({ id: "weather", name: "Weather", description: "The weather.", ...extra })
@@ -55,6 +61,8 @@ describe("a plugin's manifest", () => {
   it("may say what it reads beyond the rest, from the core's list", () => {
     const decoded = Effect.runSync(decodeManifest(manifest({ reads: ["sessionEdits"] })))
     assert.deepStrictEqual(decoded.reads, ["sessionEdits"])
+    const both = Effect.runSync(decodeManifest(manifest({ reads: [...PLUGIN_READS] })))
+    assert.deepStrictEqual(both.reads, ["sessionEdits", "conversations"])
     assert.isUndefined(Effect.runSync(decodeManifest(manifest({}))).reads)
     for (const reads of [["conversation"], "sessionEdits", [true]]) {
       assert.isTrue(Exit.isFailure(Effect.runSyncExit(decodeManifest(manifest({ reads })))))

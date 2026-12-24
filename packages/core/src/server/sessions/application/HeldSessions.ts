@@ -126,6 +126,11 @@ export class HeldSessions extends Context.Service<
     readonly releaseQueue: (id: string, start: boolean) => Effect.Effect<void, Refused>
     /** The conversation of the session `id`: what it holds so far, then each event as it comes. */
     readonly watch: (id: string) => Stream.Stream<SessionEntry, Refused>
+    /**
+     * The conversation of the session `id` as `watch` starts with it: what it holds now. One that is
+     * no longer held still answers for 5 minutes: a run closes its sessions as soon as it ends.
+     */
+    readonly entries: (id: string) => Effect.Effect<ReadonlyArray<SessionEntry>, Refused>
     /** Every event of every session, from now on. */
     readonly events: Stream.Stream<{ readonly sessionId: string; readonly entry: SessionEntry }>
     /**

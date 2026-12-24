@@ -2,10 +2,9 @@ import { Schema } from "effect"
 
 /**
  * The code Claude wrote in a session, one edit at a time: what a plugin whose manifest declares
- * `"reads": ["sessionEdits"]` reads (`SessionEdits` of `@daive/sdk/server`). One of the two narrow
- * exceptions to « a plugin never reads what was said »: the code, and at most
- * `SESSION_EDIT_LIMITS.why` characters of the words that led to it. Never the rest of the
- * conversation.
+ * `"reads": ["sessionEdits"]` reads (`SessionEdits` of `@daive/sdk/server`). A narrow exception to
+ * « a plugin never reads what was said »: the code, and at most `SESSION_EDIT_LIMITS.why`
+ * characters of the words that led to it. Never the rest of the conversation.
  */
 
 /** The bounds of an edit: a longer `after` is not listed; `why` is cut. */
