@@ -1,7 +1,8 @@
 import type { Text } from "@daive/sdk/i18n"
 import { useT, useText } from "@daive/sdk/i18n/react"
-import { Badge, ErrorState, PageMarkContext } from "@daive/sdk/ui"
+import { Badge, Button, EmptyState, ErrorState, PageMarkContext } from "@daive/sdk/ui"
 import {
+  hrefOf,
   PluginBoundary,
   pluginPageOf,
   pluginRoute,
@@ -13,6 +14,7 @@ import {
 } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
+import { Puzzle } from "lucide-react"
 import { ShellMessages } from "../messages.ts"
 import { usePlugins } from "../plugins/PluginsProvider.tsx"
 import { PageFrame, PageLoading } from "../shell/PageFrame.tsx"
@@ -47,6 +49,24 @@ const PluginNotLoaded = () => {
   )
 }
 
+const PluginOff = () => {
+  const t = useT(ShellMessages)
+  return (
+    <div className="px-5 pt-8 sm:px-8 lg:px-12">
+      <EmptyState
+        icon={Puzzle}
+        title={t("pluginOff")}
+        description={t("pluginOffHelp")}
+        primary={
+          <Button variant="secondary" href={hrefOf("/plugins")}>
+            {t("seePlugins")}
+          </Button>
+        }
+      />
+    </div>
+  )
+}
+
 /** What an experimental plugin's pages say beside their title, whatever they draw. */
 const ExperimentalMark = () => {
   const t = useT(ShellMessages)
@@ -56,16 +76,25 @@ const ExperimentalMark = () => {
 /**
  * A page of a plugin, `/p/<id>/<rest>`, inside the plugin's boundary (`usePluginScope`): once its
  * web side has loaded; a skeleton while it loads; an error if it could not be, on the server
- * (listed as failed) or here. An experimental plugin's pages say so beside their title
+ * (listed as failed) or here; that it is off, when it is. An experimental plugin's pages say so beside their title
  * (`PageMarkContext`). `rest` is the route under the plugin as written, decoded once by
  * `matchPath`.
  */
 const PluginRoute = ({ plugin, rest }: { readonly plugin: string; readonly rest: string }) => {
   const { loaded, pending, broken, read, failed } = usePlugins()
   const plugins = useAtomValue(pluginsAtom)
-  const experimental =
-    AsyncResult.isSuccess(plugins) &&
-    plugins.value.some((one) => one.manifest.id === plugin && one.manifest.experimental === true)
+  const listed = AsyncResult.isSuccess(plugins)
+    ? plugins.value.find((one) => one.manifest.id === plugin)
+    : undefined
+  const experimental = listed?.manifest.experimental === true
+  if (listed?.state === "off") {
+    return (
+      <PageFrame key={`${plugin}:off`} title={ShellMessages.text("pluginOff")}>
+        <RoutePart pattern={null} title={ShellMessages.text("pluginOff")} />
+        <PluginOff />
+      </PageFrame>
+    )
+  }
   if (broken.has(plugin) || failed.has(plugin)) {
     return (
       <PageFrame key={`${plugin}:broken`} title={ShellMessages.text("pluginNotLoaded")}>

@@ -50,9 +50,11 @@ export const ShellMessages = defineMessages("core.shell", {
     pluginNotLoaded: "The pages of this plugin could not be loaded",
     pluginNotLoadedHelp:
       "Its web side failed to load, or this interface was built without it. Build the interface again.",
+    pluginOff: "This plugin is off",
+    pluginOffHelp: "Its pages come back once it is turned on, on the Plugins page.",
     pluginsTitle: "Plugins",
     pluginsDescription:
-      "The plugins this project lists. Under daive dev, a plugin of my own reloads on save.",
+      "The plugins this project lists. One I turn off stops on this machine alone, and what it keeps stays. Under daive dev, a plugin of my own reloads on save.",
     pluginsFailed: "The plugins could not be read",
     noPlugins: "This project lists no plugin",
     noPluginsHelp: "A plugin the project lists in its configuration shows here.",
@@ -60,6 +62,9 @@ export const ShellMessages = defineMessages("core.shell", {
       f.plural(p.count, { one: "1 plugin", other: `${p.count} plugins` }),
     stateActive: "Active",
     stateFailed: "Failed",
+    stateOff: "Off",
+    /** The switch of a plugin's row, for a screen reader. */
+    pluginSwitch: (p: { name: string }) => `Use ${p.name}`,
     // A plugin reloaded on save: its toasts, its row's buttons, the restart.
     toastReloaded: (p: { name: string }) => `${p.name} reloaded`,
     toastKept: (p: { name: string }) => `${p.name} kept its previous version`,

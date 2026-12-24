@@ -1,6 +1,6 @@
 ## Notes for agents
 
-Daive is a local web app around Claude Code. The core holds the platform and the plugin host; each feature is a plugin, listed in a project's `daive.config.ts`. A plugin listed there is active: there is no switch to turn one off.
+Daive is a local web app around Claude Code. The core holds the platform and the plugin host; each feature is a plugin, listed in a project's `daive.config.ts`. A plugin listed there runs unless I turned it off on this machine: the switch of the Plugins page (`SetPluginEnabled`, `Plugins.setEnabled`; `plugins.json` of the home, never `daive.config.ts`) unloads it in place, those that need it with it (`off`, with why), loads those that use it again without it, and is refused while something of one of them runs. No plugin, session nor Dave turns one on or off.
 
 ### Layout
 

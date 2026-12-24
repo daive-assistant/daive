@@ -106,6 +106,7 @@ const pluginOf = (id: string, name: string) =>
   new Plugin({
     manifest: new PluginManifest({ id, name, description: "", category: "automations" }),
     state: "active",
+    enabled: true,
     error: null,
     server: true,
     web: false,

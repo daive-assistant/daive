@@ -1,6 +1,6 @@
 /**
  * The plugins context: the plugins the project lists, and the server side of each, loaded when the
- * app starts. What a plugin is given comes through the `PluginEnvFactory` port, whose adapter is
+ * app starts, but those I turned off. What a plugin is given comes through the `PluginEnvFactory` port, whose adapter is
  * in `app/`: this context depends on the project's list alone.
  */
 import type { PluginSource } from "../../project/index.ts"
@@ -21,6 +21,7 @@ export {
   type RpcEndpoint,
   type Swap,
 } from "./application/PluginHost.ts"
+export { PLUGINS_FILE_NAME } from "./application/pluginsFile.ts"
 export { loadOrder, type Needs } from "./domain/loadOrder.ts"
 export {
   type PluginDeclarations,
@@ -31,7 +32,7 @@ export { PluginLoader } from "./ports/PluginLoader.ts"
 export { PluginHandlers } from "./rpc/handlers.ts"
 
 /**
- * The plugins of `sources`. Needs the `PluginLoader` and `PluginEnvFactory` ports. Built last:
+ * The plugins of `sources`. Needs the `Home`, and the `PluginLoader` and `PluginEnvFactory` ports. Built last:
  * loading a plugin needs every facet.
  */
 export const PluginsLive = (sources: ReadonlyArray<PluginSource>) => Plugins.layer(sources)

@@ -6,8 +6,8 @@ sidebar:
 ---
 
 A plugin is written with `@daive/sdk` only. A project lists it in its `daive.config.ts`, by the
-path of a folder or by the name of an installed package, and a plugin it lists is active. To write
-one step by step, follow [Write a plugin](/daive/docs/guides/start/).
+path of a folder or by the name of an installed package, and a plugin it lists runs unless I
+[turn it off](#turn-one-off). To write one step by step, follow [Write a plugin](/daive/docs/guides/start/).
 
 ## Its parts
 
@@ -65,6 +65,23 @@ module stays behind in the version it came from while the new one starts empty. 
 own plugins hold no `let`, no `var` and no unannotated `Map` or `Set` at the top level of
 `src/server` or `src/shared`, and an architecture test refuses one. A plugin written outside the
 repository is not read by that test: it keeps this rule by itself.
+
+## Turn one off
+
+On the **Plugins** page, the switch of a plugin turns it off, or on again, at once and without a
+restart. It holds on this machine alone, in `.daive/plugins.json`: the project's
+`daive.config.ts` still says what is installed, for the whole team.
+
+- Off, nothing of it runs: no page, no session tool, no kind of action, no read of its service, and
+  its code is not loaded at the next start. What it keeps stays on disk (its settings, its data, its
+  secrets, what I wrote with it) and is there again once it is on.
+- A plugin that **needs** it (`dependencies`) stops with it, and says why on its row; it comes back
+  with it. One that only **uses** it (`uses`) starts again without it.
+- An automation whose action, or whose plugin, is off starts nothing until it is back.
+- While a run or a call of one of these plugins is under way, the switch is refused, and says what
+  runs.
+- The types of bridge a plugin brings to the [vault](/daive/docs/concepts/secrets/) stay: the vault
+  is a process of its own, and other secrets come through them.
 
 What it may import, and what Daive refuses, is in
 [The rules a plugin follows](/daive/docs/guides/rules/).

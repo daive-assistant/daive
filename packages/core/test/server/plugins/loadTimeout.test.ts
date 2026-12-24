@@ -1,10 +1,11 @@
 import { fileURLToPath } from "node:url"
 import { type Plugin, PluginManifest, type Refused } from "@daive/sdk/contracts"
+import type { FileSpec } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
 import { Context, Effect, Fiber, Layer, Scope } from "effect"
 import { TestClock } from "effect/testing"
 import type { PluginSource } from "../../../src/project/index.ts"
-import { PluginGate, Redactor } from "../../../src/server/platform/index.ts"
+import { Home, PluginGate, Redactor } from "../../../src/server/platform/index.ts"
 import {
   DynamicImportLoader,
   LOAD_TIMEOUT,
@@ -78,6 +79,16 @@ const portsOf = (fakes: ReadonlyArray<Fake>) =>
     ),
     PluginGate.layer(new Map()),
     Redactor.layer,
+    // Nothing turned off, read without the disk: only a load that hangs makes the clock move.
+    Layer.succeed(Home, {
+      file: <A, I>(name: string, spec: FileSpec<A, I>) =>
+        Effect.succeed({
+          path: name,
+          read: Effect.succeed(spec.empty),
+          write: () => Effect.void,
+          update: () => Effect.succeed(spec.empty),
+        }),
+    } as unknown as Home["Service"]),
   )
 
 /**
