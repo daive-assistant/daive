@@ -21,9 +21,10 @@ import {
 } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { FileCode, Puzzle } from "lucide-react"
+import { Puzzle } from "lucide-react"
 import { useEffect } from "react"
 import { PluginForm } from "../components/PluginForm.tsx"
+import { PluginReads } from "../components/PluginReads.tsx"
 import { SettingsFrame } from "../components/SettingsFrame.tsx"
 import { pluginSettingsAtom } from "../data/pluginSettings.ts"
 import { SettingsWebMessages } from "../messages.ts"
@@ -116,12 +117,7 @@ const PluginSettingsTab = ({ params }: PageProps) => {
           {t("pluginsPage")}
         </a>
       </nav>
-      {plugin?.manifest.reads?.includes("sessionEdits") === true ? (
-        <p className="flex items-start gap-2 text-small text-secondary">
-          <FileCode aria-hidden className="mt-px size-3.5 shrink-0" />
-          <span className="min-w-0">{t("readsSessionEdits")}</span>
-        </p>
-      ) : null}
+      <PluginReads reads={plugin?.manifest.reads ?? []} />
       <AsyncContent
         state={loadableOf(settings)}
         skeleton={<FormSkeleton />}

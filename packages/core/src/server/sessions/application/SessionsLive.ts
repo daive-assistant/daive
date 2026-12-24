@@ -228,6 +228,9 @@ const AGENTS_SECONDS = 10
 /** How long an interrupted turn has to end before its process is closed. */
 const INTERRUPT_SECONDS = 5
 
+/** How long the conversation of a session that is no longer held can still be read (`entries`). */
+const READ_AFTER = "5 minutes"
+
 /** How long the plan's limits are given to be read for a refusal that told no time. */
 const REFUSAL_QUOTA_SECONDS = 30
 /** How long a first turn waits for what begins with it (`FirstTurn`) before Claude reads it. */
@@ -500,6 +503,8 @@ export const SessionsService = Layer.effectContext(
     const defaultMode = Effect.map(preferences.get, (now) => now.sessions.permissionMode)
 
     const held = new Map<string, Held>()
+    /** Those no longer held, for `READ_AFTER`: a plugin hears that one went once it is gone. */
+    const gone = new Map<string, Held>()
     const list = yield* SubscriptionRef.make<ReadonlyArray<Session>>([])
     const events = yield* PubSub.unbounded<{
       readonly sessionId: string
@@ -2848,6 +2853,16 @@ export const SessionsService = Layer.effectContext(
         yield* closeProcess(one, "me")
         yield* taskBooks.forget(one.session.id)
         held.delete(one.session.id)
+        gone.set(one.session.id, one)
+        yield* Effect.forkIn(
+          Effect.delay(
+            Effect.sync(() => {
+              if (gone.get(one.session.id) === one) gone.delete(one.session.id)
+            }),
+            READ_AFTER,
+          ),
+          scope,
+        )
         yield* PubSub.shutdown(one.feed)
         yield* publish
         yield* wake
@@ -3155,6 +3170,13 @@ export const SessionsService = Layer.effectContext(
             )
           }),
         ),
+
+      entries: Effect.fn("sessions.HeldSessions.entries")(function* (id) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        const one = held.get(id) ?? gone.get(id) ?? (yield* find(id))
+        yield* one.load
+        return [...one.entries]
+      }),
 
       events: Stream.fromPubSub(events),
 

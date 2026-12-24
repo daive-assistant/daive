@@ -102,6 +102,7 @@ export {
   SESSIONS_FILE_SPEC,
   SessionsFile,
 } from "./domain/sessionsFile.ts"
+export { textsOf, turnTextOf } from "./domain/sessionTexts.ts"
 export {
   afterCursor,
   alarmSinceOf,

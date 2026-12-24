@@ -69,10 +69,11 @@ export const ActionKindName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-
 
 /**
  * What a plugin may read beyond what every plugin reads, each declared in its manifest and shown in
- * its settings: `sessionEdits`, the code Claude writes in the sessions and the few words that led
- * to it (`SessionEdits`), the one narrow exception to « never what was said » a manifest declares.
+ * its settings, the only exceptions to « never what was said » a manifest declares: `sessionEdits`,
+ * the code Claude writes in the sessions and the few words that led to it (`SessionEdits`);
+ * `conversations`, my messages and what Claude said in them (`SessionTexts`).
  */
-export const PLUGIN_READS = ["sessionEdits"] as const
+export const PLUGIN_READS = ["sessionEdits", "conversations"] as const
 
 export const PluginRead = Schema.Literals(PLUGIN_READS)
 export type PluginRead = typeof PluginRead.Type

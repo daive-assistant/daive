@@ -6,6 +6,7 @@ import {
   eventKindOf,
   NewNotification,
   NotificationsMessages,
+  type PluginRead,
   PluginsMessages,
   Refused,
   SessionsMessages,
@@ -67,6 +68,7 @@ import { pluginSessionsOf } from "./pluginSessions.ts"
 import { pluginSockets } from "./pluginSockets.ts"
 import { sessionEditsOf } from "./sessionEdits.ts"
 import { sessionSkillsOf } from "./sessionSkills.ts"
+import { sessionTextsOf } from "./sessionTexts.ts"
 
 /**
  * A file `name` of a plugin's data folder, as the home names it (`data/<id>/<name>`). A name that
@@ -103,8 +105,9 @@ const strayEntityOf = (
  * The SDK's facets, each built per plugin from the core services and bound to the plugin's id:
  * what it knows of itself (`PluginContext`), its own versioned files (`PluginFiles`, files of the
  * home kept as the core keeps its own), the sessions (`Sessions`, `SessionTools`, `SessionRules`),
- * the code Claude writes in them, for a plugin whose manifest declares it (`SessionEdits`, built
- * on the core's sessions, never on the plugin's facade), the skills it gives them (`SessionSkills`), the workspaces, read only, its own settings and secrets (`PluginSettings`), its own store
+ * the code Claude writes in them and what is said in them, each for a plugin whose manifest declares
+ * it (`SessionEdits` and `SessionTexts`, built on the core's sessions, never on the plugin's facade),
+ * the skills it gives them (`SessionSkills`, a folder of its own files), the workspaces, read only, its own settings and secrets (`PluginSettings`), its own store
  * (`Store`), the events (`Events`, and `Journal` for those about a row of its store), what it
  * tells the person (`Notifications`), the catalog (`Catalog`: what it registers is its own, by its
  * local names; a target kind "of the store" is published by the catalog from its rows), the runs
@@ -198,6 +201,15 @@ export const PluginEnvLive = Layer.effect(
 
     const sockets = pluginSockets(yield* Socket.WebSocketConstructor, info.mode)
 
+    /** `text` without the vault's values nor a secret's known shapes. */
+    const scrub = (text: string) => Effect.map(redactor.scrub(text), scrubPatterns)
+
+    /** What the plugin `id` reads of the sessions, as far as its manifest declares it (`reads`). */
+    const readsOf = (id: string, reads: ReadonlyArray<PluginRead>) =>
+      Context.make(Sdk.SessionEdits, sessionEditsOf(id, reads, { held: sessions, scrub })).pipe(
+        Context.add(Sdk.SessionTexts, sessionTextsOf(id, reads, { held: sessions, scrub })),
+      )
+
     /** What every plugin is given as it is. */
     const shared = Context.make(FileSystem.FileSystem, fs).pipe(
       Context.add(Path.Path, path),
@@ -205,9 +217,7 @@ export const PluginEnvLive = Layer.effect(
       Context.add(Socket.WebSocketConstructor, sockets),
       Context.add(Sdk.ChildEnv, childEnv),
       Context.add(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      Context.add(Sdk.Redactor, {
-        scrub: (text) => Effect.map(redactor.scrub(text), scrubPatterns),
-      }),
+      Context.add(Sdk.Redactor, { scrub }),
       Context.add(Sdk.Workspaces, {
         list: workspaces.list,
         changes: workspaces.changes,
@@ -532,13 +542,7 @@ export const PluginEnvLive = Layer.effect(
               mine: Effect.map(preferences.get, (now) => now.sessions.permissionMode),
             }),
           ),
-          Context.add(
-            Sdk.SessionEdits,
-            sessionEditsOf(id, plugin.manifest.reads ?? [], {
-              held: sessions,
-              scrub: (text) => Effect.map(redactor.scrub(text), scrubPatterns),
-            }),
-          ),
+          Context.merge(readsOf(id, plugin.manifest.reads ?? [])),
           Context.add(
             Sdk.SessionSkills,
             sessionSkillsOf(id, { directory: plugin.directory, fs, path, registry }),

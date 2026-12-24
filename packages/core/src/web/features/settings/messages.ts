@@ -87,6 +87,9 @@ export const SettingsWebMessages = defineMessages("web.settings", {
     /** A plugin whose manifest declares `"reads": ["sessionEdits"]`: what it reads of my sessions. */
     readsSessionEdits:
       "It reads the code Claude writes in my sessions, and up to 400 characters of the words that led to each edit: never the rest of the conversation.",
+    /** A plugin whose manifest declares `"reads": ["conversations"]`. */
+    readsConversations:
+      "It reads what is said in my sessions, my messages and what Claude says: never what a tool was called with nor what it answered.",
     checkNeeds: (p: { fields: string }) => `To fill in before testing: ${p.fields}`,
     fixFirst: "Fix the fields marked before saving.",
     secretSet: "In the vault",

@@ -16,6 +16,7 @@ import {
   type SessionEntry,
   type TurnCount,
 } from "@daive/sdk/contracts"
+import { cutText } from "./cutText.ts"
 
 /** An edit as the conversation gives it, its words whole: `whyTextOf` cuts them once scrubbed. */
 export type FoundEdit = Omit<SessionEdit, "why"> & {
@@ -213,12 +214,4 @@ export const readEdits = (
 }
 
 /** The words of an edit as a plugin gets them, once scrubbed: `SESSION_EDIT_LIMITS.why` at most. */
-export const whyTextOf = (scrubbed: string): string => {
-  const text = scrubbed.trim()
-  if (text.length <= SESSION_EDIT_LIMITS.why) return text
-  let end = SESSION_EDIT_LIMITS.why - 1
-  // Never half a character outside the basic plane.
-  const last = text.charCodeAt(end - 1)
-  if (last >= 0xd800 && last <= 0xdbff) end--
-  return `${text.slice(0, end).trimEnd()}…`
-}
+export const whyTextOf = (scrubbed: string): string => cutText(scrubbed, SESSION_EDIT_LIMITS.why)

@@ -2,7 +2,7 @@ import { Context, type Stream } from "effect"
 import type { Refused, SessionEdit } from "../contracts/index.ts"
 
 /**
- * The code Claude wrote in the sessions this Daive holds, edit by edit (`SessionEdit`): the one
+ * The code Claude wrote in the sessions this Daive holds, edit by edit (`SessionEdit`): the
  * narrow read of a conversation a plugin may declare. Refused unless its manifest says
  * `"reads": ["sessionEdits"]`, which its settings show. It gives the code and at most 400
  * characters of the words that led to it, scrubbed; never the rest of what was said.
