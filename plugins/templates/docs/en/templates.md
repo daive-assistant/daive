@@ -290,11 +290,11 @@ A template's code may come from a colleague or from Claude. It never runs in Dai
 
 - compiling reads the code as text and never runs it, that of a package neither. No configuration file of the folder is read;
 - the view runs in a frame apart: it cannot read Daive's page nor act in it, load anything from the network, open a window or leave its frame. Links in a view do nothing. A picture or a font must be in the code, as `data:`;
-- the frame and the page exchange messages only: what to show one way, the height and the errors the other way;
+- the frame and the page exchange messages only: what to show one way, the height, the errors, the answers of a form and the request to read the data again the other way;
 - a Markdown template has no code: Daive reads its few tags itself, and none of its text is ever run.
 
 What it does not do:
 
-- a view only reads. A button of a view can sort, unfold or end its form, not launch or write: what a form gives is for the next steps to use;
-- what is shown does not refresh by itself: I ask for it again;
+- a view only reads. A button of a view can sort, unfold or end its form, not launch an action of its choice or write: what a form gives is for the next steps to use;
+- what is shown does not refresh by itself: I ask for it again. On [one of my pages](../../../pages/docs/en/pages.md#refresh), a view that only shows may have its script run again;
 - a view that computes without end can freeze its frame, and sometimes the tab. I close it, and correct the code in the project's folder.

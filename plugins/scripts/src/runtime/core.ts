@@ -40,11 +40,20 @@ export interface TargetRef {
   readonly label: string
 }
 
+/** Why a page launched the run that gives it its data. */
+export interface PageRun {
+  /** `open`: the page opens; `refresh`: it is open, and its data is read again. */
+  readonly reason: "open" | "refresh"
+  /** The view asked for data without anything kept from before (`refresh({ force: true })`). */
+  readonly force: boolean
+}
+
 /** What Daive tells the execution (written by the runner, read once). */
 interface Context {
   readonly cwd: string
   readonly target: TargetRef | null
   readonly dryRun: boolean
+  readonly pageRun: PageRun | null
 }
 
 const readJson = (file: string | undefined): unknown => {
@@ -66,9 +75,15 @@ const isTargetRef = (value: unknown): value is TargetRef => {
   )
 }
 
+const pageRunOf = (value: unknown): PageRun | null => {
+  if (typeof value !== "object" || value === null) return null
+  const { reason, force } = value as Partial<Record<keyof PageRun, unknown>>
+  return reason === "open" || reason === "refresh" ? { reason, force: force === true } : null
+}
+
 const context: Context = (() => {
   const found = readJson(process.env.DAIVE_CONTEXT) as
-    | { cwd?: unknown; target?: unknown; dryRun?: unknown }
+    | { cwd?: unknown; target?: unknown; dryRun?: unknown; pageRun?: unknown }
     | undefined
   return {
     cwd: typeof found?.cwd === "string" ? found.cwd : process.cwd(),
@@ -76,6 +91,7 @@ const context: Context = (() => {
       ? { kind: found.target.kind, id: found.target.id, label: found.target.label }
       : null,
     dryRun: found?.dryRun === true,
+    pageRun: pageRunOf(found?.pageRun),
   }
 })()
 
@@ -100,6 +116,18 @@ export const target: TargetRef | null = context.target
  * script that must not act in a dry run tests this and holds itself back.
  */
 export const dryRun: boolean = context.dryRun
+
+/**
+ * Why a page launched this run to show what it gives: the page opened, its data is read again
+ * (`refresh` of the view, or **Refresh** above it), or read again without anything kept
+ * (`force`). `null` when no page reads its data by this run: a form sent from one, a menu, an
+ * automation, another run, a test. A script that keeps in `state` what is slow to read tests it:
+ *
+ * ```ts
+ * const kept = pageRun?.force ? undefined : await state.get("summary")
+ * ```
+ */
+export const pageRun: PageRun | null = context.pageRun
 
 /**
  * The folder the script works in: the checkout its run is placed in (a worktree, or the
@@ -862,6 +890,7 @@ export interface Daive {
   readonly target: TargetRef | null
   readonly cwd: string
   readonly dryRun: boolean
+  readonly pageRun: PageRun | null
   readonly log: typeof log
   readonly exec: typeof exec
   readonly $: Dollar
@@ -884,6 +913,7 @@ export const daive: Daive = Object.freeze({
   target,
   cwd,
   dryRun,
+  pageRun,
   log,
   exec,
   $,

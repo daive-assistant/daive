@@ -288,11 +288,12 @@ describe("Host.launchNow", () => {
   it("launches once, without the dialog, and says which run", async () => {
     const launched: Array<LaunchRequest> = []
     const container = await mount(idle, launched)
-    const outcome = launchNow(input)
+    const reading = { reason: "refresh", force: true } as const
+    const outcome = launchNow({ ...input, reading })
     await settle()
     expect(await outcome).toEqual({ _tag: "Launched", run: "new" })
     expect(launched).toHaveLength(1)
-    expect(launched[0]?.inputs).toEqual({ goal: "green" })
+    expect(launched[0]).toMatchObject({ inputs: { goal: "green" }, reading })
     expect(opened(container)).toBe("")
   })
 
@@ -317,7 +318,8 @@ describe("Host.launchNow", () => {
   it("says which run the dialog launched, once I gave what was missing", async () => {
     const launched: Array<LaunchRequest> = []
     await mount(idle, launched, undefined, <LaunchHost />)
-    const outcome = launchNow({ ...input, prefill: {} })
+    const reading = { reason: "open", force: false } as const
+    const outcome = launchNow({ ...input, prefill: {}, reading })
     await settle()
     const goal = document.querySelector<HTMLInputElement>('[role="dialog"] input')
     const write = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set
@@ -332,7 +334,7 @@ describe("Host.launchNow", () => {
     await act(async () => launch?.click())
     await settle()
     expect(await outcome).toEqual({ _tag: "Launched", run: "new" })
-    expect(launched.map((one) => one.inputs)).toEqual([{ goal: "green" }])
+    expect(launched).toMatchObject([{ inputs: { goal: "green" }, reading }])
   })
 
   it("launches nothing and opens nothing when it may not ask", async () => {

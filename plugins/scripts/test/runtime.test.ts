@@ -279,6 +279,7 @@ describe("daive:core", () => {
         "input",
         "log",
         "notify",
+        "pageRun",
         "recordEvent",
         "runs",
         "scripts",

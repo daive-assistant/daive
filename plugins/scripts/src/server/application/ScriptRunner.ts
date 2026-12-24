@@ -2,6 +2,7 @@ import { pathToFileURL } from "node:url"
 import {
   issueText,
   type LabelledRef,
+  type PageReading,
   type ProjectVariable,
   Text,
   type Value,
@@ -82,6 +83,8 @@ export interface ScriptExecution {
   readonly target: LabelledRef | null
   /** The run is a dry run: `dryRun` of `daive:core`, so that the script may hold itself back. */
   readonly dryRun?: boolean
+  /** Why a page launched it for its data: `pageRun` of `daive:core`. */
+  readonly pageRun?: PageReading | undefined
   /**
    * The generated modules it may import, by id (`actions` for `daive:actions`, a plugin's id for
    * `daive:<plugin>`), as files. `daive:core` is the runtime's, always there.
@@ -204,6 +207,7 @@ export class ScriptRunner extends Context.Service<
           answer: files.answer,
           cwd: execution.cwd,
           dryRun: execution.dryRun === true,
+          pageRun: execution.pageRun ?? null,
           target:
             execution.target === null
               ? null

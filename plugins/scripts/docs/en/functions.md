@@ -21,6 +21,7 @@ export default async function (input: { branch: string }, daive) {
 | `input` | Its inputs, by name (the first argument of its default export). |
 | `target` | The target it was launched on, or `null`. |
 | `cwd` | The run's checkout. |
+| `pageRun` | Why one of [my pages](../../../pages/docs/en/pages.md#refresh) launched it for its data: `{ reason: "open" \| "refresh", force }`, or `null` for any other run. |
 | `log(...)` | Writes a line to the run's log. |
 
 **Commands.** They run in the script's own process, in `cwd`, with its environment. They are not Daive's.

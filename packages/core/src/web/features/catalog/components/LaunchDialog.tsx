@@ -110,6 +110,7 @@ import {
   queueStartWith,
   type Readiness,
   readinessOf,
+  requestWith,
   routeAfterLaunch,
   sessionNamePlaceholder,
   startOfLaunch,
@@ -296,6 +297,7 @@ const LaunchBody = ({
   onLaunched,
   prefilledStart,
   reuse,
+  reading,
 }: {
   readonly launchable: Launchable
   readonly snapshots: ReadonlyArray<TargetSnapshot>
@@ -313,6 +315,8 @@ const LaunchBody = ({
   readonly prefilledStart: RunStart | undefined
   /** `LaunchInput.reuse`: sent with what I confirm; planned in the folder of the run it adopts. */
   readonly reuse: Reuse | null
+  /** `LaunchInput.reading`: sent with what I confirm. */
+  readonly reading: LaunchInput["reading"]
 }) => {
   const t = useT(CatalogWebMessages)
   const show = useText()
@@ -458,7 +462,7 @@ const LaunchBody = ({
   const submit = async (how?: RunStart, dry = false) => {
     if (planned.request === null) return
     setBusy(true)
-    const mine = reuse === null ? planned.request : { ...planned.request, reuse }
+    const mine = requestWith(planned.request, { reuse, reading })
     const request = dry ? { ...mine, shadow: true as const } : mine
     const leaving = startOfLaunch(how, prefilledStart)
     const exit = await start({
@@ -1001,6 +1005,7 @@ const LaunchDialog = ({ input }: { readonly input: LaunchInput }) => {
       onLaunched={input.onLaunched}
       prefilledStart={input.prefill?.start}
       reuse={input.reuse ?? null}
+      reading={input.reading}
     />
   )
 }

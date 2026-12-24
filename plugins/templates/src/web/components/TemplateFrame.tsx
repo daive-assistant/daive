@@ -9,6 +9,7 @@ import {
   boundedHeight,
   FRAME_HEIGHT,
   frameMessageOf,
+  type Refreshing,
   type ShowMessage,
 } from "../../shared/bridge.ts"
 import { type CompiledCode, documentOf } from "../../shared/frame.ts"
@@ -35,6 +36,10 @@ export interface TemplateFrameProps {
    * counts): its code may be someone else's, and answers for me only then.
    */
   readonly onAnswer?: ((answer: FormAnswer, mine: boolean) => void) | undefined
+  /** How its data stands, for a view that may ask for it again; without it, the view cannot. */
+  readonly refresh?: Refreshing | undefined
+  /** Hears the view ask for its data again, by my gesture (`mine`) or by itself (a timer). */
+  readonly onRefresh?: ((force: boolean, mine: boolean) => void) | undefined
 }
 
 /**
@@ -42,19 +47,37 @@ export interface TemplateFrameProps {
  * without network (`shared/frame.ts`), and it and this page exchange the messages of
  * `shared/bridge.ts` alone, each checked, the frame known by its window.
  */
-export const TemplateFrame = ({ code, title, inputs, data, fit, onAnswer }: TemplateFrameProps) => {
+export const TemplateFrame = ({
+  code,
+  title,
+  inputs,
+  data,
+  fit,
+  onAnswer,
+  refresh,
+  onRefresh,
+}: TemplateFrameProps) => {
   const t = useT(TemplatesMessages)
   const theme = useSyncExternalStore(followTheme, themeNow)
   const frame = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState<number>(FRAME_HEIGHT.first)
   const [failure, setFailure] = useState<string | null>(null)
   const document = useMemo(() => documentOf({ code, title }), [code, title])
-  const show: ShowMessage = { daive: BRIDGE, type: "show", inputs, data, theme }
+  const show: ShowMessage = {
+    daive: BRIDGE,
+    type: "show",
+    inputs,
+    data,
+    theme,
+    refresh: refresh ?? null,
+  }
   const shown = JSON.stringify(show)
   const latest = useRef(shown)
   latest.current = shown
   const answering = useRef(onAnswer)
   answering.current = onAnswer
+  const asking = useRef(onRefresh)
+  asking.current = onRefresh
 
   /** The window the code runs in: the one frame inside the frame, once it is there. */
   const inside = (): Window | null => {
@@ -77,10 +100,10 @@ export const TemplateFrame = ({ code, title, inputs, data, fit, onAnswer }: Temp
       } else if (message.type === "height") setHeight(boundedHeight(message.height))
       else if (message.type === "failed") setFailure(message.message)
       else {
+        const mine = navigator.userActivation?.isActive === true
         const answer = answerOf(message)
-        if (answer !== null) {
-          answering.current?.(answer, navigator.userActivation?.isActive === true)
-        }
+        if (answer !== null) answering.current?.(answer, mine)
+        else if (message.type === "refresh") asking.current?.(message.force, mine)
       }
     }
     window.addEventListener("message", heard)

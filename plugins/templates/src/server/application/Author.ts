@@ -37,7 +37,7 @@ const EXAMPLE = textOf(exampleFiles("report"))
  */
 export const TEMPLATE_REFERENCE = `The folder:
 - \`${TEMPLATE_FILE}\`: { "version": 1, "label": "<short title>", "description": "<one sentence: what it shows>", "inputs": [{ "name": "<lower case, digits, _>", "type": <type>, "label": { "literal": "<Label>" }, "help"?: { "literal": "…" }, "required"?: false, "default"?: <value> }], "data"?: { "script": "<name of one of the person's scripts>", "inputs"?: { "<script input>": "<template input>" } }, "outputs"?: [{ "name": "<lower case, digits, _>", "type": <type>, "label": { "literal": "<Label>" }, "description": "<in English: what it is>", "required"?: false }] }. A template takes no target.
-- \`${VIEW_FILE}\`: its default export is the view, a component of { inputs, data, onSuccess, onError }. Other files may stand beside it under \`src/\` (.tsx, .ts, .css, .json).
+- \`${VIEW_FILE}\`: its default export is the view, a component of { inputs, data, onSuccess, onError }, and, on a page of the person that only shows, { refresh, refreshing, refreshedAt, refreshError } (absent elsewhere: hide what uses them). Other files may stand beside it under \`src/\` (.tsx, .ts, .css, .json).
 - \`${FIXTURES_FOLDER}/<name>.json\`: samples, { "inputs": {…}, "data": {…} }, which show the view without running anything. Write at least one, realistic, and one for the empty case.
 
 The type of an input or an output: ${TYPE_GUIDE}

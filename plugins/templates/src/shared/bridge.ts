@@ -9,6 +9,17 @@ import { type FormAnswer, FormError, Values } from "./template.ts"
  */
 export const BRIDGE = "daive-template"
 
+/** How the data of a page stands, whose view may ask for it again. */
+export const Refreshing = Schema.Struct({
+  /** Its script runs again: what the view shows is from before. */
+  refreshing: Schema.Boolean,
+  /** When the data shown was made, epoch ms. */
+  at: Schema.NullOr(Schema.Finite),
+  /** Why the last time it was read again failed, in words. */
+  error: Schema.NullOr(Schema.String),
+})
+export type Refreshing = typeof Refreshing.Type
+
 /** To the frame: what it shows, whole, each time it changes. */
 export const ShowMessage = Schema.Struct({
   daive: Schema.Literal(BRIDGE),
@@ -16,6 +27,8 @@ export const ShowMessage = Schema.Struct({
   inputs: Values,
   data: Values,
   theme: Schema.Literals(["light", "dark"]),
+  /** `null`: this view has nothing to ask for again. */
+  refresh: Schema.NullOr(Refreshing),
 })
 export type ShowMessage = typeof ShowMessage.Type
 
@@ -40,6 +53,8 @@ export const FrameMessage = Schema.Union([
   /** A form is filled in (`onSuccess`), or a view says it cannot go on (`onError`). */
   Schema.Struct({ ...message, type: Schema.Literal("success"), outputs: Values }),
   Schema.Struct({ ...message, type: Schema.Literal("error"), error: FormError }),
+  /** The view asks for its data again (`refresh`); `force`: without anything kept from before. */
+  Schema.Struct({ ...message, type: Schema.Literal("refresh"), force: Schema.Boolean }),
 ])
 export type FrameMessage = typeof FrameMessage.Type
 

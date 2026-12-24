@@ -12,13 +12,22 @@ import {
   type Values,
 } from "./show.ts"
 
-/** What a view gets: the inputs of its `template.json`, its data, and how a form ends. */
+/**
+ * What a view gets: the inputs of its `template.json`, its data, how a form ends, and, on a page
+ * that only shows, how to have its data read again.
+ */
 export interface TemplateProps {
   readonly inputs: Values
   readonly data: Values
   readonly onSuccess: (outputs?: Values) => void
   readonly onError: (error: string | FormError) => void
+  readonly refresh?: Refresh
+  readonly refreshing?: boolean
+  readonly refreshedAt?: number | null
+  readonly refreshError?: string | null
 }
+
+type Refresh = (options?: { readonly force?: boolean }) => void
 
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? `${error.name}: ${error.message}` : String(error)
@@ -52,10 +61,12 @@ const Shown = ({
   View,
   show,
   tell,
+  refresh,
 }: {
   readonly View: ComponentType<TemplateProps>
   readonly show: Show
   readonly tell: (told: Told) => void
+  readonly refresh: Refresh
 }) => {
   // It shows: whatever was told of what it showed before no longer holds.
   useEffect(() => tell({ type: "failed", message: null }), [tell, show])
@@ -65,6 +76,14 @@ const Shown = ({
       data={show.data}
       onSuccess={(outputs) => tell({ type: "success", outputs: outputs ?? {} })}
       onError={(error) => tell({ type: "error", error: formErrorOf(error) })}
+      {...(show.refresh === null
+        ? {}
+        : {
+            refresh,
+            refreshing: show.refresh.refreshing,
+            refreshedAt: show.refresh.at,
+            refreshError: show.refresh.error,
+          })}
     />
   )
 }
@@ -124,6 +143,8 @@ export const mountTemplate = (
     if (told.type === "failed") failed = told.message !== null
     tell(told)
   }
+  // The same function whatever is shown: a view's timer that depends on it is not started over.
+  const refresh: Refresh = (options) => said({ type: "refresh", force: options?.force === true })
   const show = (next: Show) => {
     const dark =
       next.theme === "auto"
@@ -136,7 +157,7 @@ export const mountTemplate = (
       <StrictMode>
         <I18nProvider language="en" registry={registry}>
           <Boundary key={life} tell={said}>
-            <Shown View={View} show={next} tell={said} />
+            <Shown View={View} show={next} tell={said} refresh={refresh} />
           </Boundary>
         </I18nProvider>
       </StrictMode>,
