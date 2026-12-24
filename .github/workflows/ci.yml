@@ -15,62 +15,100 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
-# Every job is independent and starts at once: the whole takes the time of the slowest.
+# The job Select reads what the pull request touches, and names the stages to run (one per package
+# and per plugin): `scripts/stages.mjs`, the rule `pnpm check` follows too. A commit of main runs all.
+env:
+  SCOPE: ${{ github.event_name == 'pull_request' && '--since=HEAD^1' || '--all' }}
+
 jobs:
-  lint:
-    name: Lint
+  select:
+    name: Select
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.select.outputs.jobs }}
+      team: ${{ steps.select.outputs.team }}
+      build: ${{ steps.select.outputs.build }}
+      pack: ${{ steps.select.outputs.pack }}
     steps:
+      # A pull request is checked out merged into its base: its first parent is the base, and what
+      # differs from it is what the pull request changes.
       # From v6.0.3 on, which can fetch this repository's SHA-256 object IDs.
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
-      - run: pnpm lint --reporter=default --reporter=github
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+      # The rule needs nothing installed.
+      - id: select
+        run: node scripts/check.mjs --github "$SCOPE"
 
-  typecheck:
-    name: Typecheck
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
-      - run: pnpm typecheck
-
-  architecture:
-    name: Architecture
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
-      - run: pnpm test --dir test
-
-  test:
-    name: Test ${{ matrix.shard }}/4
+  stage:
+    name: ${{ matrix.name }}
+    needs: select
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
-      # A failure in one shard says nothing of the others: all of them are told at once.
+      # A failure in one stage says nothing of the others: all of them are told at once.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        include: ${{ fromJSON(needs.select.outputs.jobs) }}
+    env:
+      STAGE: ${{ matrix.stage }}
+      SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v7
+      - id: setup
+        uses: ./.github/actions/setup
+      # Each step runs whatever the one before it found.
+      - name: Lint
+        if: matrix.checks
+        run: pnpm check "$STAGE" --only lint
+      - name: Typecheck
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.checks }}
+        run: pnpm check "$STAGE" --only types
+      - name: Test
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm check "$STAGE" --only tests --shard "$SHARD"
+
+  # The tests that start a plugin of the change from another one's folder.
+  team:
+    # GitHub adds the shard to the name, and shows the name as it is when the job is skipped.
+    name: Team
+    needs: select
+    if: needs.select.outputs.team == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       - uses: ./.github/actions/setup
-      # Everything but the job Architecture's own (`test/` of the root).
-      - run: pnpm test --exclude 'test/**' --shard ${{ matrix.shard }}/4
+      - run: pnpm check "$SCOPE" --only team --shard ${{ matrix.shard }}/3
 
   build:
     name: Build
+    needs: select
+    if: needs.select.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       - uses: ./.github/actions/setup
-      - run: pnpm build
+      - run: pnpm check "$SCOPE" --only build
 
   package:
     name: Package
+    needs: select
+    if: needs.select.outputs.pack == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -78,18 +116,26 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm pack-check
 
-  # The one check main's ruleset asks for: a job added above is added to `needs`, never to the ruleset.
-  # It always runs, as GitHub takes a skipped check for a passed one.
+  # The one check main's ruleset asks for: a job added above is added here, never to the ruleset.
+  # It always runs, as GitHub takes a skipped check for a passed one. A job may be skipped only
+  # when Select said that it has nothing to run.
   ci:
     name: CI
     if: always()
-    needs: [lint, typecheck, architecture, test, build, package]
+    needs: [select, stage, team, build, package]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Every job succeeded
+      - name: Every job of the change succeeded
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          SELECT: ${{ needs.select.result }}
+          STAGES: ${{ needs.stage.result }}
+          TEAM: ${{ needs.team.result }} ${{ needs.select.outputs.team }}
+          BUILD: ${{ needs.build.result }} ${{ needs.select.outputs.build }}
+          PACKAGE: ${{ needs.package.result }} ${{ needs.select.outputs.pack }}
         run: |
-          echo "$RESULTS"
-          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
+          echo "select: $SELECT; stages: $STAGES; team: $TEAM; build: $BUILD; package: $PACKAGE"
+          [ "$SELECT" = success ] && [ "$STAGES" = success ] || exit 1
+          for job in "$TEAM" "$BUILD" "$PACKAGE"; do
+            [ "$job" = "success true" ] || [ "$job" = "skipped false" ] || exit 1
+          done
