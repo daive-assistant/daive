@@ -1,4 +1,4 @@
-import { Socket } from "node:net"
+import { readOrders } from "./fromPipe.ts"
 import { KeeperCore, keeperCode, serveKeeper, storageIn } from "./index.ts"
 import type { KeeperOrders } from "./orders.ts"
 
@@ -8,21 +8,7 @@ import type { KeeperOrders } from "./orders.ts"
  * over a pipe. It writes nothing but its vault, and says on its standard output that it listens.
  */
 
-const ORDERS_FD = 3
-
-const readOrders = (): Promise<KeeperOrders> =>
-  new Promise((done, failed) => {
-    const pipe = new Socket({ fd: ORDERS_FD, readable: true, writable: false })
-    const chunks: Array<Buffer> = []
-    pipe.on("data", (chunk: Buffer) => chunks.push(chunk))
-    pipe.on("error", failed)
-    pipe.on("end", () => {
-      pipe.destroy()
-      done(JSON.parse(Buffer.concat(chunks).toString("utf8")) as KeeperOrders)
-    })
-  })
-
-const orders = await readOrders()
+const orders = (await readOrders()) as KeeperOrders
 const core = new KeeperCore({
   storage: storageIn(orders.home),
   code: keeperCode(orders.bridges),

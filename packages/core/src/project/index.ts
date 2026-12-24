@@ -51,3 +51,4 @@ export {
   ProjectRefused,
   SHARED_MODULES,
 } from "./Project.ts"
+export { type PluginQuestions, type Question, questionsOf } from "./questions.ts"

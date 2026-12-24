@@ -14,7 +14,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve, sep } from "node:path"
 import { Writable } from "node:stream"
 import { fileURLToPath } from "node:url"
-import type { BridgeEntry, KeeperOrders } from "../keeper/index.ts"
+import type { BridgeEntry, KeeperOrders, SetupOrders } from "../keeper/index.ts"
 import { loadProject } from "../loadProject.ts"
 import {
   type Batch,
@@ -29,6 +29,7 @@ import {
   PROJECT_STATE_FOLDER,
   type ProjectDescriptor,
   ProjectRefused,
+  questionsOf,
 } from "../project/index.ts"
 import { buildWeb, serveWeb, shellFolder, watchWeb } from "../vite/index.ts"
 import {
@@ -43,6 +44,7 @@ import {
   ENTRIES,
   entryUrlOf,
   KEEPER_ENTRY,
+  KEEPER_SETUP_ENTRY,
   keeperEnv,
   SANDBOX_DEVTOOLS,
   type ServerVariables,
@@ -50,7 +52,7 @@ import {
   serverEnv,
 } from "./commands.ts"
 import { hold, type Server, type ServerChannel, serverOf } from "./hold.ts"
-import { offsetOf, PORTS, portOf } from "./ports.ts"
+import { offsetOf, PORTS, PortRefused, portOf, portsGiven } from "./ports.ts"
 import {
   BUILT_FLAG,
   claimRunFile,
@@ -400,14 +402,21 @@ const watchSources = (
 }
 
 /** `daive dev` and `daive start`: the real app, on the project's state. */
-const real = async (mode: "dev" | "start", root: string, launch: Launch): Promise<number> => {
+const real = async (
+  mode: "dev" | "start",
+  root: string,
+  launch: Launch,
+  port: string | null,
+): Promise<number> => {
   const project = await loadProject(root)
   const env = process.env
-  const serverPort = await portOf(env.DAIVE_SERVER_PORT, PORTS.server, launch.offset)
   // A shell that is someone's sources is served as it is, with Vite's HMR; an installed one is
   // built, again as the project's plugins change, and served by the server.
   const built = mode === "start" || isInstalled(realpathSync(shellFolder()))
-  const webPort = built ? serverPort : await portOf(env.DAIVE_WEB_PORT, PORTS.web, launch.offset)
+  // `--port` is the port of the address I open: the server's, but where Vite serves the interface.
+  const { server: serverGiven, web: webGiven } = portsGiven(port, built, env)
+  const serverPort = await portOf(serverGiven, PORTS.server, launch.offset)
+  const webPort = built ? serverPort : await portOf(webGiven, PORTS.web, launch.offset)
   const watching =
     mode === "start" ? null : built ? await watchWeb(project, { outDir: launch.webDist }) : null
   if (mode === "start") await buildWeb(project, { outDir: launch.webDist })
@@ -624,6 +633,32 @@ const happen = (root: string, launch: Launch, rest: ReadonlyArray<string>): Prom
     ),
   )
 
+/**
+ * `daive setup`: what the program that installs a project (`daive new`) talks to, one JSON value a
+ * line. `questions` says what the plugins ask, whose code it loads. `secrets` starts the keeper of
+ * the installation, a process of its own, which alone reads the standard input: what I type for the
+ * vault reaches no process that loaded a plugin's server side.
+ */
+const setup = async (root: string, launch: Launch, step: string | undefined): Promise<number> => {
+  const project = await loadProject(root)
+  if (step === "questions") {
+    console.log(JSON.stringify({ plugins: await questionsOf(project.plugins) }))
+    return 0
+  }
+  const file = fileURLToPath(entryUrlOf(KEEPER_SETUP_ENTRY, import.meta.url))
+  const child = spawn(process.execPath, ["--disable-sigusr1", file], {
+    stdio: ["inherit", "inherit", "inherit", "pipe"],
+    env: keeperEnv(process.env),
+  })
+  const pipe = child.stdio[ACCESS_PIPE_FD]
+  if (pipe instanceof Writable) {
+    pipe.on("error", () => {})
+    const orders: SetupOrders = { home: launch.home, bridges: bridgesOf(project.plugins) }
+    pipe.end(JSON.stringify(orders))
+  }
+  return finished(child)
+}
+
 /** Runs what was asked, until it ends: the code to exit with. What cannot be done is said, and gives 1. */
 export const run = async (asked: Asked): Promise<number> => {
   try {
@@ -632,19 +667,25 @@ export const run = async (asked: Asked): Promise<number> => {
     switch (asked.command) {
       case "dev":
       case "start":
-        return await real(asked.command, root, launch)
+        return await real(asked.command, root, launch, asked.port)
       case "build": {
         await buildWeb(await loadProject(root), { outDir: launch.webDist })
         console.log(`\nThe interface of ${root} is built in ${launch.webDist}.\n`)
         return 0
       }
+      case "setup":
+        return await setup(root, launch, asked.rest[0])
       case "sandbox":
         return await sandbox(root, launch, asked.rest)
       case "happen":
         return await happen(root, launch, asked.rest)
     }
   } catch (error) {
-    if (error instanceof LaunchRefused || error instanceof ProjectRefused) {
+    if (
+      error instanceof LaunchRefused ||
+      error instanceof ProjectRefused ||
+      error instanceof PortRefused
+    ) {
       console.error(error.message)
       return 1
     }

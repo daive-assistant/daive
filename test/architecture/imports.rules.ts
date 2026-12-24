@@ -361,7 +361,8 @@ export const RULES: ReadonlyArray<Rule> = [
     // The reader of a project: what the server, the build and the command share.
     name: "core/project",
     files: "packages/core/src/project/**",
-    allow: [EFFECT, NODE, SDK_CONTRACTS],
+    // `questions.ts` reads what the plugins ask in their own words.
+    allow: [EFFECT, NODE, SDK_CONTRACTS, SDK_I18N],
     relative: ["src/project/**"],
   },
   {

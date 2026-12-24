@@ -8,3 +8,6 @@ export interface KeeperOrders {
   readonly key: string
   readonly bridges: ReadonlyArray<BridgeEntry>
 }
+
+/** What it tells the keeper of a project being installed (`setup.ts`), which serves nothing. */
+export type SetupOrders = Pick<KeeperOrders, "home" | "bridges">
