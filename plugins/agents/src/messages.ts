@@ -111,7 +111,7 @@ export const AgentMessages = defineMessages("agents", {
     "templates.gallery": "Templates",
     "templates.none": "No template fits this project",
     "templates.noneDescription":
-      "Each template needs the kinds of target of a plugin this project does not list.",
+      "Each template needs what a plugin this project does not list brings.",
     "templates.errorTitle": "The templates could not be matched to this project",
 
     "autonomy.ask": "Ask me",
@@ -611,6 +611,17 @@ export const AgentMessages = defineMessages("agents", {
     "template.followChannel.label": "Follow a channel",
     "template.followChannel.description":
       "Reads what came in a channel, keeps a short summary up to date and proposes replies. It sends nothing.",
+    "template.keepKnowledge.label": "Keep my knowledge",
+    "template.keepKnowledge.description":
+      "Reads what my sessions and my tools ended with, and writes in my knowledge base what is worth keeping.",
+    "template.fillKnowledge.label": "Fill my knowledge",
+    "template.fillKnowledge.description":
+      "Reads a workspace and my tools, and writes the first things of my knowledge base. It changes no file.",
+    "template.input.things": "Things at most",
+    "template.input.things.help":
+      "A first run of 40 is enough to judge what it writes. Another goes on from there.",
+    "template.output.kept": "What it kept",
+    "template.output.filled": "What it wrote, and what it left",
     "template.input.channel": "Channel",
     "template.input.brief": "Summary so far",
     "template.input.readTo": "Read up to",
