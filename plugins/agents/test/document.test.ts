@@ -28,10 +28,12 @@ import {
   documentOfTemplate,
   emptyDocument,
   environmentIssues,
+  FILL_TOOLS,
   GITLAB,
   ISSUE,
   READ_ISSUE as ISSUE_READ,
   isEnvironmentIssue,
+  KEEP_TOOLS,
   modeOf,
   NO_CATALOG,
   nameOf,
@@ -366,7 +368,7 @@ describe("words and names", () => {
 describe("the templates", () => {
   const render = (text: Text) => ("literal" in text ? text.literal : text.key)
 
-  it("are twelve, each a valid agent with no problem", () => {
+  it("are fourteen, each a valid agent with no problem", () => {
     assert.deepStrictEqual(
       TEMPLATES.map((one) => one.id),
       [
@@ -382,6 +384,8 @@ describe("the templates", () => {
         "work-on-issue",
         "refine-issue",
         "follow-channel",
+        "keep-my-knowledge",
+        "fill-my-knowledge",
       ],
     )
     for (const template of TEMPLATES) {
@@ -399,7 +403,10 @@ describe("the templates", () => {
     for (const template of TEMPLATES) {
       assert.strictEqual(template.document.autonomy, "ask", template.id)
       for (const tool of template.document.tools ?? []) {
-        assert.isTrue(tool === "linear.read_issue" || /^(gitlab|github|slack)\./.test(tool), tool)
+        assert.isTrue(
+          tool === "linear.read_issue" || /^(gitlab|github|slack|knowledge)\./.test(tool),
+          tool,
+        )
       }
     }
   })
@@ -453,34 +460,59 @@ describe("the templates", () => {
 
   it("are offered only when the project has every kind they plug onto", () => {
     const ids = (templates: ReadonlyArray<AgentTemplate>) => templates.map((one) => one.id)
-    assert.deepStrictEqual(ids(availableTemplates(["workspace", "worktree"])), ["implement"])
-    assert.deepStrictEqual(ids(availableTemplates(["workspace", "worktree", GITLAB.kind])), [
+    assert.deepStrictEqual(ids(availableTemplates(["workspace", "worktree"], [])), ["implement"])
+    assert.deepStrictEqual(ids(availableTemplates(["workspace", "worktree", GITLAB.kind], [])), [
       "review",
       "fix-ci",
       "address-threads",
       "implement",
       "rebase",
     ])
-    assert.deepStrictEqual(ids(availableTemplates([])), [])
+    assert.deepStrictEqual(ids(availableTemplates([], [])), [])
   })
 
   it("show the two issue ones only when the project has the issue kind", () => {
     const ids = (templates: ReadonlyArray<AgentTemplate>) => templates.map((one) => one.id)
-    assert.deepStrictEqual(ids(availableTemplates(["workspace", "worktree", ISSUE])), [
+    assert.deepStrictEqual(ids(availableTemplates(["workspace", "worktree", ISSUE], [])), [
       "implement",
       "work-on-issue",
       "refine-issue",
     ])
     assert.notInclude(
-      ids(availableTemplates(["workspace", "worktree", GITLAB.kind])),
+      ids(availableTemplates(["workspace", "worktree", GITLAB.kind], [])),
       "refine-issue",
     )
   })
 
   it("offer following a channel only when the project has the channel kind", () => {
-    const ids = (kinds: ReadonlyArray<string>) => availableTemplates(kinds).map((one) => one.id)
+    const ids = (kinds: ReadonlyArray<string>) => availableTemplates(kinds, []).map((one) => one.id)
     assert.notInclude(ids(["workspace", "worktree", GITLAB.kind, ISSUE]), "follow-channel")
     assert.deepStrictEqual(ids(["workspace", "worktree", CHANNEL]), ["implement", "follow-channel"])
+  })
+
+  it("offer the ones that write my knowledge only when the project has every tool they need", () => {
+    const ids = (tools: ReadonlyArray<string>) =>
+      availableTemplates(["workspace"], tools).map((one) => one.id)
+    assert.deepStrictEqual(ids(KEEP_TOOLS), ["implement", "keep-my-knowledge"])
+    assert.deepStrictEqual(ids(FILL_TOOLS), ["implement", "fill-my-knowledge"])
+    assert.deepStrictEqual(ids(KEEP_TOOLS.slice(1)), ["implement"])
+    assert.deepStrictEqual(availableTemplates([], [...KEEP_TOOLS, ...FILL_TOOLS]), [])
+  })
+
+  it("name every tool they need, and need nothing I would have to type", () => {
+    for (const id of ["keep-my-knowledge", "fill-my-knowledge"]) {
+      const template = templateOf(id)
+      assert.deepStrictEqual(template?.document.tools, template?.needs, id)
+      assert.strictEqual(template?.document.effects, "external", id)
+      assert.strictEqual(template?.document.effort, "medium", id)
+      assert.isDefined(template?.document.limits?.turns, id)
+      // What feeds the base launches it with no input.
+      assert.isTrue(
+        template?.document.inputs.every((one) => one.default !== undefined),
+        id,
+      )
+    }
+    assert.strictEqual(templateOf("fill-my-knowledge")?.document.inputs[0]?.default, 40)
   })
 
   it("follow a channel by reading it, never by writing", () => {

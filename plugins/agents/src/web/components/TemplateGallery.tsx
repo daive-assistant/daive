@@ -110,8 +110,8 @@ const TemplateCard = ({
 
 /**
  * The templates this project can use, as a grid of cards (3 columns from 1280 px, 2 from 768 px,
- * 1 below). A template whose kind of target no listed plugin brings is not offered: an agent made
- * from it would start with a problem.
+ * 1 below). A template whose kind of target or whose tools no listed plugin brings is not offered:
+ * an agent made from it would start with a problem.
  */
 export const TemplateGallery = () => {
   const t = useT(AgentMessages)
@@ -135,7 +135,10 @@ export const TemplateGallery = () => {
     )
   }
   const kinds = catalog.value.targetKinds
-  const templates = availableTemplates(kinds.map((one) => one.kind))
+  const templates = availableTemplates(
+    kinds.map((one) => one.kind),
+    catalog.value.tools.filter((one) => one.offered).map((one) => one.id),
+  )
   if (templates.length === 0) {
     return (
       <EmptyState

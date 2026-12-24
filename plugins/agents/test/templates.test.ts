@@ -64,7 +64,7 @@ describe("the template Fix the CI", () => {
 describe("the templates about a change under review", () => {
   const kinds = ["workspace", "worktree"]
   const idsFor = (...more: ReadonlyArray<string>) =>
-    availableTemplates([...kinds, ...more]).map((one) => one.id)
+    availableTemplates([...kinds, ...more], []).map((one) => one.id)
 
   it("are GitLab's as they always were, GitHub's in its own words, or both", () => {
     assert.deepStrictEqual(idsFor(), ["implement"])
@@ -86,7 +86,7 @@ describe("the templates about a change under review", () => {
   })
 
   it("name one forge only: its kind, stages, event and operations", () => {
-    for (const template of availableTemplates([...kinds, GITHUB.kind])) {
+    for (const template of availableTemplates([...kinds, GITHUB.kind], [])) {
       const document = documentOfTemplate(template, render)
       assert.deepStrictEqual(agentIssues(document), [], template.id)
       const { template: _, name: __, ...rest } = document
