@@ -975,7 +975,7 @@ export const Editor = ({
     <Page
       width="fill"
       header={
-        <header className="flex flex-wrap items-center gap-2 page-corner-3 border-b border-subtle bg-surface py-2 pl-3">
+        <header className="flex flex-wrap items-center gap-2 border-b border-subtle bg-surface px-3 py-2">
           <IconButton icon={ArrowLeft} label={t("list.back")} href={hrefOf(listRoute())} />
           <h1 className="sr-only">{title}</h1>
           {/* The file's name gives its room first; the buttons go under it only when nothing else does. */}

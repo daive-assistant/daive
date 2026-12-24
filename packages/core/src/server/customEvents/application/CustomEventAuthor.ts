@@ -5,13 +5,12 @@ import {
   customEventRoute,
   draftLabelOf,
   draftOfLabel,
-  type Issue,
   isUnderWay,
   LIST_EVENTS_TOOL_NAME,
   Refused,
   TYPE_GUIDE,
 } from "@daive/sdk/contracts"
-import { authorSessions, Sessions, sessionTool } from "@daive/sdk/server"
+import { authorSessions, problemsForModel, Sessions, sessionTool } from "@daive/sdk/server"
 import { Context, Effect, Layer, Schema } from "effect"
 import { ToolRegistry } from "../../sessions/index.ts"
 import { customEventDraftRoute } from "../domain/entry.ts"
@@ -29,6 +28,18 @@ const READ_SCHEMA = "core_read_schema"
 export type CustomEventSubject =
   | { readonly _tag: "Draft"; readonly id: string }
   | { readonly _tag: "Event"; readonly name: string }
+
+/** The format of an event's file, for the model that writes one. */
+export const CUSTOM_EVENT_REFERENCE = `The file (version 1):
+- version: 1.
+- name: its key and file name, lower case letters, digits and _, 40 at most (e.g. "build_finished"). Everything else names it \`custom.<name>\`. Do not change the name of an event already saved unless the person asks: what records it and the automations on it would no longer find it.
+- label: its title in the editors; description: one sentence of when it happens.
+- data: a JSON Schema whose root is an object. An event whose name says it all has no field: { "type": "object", "properties": {} }.
+
+Types: ${TYPE_GUIDE}
+In this file, always write the JSON Schema form. No field is a file.
+
+Example: { "version": 1, "name": "build_finished", "label": "Build finished", "description": "A build of the project ended, well or not.", "data": { "type": "object", "properties": { "branch": { "type": "string", "format": "branch", "description": "The branch that was built" }, "status": { "type": "string", "enum": ["passed", "failed"] }, "failures": { "type": "integer", "description": "How many tests failed" } }, "required": ["branch", "status"] } }`
 
 /** What the author reads at the end of Claude Code's system prompt. English: a model reads it. */
 export const customEventInstructions = (
@@ -49,19 +60,7 @@ How you work:
 - Write \`label\` and \`description\` in the language the person writes to you in.
 - You write only that file; no shell command, and you never record an event here. Answer in the person's language, briefly: the person reads the change in the editor.
 
-The file (version 1):
-- version: 1.
-- name: its key and file name, lower case letters, digits and _, 40 at most (e.g. "build_finished"). Everything else names it \`custom.<name>\`. Do not change the name of an event already saved unless the person asks: what records it and the automations on it would no longer find it.
-- label: its title in the editors; description: one sentence of when it happens.
-- data: a JSON Schema whose root is an object. An event whose name says it all has no field: { "type": "object", "properties": {} }.
-
-Types: ${TYPE_GUIDE}
-In this file, always write the JSON Schema form. No field is a file.
-
-Example: { "version": 1, "name": "build_finished", "label": "Build finished", "description": "A build of the project ended, well or not.", "data": { "type": "object", "properties": { "branch": { "type": "string", "format": "branch", "description": "The branch that was built" }, "status": { "type": "string", "enum": ["passed", "failed"] }, "failures": { "type": "integer", "description": "How many tests failed" } }, "required": ["branch", "status"] } }`
-
-const problemsOf = (issues: ReadonlyArray<Issue>) =>
-  issues.map((issue) => ({ at: issue.at ?? null, code: issue.code, ...issue.params }))
+${CUSTOM_EVENT_REFERENCE}`
 
 /**
  * "Create with Claude" for an event: a session that writes the file of a draft, or of an event of
@@ -125,7 +124,7 @@ export class CustomEventAuthor extends Context.Service<
               return {
                 file: draft !== null ? DRAFT_FILE : `${entry.name}.json`,
                 readable: entry.document !== null,
-                problems: problemsOf(entry.issues),
+                problems: problemsForModel(entry.issues),
               }
             }),
         }),

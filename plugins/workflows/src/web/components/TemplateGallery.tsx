@@ -26,7 +26,7 @@ export const TemplateGallery = ({ catalog }: { readonly catalog: CatalogSnapshot
   const text = useText()
   const iconOf = useTargetKindIcon()
   return (
-    <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+    <ul className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @4xl:grid-cols-3">
       {TEMPLATES.map((template) => {
         const missing = catalog === null ? [] : missingOf(template, catalog)
         const kinds = [...new Set((template.document.bindings ?? []).map((one) => one.kind))]

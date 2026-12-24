@@ -32,7 +32,7 @@ export const StartingPointsPage = () => {
         />
       }
     >
-      <ul className="grid gap-3 sm:grid-cols-2">
+      <ul className="grid gap-3 @xl:grid-cols-2">
         {startingPoints().map((point) => (
           <li key={point.id} data-testid={`start-${point.id}`}>
             <Card className="h-full">

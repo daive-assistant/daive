@@ -54,6 +54,7 @@ export const VALUES: Readonly<Record<string, string>> = {
   "schemas.SchemaDrafts.changes": "the drafts, a Stream (`drafts.changes`)",
   "spaces.SpaceDrafts.changes": "the drafts, a Stream (`drafts.changes`)",
   "schemas.SchemaStore.folder": "the folder of the files (`files.folder`), a string",
+  "variables.VariableStore.folder": "the folder of the files (`files.folder`), a string",
 }
 
 /** The marks of `UNTRACED` and `VALUES` that name no entry of a service any more. */

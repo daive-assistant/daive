@@ -286,6 +286,7 @@ const fakeStore = (document: AgentDocument) => {
     schemas: { now: Effect.succeed([]), changes: Stream.succeed([]) },
     entries: Stream.make([entry]),
     current: Effect.succeed([entry]),
+    refresh: Effect.void,
     get: (name) => Effect.succeed(name === entry.name ? entry : undefined),
     folder: "/agents",
     save: () => Effect.fail(new Refused({ message: literal("not used") })),

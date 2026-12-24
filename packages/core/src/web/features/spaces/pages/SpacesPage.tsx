@@ -83,7 +83,7 @@ const SpaceCard = ({ summary }: { readonly summary: SpaceSummary }) => {
 }
 
 const Grid = ({ spaces }: { readonly spaces: ReadonlyArray<SpaceSummary> }) => (
-  <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+  <ul className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @4xl:grid-cols-3">
     {spaces.map((summary) => (
       <li key={summary.space.id}>
         <SpaceCard summary={summary} />
@@ -160,7 +160,7 @@ const SpacesPage = () => {
         errorTitle={t("failed")}
         onRetry={refresh}
         skeleton={
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @4xl:grid-cols-3">
             {[0, 1, 2].map((one) => (
               <Skeleton key={one} className="h-36 rounded-xl" />
             ))}

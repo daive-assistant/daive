@@ -207,7 +207,7 @@ const Examples = ({ onStart }: { readonly onStart: (start: Start) => void }) => 
   return (
     <section className="flex flex-col gap-3">
       <h2 className="text-heading text-primary">{t("page.examples")}</h2>
-      <ul className="grid gap-3 md:grid-cols-3">
+      <ul className="grid gap-3 @3xl:grid-cols-3">
         {EXAMPLES.map((one) => (
           <li key={one.id}>
             <button
@@ -313,7 +313,10 @@ export const TemplatesPage = () => {
                 }
               />
             ) : (
-              <ul aria-label={t("page.title")} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <ul
+                aria-label={t("page.title")}
+                className="grid gap-4 @xl:grid-cols-2 @4xl:grid-cols-3"
+              >
                 {all.map((info) => (
                   <TemplateCard
                     key={info.name}

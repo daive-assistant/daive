@@ -189,7 +189,16 @@ describe("the doors of the scripts plugin", () => {
     // It is all Scripts gives out.
     assert.match(
       handlers,
-      /layer: Layer\.mergeAll\(\s*Handlers,\s*Kind,\s*AuthorTools,\s*MyScripts\.layer,\s*ScriptFolders\.layer,\s*StepCode\.layer,\s*\)\.pipe\(\s*Layer\.provide\(Internal\)/,
+      /layer: Layer\.mergeAll\(\s*Handlers,\s*Kind,\s*AuthorTools,\s*Craft,\s*MyScripts\.layer,\s*ScriptFolders\.layer,\s*StepCode\.layer,\s*\)\.pipe\(\s*Layer\.provide\(Internal\)/,
+    )
+    // What gives my scripts to Dave gives out nothing, and gets no more than what is given out.
+    assert.match(
+      handlers,
+      /const Craft = ScriptCraft\.pipe\(\s*Layer\.provide\(Layer\.mergeAll\(MyScripts\.layer, ScriptFolders\.layer\)\),?\s*\)/,
+    )
+    assert.notMatch(
+      codeOf(join(SRC, "server/application/craft.ts")),
+      /\.approve\(|admissionOf|execute\(/,
     )
     // A script another plugin puts among mine is approved by nothing, and started by nothing.
     const folders = codeOf(join(SRC, "server/application/ScriptFolders.ts"))

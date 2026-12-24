@@ -1,5 +1,5 @@
-import { realpath } from "node:fs/promises"
-import { isAbsolute, resolve, sep } from "node:path"
+import { lstat, realpath } from "node:fs/promises"
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import type {
   CanUseTool,
   HookCallbackMatcher,
@@ -57,6 +57,7 @@ import type {
   TaskUsage,
   TurnRefused,
 } from "../ports/ClaudeCode.ts"
+import { EDITING_TOOLS } from "../ports/SessionReach.ts"
 
 /**
  * What Daive and Claude Code say to each other through the Agent SDK, translated both ways: the
@@ -1069,31 +1070,71 @@ const readPathOf = (tool: string, args: unknown): string | null => {
   return path !== null && isAbsolute(path) ? path : null
 }
 
+/** What a call of an editing tool writes, as an absolute path; `null` when it does not say so. */
+const editPathOf = (tool: string, args: unknown): string | null => {
+  const name = tool === "NotebookEdit" ? "notebook_path" : "file_path"
+  const path = Predicate.hasProperty(args, name) ? args[name] : undefined
+  return typeof path === "string" && isAbsolute(path) ? path : null
+}
+
 /**
- * The `PreToolUse` hook of `ConversationRequest.reads`: a read inside one of its folders goes on
- * without a card, links followed on both sides; anything else is left to the rest, and so is a
- * read whose path cannot be told.
+ * Where a write to `path` really lands, links followed: a file there, or a new one in the nearest
+ * folder there is. A link that leads nowhere fails: a write would follow it where nobody looked.
  */
-export const readHookOf =
-  (reads: Effect.Effect<ReadonlyArray<string>>, closing: AbortSignal) =>
+const landingOf = async (path: string): Promise<string> => {
+  try {
+    return await realpath(path)
+  } catch (error) {
+    const there = await lstat(path).then(
+      () => true,
+      () => false,
+    )
+    const parent = dirname(path)
+    if (there || parent === path) throw error
+    return join(await landingOf(parent), basename(path))
+  }
+}
+
+/** Whether `inner`, inside `root`, is under a name that starts with a dot: a tool's, never mine. */
+const isHidden = (inner: string, root: string): boolean =>
+  relative(root, inner)
+    .split(sep)
+    .some((name) => name.startsWith("."))
+
+/**
+ * The `PreToolUse` hook of `ConversationRequest.reach`: a read or an edit inside one of its folders
+ * goes on without a card, links followed on both sides; anything else is left to the rest, and so
+ * is a call whose path cannot be told, an edit in plan mode, and one of a hidden file.
+ */
+export const reachHookOf =
+  (
+    reach: Effect.Effect<{
+      readonly reads: ReadonlyArray<string>
+      readonly edits: ReadonlyArray<string>
+    }>,
+    closing: AbortSignal,
+  ) =>
   async (
     input: HookInput,
     _toolUseId: string | undefined,
     options: { readonly signal: AbortSignal },
   ): Promise<HookJSONOutput> => {
-    if (input.hook_event_name !== "PreToolUse" || !READING_TOOLS.includes(input.tool_name)) {
-      return {}
-    }
-    const path = readPathOf(input.tool_name, input.tool_input)
+    if (input.hook_event_name !== "PreToolUse") return {}
+    const reading = READING_TOOLS.includes(input.tool_name)
+    const editing = EDITING_TOOLS.includes(input.tool_name) && input.permission_mode !== "plan"
+    if (!reading && !editing) return {}
+    const path = (reading ? readPathOf : editPathOf)(input.tool_name, input.tool_input)
     if (path === null) return {}
     try {
-      const real = await realpath(path)
-      const folders = await Effect.runPromise(reads, {
+      const real = reading ? await realpath(path) : await landingOf(path)
+      const { reads, edits } = await Effect.runPromise(reach, {
         signal: AbortSignal.any([options.signal, closing]),
       })
-      for (const folder of folders) {
-        const root = await realpath(folder).catch(() => null)
+      for (const folder of reading ? reads : edits) {
+        // A folder nothing was written in yet is not there: a first file makes it.
+        const root = await (reading ? realpath(folder) : landingOf(folder)).catch(() => null)
         if (root === null || root === sep || !isWithin(real, root)) continue
+        if (editing && (real === root || isHidden(real, root))) continue
         return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } }
       }
     } catch {
@@ -1104,7 +1145,7 @@ export const readHookOf =
 
 /**
  * The hooks of a conversation: what Daive did with a file Claude wrote (`afterWrite`), the
- * redirects of Claude Code's own tools, the reads of the folders it reads across, and the gate on
+ * redirects of Claude Code's own tools, the folders it reaches beside its own, and the gate on
  * every call of `Agent` of one that has subagents, which blocks the call when it fails. No hook of any of them: no `hooks`.
  */
 const hooksOf = (request: ConversationRequest, closing: AbortSignal) => {
@@ -1112,10 +1153,10 @@ const hooksOf = (request: ConversationRequest, closing: AbortSignal) => {
   const gate = request.gate
   const gated = gate !== undefined && (request.subagents ?? []).length > 0
   const before: Array<HookCallbackMatcher> = [...redirectMatchersOf(request)]
-  if (request.reads !== undefined) {
+  if (request.reach !== undefined) {
     before.push({
-      matcher: READING_TOOLS.join("|"),
-      hooks: [readHookOf(request.reads, closing)],
+      matcher: [...READING_TOOLS, ...EDITING_TOOLS].join("|"),
+      hooks: [reachHookOf(request.reach, closing)],
     })
   }
   if (gated) {

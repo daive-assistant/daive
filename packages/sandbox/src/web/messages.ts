@@ -1,7 +1,7 @@
 import { defineMessages, type Formatters } from "@daive/sdk/i18n"
 
 /**
- * What the Devtools say, namespace `web.devtools`: the floating panel of the sandbox, its tabs
+ * What the Devtools say, namespace `web.devtools`: the panel of the sandbox, its tabs
  * "World", "Page context", "Faults", "Sandbox" and "Speed". Loaded with their chunk, only in the sandbox.
  */
 export const DevtoolsWebMessages = defineMessages("web.devtools", {
@@ -15,8 +15,6 @@ export const DevtoolsWebMessages = defineMessages("web.devtools", {
         other: `Open the Devtools, ${p.count} faults on`,
       }),
     close: "Close the Devtools",
-    enlarge: "Enlarge the Devtools",
-    shrink: "Shrink the Devtools",
     tabs: "Devtools tabs",
     tabWorld: "World",
     tabPageContext: "Page context",

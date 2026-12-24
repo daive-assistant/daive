@@ -18,6 +18,7 @@ import type {
 import type { AnyPluginHandle, StoreSpec } from "../plugin/index.ts"
 import type { Catalog } from "./Catalog.ts"
 import type { ChildEnv } from "./ChildEnv.ts"
+import type { Crafts } from "./Crafts.ts"
 import type { Events } from "./Events.ts"
 import type { PluginFiles } from "./Files.ts"
 import type { Journal } from "./Journal.ts"
@@ -41,9 +42,11 @@ export * from "./AuthoredFiles.ts"
 export * from "./Catalog.ts"
 export * from "./Channel.ts"
 export * from "./ChildEnv.ts"
+export * from "./Crafts.ts"
 export * from "./Drafts.ts"
 export * from "./Events.ts"
 export * from "./Files.ts"
+export * from "./filterCraft.ts"
 export * from "./followTurns.ts"
 export * from "./inert.ts"
 export * from "./Journal.ts"
@@ -110,7 +113,8 @@ export class PluginContext extends Context.Service<
  * `extendEnv: false`: a child never sees the server's environment wholesale, nor a secret.
  * `LoopbackGate` is the one way a local service of a plugin is reached on a port; `ServedProcess`
  * runs a long process of its own, supervised (stopped with its group, idle or with Daive).
- * `SessionEdits` reads the code Claude writes, for a plugin whose manifest declares it.
+ * `SessionEdits` reads the code Claude writes, for a plugin whose manifest declares it. `Crafts`
+ * gives Dave what the person writes with the plugin.
  */
 export type PluginEnv =
   | PluginContext
@@ -131,6 +135,7 @@ export type PluginEnv =
   | Runs
   | Triggers
   | Rules
+  | Crafts
   | HttpClient.HttpClient
   | Socket.WebSocketConstructor
   | ChildEnv

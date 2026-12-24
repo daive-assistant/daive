@@ -1,4 +1,4 @@
-import { isBuddy, type SessionSpec } from "@daive/sdk/contracts"
+import { isBuddy, isDave, type SessionSpec } from "@daive/sdk/contracts"
 
 /**
  * Whether the session of `spec` is one I opened myself: `CreateSession`, or « New session » of the
@@ -7,12 +7,12 @@ import { isBuddy, type SessionSpec } from "@daive/sdk/contracts"
  * agent or a script, of an Author (`daiveTools`), of a plugin outside a run (`origin`), of a rule
  * (`behind: "rule"`), nor of a run launched from a session (`gesture: false`). Read on the spec
  * kept in `sessions.json`, so the answer holds after a restart. Buddy's, which I open from a space
- * of the Focus mode, is mine too.
+ * of the Focus mode, and Dave's are mine too.
  */
 export const isMine = (spec: SessionSpec): boolean =>
   spec.daiveTools === undefined &&
   (spec.run === undefined
-    ? spec.origin === undefined || isBuddy(spec)
+    ? spec.origin === undefined || isBuddy(spec) || isDave(spec)
     : spec.action?.startsWith("session:") === true) &&
   spec.grant.behind === "me" &&
   spec.grant.gesture &&

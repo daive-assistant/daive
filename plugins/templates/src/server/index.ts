@@ -8,6 +8,7 @@ import { type RenderContent, TemplatesRpcs } from "../shared/rpcs.ts"
 import { TemplateAuthor } from "./application/Author.ts"
 import { Compiler } from "./application/Compiler.ts"
 import { ConversationTools } from "./application/ConversationTools.ts"
+import { TemplateCraft } from "./application/craft.ts"
 import { Forms } from "./application/Forms.ts"
 import { packageTypes } from "./application/packageTypes.ts"
 import { renderOfRun, Shown } from "./application/Shown.ts"
@@ -108,7 +109,12 @@ const Kind = Layer.effectDiscard(registerTemplateKind)
  * with a thing of theirs (`TemplateFolders`). Nothing here runs the code of a template.
  */
 export default defineServerPlugin(TemplatesPlugin, {
-  layer: Layer.mergeAll(Handlers, ConversationTools, Kind, TemplateFolders.layer).pipe(
+  layer: Layer.mergeAll(
+    Handlers,
+    ConversationTools,
+    Kind,
+    TemplateCraft.pipe(Layer.provideMerge(TemplateFolders.layer)),
+  ).pipe(
     Layer.provide(TemplateAuthor.layer),
     Layer.provide(TemplateDrafts.layer),
     Layer.provide(Templates.layer),

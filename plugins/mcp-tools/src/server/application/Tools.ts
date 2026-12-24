@@ -41,6 +41,10 @@ export class Tools extends Context.Service<
   {
     /** The tools and the scripts, at once and on every change. */
     readonly changes: Stream.Stream<ToolsState>
+    /** The folder of the files (it may not exist yet). */
+    readonly folder: string
+    /** The tools as the disk says them now. */
+    readonly now: Effect.Effect<ToolsState>
     readonly save: (input: {
       readonly previous: string | null
       readonly name: string
@@ -219,6 +223,8 @@ export class Tools extends Context.Service<
         changes: SubscriptionRef.changes(state).pipe(
           Stream.filter((one): one is ToolsState => one !== null),
         ),
+        folder: authored.folder,
+        now,
         save,
         accept,
         remove,

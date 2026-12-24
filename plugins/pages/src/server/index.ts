@@ -4,6 +4,7 @@ import { Effect, Layer } from "effect"
 import { PagesPlugin } from "../shared/plugin.ts"
 import { PagesRpcs } from "../shared/rpcs.ts"
 import { AuthorTools, PageAuthor } from "./application/Author.ts"
+import { PageCraft } from "./application/craft.ts"
 import { PageDrafts, VIEW_FOLDER } from "./application/PageDrafts.ts"
 import { Pages } from "./application/Pages.ts"
 
@@ -45,7 +46,7 @@ const Handlers = PagesRpcs.toLayer(
  * script by the core's own launch, behind the scripts' own guards.
  */
 export default defineServerPlugin(PagesPlugin, {
-  layer: Layer.mergeAll(Handlers, AuthorTools).pipe(
+  layer: Layer.mergeAll(Handlers, AuthorTools, PageCraft).pipe(
     Layer.provide(PageAuthor.layer),
     Layer.provideMerge(PageDrafts.layer),
     Layer.provideMerge(Pages.layer),

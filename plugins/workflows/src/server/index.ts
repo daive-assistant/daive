@@ -7,6 +7,7 @@ import { WorkflowRpcs } from "../shared/rpcs.ts"
 import { documentDigest } from "../shared/writes.ts"
 import { AuthorTools, makeOpenAuthor } from "./application/Author.ts"
 import { Bench } from "./application/Bench.ts"
+import { WorkflowCraft } from "./application/craft.ts"
 import { FrozenCopies } from "./application/FrozenCopies.ts"
 import { Traces } from "./application/Traces.ts"
 import { editedOf, WorkflowDrafts } from "./application/WorkflowDrafts.ts"
@@ -108,7 +109,7 @@ const Kind = Layer.effectDiscard(registerWorkflowKind)
  * Author and its tools, which read).
  */
 export default defineServerPlugin(WorkflowsPlugin, {
-  layer: Layer.mergeAll(Handlers, Kind, AuthorTools).pipe(
+  layer: Layer.mergeAll(Handlers, Kind, AuthorTools, WorkflowCraft).pipe(
     Layer.provideMerge(Bench.layer),
     Layer.provideMerge(WriteApprovals.layer),
     Layer.provideMerge(FrozenCopies.layer),

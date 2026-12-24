@@ -5,6 +5,9 @@ export const ShellMessages = defineMessages("core.shell", {
   en: {
     skipToContent: "Skip to content",
     navigation: "Main navigation",
+    tools: "Dave, active sessions and quotas",
+    dave: "Dave",
+    devtools: "Devtools",
     home: "Daive home",
     tagline: "Claude Code copilot",
     categoryWaiting: (p: { category: string; count: number }, f: Formatters) =>

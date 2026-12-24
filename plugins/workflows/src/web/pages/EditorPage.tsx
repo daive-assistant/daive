@@ -77,7 +77,7 @@ const Loading = () => {
       aria-busy="true"
       aria-label={t("bench.loading")}
     >
-      <div className="flex items-center gap-2 page-corner-3 border-b border-subtle bg-surface py-2 pl-3">
+      <div className="flex items-center gap-2 border-b border-subtle bg-surface px-3 py-2">
         <Skeleton className="size-8 rounded-lg" />
         <Skeleton className="h-7 w-56 rounded-md" />
         <span className="flex-1" />

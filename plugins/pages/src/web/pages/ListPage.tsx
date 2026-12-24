@@ -233,7 +233,7 @@ export const ListPage = () => {
               .map((group) => (
                 <section key={group.title} className="mb-8 flex flex-col gap-3 last:mb-0">
                   <h2 className="text-heading text-primary">{group.title}</h2>
-                  <ul aria-label={group.title} className="grid gap-3 lg:grid-cols-2">
+                  <ul aria-label={group.title} className="grid gap-3 @2xl:grid-cols-2">
                     {group.pages.map((entry) => (
                       <Row
                         key={entry.name}

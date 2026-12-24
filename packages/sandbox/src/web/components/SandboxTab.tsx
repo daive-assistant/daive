@@ -147,7 +147,7 @@ const Base = ({ sandbox }: { readonly sandbox: SandboxInfo }) => {
  * The theme, as Settings saves it: the shell follows the person's preferences and repaints once
  * the saved one comes back.
  */
-const Look = ({ theme }: DevtoolsHost) => {
+const Look = ({ theme }: Pick<DevtoolsHost, "theme">) => {
   const t = useT(DevtoolsWebMessages)
   const save = useAtomSet(saveThemeAtom, { mode: "promiseExit" })
   const [refusal, setRefusal] = useState<Text | null>(null)

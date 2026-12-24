@@ -20,6 +20,8 @@ export class WorkflowFiles extends Context.Service<
     readonly files: Stream.Stream<ReadonlyArray<WorkflowFile>>
     /** Every workflow, by name, at once and then whenever it changes. */
     readonly defs: Stream.Stream<ReadonlyArray<WorkflowDef>>
+    /** Reads the folder again now (after a change the watcher has not seen yet). */
+    readonly refresh: Effect.Effect<void>
     /** The workflow `name` as it is now; `undefined` when there is no such file. */
     readonly get: (name: string) => Effect.Effect<WorkflowDef | undefined>
     /**
@@ -130,7 +132,15 @@ export class WorkflowFiles extends Context.Service<
         yield* authored.current
       })
 
-      return WorkflowFiles.of({ folder: authored.folder, files, defs, get, save, remove })
+      return WorkflowFiles.of({
+        folder: authored.folder,
+        files,
+        defs,
+        refresh: Effect.asVoid(authored.current),
+        get,
+        save,
+        remove,
+      })
     }),
   )
 }

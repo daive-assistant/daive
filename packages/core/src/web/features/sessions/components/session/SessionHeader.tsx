@@ -216,7 +216,7 @@ export const SessionHeader = ({
       data-testid="session-header"
       className="@container relative z-20 flex shrink-0 flex-col border-b border-default bg-canvas"
     >
-      <div className="page-corner-3 flex h-11 min-w-0 items-center gap-2 pl-3">
+      <div className="flex h-11 min-w-0 items-center gap-2 px-3">
         <IconButton
           size="sm"
           icon={ArrowLeft}
@@ -283,7 +283,7 @@ export const SessionHeader = ({
           />
         </span>
       </div>
-      <div className="page-corner-3 flex h-9 min-w-0 items-center gap-3 pl-3">
+      <div className="flex h-9 min-w-0 items-center gap-3 px-3">
         {reading && search.open ? (
           <SearchField search={search} searchable={turns.length > 0} />
         ) : (

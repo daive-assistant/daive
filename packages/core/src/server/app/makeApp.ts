@@ -17,6 +17,7 @@ import {
   CustomEventEditingLive,
   CustomEventStore,
 } from "../customEvents/index.ts"
+import { CraftRegistry, CraftToolsLive, Dave } from "../dave/index.ts"
 import { type EventKinds, type EventRecorder, type Events, EventsLive } from "../events/index.ts"
 import {
   type NoticeKinds,
@@ -125,8 +126,10 @@ import { ChannelsWakeLive } from "./ChannelsWakeLive.ts"
 import { ClaudeLimitLive } from "./ClaudeLimitLive.ts"
 import { ClockStart } from "./ClockStart.ts"
 import { ConditionsLive } from "./ConditionsLive.ts"
+import { CoreCrafts } from "./CoreCrafts.ts"
 import { CoreEventKinds } from "./CoreEventKinds.ts"
 import { CoreRpcServer } from "./CoreRpcServer.ts"
+import { DaveTools } from "./DaveTools.ts"
 import { DevReloads } from "./DevReloads.ts"
 import { EventTools } from "./EventTools.ts"
 import { FirstTurnLive } from "./FirstTurnLive.ts"
@@ -147,7 +150,7 @@ import { SecretTools } from "./SecretTools.ts"
 import { SessionEventsOfCore } from "./SessionEventsOfCore.ts"
 import { SessionListensLive } from "./SessionListensLive.ts"
 import { SessionNoticesLive } from "./SessionNoticesLive.ts"
-import { FillSessionReads, SessionReadsHolder, SessionReadsLive } from "./SessionReads.ts"
+import { FillSessionReach, SessionReachHolder, SessionReachLive } from "./SessionReachLive.ts"
 import { SessionSleepTool } from "./SessionSleepTool.ts"
 import {
   SessionSubagentsDoor,
@@ -240,6 +243,8 @@ export type CoreServices =
   | Spaces
   | SpaceDrafts
   | SpaceAuthor
+  | CraftRegistry
+  | Dave
 
 export interface MakeAppOptions<E1, E2> {
   readonly home: Layer.Layer<Home, E1, PlatformServices>
@@ -305,7 +310,7 @@ export const makeApp = <E1, E2>(
   const alone = new AloneStillHolder()
   const owners = new RuleOwnersHolder()
   const subagents = new SessionSubagentsHolder()
-  const reads = new SessionReadsHolder()
+  const reach = new SessionReachHolder()
   // The clock opens last, once every owner of an alarm has set it again.
   const Services = ClockStart.pipe(
     // The sleeps' alarms are set again once the plugins declared their kinds of event; the alarms
@@ -319,7 +324,7 @@ export const makeApp = <E1, E2>(
         SessionListensLive,
         ScheduleAlarmsLive,
         FillRuleOwners(owners),
-        FillSessionReads(reads),
+        FillSessionReach(reach),
       ),
     ),
     Layer.provideMerge(PluginsLive(options.plugins)),
@@ -334,8 +339,16 @@ export const makeApp = <E1, E2>(
         SecretTools,
         ChannelsWakeLive,
         EventTools,
-        Layer.mergeAll(SchemaEditingLive, CustomEventEditingLive, SpaceEditingLive).pipe(
-          Layer.provide(AuthorSessionsLive),
+        CoreCrafts,
+        CraftToolsLive,
+        Dave.layer,
+        // Dave prepares a space in the drafts of the assistant.
+        DaveTools.pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(SchemaEditingLive, CustomEventEditingLive, SpaceEditingLive).pipe(
+              Layer.provide(AuthorSessionsLive),
+            ),
+          ),
         ),
       ),
     ),
@@ -401,7 +414,7 @@ export const makeApp = <E1, E2>(
             JournalCursorLive,
             FirstTurnLive,
             SessionSubagentsDoor(subagents),
-            SessionReadsLive(reads),
+            SessionReachLive(reach),
           ),
         ),
         // A session's first turn takes the start of its changes, for the review.
@@ -430,6 +443,8 @@ export const makeApp = <E1, E2>(
       Layer.mergeAll(
         Redactor.layer,
         LoopbackGates.layer,
+        // What I make with each plugin: the sessions read it (`SessionReachLive`), the plugins fill it.
+        CraftRegistry.layer,
         Confinement.layer,
         ShellCommands.layer,
         gateOf(options.plugins),

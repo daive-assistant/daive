@@ -24,6 +24,12 @@ export const WorkflowsPlugin = definePlugin("workflows", {
         "Lists the references the step `step` of the workflow you write may read, as `{{ ref }}` writes them: the workflow's inputs and target, what the steps before it gave, `item` inside a For each, `turn` inside a Repeat. Each with its type, whether it always holds a value (sure) and its trust. Never guess a reference: use only those it gives. Also lists `sessions`: the steps whose session the step may go on in (`session`), each with its action.",
       parameters: Schema.Struct({
         step: Schema.String.annotate({ description: "The id of a step of the workflow." }),
+        workflow: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "The name of a saved workflow, its file without .json. Left out: the one this conversation writes.",
+          }),
+        ),
       }),
     }),
     check_workflow: tool({

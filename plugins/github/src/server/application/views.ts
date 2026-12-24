@@ -1,12 +1,14 @@
 import { literal } from "@daive/sdk/contracts"
 import {
+  Crafts,
   type FileTooNew,
+  filterCraft,
   makeNamedFilters,
   type NamedFilters,
   type PluginFiles,
   type ReadNamed,
 } from "@daive/sdk/server"
-import type { Effect } from "effect"
+import { Effect } from "effect"
 import { GitHubMessages } from "../../messages.ts"
 import { fieldsOfSubject, PULL_REQUEST_FILTER, subjectOf } from "../../shared/filter.ts"
 import {
@@ -75,3 +77,27 @@ export const makeFilters: Effect.Effect<Filters, FileTooNew, PluginFiles> = make
     tooMany: GitHubMessages.text("filters.refused.tooMany", { max: MAX_CUSTOM_FILTERS }),
   },
 })
+
+/** My views and my filters, given to Dave, which saves them as the editor of the list does. */
+export const registerCrafts = (made: { readonly views: Views; readonly filters: Filters }) =>
+  Effect.gen(function* () {
+    const crafts = yield* Crafts
+    yield* crafts.register(
+      filterCraft(made.views, {
+        name: "view",
+        description:
+          "A list of pull requests under a name, beside the fixed ones: those that pass some conditions.",
+        grammar: PULL_REQUEST_FILTER,
+        route: (id) => `/p/github?view=${id}`,
+      }),
+    )
+    yield* crafts.register(
+      filterCraft(made.filters, {
+        name: "filter",
+        description:
+          "Conditions on pull requests under a name: narrows any list, and an agent's recommendWhen names it to be offered first.",
+        grammar: PULL_REQUEST_FILTER,
+        route: () => "/p/github",
+      }),
+    )
+  })

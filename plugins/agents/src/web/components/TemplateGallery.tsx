@@ -155,7 +155,7 @@ export const TemplateGallery = () => {
   return (
     <ul
       aria-label={t("templates.gallery")}
-      className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
+      className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @4xl:grid-cols-3"
     >
       {templates.map((template) => (
         <li key={template.id}>

@@ -25,13 +25,7 @@ import {
 import { Fragment, type ReactNode, useEffect, useId, useMemo, useState } from "react"
 import { NotificationBell } from "../features/notifications/index.ts"
 import { QueuePill } from "../features/runs/index.ts"
-import {
-  ActiveSessionsMenu,
-  AutomaticWorkHeld,
-  QuotaMenu,
-  QuotaPill,
-  useQuotaReached,
-} from "../features/sessions/index.ts"
+import { AutomaticWorkHeld, QuotaPill, useQuotaReached } from "../features/sessions/index.ts"
 import { ShellMessages } from "../messages.ts"
 import { coreNav } from "../nav/sections.ts"
 import {
@@ -506,18 +500,16 @@ const PluginSection = ({
 
 /**
  * The foot of the sidebar: once Claude's limit is reached or while automatic work is held, that in
- * words; then the menu (`SidebarMenu`) and my Claude quotas.
+ * words; then the menu (`SidebarMenu`).
  */
 const Foot = ({
   mode,
   entries,
   path,
-  quota,
 }: {
   readonly mode: Mode
   readonly entries: ReadonlyArray<SidebarEntry>
   readonly path: string
-  readonly quota: boolean
 }) => {
   const reached = useQuotaReached()
   const full = mode === "full"
@@ -529,19 +521,13 @@ const Foot = ({
           <AutomaticWorkHeld />
         </div>
       ) : null}
-      <div className={full ? "flex items-center gap-1.5" : "flex flex-col items-center gap-1"}>
-        <SidebarMenu mode={mode} entries={entries} path={path} />
-        {quota ? <QuotaMenu side={full ? "top" : "right"} align={full ? "start" : "end"} /> : null}
-      </div>
+      <SidebarMenu mode={mode} entries={entries} path={path} />
     </div>
   )
 }
 
-/**
- * The sidebar's content, full or as a rail. `quota`: whether it holds my quotas, whose menu opens
- * from anywhere (`g u`): only one of the two shown at once has them.
- */
-const Panel = ({ mode, quota = true }: { readonly mode: Mode; readonly quota?: boolean }) => {
+/** The sidebar's content, full or as a rail. */
+const Panel = ({ mode }: { readonly mode: Mode }) => {
   const t = useT(ShellMessages)
   const text = useText()
   const path = routeOf(usePath())
@@ -595,7 +581,6 @@ const Panel = ({ mode, quota = true }: { readonly mode: Mode; readonly quota?: b
         </div>
       )}
       <div className={`mt-2 flex flex-col gap-1 empty:hidden ${full ? "" : "items-center"}`}>
-        <ActiveSessionsMenu mode={mode} />
         <QueuePill mode={mode} />
       </div>
       <div
@@ -632,16 +617,16 @@ const Panel = ({ mode, quota = true }: { readonly mode: Mode; readonly quota?: b
           </Fragment>
         ))}
       </div>
-      <Foot mode={mode} entries={sections.bottom} path={path} quota={quota} />
+      <Foot mode={mode} entries={sections.bottom} path={path} />
     </div>
   )
 }
 
 /**
- * The sidebar: Daive and the search at the top, my active sessions and the queue under it; the
+ * The sidebar: Daive and the search at the top, the queue under it; the
  * core's top entries, then the core's and the plugins' entries in their categories, and the
- * sections a plugin brings after them, each under a small uppercase label that folds it; the menu (Plugins, Settings, the theme) and my Claude
- * quotas at the foot. From 1280 px it is full unless I fold it (`Mod+B`,
+ * sections a plugin brings after them, each under a small uppercase label that folds it; the menu (Plugins, Settings, the theme)
+ * at the foot. From 1280 px it is full unless I fold it (`Mod+B`,
  * kept in this browser); below, a rail of icons whose names show in tooltips, and `Mod+B` shows
  * the full sidebar over the page until I go somewhere.
  */
@@ -667,7 +652,7 @@ export const Sidebar = () => {
   return (
     <>
       <nav aria-label={t("navigation")} className="relative shrink-0 bg-canvas">
-        <Panel mode={mode} quota={!overlay || wide} />
+        <Panel mode={mode} />
       </nav>
       {overlay && !wide ? (
         <div className="fixed inset-0 z-40 flex">

@@ -10,6 +10,8 @@ import { ChecksMessages } from "./checks/messages.ts"
 import { ClockRpcs } from "./clock/ClockRpcs.ts"
 import { ClockMessages } from "./clock/messages.ts"
 import { ConnectionMessages } from "./connections/messages.ts"
+import { DaveRpcs } from "./dave/Dave.ts"
+import { DaveMessages } from "./dave/messages.ts"
 import { DraftMessages } from "./drafts/messages.ts"
 import { CustomEventRpcs } from "./events/CustomEventRpcs.ts"
 import { CustomEventsMessages } from "./events/customMessages.ts"
@@ -87,6 +89,8 @@ export * from "./clock/whenText.ts"
 export * from "./clock/whenWords.ts"
 export * from "./connections/messages.ts"
 export * from "./connections/Remote.ts"
+export * from "./dave/Dave.ts"
+export * from "./dave/messages.ts"
 export * from "./drafts/Draft.ts"
 export * from "./drafts/messages.ts"
 export * from "./events/CustomEventDocument.ts"
@@ -278,6 +282,7 @@ export const CoreRpcs = PlatformRpcs.merge(
   SchemaRpcs,
   VariableRpcs,
   SpaceRpcs,
+  DaveRpcs,
 )
 
 /** The core's message catalogs, to register in the web's and the server's `CatalogRegistry`. */
@@ -314,4 +319,5 @@ export const coreCatalogs: ReadonlyArray<AnyCatalog> = [
   SchemasMessages,
   VariablesMessages,
   SpacesMessages,
+  DaveMessages,
 ]
