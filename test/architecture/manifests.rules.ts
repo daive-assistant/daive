@@ -38,6 +38,7 @@ export const PUBLISHED: ReadonlyArray<string> = [
   "plugins/schedules",
   "plugins/scripts",
   "plugins/skills",
+  "plugins/stores",
   "plugins/templates",
   "plugins/vault",
   "plugins/vscode",

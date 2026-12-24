@@ -18,5 +18,10 @@
     "path": "packages/sdk/src/contracts/plugins/Manifest.ts",
     "literal": "knowledge",
     "reason": "The menu's category, which the core named before a plugin took the same id."
+  },
+  {
+    "path": "packages/sdk/src/contracts/launch/namedSchemas.ts",
+    "literal": "stores",
+    "reason": "The key of the catalog's snapshot that holds the rows plugins declare, not the plugin."
   }
 ]
