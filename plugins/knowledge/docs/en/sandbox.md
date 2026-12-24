@@ -37,7 +37,7 @@ To see the cards, I take the address out of **Where Claude writes without asking
 
 ## In tests
 
-`SandboxTestApp({ project, seed: "ready" })` of `@daive/sandbox/testing` runs the same sandbox in the test's process, on a temporary home: `plugins/knowledge/test/sandbox.test.ts` goes through the whole journey on `examples/knowledge`.
+`SandboxTestApp({ project, seed: "ready" })` of `@daive/sandbox/testing` runs the same sandbox in the test's process, on a temporary home: `plugins/knowledge/test/sandbox.team.test.ts` goes through the whole journey on `examples/knowledge`.
 
 `plugins/knowledge/test/fake.test.ts` holds one conversation with the fake, with every statement of the plugin. The same one is held with a real Neo4j when there is one to throw away, and both must answer the same:
 
