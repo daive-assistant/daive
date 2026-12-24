@@ -2,11 +2,13 @@ import {
   type CatalogSchema,
   type FieldAbout,
   type FieldType,
+  guessedLabelOf,
   type Issue,
   isListType,
   isRecordType,
   issueOf,
   literal,
+  type NamedSchema,
   type RecordType,
   type Text,
 } from "@daive/sdk/contracts"
@@ -39,7 +41,10 @@ export const storeNameOf = (title: string): string =>
     .slice(0, STORE_NAME_LENGTH)
     .replace(/_+$/, "")
 
-/** A field put somewhere: `half` shares its line with the next one. */
+/**
+ * A field put somewhere: `half` shares its line with the next one. On a page, it may be one of what
+ * a field holds or points to (`company.sector`).
+ */
 export const PlacedField = Schema.Struct({
   field: Schema.String,
   width: Schema.optionalKey(Schema.Literal("half")),
@@ -68,7 +73,10 @@ export type Sort = typeof Sort.Type
 export const LIST_LAYOUTS = ["table", "cards"] as const
 export const ListLayout = Schema.Struct({
   layout: Schema.Literals(LIST_LAYOUTS),
-  /** The fields shown after the item's title, in order. */
+  /**
+   * What shows after the item's title, in order: a field, or one of what it holds or points to
+   * (`company.sector`).
+   */
   columns: Schema.Array(Schema.String),
   sort: Schema.optionalKey(Sort),
 })
@@ -91,7 +99,7 @@ export const StoreDocument = Schema.Struct({
   color: Schema.optionalKey(Schema.String),
   /** The whole name of the schema of an item, an object: `schemas.contact`. */
   schema: Schema.String,
-  /** The field an item is called by; without it, the first text of the schema. */
+  /** The field an item is called by; without it, the label of the schema. */
   titleField: Schema.optionalKey(Schema.String),
   /** The fields I filter by. */
   indexes: Schema.Array(Schema.String),
@@ -162,8 +170,11 @@ export const filterShapeOf = (type: FieldType): FilterShape | null => {
 export const isSortable = (type: FieldType): boolean =>
   !isListType(type) && filterShapeOf(type) !== null
 
-/** Whether a field reads on one line: a column of the list. */
+/** Whether a field reads on one line. */
 export const isShort = (type: FieldType): boolean => filterShapeOf(type) !== null
+
+/** Whether a list can show it: a short field, or an object by its label. */
+export const isColumn = (type: FieldType): boolean => isShort(type) || isRecordType(oneOf(type))
 
 /** The indexes a new store starts with: what sorts items in a few groups. */
 export const suggestedIndexes = (type: RecordType): ReadonlyArray<string> =>
@@ -180,13 +191,17 @@ export const titleFieldOf = (
   const names = Object.keys(type.record)
   const asked = document.titleField
   if (asked !== undefined && names.includes(asked)) return asked
-  return (
-    ["title", "name", "label"].find((name) => type.record[name] === "string") ??
-    names.find((name) => type.record[name] === "string") ??
-    names[0] ??
-    ""
-  )
+  return guessedLabelOf(type) ?? names[0] ?? ""
 }
+
+/** `document` whose items are called by the label of their schema, unless the store says another field. */
+export const calledBy = (
+  document: StoreDocument,
+  schema: Pick<NamedSchema, "labelField">,
+): StoreDocument =>
+  document.titleField !== undefined || schema.labelField === undefined
+    ? document
+    : { ...document, titleField: schema.labelField }
 
 /**
  * What is wrong with a store, each problem at its field. Pure: the editor shows them as I type, the

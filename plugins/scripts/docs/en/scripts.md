@@ -94,7 +94,7 @@ A type is a short word, or a [JSON Schema](https://json-schema.org):
 | `"date"` | A day, with its time or not. | `"format": "date"` |
 | | A day and its time. | `"format": "date-time"` |
 | `{ "choice": ["small", "large"] }` | One of these texts. | `{ "enum": ["small", "large"] }` |
-| `{ "target": "gitlab.merge_request" }` | A target of this kind; `"*"` for any. | `{ "type": "object", "x-daive-target": "gitlab.merge_request" }` |
+| `{ "target": "gitlab.merge_request" }` | A target of this kind, `"*"` for any, or an item of the schema of this name (`schemas.contact`). | `{ "type": "object", "x-daive-target": "gitlab.merge_request" }` |
 | `{ "list": "string" }` | A list. | `{ "type": "array", "items": { … } }` |
 | `{ "record": { "file": "path" }, "required": ["file"] }` | An object of named fields. | `{ "type": "object", "properties": { … }, "required": ["file"] }` |
 

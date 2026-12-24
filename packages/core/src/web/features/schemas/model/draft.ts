@@ -1,6 +1,7 @@
 import {
   detached,
   type FieldType,
+  isRecordType,
   type NamedSchema,
   SCHEMA_NAME,
   type SchemaDocument,
@@ -67,8 +68,17 @@ export const draftOfSaved = (document: SchemaDocument, name: string, digest: str
 })
 
 /** What a document says, the order of its fields included, to compare. */
-export const saidBy = ({ name, label, description, schema }: SchemaDocument): string =>
-  JSON.stringify([name, label, description, schemaOfType(schema)])
+export const saidBy = (document: SchemaDocument): string => {
+  const { name, label, description, schema, keyField, labelField } = document
+  return JSON.stringify([
+    name,
+    label,
+    description,
+    schemaOfType(schema),
+    keyField ?? null,
+    labelField ?? null,
+  ])
+}
 
 export const isDirty = (draft: Draft): boolean => saidBy(draft.document) !== saidBy(draft.saved)
 
@@ -99,14 +109,53 @@ export const setDescription = (draft: Draft, description: string): Draft => ({
   document: { ...draft.document, description },
 })
 
-export const setSchema = (draft: Draft, schema: FieldType): Draft => ({
+/** The field that is `role` of `document`; `null`: Daive's own id, or the label it finds. */
+const withField = (
+  document: SchemaDocument,
+  role: "keyField" | "labelField",
+  field: string | null,
+): SchemaDocument => {
+  const { [role]: _was, ...rest } = document
+  return field === null ? rest : { ...rest, [role]: field }
+}
+
+export const setKeyField = (draft: Draft, field: string | null): Draft => ({
   ...draft,
-  document: { ...draft.document, schema },
+  document: withField(draft.document, "keyField", field),
 })
+
+export const setLabelField = (draft: Draft, field: string | null): Draft => ({
+  ...draft,
+  document: withField(draft.document, "labelField", field),
+})
+
+/** What `field` of `before` is called in `after`: itself, or its new name when it was renamed. */
+const followed = (before: FieldType, after: FieldType, field: string): string | null => {
+  if (!isRecordType(before) || !isRecordType(after)) return null
+  if (Object.hasOwn(after.record, field)) return field
+  const [was, is] = [Object.keys(before.record), Object.keys(after.record)]
+  const renamed = is[was.indexOf(field)]
+  return was.length === is.length && renamed !== undefined && !was.includes(renamed)
+    ? renamed
+    : null
+}
+
+/** Its shape; its key and its label follow a field I rename, and go with one I remove. */
+export const setSchema = (draft: Draft, schema: FieldType): Draft => {
+  const { document } = draft
+  let next: SchemaDocument = { ...document, schema }
+  for (const role of ["keyField", "labelField"] as const) {
+    const field = document[role]
+    if (field !== undefined) {
+      next = withField(next, role, followed(document.schema, schema, field))
+    }
+  }
+  return { ...draft, document: next }
+}
 
 /** A schema of mine made from another: its type becomes its own, under a name nobody has. */
 export const duplicateOf = (
-  source: Pick<NamedSchema, "name" | "description" | "type">,
+  source: Pick<NamedSchema, "name" | "description" | "type" | "keyField" | "labelField">,
   label: string,
   taken: ReadonlySet<string>,
 ): SchemaDocument => {
@@ -122,5 +171,7 @@ export const duplicateOf = (
     label,
     description: source.description,
     schema: detached(source.type),
+    ...(source.keyField === undefined ? {} : { keyField: source.keyField }),
+    ...(source.labelField === undefined ? {} : { labelField: source.labelField }),
   }
 }

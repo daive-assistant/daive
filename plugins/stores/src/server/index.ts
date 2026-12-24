@@ -20,7 +20,7 @@ const Handlers = StoresRpcs.toLayer(
         Stream.zipLatest(stores.changes, items.changes).pipe(
           Stream.map(([all, held]) =>
             all.map(
-              ({ type: _type, ...store }): StoreEntry => ({
+              ({ shape: _shape, ...store }): StoreEntry => ({
                 ...store,
                 count: held.get(store.name)?.size ?? 0,
               }),

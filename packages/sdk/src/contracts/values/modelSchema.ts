@@ -9,7 +9,7 @@ import {
 import { FileValue } from "./Value.ts"
 
 /** What a model reads of a target it gives: it is read as one wherever its type holds it. */
-export const TARGET_WORDS = "A reference or a URL."
+export const TARGET_WORDS = "A reference, a URL, or the exact name of one."
 
 /** The words a person gave a field of a record or an item of a list, as a model reads them. */
 export const aboutWords = (about: FieldAbout | undefined): string | undefined =>

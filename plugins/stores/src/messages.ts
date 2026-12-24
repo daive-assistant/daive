@@ -30,6 +30,8 @@ export const StoresMessages = defineMessages("stores", {
     "refused.itemChanged":
       "This item changed since I opened it. I copy what I typed, then reload the page.",
     "refused.item": "This item does not fit its schema.",
+    "refused.key": (p: { field: string; key: string }) =>
+      `Another item already has ${p.key} as its ${inside(p.field)}, the key of the schema.`,
     "refused.target": (p: { text: string }) =>
       `“${p.text}” names no target of the right kind, or several.`,
 
@@ -159,9 +161,7 @@ export const StoresMessages = defineMessages("stores", {
     "value.yes": "Yes",
     "value.no": "No",
 
-    "form.pick": "Pick",
     "form.none": "None",
-    "form.target": "Paste its link or its reference",
     "form.file": "A file is set by a script, not in this form.",
 
     "fields.schema": "Schema",
@@ -209,6 +209,7 @@ export const StoresMessages = defineMessages("stores", {
     "settings.filesHelp":
       "How the store is set goes with the project, in git. Its items stay on this machine.",
 
+    "arrange.addInside": "Add a field of an object or a relation",
     "arrange.automatic": "Follows the schema by itself, until I change something here.",
     "arrange.mine": "Arranged by me.",
     "arrange.reset": "Follow the schema again",

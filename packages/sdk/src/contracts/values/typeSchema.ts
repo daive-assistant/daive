@@ -5,7 +5,7 @@
 // - `enum` of texts: a choice;
 // - `format` of a string: `uri`, `date`, `date-time`, and Daive's own `multiline`, `markdown`,
 //   `branch`, `path`; `file` for an object that is a file given whole;
-// - `x-daive-target` of an object: a target of that kind;
+// - `x-daive-target` of an object: a target of that kind, or an item of the schema of that name;
 // - `title` and `description` of a property and of `items`;
 // - `x-daive-schema` of a choice, an array or an object: the schema of the catalog it refers to, and
 //   `x-daive-seen` beside it: the schema as it was when what uses it was last checked against it.
@@ -28,7 +28,7 @@ export type JsonSchema = { readonly [key: string]: Value }
 /** Caps of a type written as a JSON Schema: how deep its fields go, how many there are in all. */
 export const TYPE_LIMITS = { depth: 8, fields: 200 } as const
 
-/** The word of a schema that says its value is a target of this kind. */
+/** The word of a schema that says its value is a target of this kind, or an item of this schema. */
 export const TARGET_WORD = "x-daive-target"
 
 /** The word of a schema that says which schema of the catalog it refers to (`namedSchemas.ts`). */

@@ -1,30 +1,20 @@
 import type { RecordType } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
-import {
-  Button,
-  Field,
-  IconButton,
-  List,
-  Menu,
-  movedTo,
-  Row,
-  SegmentedControl,
-  Select,
-} from "@daive/sdk/ui"
-import { LayoutGrid, Plus, Table2, X } from "lucide-react"
+import { Field, IconButton, List, movedTo, Row, SegmentedControl, Select } from "@daive/sdk/ui"
+import { LayoutGrid, Table2, X } from "lucide-react"
 import { StoresMessages } from "../../../messages.ts"
-import { listOf } from "../../../shared/layout.ts"
+import { fieldAt, pathsOf, type Shapes } from "../../../shared/paths.ts"
 import {
   fieldLabel,
-  isShort,
+  isColumn,
   isSortable,
   type ListLayout,
   SORT_CHANGED,
   SORT_CREATED,
   type Sort,
   type StoreDocument,
-  titleFieldOf,
 } from "../../../shared/store.ts"
+import { FieldAdder } from "./FieldAdder.tsx"
 import { IndexesField } from "./IndexesField.tsx"
 
 const NEWEST: Sort = { field: SORT_CHANGED, descending: true }
@@ -32,21 +22,28 @@ const NEWEST: Sort = { field: SORT_CHANGED, descending: true }
 /** How the list shows: table or cards, its columns in order, its order, its filters. */
 export const ListEditor = ({
   type,
+  shapes,
   document,
+  layout,
+  title,
   onChange,
 }: {
   readonly type: RecordType
+  readonly shapes: Shapes
   readonly document: StoreDocument
+  /** The list as it shows now, and the field its items are called by. */
+  readonly layout: ListLayout
+  readonly title: string
   readonly onChange: (document: StoreDocument) => void
 }) => {
   const t = useT(StoresMessages)
-  const layout = listOf(type, document)
-  const title = titleFieldOf(type, document)
   const set = (change: Partial<ListLayout>) =>
     onChange({ ...document, list: { ...layout, ...change } })
-  const rest = Object.entries(type.record)
-    .filter(([name, held]) => name !== title && isShort(held) && !layout.columns.includes(name))
-    .map(([name]) => name)
+  const rest = [...Object.keys(type.record), ...pathsOf(type, shapes)].filter((path) => {
+    const held = fieldAt(type, path, shapes)
+    return held !== null && path !== title && isColumn(held.type) && !layout.columns.includes(path)
+  })
+  const nameOf = (path: string) => fieldAt(type, path, shapes)?.label ?? path
   const sort = layout.sort ?? NEWEST
   const sortable = Object.entries(type.record).filter(([, held]) => isSortable(held))
   return (
@@ -79,23 +76,7 @@ export const ListEditor = ({
         )}
       </Field>
       <section aria-label={t("list.columns")} className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-label font-medium text-primary">{t("list.columns")}</h3>
-          <Menu
-            align="end"
-            aria-label={t("list.addColumn")}
-            trigger={
-              <Button size="sm" icon={Plus} disabled={rest.length === 0}>
-                {t("list.addColumn")}
-              </Button>
-            }
-            items={rest.map((name) => ({
-              key: name,
-              label: fieldLabel(type, name),
-              onSelect: () => set({ columns: [...layout.columns, name] }),
-            }))}
-          />
-        </div>
+        <h3 className="text-label font-medium text-primary">{t("list.columns")}</h3>
         {layout.columns.length === 0 ? (
           <p className="text-small text-tertiary">{t("list.noColumn")}</p>
         ) : (
@@ -104,7 +85,7 @@ export const ListEditor = ({
             items={layout.columns}
             getKey={(name) => name}
             sortable={{
-              nameOf: (name) => fieldLabel(type, name),
+              nameOf,
               onMove: async (moving, to) => {
                 set({ columns: movedTo(layout.columns, moving, to.index) })
                 return null
@@ -113,12 +94,12 @@ export const ListEditor = ({
             renderRow={(name, { sort: grip }) => (
               <Row
                 leading={grip?.handle}
-                title={fieldLabel(type, name)}
+                title={nameOf(name)}
                 controls={
                   <IconButton
                     size="sm"
                     icon={X}
-                    label={t("list.removeColumn", { name: fieldLabel(type, name) })}
+                    label={t("list.removeColumn", { name: nameOf(name) })}
                     onClick={() => set({ columns: layout.columns.filter((one) => one !== name) })}
                   />
                 }
@@ -126,6 +107,13 @@ export const ListEditor = ({
             )}
           />
         )}
+        <FieldAdder
+          type={type}
+          shapes={shapes}
+          paths={rest}
+          label={t("list.addColumn")}
+          onAdd={(path) => set({ columns: [...layout.columns, path] })}
+        />
       </section>
       <Field label={t("sort.default")}>
         {(ids) => (

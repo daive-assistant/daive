@@ -13,6 +13,7 @@ import { AsyncResult, Atom } from "effect/reactivity"
 import type { RpcGroup } from "effect/rpc"
 import { LayoutList, Plus } from "lucide-react"
 import { StoresMessages } from "../../messages.ts"
+import { type Shapes, shapesOf } from "../../shared/paths.ts"
 import { StoresPlugin } from "../../shared/plugin.ts"
 import type { ItemsQuery } from "../../shared/query.ts"
 import type { StoreEntry, StoresRpcs } from "../../shared/rpcs.ts"
@@ -46,12 +47,14 @@ export const deleteStoreAtom = StoresClient.mutation("DeleteStore")
 export const addItemAtom = StoresClient.mutation("AddItem")
 export const updateItemAtom = StoresClient.mutation("UpdateItem")
 export const deleteItemsAtom = StoresClient.mutation("DeleteItems")
-export const listItemsAtom = StoresClient.mutation("ListItems")
 
 /** The schemas a store can be made of. */
 export const itemSchemasAtom = Atom.make(
   (get): ReadonlyArray<CatalogSchema> => itemSchemasOf(get(namedSchemasAtom)),
 )
+
+/** What a relation can point to, by the name of its schema. */
+export const shapesAtom = Atom.make((get): Shapes => shapesOf(get(namedSchemasAtom)))
 
 /** My stores as last read, by title; `null` before. */
 const knownAtom = Atom.make((get): ReadonlyArray<StoreEntry> | null => {

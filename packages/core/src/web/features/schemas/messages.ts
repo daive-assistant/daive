@@ -48,6 +48,10 @@ export const SchemasWebMessages = defineMessages("web.schemas", {
     "given.view": "Show as",
     "given.fields": "Fields",
     "given.json": "JSON",
+    "given.key": "Key",
+    "given.keyNone": "its id",
+    "given.label": "Label",
+    "given.labelNone": "none",
     "given.missing": "This schema is not here",
     "given.missingHelp": "The plugin that gave it changed, or is no longer in this project.",
 
@@ -69,6 +73,16 @@ export const SchemasWebMessages = defineMessages("web.schemas", {
     "editor.name": "File name",
     "editor.nameHelp": "Lower case letters, digits and _.",
     "editor.nameFollows": "It follows the label until I change it.",
+    "editor.items": "Its items",
+    "editor.itemsHelp":
+      "What a relation to this schema keeps of an item, and what I read when I pick one.",
+    "editor.keyField": "Key",
+    "editor.keyFieldHelp": "Its own for each item: a required line of text, or a whole number.",
+    "editor.keyAutomatic": "An id Daive gives",
+    "editor.labelField": "Shown as",
+    "editor.labelFieldHelp": "What an item is called in the lists where I pick one.",
+    "editor.labelAutomatic": (p: { field: string }) => `Automatic: ${p.field}`,
+    "editor.labelNone": "Automatic",
     "editor.renamed": (p: { count: number }, f: Formatters) =>
       p.count === 1
         ? "The place that uses it will no longer follow it: it keeps the shape it has."

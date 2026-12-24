@@ -92,11 +92,16 @@ export const makeExecution = Effect.gen(function* () {
       }
       for (const [name, text] of Object.entries(unparsed)) {
         const spec = outputs.find((one) => one.name === name)
-        const refs: ReadonlyArray<LabelledRef> = (yield* catalog.parse(text)).map((summary) => ({
-          kind: summary.ref.kind,
-          id: summary.ref.id,
-          label: summary.label,
-        }))
+        const one = spec === undefined ? null : isListType(spec.type) ? spec.type.list : spec.type
+        const kind =
+          typeof one === "object" && one !== null && "target" in one ? one.target : undefined
+        const refs: ReadonlyArray<LabelledRef> = (yield* catalog.parse(text, kind)).map(
+          (summary) => ({
+            kind: summary.ref.kind,
+            id: summary.ref.id,
+            label: summary.label,
+          }),
+        )
         const [first] = refs
         if (first === undefined) {
           return yield* failed(ScriptMessages.text("output.unparsed", { name }))

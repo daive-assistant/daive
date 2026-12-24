@@ -29,7 +29,7 @@ export const catalogFacetOf = (
   snapshot: (kind, entity) => catalog.snapshotOf(wholeName(owner, kind), entity),
   targets: (kind) => catalog.publishedOf(kind),
   resolve: (ref) => catalog.resolve(ref),
-  parse: (text) => catalog.parse(text),
+  parse: (text, kind) => catalog.parse(text, kind),
   links: (ref) => catalog.links(ref),
   linkedOf: (kind) => catalog.linkedOf(kind),
   changes: catalog.snapshot,

@@ -12,6 +12,7 @@ import { ValueLine } from "./ValueView.tsx"
 
 export interface ItemsListProps {
   readonly store: string
+  /** The schema with the paths shown (`widened`), as the items hold their values. */
   readonly type: RecordType
   readonly titleField: string
   readonly columns: ReadonlyArray<string>
@@ -19,6 +20,8 @@ export interface ItemsListProps {
   readonly label: string
   readonly sort?: Sort | null
   readonly onSort?: (field: string) => void
+  /** The fields `onSort` can sort by; unsaid: each that has an order. */
+  readonly sortable?: (field: string) => boolean
   readonly selection?: Selection
   readonly onDelete?: (item: Item, title: string) => void
 }
@@ -128,6 +131,7 @@ export const ItemsTable = ({
   label,
   sort = null,
   onSort,
+  sortable = () => true,
   selection,
   onDelete,
 }: ItemsListProps) => {
@@ -135,7 +139,7 @@ export const ItemsTable = ({
   const held = (field: string) => type.record[field]
   const sortOf = (field: string) => {
     const one = held(field)
-    return one !== undefined && isSortable(one) ? onSort : undefined
+    return one !== undefined && isSortable(one) && sortable(field) ? onSort : undefined
   }
   const chosen = items.filter((one) => selection?.selected.has(one.id)).length
   const toggle = (id: string, on: boolean) => {
@@ -280,7 +284,7 @@ export const ItemsCards = ({
                         <div key={field} className="col-span-2 grid grid-cols-subgrid items-center">
                           <dt className="text-tertiary">{fieldLabel(type, field)}</dt>
                           <dd className="flex min-w-0 text-secondary">
-                            <ValueLine type={one} value={item.values[field]} />
+                            <ValueLine type={one} value={item.values[field]} wrap />
                           </dd>
                         </div>
                       )

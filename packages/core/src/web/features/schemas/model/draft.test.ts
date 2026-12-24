@@ -6,7 +6,9 @@ import {
   duplicateOf,
   isDirty,
   nameOf,
+  setKeyField,
   setLabel,
+  setLabelField,
   setName,
   setSchema,
 } from "./draft.ts"
@@ -57,6 +59,33 @@ describe("the draft of a schema", () => {
     })
     assert.isTrue(isDirty(setSchema(draft, { record: { y: "integer", x: "string" } })))
     assert.isFalse(isDirty(setSchema(draft, { record: { x: "string", y: "integer" } })))
+  })
+
+  it("keeps its key and its label on a field I rename, and drops them with one I remove", () => {
+    const type = (first: string) => ({
+      record: { [first]: "string" as const, name: "string" as const },
+      required: [first],
+    })
+    const start = draftOfNew({
+      version: 1,
+      name: "a",
+      label: "A",
+      description: "",
+      schema: type("email"),
+    })
+    const set = setLabelField(setKeyField(start, "email"), "name")
+    assert.isTrue(isDirty(set))
+    const renamed = setSchema(set, type("address"))
+    assert.strictEqual(renamed.document.keyField, "address")
+    assert.strictEqual(renamed.document.labelField, "name")
+    const removed = setSchema(renamed, { record: { name: "string" } })
+    assert.notProperty(removed.document, "keyField")
+    assert.strictEqual(removed.document.labelField, "name")
+    assert.isFalse(isDirty(setLabelField(setKeyField(set, null), null)))
+    assert.strictEqual(
+      duplicateOf({ ...set.document, type: set.document.schema }, "B", new Set()).keyField,
+      "email",
+    )
   })
 
   it("duplicates under a free name, as a type of its own", () => {

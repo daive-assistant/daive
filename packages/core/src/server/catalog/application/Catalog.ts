@@ -1,6 +1,7 @@
 import {
   type ActionDef,
   type ActionKindInfo,
+  ANY_KIND,
   builtinFields,
   type CatalogSnapshot,
   CUSTOM_OWNER,
@@ -33,6 +34,7 @@ import {
   type ReadState,
   Refused,
   type RelatedSection,
+  type RelationItem,
   readKeyOf,
   type SessionToolInfo,
   type StageTrait,
@@ -76,6 +78,15 @@ import {
   targetKindProblem,
   wholeName,
 } from "../domain/registryChecks.ts"
+import {
+  itemOfSchema,
+  itemOfTarget,
+  itemsOfRows,
+  namedItem,
+  rowsNamed,
+  searched,
+  uniqueItems,
+} from "../domain/relations.ts"
 import { CatalogSources } from "../ports/CatalogSources.ts"
 import { Links } from "./Links.ts"
 import { type AnyOperation, type OperationDeps, Operations } from "./Operations.ts"
@@ -544,7 +555,20 @@ export class Catalog extends Context.Service<
     ) => Stream.Stream<ReadonlyArray<TargetLookup>>
     /** A plan's reads: lazy fields. */
     readonly reads: (reads: ReadonlyArray<ReadRequest>) => Effect.Effect<ReadonlyArray<ReadResult>>
-    readonly parse: (text: string) => Effect.Effect<ReadonlyArray<TargetSummary>>
+    /**
+     * What every kind that parses makes of `text`. `kind`: what a type wants, a kind or the name of
+     * a schema: the item whose key or whose exact label is `text` then answers when no kind reads it.
+     */
+    readonly parse: (text: string, kind?: string) => Effect.Effect<ReadonlyArray<TargetSummary>>
+    /** What a relation to `kind` (a kind, the name of a schema, `*`) may point to, for `search`. */
+    readonly relationItems: (
+      kind: string,
+      search: string,
+    ) => Effect.Effect<ReadonlyArray<TargetSummary>>
+    /** The items these relations point to, those held, at once and then each time one changes. */
+    readonly watchRelations: (
+      refs: ReadonlyArray<TargetRef>,
+    ) => Stream.Stream<ReadonlyArray<RelationItem>>
     /** The links of a target, both directions. */
     readonly links: (ref: TargetRef) => Effect.Effect<ReadonlyArray<Link>>
     /**
@@ -740,7 +764,105 @@ export class Catalog extends Context.Service<
           return found.flatMap((it) => (it._tag === "Found" ? [summaryOf(it.snapshot)] : []))
         })
 
-      const parse = Effect.fn("catalog.Catalog.parse")((text: string) => parsed(text, false))
+      // The schemas now, for the key and the label of what they shape.
+      const schemasNow = yield* SubscriptionRef.make<ReadonlyArray<NamedSchema>>([])
+      yield* Effect.forkScoped(
+        Stream.runForEach(sources.schemas, (schemas) => SubscriptionRef.set(schemasNow, schemas)),
+      )
+
+      /**
+       * The items a relation to `kind` may point to, from what is held alone: the targets of that
+       * kind, those the schema of that name shapes, or the rows of a store.
+       */
+      const relationsOf = (kind: string): Stream.Stream<ReadonlyArray<RelationItem>> => {
+        const targets = SubscriptionRef.changes(publishedKinds).pipe(
+          Stream.map((held) =>
+            [...held.values()].flatMap((one) =>
+              kind === ANY_KIND || one.kind === kind ? [one] : [],
+            ),
+          ),
+          // Another kind published: nothing of this one moved.
+          Stream.changesWith(
+            (a, b) => a.length === b.length && a.every((one, at) => one === b[at]),
+          ),
+          Stream.map((kinds) =>
+            kinds.flatMap(({ info, targets }) => {
+              const names = info.fields.filter((one) => !one.lazy).map((one) => one.name)
+              return targets.map((target) => itemOfTarget(target, names))
+            }),
+          ),
+        )
+        if (kind === ANY_KIND) return targets
+        const shaped = Stream.zipLatest(
+          SubscriptionRef.changes(schemasNow).pipe(
+            Stream.map((schemas) => schemas.find((one) => one.name === kind)),
+            Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+          ),
+          SubscriptionRef.changes(registry).pipe(
+            Stream.map(({ targetKinds, publications }) =>
+              [...targetKinds.values()].flatMap((registered) => {
+                const held = publications.get(registered.whole)?.entities
+                return registered.kind.shaped?.schema !== kind || held === undefined
+                  ? []
+                  : [{ registered, held }]
+              }),
+            ),
+            Stream.changesWith(
+              (a, b) =>
+                a.length === b.length &&
+                a.every(
+                  (one, at) => one.registered === b[at]?.registered && one.held === b[at]?.held,
+                ),
+            ),
+          ),
+        ).pipe(
+          Stream.mapEffect(([schema, kinds]) =>
+            schema === undefined
+              ? Effect.succeed<ReadonlyArray<RelationItem>>([])
+              : Effect.forEach(
+                  kinds.flatMap(({ registered, held }) =>
+                    held.map((entity) => ({ registered, entity })),
+                  ),
+                  ({ registered, entity }) =>
+                    Effect.map(snapshotWith(registered, entity), (snapshot) =>
+                      itemOfSchema(schema, snapshot, registered.kind.shaped?.values(entity) ?? {}),
+                    ),
+                ),
+          ),
+        )
+        const rows = SubscriptionRef.changes(declaredStores).pipe(
+          Stream.map((stores) => rowsNamed(kind, stores)),
+          Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+          Stream.switchMap(
+            (found): Stream.Stream<ReadonlyArray<RelationItem>> =>
+              found === null
+                ? Stream.succeed([])
+                : Stream.map(sources.rows(found.store.plugin, { kind: found.kind }), (held) =>
+                    itemsOfRows(kind, found.store, held),
+                  ),
+          ),
+        )
+        return Stream.zipLatestAll(targets, shaped, rows).pipe(
+          Stream.map((all) => uniqueItems(all.flat())),
+        )
+      }
+      const relationsNow = (kind: string) =>
+        Effect.map(
+          Stream.runHead(relationsOf(kind)),
+          Option.match({
+            onNone: (): ReadonlyArray<TargetSummary> => [],
+            onSome: (items) => items.map((one) => one.target),
+          }),
+        )
+
+      const parse = Effect.fn("catalog.Catalog.parse")(function* (text: string, kind?: string) {
+        const read = yield* parsed(text, false)
+        if (kind === undefined || kind === ANY_KIND || read.some((one) => one.ref.kind === kind)) {
+          return read
+        }
+        const named = namedItem(yield* relationsNow(kind), text)
+        return named === null ? read : [named, ...read]
+      })
 
       /**
        * The other end of a declared link named by reference: `parse`d once per text while it
@@ -1247,6 +1369,30 @@ export class Catalog extends Context.Service<
         ),
 
         parse,
+
+        relationItems: Effect.fn("catalog.Catalog.relationItems")(function* (
+          kind: string,
+          search: string,
+        ) {
+          const held = searched(yield* relationsNow(kind), search)
+          // An address, or the reference of a target nobody holds yet: its kind reads it.
+          const read =
+            held.length > 0 || search.trim() === "" ? [] : yield* parsed(search.trim(), false)
+          return [...held, ...read.filter(({ ref }) => kind === ANY_KIND || ref.kind === kind)]
+        }),
+
+        watchRelations: (refs) =>
+          Stream.suspend(() => {
+            const kinds = [...new Set(refs.map((ref) => ref.kind))]
+            if (kinds.length === 0) return Stream.succeed([])
+            const asked = new Set(refs.map(({ kind, id }) => `${kind} ${id}`))
+            return Stream.zipLatestAll(...kinds.map(relationsOf)).pipe(
+              Stream.map((all) =>
+                all.flat().filter(({ target: { ref } }) => asked.has(`${ref.kind} ${ref.id}`)),
+              ),
+              Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+            )
+          }),
 
         links: Effect.fn("catalog.Catalog.links")((ref: TargetRef) => links.of(ref)),
 

@@ -18,9 +18,10 @@ import { AsyncResult } from "effect/reactivity"
 import { SlidersHorizontal, TriangleAlert } from "lucide-react"
 import type { ReactNode } from "react"
 import { StoresMessages } from "../../messages.ts"
+import type { Shapes } from "../../shared/paths.ts"
 import type { StoreEntry } from "../../shared/rpcs.ts"
-import { itemTypeOf, type StoreDocument, titleOf } from "../../shared/store.ts"
-import { itemSchemasAtom, storesAtom } from "../data/atoms.ts"
+import { calledBy, itemTypeOf, type StoreDocument, titleOf } from "../../shared/store.ts"
+import { itemSchemasAtom, shapesAtom, storesAtom } from "../data/atoms.ts"
 import { lookOf } from "../model/look.ts"
 import { listRoute, settingsRoute } from "../routes.ts"
 
@@ -105,8 +106,10 @@ export interface OpenStore {
   readonly name: string
   readonly title: string
   readonly entry: StoreEntry
+  /** As its file says, its items called by the label of their schema when it says no other. */
   readonly document: StoreDocument
   readonly type: RecordType
+  readonly shapes: Shapes
 }
 
 export const Unread = () => {
@@ -131,6 +134,7 @@ export const WithStore = ({
 }) => {
   const state = useAtomValue(storesAtom)
   const schemas = useAtomValue(itemSchemasAtom)
+  const shapes = useAtomValue(shapesAtom)
   const catalog = useAtomValue(catalogValueAtom)
   if (!AsyncResult.isSuccess(state)) return <Unread />
   const entry = state.value.find((one) => one.name === name)
@@ -140,6 +144,13 @@ export const WithStore = ({
   const schema = schemas.find((one) => one.name === document.schema)
   const type = schema === undefined ? null : itemTypeOf(schema.type)
   // The server says it opens: the catalog of this window has not caught up yet.
-  if (catalog === null || type === null) return <Loading />
-  return children({ name, title: titleOf(name, document), entry, document, type })
+  if (catalog === null || schema === undefined || type === null) return <Loading />
+  return children({
+    name,
+    title: titleOf(name, document),
+    entry,
+    document: calledBy(document, schema),
+    type,
+    shapes,
+  })
 }

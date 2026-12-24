@@ -16,6 +16,10 @@ export const NamedSchema = Schema.Struct({
   /** What a value of it is, in English unless the person wrote it. */
   description: Schema.String,
   type: FieldType,
+  /** The field each of its items is known by, of its own; without it, by the id Daive gives. */
+  keyField: Schema.optionalKey(Schema.String),
+  /** The field an item is called by where I pick one; without it, its title, its name or its first text. */
+  labelField: Schema.optionalKey(Schema.String),
   /** I wrote it: the editors show it first. */
   mine: Schema.optionalKey(Schema.Literal(true)),
   /** Its page in Daive. */

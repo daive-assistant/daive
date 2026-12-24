@@ -111,6 +111,15 @@ export interface TargetKind<E> {
   readonly identify: (entity: E) => TargetIdentity
   /** The cheap fields: what a list already holds. Pure. */
   readonly values: (entity: E) => Readonly<Record<string, Value>>
+  /**
+   * The schema of the catalog that shapes its targets (`schemas.contact`), and what each holds by
+   * field of it: a relation to that schema then points to them too, by the key and the label the
+   * schema says. Pure.
+   */
+  readonly shaped?: {
+    readonly schema: string
+    readonly values: (entity: E) => Readonly<Record<string, Value>>
+  }
   /** Its stages now, most urgent first. Pure. */
   readonly stagesOf?: (entity: E) => ReadonlyArray<string>
   /** The git branch it names, e.g. a merge request's source branch. Its presence makes `hasBranch`. */
@@ -504,8 +513,12 @@ export class Catalog extends Context.Service<
     readonly resolve: (
       ref: TargetRef,
     ) => Effect.Effect<TargetSnapshot, TargetMissing | TargetUnreachable>
-    /** Every kind's `parse` on `text`, for a declared URL and links named by reference. */
-    readonly parse: (text: string) => Effect.Effect<ReadonlyArray<TargetSummary>>
+    /**
+     * Every kind's `parse` on `text`, for a declared URL and links named by reference. `kind`: what
+     * a type wants (`{ target }`), a schema's name included; the item whose key or whose exact label
+     * is `text` then answers when no kind reads it.
+     */
+    readonly parse: (text: string, kind?: string) => Effect.Effect<ReadonlyArray<TargetSummary>>
     /** The links of a target, both directions. */
     readonly links: (ref: TargetRef) => Effect.Effect<ReadonlyArray<Link>>
     /**

@@ -24,6 +24,7 @@ import { useEffect, useRef, useState } from "react"
 import { StoresMessages } from "../../messages.ts"
 import { itemTitle } from "../../shared/items.ts"
 import { listOf } from "../../shared/layout.ts"
+import { widened } from "../../shared/paths.ts"
 import { StoresPlugin } from "../../shared/plugin.ts"
 import { type ItemsPage as Found, PAGE_SIZE } from "../../shared/query.ts"
 import {
@@ -36,12 +37,14 @@ import {
 import { DeleteItems, type Doomed } from "../components/DeleteDialogs.tsx"
 import { Filters } from "../components/Filters.tsx"
 import { ItemsCards, ItemsTable } from "../components/ItemsList.tsx"
+import { WithRelated } from "../components/related.tsx"
 import { type OpenStore, WithStore } from "../components/states.tsx"
 import { itemsAtom, itemsKey } from "../data/atoms.ts"
 import { isNarrowed, listCodec, NOTHING_ASKED, nextSort, queryOf } from "../model/listState.ts"
 import { lookOf } from "../model/look.ts"
 import { addRoute, listRoute, settingsRoute } from "../routes.ts"
 
+const NO_PATH: ReadonlyArray<string> = []
 const LAST_CHANGED: Sort = { field: SORT_CHANGED, descending: true }
 
 /** Where I am in a list longer than a page. */
@@ -81,9 +84,10 @@ const Pager = ({
 
 const Items = ({ store }: { readonly store: OpenStore }) => {
   const t = useT(StoresMessages)
-  const { name, title, document, type } = store
+  const { name, title, document, type, shapes } = store
   const [state, update] = useRouteQuery(listCodec)
-  const layout = listOf(type, document)
+  const paths = document.list?.columns ?? NO_PATH
+  const layout = listOf(type, document, widened(type, paths, shapes))
   const titleField = titleFieldOf(type, document)
   const singular = singularOf(name, document)
   const indexes = document.indexes.filter((field) => {
@@ -210,20 +214,26 @@ const Items = ({ store }: { readonly store: OpenStore }) => {
             />
           ) : (
             <>
-              <View
-                store={name}
-                type={type}
-                titleField={titleField}
-                columns={layout.columns}
-                items={shown}
-                label={title}
-                sort={order}
-                onSort={(field) =>
-                  update((now) => ({ ...now, page: 1, sort: nextSort(now.sort, field) }))
-                }
-                selection={{ selected, onChange: setSelected }}
-                onDelete={(item, called) => setDoomed({ ids: [item.id], title: called })}
-              />
+              <WithRelated type={type} shapes={shapes} paths={layout.columns} items={shown}>
+                {(wide, items) => (
+                  <View
+                    store={name}
+                    type={wide}
+                    titleField={titleField}
+                    columns={layout.columns}
+                    items={items}
+                    label={title}
+                    sort={order}
+                    // The server sorts by the fields of an item, not by those of what it points to.
+                    sortable={(field) => Object.hasOwn(type.record, field)}
+                    onSort={(field) =>
+                      update((now) => ({ ...now, page: 1, sort: nextSort(now.sort, field) }))
+                    }
+                    selection={{ selected, onChange: setSelected }}
+                    onDelete={(item, called) => setDoomed({ ids: [item.id], title: called })}
+                  />
+                )}
+              </WithRelated>
               {page.total > PAGE_SIZE ? (
                 <Pager
                   page={state.page}

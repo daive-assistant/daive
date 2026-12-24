@@ -1,9 +1,15 @@
 import {
+  guessedLabelOf,
   type Issue,
+  isRecordType,
   issueOf,
   issueText,
+  keyFieldsOf,
+  labelFieldsOf,
   mySchemaName,
+  type RecordType,
   Refused,
+  type SchemaDocument,
   type SchemaEntry,
   SchemasMessages,
   schemaIssues,
@@ -22,6 +28,7 @@ import {
   Input,
   IssueList,
   PageHeader,
+  Select,
   toast,
 } from "@daive/sdk/ui"
 import {
@@ -39,7 +46,7 @@ import {
 } from "@daive/sdk/web"
 import { useAtom, useAtomSet } from "@effect/atom-react"
 import { Cause, Exit, Option } from "effect"
-import { CircleCheck, RotateCcw, Shapes, Tag, TriangleAlert } from "lucide-react"
+import { CircleCheck, KeyRound, RotateCcw, Shapes, Tag, TriangleAlert } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import {
   createSchemaDraftAtom,
@@ -57,7 +64,9 @@ import {
   isDirty,
   saidBy,
   setDescription,
+  setKeyField,
   setLabel,
+  setLabelField,
   setName,
   setSchema,
 } from "../model/draft.ts"
@@ -69,10 +78,18 @@ import { useSchemaDock } from "./useSchemaDock.ts"
 const NAME = "schema-name"
 const LABEL = "schema-label"
 const SHAPE = "schema-shape"
-const FIELDS = ["label", "name", "schema"] as const
+const KEY_FIELD = "schema-key-field"
+const LABEL_FIELD = "schema-label-field"
+const FIELDS = ["label", "name", "schema", "keyField", "labelField"] as const
 type FieldName = (typeof FIELDS)[number]
 /** The control of a field, which a problem leads to. */
-const CONTROLS: Readonly<Record<FieldName, string>> = { label: LABEL, name: NAME, schema: SHAPE }
+const CONTROLS: Readonly<Record<FieldName, string>> = {
+  label: LABEL,
+  name: NAME,
+  schema: SHAPE,
+  keyField: KEY_FIELD,
+  labelField: LABEL_FIELD,
+}
 
 const fieldOf = (issue: Issue): FieldName =>
   FIELDS.find((one) => issue.at === one || issue.at?.startsWith(`${one}.`)) ?? "schema"
@@ -89,6 +106,83 @@ const errorOf = (issues: ReadonlyArray<Issue>): ReactNode =>
       ))}
     </span>
   )
+
+/** What stands for « none of its fields » in a select, which shows nothing for an empty text. */
+const AUTOMATIC = "(automatic)"
+
+/** Its key and its label: what a relation to it keeps, and what I read when I pick one. */
+const IdentityFields = ({
+  type,
+  document,
+  errorOfKey,
+  errorOfLabel,
+  onKey,
+  onLabel,
+}: {
+  readonly type: RecordType
+  readonly document: SchemaDocument
+  readonly errorOfKey: ReactNode
+  readonly errorOfLabel: ReactNode
+  readonly onKey: (field: string | null) => void
+  readonly onLabel: (field: string | null) => void
+}) => {
+  const t = useT(SchemasWebMessages)
+  const calledOf = (field: string) => type.about?.[field]?.label ?? field
+  const guessed = guessedLabelOf(type)
+  /** `fields`, and the one that is set, even when it no longer can be. */
+  const optionsOf = (fields: ReadonlyArray<string>, now: string | undefined, automatic: string) => [
+    { value: AUTOMATIC, label: automatic },
+    ...[...new Set([...fields, ...(now === undefined ? [] : [now])])].map((field) => ({
+      value: field,
+      label: calledOf(field),
+    })),
+  ]
+  const given = (next: string) => (next === AUTOMATIC ? null : next)
+  return (
+    <div className="grid gap-5 @[720px]:grid-cols-2">
+      <Field
+        id={KEY_FIELD}
+        label={t("editor.keyField")}
+        help={t("editor.keyFieldHelp")}
+        error={errorOfKey}
+      >
+        {(ids) => (
+          <Select
+            id={ids.id}
+            aria-describedby={ids.describedBy}
+            className="w-full"
+            value={document.keyField ?? AUTOMATIC}
+            onChange={(next) => onKey(given(next))}
+            options={optionsOf(keyFieldsOf(type), document.keyField, t("editor.keyAutomatic"))}
+          />
+        )}
+      </Field>
+      <Field
+        id={LABEL_FIELD}
+        label={t("editor.labelField")}
+        help={t("editor.labelFieldHelp")}
+        error={errorOfLabel}
+      >
+        {(ids) => (
+          <Select
+            id={ids.id}
+            aria-describedby={ids.describedBy}
+            className="w-full"
+            value={document.labelField ?? AUTOMATIC}
+            onChange={(next) => onLabel(given(next))}
+            options={optionsOf(
+              labelFieldsOf(type),
+              document.labelField,
+              guessed === null
+                ? t("editor.labelNone")
+                : t("editor.labelAutomatic", { field: calledOf(guessed) }),
+            )}
+          />
+        )}
+      </Field>
+    </div>
+  )
+}
 
 export interface SchemaFormProps {
   /** Where the editor starts when I changed nothing: the file, or what a new one starts from. */
@@ -490,6 +584,26 @@ export const SchemaForm = ({ initial, entry, taken, claude, actions, file }: Sch
             <IssueList issues={lines(at("schema"))} />
           </div>
         </FormSection>
+        {isRecordType(document.schema) ? (
+          <FormSection
+            id="schema-items"
+            variant="step"
+            icon={KeyRound}
+            step={3}
+            title={t("editor.items")}
+            description={t("editor.itemsHelp")}
+            status={statusOf(["keyField", "labelField"])}
+          >
+            <IdentityFields
+              type={document.schema}
+              document={document}
+              errorOfKey={errorOf(at("keyField"))}
+              errorOfLabel={errorOf(at("labelField"))}
+              onKey={(field) => change(setKeyField(draft, field), "keyField")}
+              onLabel={(field) => change(setLabelField(draft, field), "labelField")}
+            />
+          </FormSection>
+        ) : null}
         <FormActionBar
           persistent
           width="full"

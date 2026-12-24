@@ -1,4 +1,5 @@
-import { CoreRoutesContext, PageContextProvider } from "@daive/sdk/web"
+import { RelationControl } from "@daive/sdk/ui"
+import { CoreRoutesContext, PageContextProvider, RelationPicker } from "@daive/sdk/web"
 import { type ReactNode, useEffect } from "react"
 import { HostProvider } from "../host/HostProvider.tsx"
 import { SandboxReaders } from "../pageContext/SandboxReaders.tsx"
@@ -24,7 +25,7 @@ export const Providers = ({ children }: { readonly children: ReactNode }) => {
           <PluginsProvider>
             <HostProvider>
               <SandboxReaders />
-              {children}
+              <RelationControl value={RelationPicker}>{children}</RelationControl>
             </HostProvider>
           </PluginsProvider>
         </CoreRoutesContext>

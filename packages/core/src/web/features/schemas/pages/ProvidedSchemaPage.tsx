@@ -1,4 +1,4 @@
-import { pageField } from "@daive/sdk/contracts"
+import { identityOf, pageField } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
 import { Button, Card, CodeBlock, CopyChip, PageHeader, SegmentedControl } from "@daive/sdk/ui"
 import {
@@ -49,6 +49,7 @@ const ProvidedSchemaPage = ({ params }: PageProps) => {
   if (AsyncResult.isInitial(catalog)) return <SchemaLoading />
   if (AsyncResult.isFailure(catalog)) return <SchemasFailed cause={catalog.cause} />
   if (schema === undefined) return <SchemaNotFound why="given.missing" />
+  const identity = identityOf(schema)
   const title = labelOf({ _tag: "Provided", key: name, schema })
   return (
     <DockedPage
@@ -97,6 +98,18 @@ const ProvidedSchemaPage = ({ params }: PageProps) => {
                 ]}
               />
             </div>
+            {identity === null ? null : (
+              <dl className="flex flex-wrap gap-x-6 gap-y-1 text-small">
+                {(["key", "label"] as const).map((role) => (
+                  <div key={role} className="flex gap-1.5">
+                    <dt className="text-tertiary">{t(`given.${role}`)}</dt>
+                    <dd className="font-mono text-mono-sm text-primary">
+                      {identity[role] ?? t(`given.${role}None`)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             {view === "fields" ? (
               <TypeOutline type={schema.type} />
             ) : (

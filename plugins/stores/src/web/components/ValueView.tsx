@@ -17,24 +17,31 @@ import { StoresMessages } from "../../messages.ts"
 import { lineOf } from "../../shared/items.ts"
 import { choiceTint } from "../model/look.ts"
 import { itemRoute } from "../routes.ts"
+import { useCalled, useFound } from "./related.tsx"
 
 /** How many values of a list one line shows. */
 const SHOWN = 3
 
 const OURS = "stores."
 
-const TargetValue = ({ target }: { readonly target: LabelledRef }) => (
-  <Chip
-    title={target.label}
-    // Above the link of the row it is in.
-    className="relative z-10"
-    {...(target.kind.startsWith(OURS)
-      ? { href: hrefOf(itemRoute(target.kind.slice(OURS.length), target.id)) }
-      : {})}
-  >
-    <span className="truncate">{target.label}</span>
-  </Chip>
-)
+/** A target or an item: as it is called now, or as it was when I picked it, with its page. */
+const TargetValue = ({ target }: { readonly target: LabelledRef }) => {
+  const found = useFound()(target)?.target
+  const label = found?.label ?? target.label
+  const route =
+    found?.href ??
+    (target.kind.startsWith(OURS) ? itemRoute(target.kind.slice(OURS.length), target.id) : null)
+  return (
+    <Chip
+      title={label}
+      // Above the link of the row it is in.
+      className="relative z-10"
+      {...(route === null ? {} : { href: hrefOf(route) })}
+    >
+      <span className="truncate">{label}</span>
+    </Chip>
+  )
+}
 
 /** `https://lumen.example/a` → `lumen.example/a`. */
 const shortUrl = (url: string): string =>
@@ -46,6 +53,9 @@ const dayOf = (value: string): number => Date.parse(`${value}T00:00:00`)
 const One = ({ type, value }: { readonly type: FieldType; readonly value: Value }): ReactNode => {
   const t = useT(StoresMessages)
   const { number, date, dateTime } = useFormatters()
+  const called = useCalled()
+  // An object says what it is before its fields do: one of three texts may look like a target.
+  if (isRecordType(type)) return <span className="truncate">{called(type, value)}</span>
   if (isLabelledRef(value)) return <TargetValue target={value} />
   if (typeof type === "object" && "choice" in type) {
     const text = String(value)
@@ -101,15 +111,21 @@ const isNothing = (value: Value | undefined): value is null | undefined =>
 export const ValueLine = ({
   type,
   value,
+  wrap = false,
 }: {
   readonly type: FieldType
   readonly value: Value | undefined
+  /** The values of a list go to a next line where one is too short. */
+  readonly wrap?: boolean
 }): ReactNode => {
   if (isNothing(value)) return null
   if (!isListType(type) || !Array.isArray(value)) return <One type={type} value={value} />
   const all = value as ReadonlyArray<Value>
   return (
-    <span className="flex min-w-0 items-center gap-1" title={lineOf(value, type)}>
+    <span
+      className={`flex min-w-0 items-center gap-1 ${wrap ? "flex-wrap" : ""}`}
+      title={lineOf(value, type)}
+    >
       {all.slice(0, SHOWN).map((one, at) => (
         <Tag key={at} type={type.list} value={one} />
       ))}
@@ -121,12 +137,14 @@ export const ValueLine = ({
 }
 
 /** A value of a list: always a chip, so that where one ends is seen. */
-const Tag = ({ type, value }: { readonly type: FieldType; readonly value: Value }) =>
-  isLabelledRef(value) || (typeof type === "object" && "choice" in type) ? (
+const Tag = ({ type, value }: { readonly type: FieldType; readonly value: Value }) => {
+  const called = useCalled()
+  return typeof type === "object" && ("target" in type || "choice" in type) ? (
     <One type={type} value={value} />
   ) : (
-    <Chip>{lineOf(value, type)}</Chip>
+    <Chip>{called(type, value)}</Chip>
   )
+}
 
 /** Whether a value takes a block of its own on the page of an item. */
 export const isBlock = (type: FieldType): boolean => {

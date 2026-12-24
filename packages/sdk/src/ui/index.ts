@@ -241,6 +241,7 @@ export {
 } from "./forms/PathField.tsx"
 export { ReferenceField, type ReferenceFieldProps } from "./forms/ReferenceField.tsx"
 export type { ReferenceGroup, ReferenceItem } from "./forms/ReferenceList.tsx"
+export { RelationControl, type RelationControlProps } from "./forms/RelationControl.tsx"
 export {
   filterReferenceGroups,
   insertReference,

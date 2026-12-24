@@ -19,6 +19,7 @@ const specs: ReadonlyArray<InputSpec> = [
   { name: "threads", type: { list: "string" }, label: literal("Threads") },
   { name: "tags", type: { list: "branch" }, label: literal("Tags"), required: false },
   { name: "picks", type: { list: { choice: ["a", "b"] } }, label: literal("Picks") },
+  { name: "issues", type: { list: { target: "schemas.issue" } }, label: literal("Issues") },
   { name: "attachment", type: "file", label: literal("File") },
   { name: "found", type: { record: { file: "path" } }, label: literal("Found") },
   { name: "many", type: { list: { record: { file: "path" } } }, label: literal("Many") },
@@ -42,6 +43,7 @@ describe("inputFieldsOf", () => {
       "threads",
       "tags",
       "picks",
+      "issues",
       "found",
       "many",
       "deep",
@@ -49,7 +51,13 @@ describe("inputFieldsOf", () => {
   })
 
   it("draws each type with its control, its label, help and whether it is required", () => {
-    expect(byName("mr")).toMatchObject({ kind: "text", required: true })
+    expect(byName("mr")).toMatchObject({
+      kind: "relation",
+      of: "forge.merge_request",
+      many: false,
+      required: true,
+    })
+    expect(byName("issues")).toMatchObject({ kind: "relation", of: "schemas.issue", many: true })
     expect(byName("branch")).toEqual({
       name: "branch",
       label: literal("Branch"),
@@ -139,7 +147,14 @@ describe("inputFieldsOf", () => {
             required: false,
             fields: [{ kind: "text", name: "city", label: literal("city"), required: false }],
           },
-          { kind: "json", name: "on", label: literal("on"), required: false },
+          {
+            kind: "relation",
+            of: "forge.issue",
+            many: false,
+            name: "on",
+            label: literal("on"),
+            required: false,
+          },
           { kind: "json", name: "anything", label: literal("anything"), required: false },
         ],
       },
