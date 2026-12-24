@@ -112,7 +112,8 @@ describe("the live connection", () => {
       yield* fake.push.push({ type: "slash_commands", envelope_id: "env-other", payload: 3 })
       yield* fake.push.push({ surprise: true })
       yield* when(Ref.get(signals), (all) => all.length === 4)
-      const acknowledged = yield* fake.push.received
+      // Each is written before its signal, and still has to reach Slack.
+      const acknowledged = yield* when(fake.push.received, (all) => all.length >= 2)
       assert.isTrue(acknowledged.every(isAcknowledged))
       assert.deepInclude(acknowledged, { envelope_id: "env-other" })
       assert.lengthOf(acknowledged, 2)
