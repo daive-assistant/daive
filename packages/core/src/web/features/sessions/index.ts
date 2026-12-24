@@ -1,6 +1,6 @@
 /**
  * Sessions: the pages (`routes.ts`), their entry in the sidebar (`nav.ts`), the active sessions
- * menu and my Claude quotas the shell mounts in the sidebar, the session components
+ * menu and my Claude quotas the shell mounts in the rail on the right, the session components
  * the host gives the plugins, and what other features read of them: a request answered away from
  * its conversation (`RequestInPlace`, `useRequestAnswer`) and the pace of the keys that answer.
  */

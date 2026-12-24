@@ -33,6 +33,7 @@ import {
   declaredActionKindsProblem,
   parametersOfInputs,
 } from "../catalog/index.ts"
+import { CraftRegistry } from "../dave/index.ts"
 import { EventKinds, Events } from "../events/index.ts"
 import { NoticeKinds, NotificationCenter } from "../notifications/index.ts"
 import {
@@ -138,6 +139,7 @@ export const PluginEnvLive = Layer.effect(
     const sessions = yield* HeldSessions
     const runStore = yield* RunStore
     const registry = yield* ToolRegistry
+    const crafts = yield* CraftRegistry
     const workspaces = yield* Workspaces
     const settingsStore = yield* PluginSettingsStore
     const keeper = yield* Keeper
@@ -570,6 +572,7 @@ export const PluginEnvLive = Layer.effect(
             },
             names: registry.names,
           }),
+          Context.add(Sdk.Crafts, { register: (craft) => crafts.register(id, craft) }),
           Context.add(Sdk.SessionRules, {
             register: (rules) => registry.registerRules(id, rules),
             redirect: (rule) => registry.registerRedirect(id, rule),

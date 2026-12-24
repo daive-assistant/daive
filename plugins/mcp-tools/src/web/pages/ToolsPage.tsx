@@ -153,7 +153,7 @@ const Suggestions = ({
             <p className="text-small text-secondary">{t("suggest.help")}</p>
           </div>
         </div>
-        <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid gap-2 @xl:grid-cols-2 @4xl:grid-cols-3">
           {scripts.slice(0, 6).map((script) => (
             <li
               key={script.name}

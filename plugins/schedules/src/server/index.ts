@@ -1,5 +1,5 @@
 import { type Issue, Refused } from "@daive/sdk/contracts"
-import { defineServerPlugin, Rules } from "@daive/sdk/server"
+import { defineServerPlugin } from "@daive/sdk/server"
 import { Clock, Effect, Layer, Stream } from "effect"
 import { ScheduleMessages } from "../messages.ts"
 import { actionInfoOf } from "../shared/actions.ts"
@@ -8,8 +8,10 @@ import type { Here } from "../shared/machine.ts"
 import { SchedulesPlugin } from "../shared/plugin.ts"
 import { type ScheduleEntry, ScheduleRpcs } from "../shared/rpcs.ts"
 import { AuthorTools, makeOpenAuthor } from "./application/Author.ts"
+import { ScheduleCraft } from "./application/craft.ts"
 import { Machine } from "./application/Machine.ts"
 import { ProposeTool } from "./application/ProposeTool.ts"
+import { makeRemoveSchedule } from "./application/removal.ts"
 import { ScheduleDrafts } from "./application/ScheduleDrafts.ts"
 import { ScheduleRules } from "./application/ScheduleRules.ts"
 import { entryOf, ScheduleStore } from "./application/ScheduleStore.ts"
@@ -48,7 +50,7 @@ const Handlers = ScheduleRpcs.toLayer(
     const store = yield* ScheduleStore
     const machine = yield* Machine
     const scheduleRules = yield* ScheduleRules
-    const rules = yield* Rules
+    const removeSchedule = yield* makeRemoveSchedule
     const drafts = yield* ScheduleDrafts
     const openAuthor = yield* makeOpenAuthor
 
@@ -136,24 +138,7 @@ const Handlers = ScheduleRpcs.toLayer(
           }),
         ),
 
-      // The file, then the rule, then this machine: a cut leaves a schedule whose file is gone.
-      DeleteSchedule: ({ name, base, forget }) =>
-        scheduleRules.exclusive(
-          Effect.gen(function* () {
-            const entry = (yield* scheduleRules.entries).find((one) => one.name === name)
-            if (entry === undefined) return yield* unknown(name)
-            if (forget) {
-              if (entry.state !== "gone") {
-                return yield* new Refused({ message: ScheduleMessages.text("refused.changed") })
-              }
-            } else {
-              if (entry.state === "gone") return yield* unknown(name)
-              yield* store.remove(name, base)
-            }
-            yield* rules.remove(name)
-            yield* machine.forget(name)
-          }),
-        ),
+      DeleteSchedule: (input) => removeSchedule(input),
 
       WatchScheduleDrafts: () => drafts.changes,
       CreateScheduleDraft: (input) => drafts.create(input),
@@ -174,7 +159,13 @@ const Handlers = ScheduleRpcs.toLayer(
  * is done while the layer is built, before the core's clock starts.
  */
 export default defineServerPlugin(SchedulesPlugin, {
-  layer: Layer.mergeAll(Handlers, ScheduleRules.follow, ProposeTool, AuthorTools).pipe(
+  layer: Layer.mergeAll(
+    Handlers,
+    ScheduleRules.follow,
+    ProposeTool,
+    AuthorTools,
+    ScheduleCraft,
+  ).pipe(
     Layer.provideMerge(Layer.mergeAll(ScheduleRules.layer, ScheduleDrafts.layer)),
     Layer.provideMerge(Layer.mergeAll(ScheduleStore.layer, Machine.layer)),
   ),

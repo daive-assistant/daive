@@ -10,6 +10,7 @@ import {
 } from "../shared/index.ts"
 import { LoopsPlugin } from "../shared/plugin.ts"
 import { registerCheckTool } from "./application/checkTool.ts"
+import { LoopCraft } from "./application/craft.ts"
 import { LoopFiles } from "./application/LoopFiles.ts"
 import { LoopRuns } from "./application/LoopRuns.ts"
 import { LOOP_KIND, registerLoopKind } from "./application/loopKind.ts"
@@ -97,7 +98,7 @@ const Redirect = Layer.effectDiscard(
  * when it calls a wake-up of Claude Code's own, and the calls of its pages.
  */
 export default defineServerPlugin(LoopsPlugin, {
-  layer: Layer.mergeAll(Handlers, Kind, Redirect).pipe(
+  layer: Layer.mergeAll(Handlers, Kind, Redirect, LoopCraft).pipe(
     Layer.provideMerge(Layer.mergeAll(LoopRuns.layer, LoopFiles.layer)),
   ),
 })

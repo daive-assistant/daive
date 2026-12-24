@@ -283,7 +283,6 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     activeLabel: "Active sessions",
     activeCount: (p: { count: number }, f: Formatters) =>
       f.plural(p.count, { one: `${p.count} active session`, other: `${p.count} active sessions` }),
-    activeHint: "The active sessions: working, waiting for me, or whose process stays open",
     activeWorking: (p: { count: number }) => `${p.count} running`,
     activeWaiting: (
       p: { count: number; waitingFor: "approval" | "answer" | "mixed" },

@@ -5,19 +5,14 @@ import { useAtomSet } from "@effect/atom-react"
 import { Search } from "lucide-react"
 import { NotificationBell } from "../features/notifications/index.ts"
 import { QueuePill } from "../features/runs/index.ts"
-import {
-  AutomaticWorkHeld,
-  QuotaMenu,
-  QuotaPill,
-  useQuotaReached,
-} from "../features/sessions/index.ts"
+import { AutomaticWorkHeld, QuotaPill, useQuotaReached } from "../features/sessions/index.ts"
 import { FOCUS, SpacesWebMessages, SpaceTabs } from "../features/spaces/index.ts"
 import { ShellMessages } from "../messages.ts"
 import { paletteAtom } from "./state.ts"
 
 /**
  * The one bar of the Focus mode, in place of the sidebar: my spaces as tabs, then what concerns
- * them all, the same as in Build, and the corner left to the mode's mark.
+ * them all, the same as in Build.
  */
 export const FocusBar = () => {
   const t = useT(SpacesWebMessages)
@@ -25,7 +20,7 @@ export const FocusBar = () => {
   const openPalette = useAtomSet(paletteAtom)
   const reached = useQuotaReached()
   return (
-    <header className="@container flex h-14 shrink-0 items-center gap-3 pr-(--corner-room) pl-3">
+    <header className="@container flex h-12 shrink-0 items-center gap-3 px-3">
       <a
         href={hrefOf(FOCUS)}
         aria-label={t("allSpaces")}
@@ -43,7 +38,6 @@ export const FocusBar = () => {
           <AutomaticWorkHeld />
           {reached === null ? null : <QuotaPill reached={reached} />}
         </span>
-        <QuotaMenu />
         <IconButton
           size="sm"
           icon={Search}

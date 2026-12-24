@@ -9,7 +9,7 @@ import { registerKind } from "./application/kind.ts"
 import { makeReader } from "./application/reader.ts"
 import { readConnection } from "./application/settings.ts"
 import { makeSources } from "./application/sources.ts"
-import { makeFilters, makeViews } from "./application/views.ts"
+import { makeFilters, makeViews, registerCrafts } from "./application/views.ts"
 
 /**
  * The plugin's parts, built once: the reads of GitLab, the views and filters I make, the data
@@ -27,6 +27,7 @@ const Live = Layer.unwrap(
     })
     const views = yield* makeViews
     const filters = yield* makeFilters
+    yield* registerCrafts({ views, filters })
     const sources = yield* makeSources({ reader, connection })
 
     const handlers = GitLabRpcs.toLayer(

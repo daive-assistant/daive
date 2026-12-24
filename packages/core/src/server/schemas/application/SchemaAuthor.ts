@@ -1,7 +1,6 @@
 import {
   draftLabelOf,
   draftOfLabel,
-  type Issue,
   isUnderWay,
   mySchemaName,
   namedSchemasOf,
@@ -13,7 +12,7 @@ import {
   type Text,
   TYPE_GUIDE,
 } from "@daive/sdk/contracts"
-import { authorSessions, Sessions, sessionTool } from "@daive/sdk/server"
+import { authorSessions, problemsForModel, Sessions, sessionTool } from "@daive/sdk/server"
 import { Context, Effect, Layer, Option, Schema, Stream } from "effect"
 import { Catalog } from "../../catalog/index.ts"
 import { ToolRegistry } from "../../sessions/index.ts"
@@ -31,6 +30,18 @@ const full = (name: string) => `${AUTHOR_OWNER}_${name}`
 export type SchemaSubject =
   | { readonly _tag: "Draft"; readonly id: string }
   | { readonly _tag: "Schema"; readonly name: string }
+
+/** The format of a schema's file, for the model that writes one. */
+export const SCHEMA_REFERENCE = `The file (version 1):
+- version: 1.
+- name: its key and file name, lower case letters, digits and _, 40 at most (e.g. "finding"). Do not change the name of a schema already saved unless the person asks.
+- label: its title in the editors; description: one sentence of what a value of it is.
+- schema: a JSON Schema whose root is an object with fields, an array, or a string with an enum.
+
+Types: ${TYPE_GUIDE}
+In this file, always write the JSON Schema form. No field is a file.
+
+Example: { "version": 1, "name": "finding", "label": "Finding", "description": "One problem found in a review.", "schema": { "type": "object", "properties": { "file": { "type": "string", "format": "path", "description": "The file it is in, from the root" }, "line": { "type": "integer" }, "severity": { "type": "string", "enum": ["minor", "major"] }, "message": { "type": "string", "format": "markdown", "description": "What is wrong, and why" } }, "required": ["file", "severity", "message"] } }`
 
 /** What the author reads at the end of Claude Code's system prompt. English: a model reads it. */
 export const schemaInstructions = (
@@ -50,19 +61,7 @@ How you work:
 - Write \`label\` and \`description\` in the language the person writes to you in.
 - You write only that file; no shell command. Answer in the person's language, briefly: the person reads the change in the editor.
 
-The file (version 1):
-- version: 1.
-- name: its key and file name, lower case letters, digits and _, 40 at most (e.g. "finding"). Do not change the name of a schema already saved unless the person asks.
-- label: its title in the editors; description: one sentence of what a value of it is.
-- schema: a JSON Schema whose root is an object with fields, an array, or a string with an enum.
-
-Types: ${TYPE_GUIDE}
-In this file, always write the JSON Schema form. No field is a file.
-
-Example: { "version": 1, "name": "finding", "label": "Finding", "description": "One problem found in a review.", "schema": { "type": "object", "properties": { "file": { "type": "string", "format": "path", "description": "The file it is in, from the root" }, "line": { "type": "integer" }, "severity": { "type": "string", "enum": ["minor", "major"] }, "message": { "type": "string", "format": "markdown", "description": "What is wrong, and why" } }, "required": ["file", "severity", "message"] } }`
-
-const problemsOf = (issues: ReadonlyArray<Issue>) =>
-  issues.map((issue) => ({ at: issue.at ?? null, code: issue.code, ...issue.params }))
+${SCHEMA_REFERENCE}`
 
 /** The words of a label for the model; its key when it is a text of a plugin. */
 const wordsOf = (text: Text) => ("literal" in text ? text.literal : text.key)
@@ -173,7 +172,7 @@ export class SchemaAuthor extends Context.Service<
               return {
                 file: draft !== null ? DRAFT_FILE : `${entry.name}.json`,
                 readable: entry.document !== null,
-                problems: problemsOf(entry.issues),
+                problems: problemsForModel(entry.issues),
               }
             }),
         }),

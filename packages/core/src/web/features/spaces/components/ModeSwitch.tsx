@@ -9,9 +9,8 @@ import { modeOf } from "../model/mode.ts"
 import { ModeMark } from "./ModeMark.tsx"
 
 /**
- * The mode I am in, as a round mark floating in the top right corner of the page in both modes: a
- * click (or `g f`) goes to the other one, where I was in it. The shell places it, and keeps its
- * room free in the bar or the header it floats on (`--corner-top`, `--corner-room`).
+ * The mode I am in, as the round mark on top of the rail on the right in both modes: a click (or
+ * `g f`) goes to the other one, where I was in it.
  */
 export const ModeSwitch = () => {
   const t = useT(SpacesWebMessages)
@@ -42,8 +41,7 @@ export const ModeSwitch = () => {
   const label = t("mode.switch", { mode: t(`mode.${mode}`), other: t(`mode.${other}`) })
   return (
     <Tooltip
-      side="bottom"
-      align="end"
+      side="left"
       shortcut="g f"
       content={
         <span className="flex flex-col">
@@ -56,7 +54,7 @@ export const ModeSwitch = () => {
         type="button"
         aria-label={label}
         onClick={go}
-        className="absolute top-(--corner-top) right-3.5 z-30 size-11 rounded-full shadow-lg ring-2 ring-canvas transition-transform duration-base ease-out hover:scale-110 focus-visible:outline-2 focus-visible:outline-focus active:scale-90"
+        className="size-11 shrink-0 rounded-full shadow-md ring-2 ring-canvas transition-transform duration-base ease-out hover:scale-110 focus-visible:outline-2 focus-visible:outline-focus active:scale-90"
       >
         <ModeMark mode={mode} moved={moved || mode !== first} />
       </button>

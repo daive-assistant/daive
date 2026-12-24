@@ -2,6 +2,8 @@ import { literal, type ViewInfo } from "@daive/sdk/contracts"
 import {
   type AuthoredFilesEnv,
   type Connection,
+  Crafts,
+  filterCraft,
   type GraphQLClient,
   makeNamedFilters,
   type NamedFilters,
@@ -63,6 +65,20 @@ export const makeViews: Effect.Effect<Views, never, AuthoredFilesEnv> = makeName
     tooMany: M.text("views.refused.tooMany", { max: MAX_VIEWS }),
   },
 })
+
+/** My views, given to Dave, which saves them as the editor of the list does. */
+export const registerViewCraft = (views: Views) =>
+  Effect.flatMap(Crafts, (crafts) =>
+    crafts.register(
+      filterCraft(views, {
+        name: "view",
+        description:
+          "A list of Linear issues under a name, beside the fixed ones: those that pass some conditions.",
+        grammar: ISSUE_FILTER,
+        route: (id) => `/p/linear?view=${id}`,
+      }),
+    ),
+  )
 
 /** A view of mine as the page and the catalog know it. */
 export const issueViewOf = (made: {

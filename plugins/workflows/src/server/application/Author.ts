@@ -33,6 +33,7 @@ import { canContinue, knownAt, sessionsBefore } from "../../shared/refs.ts"
 import { benchRoute } from "./Bench.ts"
 import { Traces } from "./Traces.ts"
 import { AUTHOR_KIND, DRAFT_FILE, draftActionName, WorkflowDrafts } from "./WorkflowDrafts.ts"
+import { WorkflowFiles } from "./WorkflowFiles.ts"
 
 /** The plugin's id: the origin of its Author's sessions. */
 const PLUGIN_ID = "workflows"
@@ -129,6 +130,7 @@ const shownAll = (values: Readonly<Record<string, TrustedValue>> | undefined) =>
 export const AuthorTools = Layer.effectDiscard(
   Effect.gen(function* () {
     const drafts = yield* WorkflowDrafts
+    const files = yield* WorkflowFiles
     const traces = yield* Traces
     const catalog = yield* Catalog
     const tools = yield* SessionTools
@@ -164,6 +166,13 @@ export const AuthorTools = Layer.effectDiscard(
           )
         }
         return { draft, document: file.document }
+      })
+    /** The workflow `name` of the project, as its file reads now. */
+    const savedOf = (name: string) =>
+      Effect.gen(function* () {
+        yield* files.refresh
+        const document = (yield* files.get(name))?.entry.document ?? null
+        return document ?? (yield* failure(`No workflow named ${name} reads as one.`))
       })
     const stepIn = (document: WorkflowDocument, step: string) =>
       allSteps(document.steps).some((one) => one.step.id === step)
@@ -252,9 +261,10 @@ export const AuthorTools = Layer.effectDiscard(
 
     yield* tools.register(WorkflowsPlugin.tools.find_references, {
       label: WorkflowsMessages.text("tool.findReferences"),
-      handler: ({ step }, call) =>
+      handler: ({ step, workflow }, call) =>
         Effect.gen(function* () {
-          const { document } = yield* documentOf(call)
+          const document =
+            workflow === undefined ? (yield* documentOf(call)).document : yield* savedOf(workflow)
           yield* stepIn(document, step)
           const snapshot = yield* snapshotOf(catalog)
           if (snapshot === undefined) return { step, references: [], sessions: [] }

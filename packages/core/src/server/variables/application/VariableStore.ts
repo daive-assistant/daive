@@ -93,7 +93,10 @@ const refused = (message: Text) => new Refused({ message })
 export class VariableStore extends Context.Service<
   VariableStore,
   {
+    /** The folder of the files (it may not exist yet). */
+    readonly folder: string
     readonly entries: Stream.Stream<ReadonlyArray<VariableEntry>>
+    readonly current: Effect.Effect<ReadonlyArray<VariableEntry>>
     /** Those the catalog lists: the ones without a problem. */
     readonly usable: Stream.Stream<ReadonlyArray<ProjectVariable>>
     /** `previous`: the name it had, whose file goes when it was renamed. `base`: see `SaveVariable`. */
@@ -235,7 +238,9 @@ export class VariableStore extends Context.Service<
       )
 
       return VariableStore.of({
+        folder: files.folder,
         entries,
+        current,
         usable: Stream.map(entries, (all) => usableOf(all, contentDigest)),
         save,
         remove: Effect.fn("variables.VariableStore.remove")(function* (name: string) {

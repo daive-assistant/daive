@@ -96,6 +96,8 @@ export class AgentStore extends Context.Service<
     /** Every agent, by name, at once and then on every change. */
     readonly entries: Stream.Stream<ReadonlyArray<AgentEntry>>
     readonly current: Effect.Effect<ReadonlyArray<AgentEntry>>
+    /** Reads the folder again now (after a change the watcher has not seen yet). */
+    readonly refresh: Effect.Effect<void>
     readonly get: (name: string) => Effect.Effect<AgentEntry | undefined>
     /**
      * Writes `document` as `<name>.json`. Refused when it has problems, when `base` is not the
@@ -276,6 +278,7 @@ export class AgentStore extends Context.Service<
         schemas,
         entries: SubscriptionRef.changes(state),
         current,
+        refresh: reload,
         get,
         save,
         remove,

@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve } from "node:path"
+import { resolve } from "node:path"
 import {
   Allow,
   AssistantText,
@@ -30,7 +30,7 @@ import {
   Queue,
   Stream,
 } from "effect"
-import { Home } from "../../../platform/index.ts"
+import { Home, isWithin } from "../../../platform/index.ts"
 import { GitRunner } from "../../../workspaces/index.ts"
 import { SESSION_MODEL_TEXTS } from "../../domain/ModelTexts.ts"
 import {
@@ -487,6 +487,15 @@ export const ScriptedClaudeCode = {
           /** What "Always allow" allowed, for the rest of the answer. */
           const granted = new Set<string>()
 
+          /** Whether it may write `target`: in its folder, or in one the session reaches. */
+          const mayWrite = (target: string) =>
+            Effect.gen(function* () {
+              const { edits } = (yield* request.reach ?? Effect.succeed(null)) ?? { edits: [] }
+              return [request.cwd, ...edits].some(
+                (folder) => target !== folder && isWithin(target, folder),
+              )
+            })
+
           /** The host of one turn, `turn` of `message`. */
           const hostOf = (turn: number, message: string): EngineHost => ({
             redirected: (tool) => redirectReasonOf(request.redirects ?? [], tool),
@@ -626,8 +635,7 @@ export const ScriptedClaudeCode = {
             writeFile: (file, content, id) =>
               Effect.gen(function* () {
                 const target = resolve(request.cwd, file)
-                const inside = relative(request.cwd, target)
-                if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) {
+                if (!(yield* mayWrite(target))) {
                   return failed(`${file} is outside the working directory.`)
                 }
                 const written = yield* fs
@@ -648,8 +656,7 @@ export const ScriptedClaudeCode = {
             editFile: (edit, id) =>
               Effect.gen(function* () {
                 const target = resolve(request.cwd, edit.file)
-                const inside = relative(request.cwd, target)
-                if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) {
+                if (!(yield* mayWrite(target))) {
                   return failed(`${edit.file} is outside the working directory.`)
                 }
                 const edited = yield* fs.readFileString(target).pipe(

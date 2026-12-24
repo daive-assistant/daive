@@ -5,6 +5,7 @@ import {
   fenceUntrusted,
   type HoldReason,
   isBuddy,
+  isDave,
   isEnded,
   isRequired,
   type Launchable,
@@ -147,13 +148,14 @@ export const cardAsks = (need: Need): boolean => {
 
 /**
  * Whether Claude may launch an action from `session`, my actions being of `kinds`: those that run
- * apart from any session of mine (`launchableFromSession`); from Buddy's, all of them. It has no
- * folder to work in, so an agent works apart, never as its subagent, and so does a new session.
+ * apart from any session of mine (`launchableFromSession`); from Buddy's and Dave's, all of them.
+ * They have no folder to work in, so an agent works apart, never as their subagent, and so does a
+ * new session.
  */
 export const launchableFrom =
   (session: Pick<Session, "origin">, kinds: ReadonlyArray<ActionKindInfo>) =>
   (launchable: Pick<Launchable, "subject">): boolean =>
-    isBuddy(session) || launchableFromSession(launchable, kinds)
+    isBuddy(session) || isDave(session) || launchableFromSession(launchable, kinds)
 
 /**
  * What `core_find_actions` gives of `launchables` for `query`: those whose name, label and description hold

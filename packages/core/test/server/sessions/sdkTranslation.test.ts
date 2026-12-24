@@ -803,14 +803,16 @@ describe("optionsOf", () => {
     assert.deepStrictEqual(await hook(call("CronList"), "tu2", { signal }), {})
   })
 
-  describe("the folders a session reads across", () => {
+  describe("the folders a session reaches", () => {
     const asked = async (
       folders: ReadonlyArray<string>,
       tool: string,
       input: Record<string, unknown>,
+      edits: ReadonlyArray<string> = [],
+      mode = "default",
     ) => {
       const options = optionsOf(
-        { ...request(), reads: Effect.succeed(folders) },
+        { ...request(), reach: Effect.succeed({ reads: folders, edits }) },
         {},
         closing,
         serve,
@@ -825,6 +827,7 @@ describe("optionsOf", () => {
           session_id: "s1",
           transcript_path: "",
           cwd: "/tmp/somewhere",
+          permission_mode: mode,
         },
         "u1",
         { signal: new AbortController().signal },
@@ -838,7 +841,7 @@ describe("optionsOf", () => {
 
     it("are never told to Claude Code, which would load what they hold", () => {
       const options = optionsOf(
-        { ...request(), reads: Effect.succeed(["/code/api"]) },
+        { ...request(), reach: Effect.succeed({ reads: ["/code/api"], edits: ["/code/api"] }) },
         {},
         closing,
         serve,
@@ -891,6 +894,48 @@ describe("optionsOf", () => {
           assert.isUndefined(await asked([api], tool, input), `${tool} ${JSON.stringify(input)}`)
         }
         assert.isUndefined(await asked([], "Read", { file_path: inside }))
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
+
+    it("lets an edit inside them through, new files too, and never one that lands elsewhere", async () => {
+      const root = mkdtempSync(join(tmpdir(), "daive-edits-"))
+      try {
+        const made = join(root, "agents")
+        const secret = join(root, "secret")
+        mkdirSync(join(made, "one"), { recursive: true })
+        mkdirSync(secret)
+        writeFileSync(join(made, "a.json"), "{}")
+        symlinkSync(secret, join(made, "out"))
+        symlinkSync(join(root, "nowhere"), join(made, "dangling"))
+        const edit = (tool: string, input: Record<string, unknown>, mode?: string) =>
+          asked([], tool, input, [made, join(root, "later")], mode)
+        const write = (path: string, mode?: string) => edit("Write", { file_path: path }, mode)
+        assert.strictEqual(await write(join(made, "a.json")), "allow")
+        assert.strictEqual(await write(join(made, "b.json")), "allow")
+        assert.strictEqual(await write(join(made, "new", "deep", "c.ts")), "allow")
+        assert.strictEqual(await edit("Edit", { file_path: join(made, "a.json") }), "allow")
+        // The first file of a folder that is not there yet.
+        assert.strictEqual(await write(join(root, "later", "first.json")), "allow")
+
+        for (const path of [
+          join(secret, "key"),
+          join(made, "..", "secret", "key"),
+          join(made, "out", "key"),
+          join(made, "dangling"),
+          join(root, "agents-private", "a.json"),
+          join(made, ".types", "a.json"),
+          join(made, "one", ".env"),
+          made,
+          "a.json",
+        ]) {
+          assert.isUndefined(await write(path), path)
+        }
+        assert.isUndefined(await write(join(made, "a.json"), "plan"))
+        // To write somewhere is not to read there, nor to run anything.
+        assert.isUndefined(await edit("Read", { file_path: join(made, "a.json") }))
+        assert.isUndefined(await edit("Bash", { command: "ls" }))
       } finally {
         rmSync(root, { recursive: true, force: true })
       }

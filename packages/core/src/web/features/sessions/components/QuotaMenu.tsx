@@ -95,13 +95,7 @@ const RING_TONES: Record<QuotaLevel, string> = {
  * while automatic work is held, an icon takes the number's place. Its place is kept while the
  * first read comes; nothing when the limits do not apply (an API key).
  */
-export const QuotaMenu = ({
-  side = "bottom",
-  align = "end",
-}: {
-  readonly side?: "top" | "right" | "bottom" | undefined
-  readonly align?: "start" | "end" | undefined
-}) => {
+export const QuotaMenu = () => {
   const t = useT(SessionsWebMessages)
   const f = useFormatters()
   const quota = useAtomValue(quotaAtom)
@@ -130,8 +124,8 @@ export const QuotaMenu = ({
     <Popover
       open={open && view !== null}
       onOpenChange={setOpen}
-      side={side}
-      align={align}
+      side="left"
+      align="end"
       focusPanel
       className="w-[440px] max-w-[calc(100vw-16px)] p-3"
       aria-label={t("quotaMenuTitle")}

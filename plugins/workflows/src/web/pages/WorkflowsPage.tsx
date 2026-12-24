@@ -44,7 +44,7 @@ import { benchRoute, newRoute } from "../routes.ts"
 const WORKFLOW_KIND = "workflow"
 
 const CardsSkeleton = () => (
-  <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+  <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
     {[0, 1, 2, 3].map((one) => (
       <Skeleton key={one} className="h-[168px] w-full rounded-xl" />
     ))}
@@ -119,7 +119,7 @@ const MyWorkflows = ({
             }
           />
         ) : (
-          <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
             {shown.map((entry) => (
               <li key={entry.name} className="min-w-0">
                 <WorkflowCard

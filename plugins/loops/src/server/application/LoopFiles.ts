@@ -74,6 +74,10 @@ export class LoopFiles extends Context.Service<
   {
     /** Every file, by name, at once and then on every change. */
     readonly entries: Stream.Stream<ReadonlyArray<LoopEntry>>
+    /** The folder of the files (it may not exist yet). */
+    readonly folder: string
+    /** Every file, as the disk says it now. */
+    readonly current: Effect.Effect<ReadonlyArray<LoopEntry>>
     /** Writes `document` (`SaveLoop`): a new file with `name: null`, else over the one read as `base`. */
     readonly save: (
       name: string | null,
@@ -137,6 +141,8 @@ export class LoopFiles extends Context.Service<
 
       return LoopFiles.of({
         entries: authored.changes.pipe(Stream.map(entriesOf)),
+        folder: authored.folder,
+        current: Effect.map(authored.current, entriesOf),
         save,
         remove,
       })

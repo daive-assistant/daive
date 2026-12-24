@@ -5,6 +5,7 @@ import { AttentionHandlers } from "../attention/index.ts"
 import { CatalogHandlers } from "../catalog/index.ts"
 import { ClockHandlers } from "../clock/index.ts"
 import { CustomEventHandlers } from "../customEvents/index.ts"
+import { DaveHandlers } from "../dave/index.ts"
 import { EventHandlers } from "../events/index.ts"
 import { NotificationHandlers } from "../notifications/index.ts"
 import { PlatformHandlers } from "../platform/index.ts"
@@ -48,6 +49,7 @@ export const CoreHandlers = Layer.mergeAll(
   SchemaHandlers,
   VariableHandlers,
   SpaceHandlers,
+  DaveHandlers,
 )
 
 /** Every core RPC (`CoreRpcs`), on one WebSocket at `/rpc`, in JSON. */

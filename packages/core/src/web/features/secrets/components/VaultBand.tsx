@@ -14,7 +14,6 @@ export const VaultBand = () => {
       tone="waiting"
       icon={KeyRound}
       variant="page"
-      className="page-corner-4"
       actions={<VaultButton size="sm">{t(band === "locked" ? "unlock" : "openPage")}</VaultButton>}
     >
       {t(band === "locked" ? "band.locked" : "band.plain")}

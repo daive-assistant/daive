@@ -49,6 +49,7 @@ export const CONTEXTS: Readonly<Record<string, ReadonlyArray<string>>> = {
   customEvents: ["platform", "sessions", "events", "schemas"],
   spaces: ["platform", "workspaces", "sessions", "events", "catalog", "runs"],
   radar: ["platform", "workspaces", "sessions", "events"],
+  dave: ["platform", "sessions", "runs"],
 }
 
 /** The folder that wires every context together. */

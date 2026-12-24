@@ -164,12 +164,17 @@ export interface ConversationRequest {
   readonly perTaskStopAffordance?: boolean | undefined
   readonly ask: Ask
   /**
-   * The folders it reads beside its own, asked at each read of one of Claude Code's reading tools:
-   * a read inside one of them goes on without a card, my own deny and ask rules first. Claude Code
-   * is told of none of them, so nothing of theirs is loaded. Absent: every read is Claude Code's
-   * to decide.
+   * The folders it reads and edits beside its own, asked at each call of one of Claude Code's tools
+   * that read or edit a file: a call inside one of them goes on without a card, my own deny and ask
+   * rules first; no edit does in the mode `plan`. Claude Code is told of none of them, so nothing
+   * of theirs is loaded. Absent: every call is Claude Code's to decide.
    */
-  readonly reads?: Effect.Effect<ReadonlyArray<string>> | undefined
+  readonly reach?:
+    | Effect.Effect<{
+        readonly reads: ReadonlyArray<string>
+        readonly edits: ReadonlyArray<string>
+      }>
+    | undefined
   /**
    * Called once a call of Claude Code's own `Write`, `Edit` or `MultiEdit` wrote `file` (absolute),
    * before its result goes back to the model: a line the model reads with that result, or `null`

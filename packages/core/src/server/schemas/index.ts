@@ -7,9 +7,10 @@ import { Layer } from "effect"
 import { SchemaAuthor } from "./application/SchemaAuthor.ts"
 import { SchemaDrafts } from "./application/SchemaDrafts.ts"
 
-export { SchemaAuthor, schemaInstructions } from "./application/SchemaAuthor.ts"
+export { SCHEMA_REFERENCE, SchemaAuthor, schemaInstructions } from "./application/SchemaAuthor.ts"
 export { SchemaDrafts } from "./application/SchemaDrafts.ts"
 export { SchemaStore } from "./application/SchemaStore.ts"
+export { schemaRoute } from "./domain/entry.ts"
 export { SchemaHandlers } from "./rpc/handlers.ts"
 
 /**

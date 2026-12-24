@@ -13,7 +13,7 @@ import { makeNotices } from "./application/notices.ts"
 import { registerOperations } from "./application/operations.ts"
 import { readConnection } from "./application/settings.ts"
 import { makePace, makeSync } from "./application/sync.ts"
-import { issueViewOf, makeFollowing, makeViews } from "./application/views.ts"
+import { issueViewOf, makeFollowing, makeViews, registerViewCraft } from "./application/views.ts"
 import { makeWorks } from "./application/work.ts"
 import { makeWriter, type WriteFailed } from "./application/writer.ts"
 
@@ -37,6 +37,7 @@ const Live = Layer.unwrap(
       probe: probe(graphql),
     })
     const views = yield* makeViews
+    yield* registerViewCraft(views)
     const following = yield* makeFollowing({ graphql, connection, pace, views })
     const readOnlyTeams = yield* SubscriptionRef.make<ReadonlyArray<string>>([])
     const unreadableFolders = yield* SubscriptionRef.make<ReadonlyArray<UnreadableFile>>([])

@@ -521,7 +521,10 @@ describe("Buddy", () => {
           "MultiEdit",
           "NotebookEdit",
         ])
-        assert.deepStrictEqual(yield* opened?.reads ?? Effect.succeed([]), [place?.path ?? ""])
+        assert.deepStrictEqual(yield* opened?.reach ?? Effect.succeed(null), {
+          reads: [place?.path ?? ""],
+          edits: [],
+        })
         assert.deepStrictEqual(
           read.targets.map((one: { target: string; who: string; linkedTo?: unknown }) => [
             one.target,

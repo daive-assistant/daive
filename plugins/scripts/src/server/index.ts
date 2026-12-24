@@ -9,6 +9,7 @@ import { ToolSocketLive } from "./adapters/ToolSocket.ts"
 import { Approvals } from "./application/Approvals.ts"
 import { Asks } from "./application/Asks.ts"
 import { AuthorTools, makeOpenAuthor, makeScriptAuthors } from "./application/Author.ts"
+import { ScriptCraft } from "./application/craft.ts"
 import { checkedScripts, functionsNow } from "./application/declaredWrites.ts"
 import { EditorFiles } from "./application/EditorFiles.ts"
 import { MyScripts } from "./application/MyScripts.ts"
@@ -91,6 +92,9 @@ const Handlers = ScriptRpcs.toLayer(
 /** The `script` kind of action, for as long as the plugin is loaded. */
 const Kind = Layer.effectDiscard(registerScriptKind)
 
+/** My scripts as Dave writes them, with what the plugin gives out and no approval. */
+const Craft = ScriptCraft.pipe(Layer.provide(Layer.mergeAll(MyScripts.layer, ScriptFolders.layer)))
+
 export { SCRIPT_REFERENCE, SCRIPT_RULES } from "./application/Author.ts"
 export { MyScripts } from "./application/MyScripts.ts"
 export { type ScriptElsewhere, ScriptFolders } from "./application/ScriptFolders.ts"
@@ -123,6 +127,7 @@ export default defineServerPlugin(ScriptsPlugin, {
     Handlers,
     Kind,
     AuthorTools,
+    Craft,
     MyScripts.layer,
     ScriptFolders.layer,
     StepCode.layer,

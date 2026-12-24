@@ -22,7 +22,7 @@ import {
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit } from "effect"
-import { ChevronDown, MessagesSquare, X } from "lucide-react"
+import { MessagesSquare, X } from "lucide-react"
 import { useState } from "react"
 import { closeSessionAtom, openSessionsAtom } from "../data/sessions.ts"
 import { SessionsWebMessages } from "../messages.ts"
@@ -102,12 +102,12 @@ const Row = ({
 }
 
 /**
- * The active sessions, in the sidebar under the search: one button that counts them, spins while
- * one works and says how many wait for me; it opens their list, waiting for me first, where I go
+ * The active sessions, at the foot of the rail on the right: one button with their count, or how
+ * many wait for me, that spins while one works; it opens their list, waiting for me first, where I go
  * to one or close it, then the plugins' links (`WebPlugin.openSessionsLinks`). Nothing while none
- * is open. `rail`: its icon alone, with the count.
+ * is open.
  */
-export const ActiveSessionsMenu = ({ mode }: { readonly mode: "full" | "rail" }) => {
+export const ActiveSessionsMenu = () => {
   const t = useT(SessionsWebMessages)
   const text = useText()
   const active = useAtomValue(openSessionsAtom)
@@ -160,41 +160,27 @@ export const ActiveSessionsMenu = ({ mode }: { readonly mode: "full" | "rail" })
       <Popover
         open={open}
         onOpenChange={setOpen}
-        side={mode === "rail" ? "right" : "bottom"}
+        side="left"
+        align="end"
         // The panel takes the focus, not the first "Close": its tooltip would open at once.
         focusPanel
         className="w-96 max-w-[calc(100vw-16px)] p-1.5"
         aria-label={t("activeLabel")}
         trigger={
-          mode === "rail" ? (
-            <button
-              type="button"
-              aria-label={waiting === null ? count : `${count} · ${waiting}`}
-              title={waiting === null ? count : `${count} · ${waiting}`}
-              className={`relative flex size-9 shrink-0 items-center justify-center rounded-lg ring-1 transition-colors focus-visible:outline-2 focus-visible:outline-focus ${tone}`}
-            >
-              {icon}
-              <CountBadge
-                count={waiting === null ? summary.total : summary.waiting}
-                tone={waiting === null ? "accent" : "waiting"}
-                label=""
-                className="absolute -top-1 -right-1 ring-2 ring-canvas"
-              />
-            </button>
-          ) : (
-            <button
-              type="button"
-              title={t("activeHint")}
-              className={`flex h-8 w-full min-w-0 items-center gap-2 rounded-lg px-2.5 text-small font-medium whitespace-nowrap ring-1 transition-colors ring-inset focus-visible:outline-2 focus-visible:outline-focus ${tone}`}
-            >
-              {icon}
-              <span className="min-w-0 flex-1 truncate text-left text-secondary">
-                {count}
-                {waiting === null ? null : <span className="text-waiting"> · {waiting}</span>}
-              </span>
-              <ChevronDown aria-hidden className="size-3.5 shrink-0 text-tertiary" />
-            </button>
-          )
+          <button
+            type="button"
+            aria-label={waiting === null ? count : `${count} · ${waiting}`}
+            title={waiting === null ? count : `${count} · ${waiting}`}
+            className={`relative flex size-9 shrink-0 items-center justify-center rounded-lg ring-1 transition-colors focus-visible:outline-2 focus-visible:outline-focus ${tone}`}
+          >
+            {icon}
+            <CountBadge
+              count={waiting === null ? summary.total : summary.waiting}
+              tone={waiting === null ? "accent" : "waiting"}
+              label=""
+              className="absolute -top-1 -right-1 ring-2 ring-canvas"
+            />
+          </button>
         }
       >
         <p className="flex flex-wrap items-center gap-x-1.5 px-2 pt-1 pb-1.5 text-small font-medium text-secondary">

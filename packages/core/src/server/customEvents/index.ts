@@ -8,7 +8,11 @@ import { Layer } from "effect"
 import { CustomEventAuthor } from "./application/CustomEventAuthor.ts"
 import { CustomEventDrafts } from "./application/CustomEventDrafts.ts"
 
-export { CustomEventAuthor, customEventInstructions } from "./application/CustomEventAuthor.ts"
+export {
+  CUSTOM_EVENT_REFERENCE,
+  CustomEventAuthor,
+  customEventInstructions,
+} from "./application/CustomEventAuthor.ts"
 export { CustomEventDrafts } from "./application/CustomEventDrafts.ts"
 export { CustomEventStore } from "./application/CustomEventStore.ts"
 export { CustomEventHandlers } from "./rpc/handlers.ts"

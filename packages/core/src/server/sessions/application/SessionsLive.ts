@@ -196,7 +196,7 @@ import {
   type SessionNoticeLevel,
   SessionNotices,
 } from "../ports/SessionNotices.ts"
-import { EDITING_TOOLS, SessionReads } from "../ports/SessionReads.ts"
+import { EDITING_TOOLS, SessionReach } from "../ports/SessionReach.ts"
 import { type OfferedSubagent, SessionSubagents } from "../ports/SessionSubagents.ts"
 import { WriteNotes } from "../ports/WriteNotes.ts"
 import { type DraftCell, makeDraftCell } from "./Drafts.ts"
@@ -470,8 +470,9 @@ export const SessionsService = Layer.effectContext(
     const firstTurn = Option.getOrNull(yield* Effect.serviceOption(FirstTurn))
     // Optional: a test of the sessions alone has no catalog, and offers no subagent.
     const subagentsPort = Option.getOrNull(yield* Effect.serviceOption(SessionSubagents))
-    // Optional: a test of the sessions alone has no space, and no session reads across them.
-    const readsPort = Option.getOrNull(yield* Effect.serviceOption(SessionReads))
+    // Optional: a test of the sessions alone has neither a space nor Dave, and no session reaches
+    // beyond its folder.
+    const reachPort = Option.getOrNull(yield* Effect.serviceOption(SessionReach))
     const redactor = yield* Redactor
     const wouldDos = yield* WouldDos
     const gate = yield* PluginGate
@@ -1855,16 +1856,16 @@ export const SessionsService = Layer.effectContext(
               : (yield* workspaces.get(session.workspace)).path
         const action = spec.action
         // What the session's spec keeps it from, then what plugins keep every session from.
-        const readsAcross = readsPort !== null && (yield* readsPort.foldersOf(session)) !== null
+        const reach = reachPort === null ? null : yield* reachPort.of(session)
         const disallowed = [
           ...(spec.disallowedTools ?? []),
           ...(yield* registry.rules),
-          ...(readsAcross ? EDITING_TOOLS : []),
+          ...(reach?.edits === null ? EDITING_TOOLS : []),
         ]
         // The core's `sleep_until` only to a session that may sleep, with its line of instructions.
         const sleeps = canSleepOf(spec)
         const given = (yield* registry.toolsFor(
-          spec.tools ?? [],
+          [...(spec.tools ?? []), ...(reach?.tools ?? [])],
           spec.daiveTools,
           isMine(spec),
         )).filter((tool) => sleeps || tool.name !== SLEEP_TOOL_NAME)
@@ -1922,9 +1923,15 @@ export const SessionsService = Layer.effectContext(
           // tools keep `ask` (`callOf`), which `guarded` holds before any card when they write.
           ask: dryRun ? heldAsk(one) : ask(one),
           afterWrite: afterWrite(one),
-          ...(readsAcross
-            ? { reads: Effect.map(readsPort.foldersOf(session), (folders) => folders ?? []) }
-            : {}),
+          ...(reachPort === null || reach === null
+            ? {}
+            : {
+                // Asked again at each call, on the session of now (it may have read outside since).
+                reach: Effect.map(
+                  Effect.suspend(() => reachPort.of(one.session)),
+                  (now) => ({ reads: now?.reads ?? [], edits: now?.edits ?? [] }),
+                ),
+              }),
           ...(gated
             ? {
                 subagents: offered.map(({ key, look }) => ({ key, look })),

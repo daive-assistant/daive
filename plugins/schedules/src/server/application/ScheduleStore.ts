@@ -108,6 +108,8 @@ export class ScheduleStore extends Context.Service<
     /** Every file, by name, at once and then on every change. */
     readonly entries: Stream.Stream<ReadonlyArray<ScheduleEntry>>
     readonly current: Effect.Effect<ReadonlyArray<ScheduleEntry>>
+    /** Reads the folder again now (after a change the watcher has not seen yet). */
+    readonly refresh: Effect.Effect<void>
     /**
      * Writes `document` as `<name>.json`. `base`: the digest of the file read, `null` for a new
      * one. Refused when the file changed since (`base` is not its digest now), when a new one's
@@ -292,6 +294,7 @@ export class ScheduleStore extends Context.Service<
         inGit,
         entries: SubscriptionRef.changes(state),
         current,
+        refresh: reload,
         write,
         remove,
       })

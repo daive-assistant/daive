@@ -5,11 +5,10 @@ import { useAtomValue } from "@effect/atom-react"
 import { DeskOverlay, DeskSignals } from "../features/desk/index.ts"
 import { NoticeEffects } from "../features/notifications/index.ts"
 import { VaultBand } from "../features/secrets/index.ts"
-import { ModeSwitch, modeOf, SpaceFormHost, SpacePeek } from "../features/spaces/index.ts"
+import { modeOf, SpaceFormHost, SpacePeek } from "../features/spaces/index.ts"
 import { PresenceReporter } from "../features/sync/index.ts"
 import { ShellMessages } from "../messages.ts"
 import { Palette } from "../palette/Palette.tsx"
-import { DevtoolsMount } from "../plugins/DevtoolsMount.tsx"
 import { PluginBackgrounds } from "../plugins/PluginBackgrounds.tsx"
 import { ReloadToasts } from "../plugins/ReloadToasts.tsx"
 import { RestartDialog } from "../plugins/RestartDialog.tsx"
@@ -22,6 +21,8 @@ import { PluginOverlays } from "./PluginOverlays.tsx"
 import { ReconnectBanner } from "./ReconnectBanner.tsx"
 import { SandboxBanner } from "./SandboxBanner.tsx"
 import { Sidebar } from "./Sidebar.tsx"
+import { SidePane } from "./SidePane.tsx"
+import { SideRail } from "./SideRail.tsx"
 import { sidebarCollapsedAtom } from "./state.ts"
 import { WIDE } from "./useWide.ts"
 
@@ -29,18 +30,14 @@ import { WIDE } from "./useWide.ts"
  * The frame of the app: the sandbox line on top, the sidebar on the canvas, the page in a card
  * floating beside it (radius 16, a soft shadow and a hairline ring), the connection banner and the
  * vault's band over it, the toasts in its corner, the plugins' controls under it, the way back to
- * the desk on the page it opened, and in the top right corner the mark of the mode, which
- * switches it. Once for the app: the palette, the core's shortcuts and their sheet, the plugins'
+ * the desk on the page it opened; on the right a rail (`SideRail`: the mode, Dave, the sandbox's
+ * Devtools, my active sessions, my quotas), and what I unfold from it beside the page
+ * (`SidePane`). Once for the app: the palette, the core's shortcuts and their sheet, the plugins'
  * overlays, what the plugins keep up in the background, the toasts of the plugins reloaded and
- * "Restart Daive?", the desk's hourglass in the tab's icon and the desk over the page, and in the
- * sandbox its Devtools (outside `<main>`), whose button is left of that mark.
+ * "Restart Daive?", the desk's hourglass in the tab's icon and the desk over the page.
  *
  * In the Focus mode (`modeOf`) one bar takes the place of the sidebar, over the
  * whole width: the spaces, and what concerns them all. The rest stays, the page included.
- *
- * What floats in the corner covers nothing: `--corner-room` is the width it takes there, kept free
- * by the bar in Focus and by the page's own header in Build (`--page-corner`, read by the
- * `page-corner-*` utility); `--corner-top` centers it on that bar or that header.
  */
 export const Shell = () => {
   const t = useT(ShellMessages)
@@ -62,25 +59,28 @@ export const Shell = () => {
       <SandboxBanner />
       <div className="flex min-h-0 flex-1">
         {focus ? null : <Sidebar />}
-        <div
-          className={`relative flex min-w-0 flex-1 flex-col pr-2 pb-2 [--corner-room:3.75rem] has-[[data-devtools]]:[--corner-room:7rem] ${focus ? "pl-2 [--corner-top:0.375rem]" : "pt-2 [--corner-top:0.75rem] [--page-corner:var(--corner-room)]"}`}
-        >
+        <div className="flex min-w-0 flex-1 flex-col">
           {focus ? <FocusBar /> : null}
-          <div className="relative flex min-h-0 flex-1 flex-col">
-            <div className="flex min-h-0 flex-1 flex-col overflow-clip rounded-2xl bg-surface shadow-sm ring-1 ring-default">
-              <ReconnectBanner />
-              <VaultBand />
-              <main id="main" tabIndex={-1} className="relative min-h-0 flex-1 outline-hidden">
-                <Router />
-              </main>
+          <SidePane underBar={focus}>
+            <div
+              className={`flex h-full min-w-0 flex-col px-1 pb-2 ${focus ? "pt-px pl-2" : "pt-2"}`}
+            >
+              <div className="relative flex min-h-0 flex-1 flex-col">
+                <div className="flex min-h-0 flex-1 flex-col overflow-clip rounded-2xl bg-surface shadow-sm ring-1 ring-default">
+                  <ReconnectBanner />
+                  <VaultBand />
+                  <main id="main" tabIndex={-1} className="relative min-h-0 flex-1 outline-hidden">
+                    <Router />
+                  </main>
+                </div>
+                <BackToDesk />
+                <Toaster contained />
+              </div>
+              <Footer />
             </div>
-            <BackToDesk />
-            <Toaster contained />
-          </div>
-          <Footer />
-          <DevtoolsMount />
-          <ModeSwitch />
+          </SidePane>
         </div>
+        <SideRail />
       </div>
       <Palette />
       <CoreShortcuts />

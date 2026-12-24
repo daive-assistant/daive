@@ -80,3 +80,30 @@ export const keepFolded = (folded: ReadonlyArray<string>): void => {
     // A browser that refuses storage still keeps them folded until the next load.
   }
 }
+
+/** What unfolds beside the page from the rail on the right. */
+export type SidePanel = "dave" | "devtools"
+
+const SIDE_PANEL_KEY = "daive.side"
+
+const readSidePanel = (): SidePanel | null => {
+  try {
+    const stored = localStorage.getItem(SIDE_PANEL_KEY)
+    return stored === "dave" || stored === "devtools" ? stored : null
+  } catch {
+    return null
+  }
+}
+
+/** The panel unfolded on the right, `null` when folded; kept in this browser. */
+export const sidePanelAtom = Atom.make<SidePanel | null>(readSidePanel()).pipe(Atom.keepAlive)
+
+/** Keeps the panel for the next load. */
+export const keepSidePanel = (panel: SidePanel | null): void => {
+  try {
+    if (panel === null) localStorage.removeItem(SIDE_PANEL_KEY)
+    else localStorage.setItem(SIDE_PANEL_KEY, panel)
+  } catch {
+    // A browser that refuses storage still shows it until the next load.
+  }
+}

@@ -146,7 +146,7 @@ export {
   type SessionNoticeLevel,
   SessionNotices,
 } from "./ports/SessionNotices.ts"
-export { SessionReads } from "./ports/SessionReads.ts"
+export { type Reach, SessionReach } from "./ports/SessionReach.ts"
 export { type OfferedSubagent, SessionSubagents } from "./ports/SessionSubagents.ts"
 export { AFTER_WRITE_WAIT_MS, WriteNotes } from "./ports/WriteNotes.ts"
 export { SessionHandlers } from "./rpc/handlers.ts"
