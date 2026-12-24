@@ -7,6 +7,15 @@ export const PluginsMessages = defineMessages("core.plugins", {
   en: {
     needsFailed: (p: { needs: string }) =>
       `It needs the plugin ${p.needs}, which could not be loaded.`,
+    /** The state of a plugin I left on, while one it needs is off. */
+    needsOff: (p: { needs: string }) => `It needs ${p.needs}, which is off.`,
+    /** Turning a plugin on or off while something of it, or of one that depends on it, runs. */
+    toggleBusy: (p: { first: string; more: number }) =>
+      p.more === 0
+        ? `${p.first} is still running: wait for its end or stop it, then try again.`
+        : `${p.first} and ${p.more} more are still running: wait for their end or stop them, then try again.`,
+    /** Reload of a plugin that is off. */
+    reloadOff: "This plugin is off: its code is read again when it is turned on.",
     loadTimedOut: (p: { ms: number }, f: Formatters) =>
       `It did not finish loading within ${f.duration(p.ms)}: its server side may wait for something that never comes.`,
     needsItself: (p: { through: string }) => `It needs itself, through ${p.through}.`,

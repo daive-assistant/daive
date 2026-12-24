@@ -7,8 +7,9 @@ import { PluginManifest } from "./Manifest.ts"
 /**
  * - `active`: loaded, its contributions are in place.
  * - `failed`: listed by the project, but it could not be loaded, see `error`.
+ * - `off`: nothing of it runs: I turned it off (`enabled`), or one it needs is off, see `error`.
  */
-export const PluginState = Schema.Literals(["active", "failed"])
+export const PluginState = Schema.Literals(["active", "failed", "off"])
 export type PluginState = typeof PluginState.Type
 
 /**
@@ -53,11 +54,13 @@ export class PluginReload extends Schema.Class<PluginReload>("PluginReload")({
   storeChanged: Schema.Boolean,
 }) {}
 
-/** A plugin the project lists, and what this Daive does with it: listed is active. */
+/** A plugin the project lists, and what this Daive does with it: it runs unless I turned it off. */
 export class Plugin extends Schema.Class<Plugin>("Plugin")({
   manifest: PluginManifest,
   state: PluginState,
-  /** Why it could not be loaded, `null` when it could. */
+  /** Whether I leave it on, on this machine: a new one is. On, it may still be `failed` or `off`. */
+  enabled: Schema.Boolean,
+  /** Why it could not be loaded, or which plugin it needs is off; `null` otherwise. */
   error: Schema.NullOr(Text),
   /** Whether it has a server side, a web side. */
   server: Schema.Boolean,
@@ -85,6 +88,16 @@ export class PluginRpcs extends RpcGroup.make(
   Rpc.make("ReloadPlugin", {
     payload: { id: Schema.String },
     success: PluginReload,
+    error: Refused,
+  }),
+  /**
+   * Turns the plugin `id` on or off, at once and until I say otherwise, on this machine. The plugins
+   * that need it stop and start with it; those that use it start again without it, or with it.
+   * Refused, nothing changed, while something of one of them runs.
+   */
+  Rpc.make("SetPluginEnabled", {
+    payload: { id: Schema.String, enabled: Schema.Boolean },
+    success: Schema.Void,
     error: Refused,
   }),
   /** Asks the `daive` command that watches this server to start it again. */

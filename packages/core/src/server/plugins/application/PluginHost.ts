@@ -36,7 +36,7 @@ import {
 import { type HttpServerRequest, HttpServerResponse } from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import { distinctSources, type PluginSource, type SwapOutcome } from "../../../project/index.ts"
-import { type Busy, PluginGate, Redactor } from "../../platform/index.ts"
+import { type Busy, Home, PluginGate, Redactor } from "../../platform/index.ts"
 import { errorLineOf } from "../domain/errorLine.ts"
 import { loadOrder } from "../domain/loadOrder.ts"
 import {
@@ -45,6 +45,7 @@ import {
   type PluginIdentity,
 } from "../ports/PluginEnvFactory.ts"
 import { PluginLoader } from "../ports/PluginLoader.ts"
+import { PLUGINS_FILE_NAME, PLUGINS_FILE_SPEC } from "./pluginsFile.ts"
 
 /** The annotation that says which plugin a log line is of. */
 export const PLUGIN_LOG_KEY = "plugin"
@@ -230,7 +231,8 @@ const declarationsOf = (named: string, side: Partial<ServerPlugin>) =>
  * a scope of its own, closed with the app, with what the core gives every plugin
  * (`PluginEnvFactory`), the `Plugins` facet, and what the plugins it needs or uses give. A plugin
  * that cannot be loaded, or not within `LOAD_TIMEOUT`, is `failed`, with why; so is one that needs
- * it.
+ * it. One I turned off (`setEnabled`, kept in `plugins.json` of the home) is `off`: none of its code
+ * is imported, and nothing it declares is in place; so is one that needs it.
  */
 export class Plugins extends Context.Service<
   Plugins,
@@ -261,6 +263,14 @@ export class Plugins extends Context.Service<
      */
     readonly reloadOne: (id: string) => Effect.Effect<PluginReload, Refused>
     /**
+     * Turns the plugin `id` on or off, now and at each start, and settles once it is so: what it
+     * keeps stays on disk. Every plugin that needs or uses it, through others too, holds what it
+     * gave: each is unloaded with it, then loaded again on what runs now, or `off` when one it
+     * needs is. Refused, nothing changed, when the project does not list `id`, or while something
+     * of one of them runs.
+     */
+    readonly setEnabled: (id: string, enabled: boolean) => Effect.Effect<void, Refused>
+    /**
      * Every swap as it ends, those held and done later included. While something of a plugin
      * runs, its swap is `held`: it goes by itself once that ends, and a new batch for it adds its
      * files.
@@ -282,6 +292,7 @@ export class Plugins extends Context.Service<
         const factory = yield* PluginEnvFactory
         const gate = yield* PluginGate
         const redactor = yield* Redactor
+        const file = yield* (yield* Home).file(PLUGINS_FILE_NAME, PLUGINS_FILE_SPEC)
         const layerScope = yield* Effect.scope
         const serialization = yield* Layer.build(RpcSerialization.layerJson)
         // Whoever lists the plugins refuses two under one id; a list that still holds two is a
@@ -301,6 +312,12 @@ export class Plugins extends Context.Service<
 
         const loaded = new Map<string, Loaded>()
         const failures = new Map<string, Text>()
+        /** The plugins I turned off, by id. */
+        const off = new Set((yield* file.read).off)
+        /** Those I left on that need one that is off, with which. */
+        const blocked = new Map<string, Text>()
+        /** Whether nothing of `id` is to run now. */
+        const isOff = (id: string) => off.has(id) || blocked.has(id)
         const plugins = yield* SubscriptionRef.make<ReadonlyArray<Plugin>>([])
         /** The plugins being swapped now: their RPCs wait for the swap's end. */
         const swapping = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
@@ -332,8 +349,15 @@ export class Plugins extends Context.Service<
                 ({ manifest, entries, directory }) =>
                   new Plugin({
                     manifest,
-                    state: loaded.has(manifest.id) ? "active" : "failed",
-                    error: failures.get(manifest.id) ?? null,
+                    state: loaded.has(manifest.id)
+                      ? "active"
+                      : isOff(manifest.id)
+                        ? "off"
+                        : "failed",
+                    enabled: !off.has(manifest.id),
+                    error: off.has(manifest.id)
+                      ? null
+                      : (blocked.get(manifest.id) ?? failures.get(manifest.id) ?? null),
                     // The sides its source has a file for: nothing is looked for in its folder.
                     server: entries.server !== undefined,
                     web: entries.web !== undefined,
@@ -553,19 +577,39 @@ export class Plugins extends Context.Service<
           new Map([...found].map(([id, { manifest }]) => [id, manifest])),
         )
         for (const [id, reason] of refused) failures.set(id, reason)
+        /**
+         * Loads `id` with `body`, unless it is off, or one it needs is off or does not run: what
+         * came of it is kept, whichever.
+         */
+        const loadOne = (
+          id: string,
+          body: (plugin: PluginIdentity) => ReturnType<typeof attempt>,
+        ) =>
+          Effect.gen(function* () {
+            const plugin = found.get(id)
+            blocked.delete(id)
+            if (plugin === undefined || off.has(id)) return
+            const needs = plugin.manifest.dependencies ?? []
+            const without = needs.find(isOff)
+            if (without !== undefined) {
+              const name = found.get(without)?.manifest.name ?? without
+              blocked.set(id, PluginsMessages.text("needsOff", { needs: name }))
+              return
+            }
+            // A plugin whose dependency just failed cannot run either.
+            const missing = needs.find((needed) => !loaded.has(needed))
+            if (missing !== undefined) {
+              failures.set(id, PluginsMessages.text("needsFailed", { needs: missing }))
+              return
+            }
+            settle(plugin, yield* body(plugin))
+          })
+
         for (const id of order) {
-          const plugin = found.get(id)
-          if (plugin === undefined) continue
-          // A plugin whose dependency just failed cannot run either.
-          const missing = (plugin.manifest.dependencies ?? []).find((needed) => !loaded.has(needed))
-          if (missing !== undefined) {
-            failures.set(id, PluginsMessages.text("needsFailed", { needs: missing }))
-            continue
-          }
-          const memoMap = yield* appMemoMap
-          settle(
-            plugin,
-            yield* attempt(plugin, (scope, failed) => start(plugin, scope, memoMap, failed)),
+          yield* loadOne(id, (plugin) =>
+            Effect.flatMap(appMemoMap, (memoMap) =>
+              attempt(plugin, (scope, failed) => start(plugin, scope, memoMap, failed)),
+            ),
           )
         }
         yield* publish
@@ -792,6 +836,18 @@ export class Plugins extends Context.Service<
             Effect.annotateLogs(PLUGIN_LOG_KEY, id),
           )
 
+        /** `effect`, the RPCs of the plugins `ids` waiting for its end (`rpcOf`). */
+        const whileSwapping = <A, E>(ids: ReadonlyArray<string>, effect: Effect.Effect<A, E>) =>
+          Effect.acquireUseRelease(
+            SubscriptionRef.update(swapping, (now) => new Set([...now, ...ids])),
+            () => effect,
+            () =>
+              SubscriptionRef.update(
+                swapping,
+                (now) => new Set([...now].filter((id) => !ids.includes(id))),
+              ),
+          )
+
         /** Swaps each of `asked` in load order, each once, its files together: one batch at a time. */
         const swapAll = (
           asked: ReadonlyArray<{ readonly id: string; readonly files: ReadonlyArray<string> }>,
@@ -802,6 +858,8 @@ export class Plugins extends Context.Service<
               Effect.forEach(
                 [...order, ...asked.map(({ id }) => id).filter((id) => !order.includes(id))]
                   .filter((id, i, all) => all.indexOf(id) === i)
+                  // Off, nothing of it runs: its files are read as they are once it is on.
+                  .filter((id) => !isOff(id))
                   // A held swap another batch made meanwhile is not made twice.
                   .filter((id) => by !== "held" || held.has(id))
                   .flatMap((id) => {
@@ -812,16 +870,9 @@ export class Plugins extends Context.Service<
                     return asked.some((one) => one.id === id) ? [{ id, files }] : []
                   }),
                 ({ id, files }) =>
-                  Effect.acquireUseRelease(
-                    SubscriptionRef.update(swapping, (ids) => new Set(ids).add(id)),
-                    () => swapOne(id, files, by),
-                    () =>
-                      SubscriptionRef.update(swapping, (ids) => {
-                        const next = new Set(ids)
-                        next.delete(id)
-                        return next
-                      }),
-                  ).pipe(Effect.tap((swap) => PubSub.publish(swapped, swap))),
+                  whileSwapping([id], swapOne(id, files, by)).pipe(
+                    Effect.tap((swap) => PubSub.publish(swapped, swap)),
+                  ),
               ),
             ),
           )
@@ -847,6 +898,77 @@ export class Plugins extends Context.Service<
 
         const refusal = (message: Text) => new Refused({ message })
 
+        /** `id` and every plugin that needs or uses it, through others too, in load order. */
+        const withDependents = (id: string): ReadonlyArray<string> => {
+          const reached = new Set([id])
+          // In load order, what a plugin needs or uses comes before it: one pass reaches them all.
+          for (const other of order) {
+            const { dependencies = [], uses = [] } = found.get(other)?.manifest ?? {}
+            if ([...dependencies, ...uses].some((one) => reached.has(one))) reached.add(other)
+          }
+          return order.filter((one) => reached.has(one))
+        }
+
+        /** Loads `id` again, once unloaded (`old`, what ran of it, if it did), on what runs now. */
+        const loadAgain = (id: string, old: Loaded | undefined) =>
+          loadOne(id, (plugin) =>
+            Effect.gen(function* () {
+              const memoMap = yield* Layer.makeMemoMap
+              const imported = old?.imported ?? null
+              // The version that ran, which a save that does not load may have kept.
+              if (imported !== null) {
+                return yield* attempt(plugin, (scope, failed) =>
+                  build(plugin, imported, scope, memoMap, failed),
+                )
+              }
+              // Its files may have changed while it did not run.
+              const generation = reloadableOf(plugin) ? yield* renew(id, plugin.directory) : null
+              const outcome = yield* attempt(plugin, (scope, failed) =>
+                start(plugin, scope, memoMap, failed),
+              )
+              if (generation !== null && outcome._tag === "Loaded") running.set(id, generation)
+              return outcome
+            }),
+          )
+
+        /** Turns `id` on or off (`setEnabled`), one at a time with the swaps. */
+        const toggle = (id: string, enabled: boolean) =>
+          Effect.gen(function* () {
+            if (enabled === !off.has(id)) return
+            const affected = withDependents(id)
+            const closed: Array<string> = []
+            yield* Effect.gen(function* () {
+              for (const one of affected) {
+                const closing = yield* gate.close(one)
+                if (closing._tag === "Busy") {
+                  return yield* refusal(
+                    PluginsMessages.text("toggleBusy", {
+                      first: closing.busy[0]?.label ?? one,
+                      more: closing.busy.length - 1,
+                    }),
+                  )
+                }
+                closed.push(one)
+              }
+              if (enabled) off.delete(id)
+              else off.add(id)
+              yield* file.write({ version: 1, off: [...off] })
+              const before = new Map(loaded)
+              // What depends on a plugin goes before it, and comes back after it.
+              for (const one of affected.toReversed()) {
+                const old = loaded.get(one)
+                if (old !== undefined) yield* unload(one, old)
+              }
+              for (const one of affected) {
+                yield* loadAgain(one, before.get(one))
+                // Off, it has no swap to wait for: its files are read once it is on.
+                if (isOff(one)) held.delete(one)
+              }
+              yield* publish
+              yield* Effect.logInfo(enabled ? "A plugin was turned on" : "A plugin was turned off")
+            }).pipe(Effect.ensuring(Effect.forEach(closed, gate.reopen, { discard: true })))
+          }).pipe(Effect.annotateLogs(PLUGIN_LOG_KEY, id))
+
         return Plugins.of({
           list: SubscriptionRef.get(plugins),
           changes: SubscriptionRef.changes(plugins),
@@ -871,6 +993,7 @@ export class Plugins extends Context.Service<
             }
             if (loader.renew === null) return yield* refusal(PluginsMessages.text("notWatched"))
             if (!reloadableOf(plugin)) return yield* refusal(PluginsMessages.text("notReloadable"))
+            if (isOff(id)) return yield* refusal(PluginsMessages.text("reloadOff"))
             const [swap] = yield* swapAll([{ id, files: [] }], "person")
             if (swap?.outcome === "restart" && swap.reason === "dependents") {
               return yield* refusal(
@@ -880,6 +1003,20 @@ export class Plugins extends Context.Service<
             const shown = swap === undefined ? null : reloadOf(swap)
             if (shown === null) return yield* refusal(PluginsMessages.text("notReloadable"))
             return shown
+          }),
+          setEnabled: Effect.fn("plugins.Plugins.setEnabled")(function* (
+            id: string,
+            enabled: boolean,
+          ) {
+            if (!found.has(id)) {
+              return yield* refusal(PluginsMessages.text("unknownPlugin", { id }))
+            }
+            // Of the host, not of the page that asks: a page closed meanwhile cuts nothing half way.
+            const turning = yield* Effect.forkIn(
+              swapLock.withPermits(1)(whileSwapping(withDependents(id), toggle(id, enabled))),
+              layerScope,
+            )
+            yield* Fiber.join(turning)
           }),
           swaps: Stream.fromPubSub(swapped),
           swapping: SubscriptionRef.changes(swapping),

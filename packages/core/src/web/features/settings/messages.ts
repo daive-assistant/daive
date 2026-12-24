@@ -78,7 +78,8 @@ export const SettingsWebMessages = defineMessages("web.settings", {
     connection: "Connection",
     pluginSettingsGroup: "Settings",
     plugin: "Plugin settings",
-    pluginUnknown: "The project lists no such plugin, or it did not start.",
+    pluginUnknown:
+      "The project lists no such plugin, or it does not run: it is off, or it did not start.",
     pluginUnknownHelp: "Its settings show here once it runs.",
     seePlugins: "See plugins",
     pluginReadFailed: "The plugins' settings could not be read",

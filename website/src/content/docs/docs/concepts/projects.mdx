@@ -38,7 +38,9 @@ export default defineConfig({
 - A plugin is named by its **package name** or by a **path** to a folder of the project. One written
   in the project imports the packages the project's `package.json` lists: see
   [Start a plugin](/daive/docs/guides/start/).
-- **Listed means active.** There is no separate activation step.
+- **A plugin the project lists runs, unless I turn it off.** The switch on the
+  [Plugins page](/daive/docs/concepts/plugins/#turn-one-off) is mine, on this machine: it never
+  changes this file.
 - `[name, options]` fixes some of a plugin's settings for the whole team. A secret never goes
   there.
 - An unknown key in the configuration is refused, with what to fix.

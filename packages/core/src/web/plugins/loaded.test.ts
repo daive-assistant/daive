@@ -18,9 +18,11 @@ const listed = (
 
 describe("the plugins the shell mounts", () => {
   it("are those that run, and no other", () => {
-    const ids = activePlugins([listed("alpha", "active"), listed("beta", "failed")]).map(
-      ({ manifest }) => manifest.id,
-    )
+    const ids = activePlugins([
+      listed("alpha", "active"),
+      listed("beta", "failed"),
+      listed("gamma", "off"),
+    ]).map(({ manifest }) => manifest.id)
     assert.deepStrictEqual(ids, ["alpha"])
   })
 

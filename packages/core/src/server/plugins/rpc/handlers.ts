@@ -14,6 +14,7 @@ export const PluginHandlers = PluginRpcs.toLayer(
     return PluginRpcs.of({
       WatchPlugins: () => plugins.changes,
       ReloadPlugin: ({ id }) => plugins.reloadOne(id),
+      SetPluginEnabled: ({ id, enabled }) => plugins.setEnabled(id, enabled),
       RestartDaive: () =>
         channel.watched
           ? channel.tell({ v: 1, type: "restart", why: RESTART_ASKED })

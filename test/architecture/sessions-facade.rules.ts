@@ -3,7 +3,8 @@
  * and whole only those it holds (`OwnSession`). The core keeps the whole service under a tag of its
  * own (`HeldSessions`); the facade is written key by key (`app/pluginSessions.ts`), never spread
  * from the core's service, so that a method added to the core never leaks to the plugins. A
- * plugin's sources name none of the core's RPCs that answer for me or let a rule start alone.
+ * plugin's sources name none of the core's RPCs that answer for me, let a rule start alone or turn a
+ * plugin on or off.
  *
  * Read from the sources' text: it keeps a mistake out, not a plugin written to get around it.
  */
@@ -39,6 +40,7 @@ export const FORBIDDEN_NAMES = [
   "AskFirst",
   "AllowOfferAlone",
   "AskOfferFirst",
+  "SetPluginEnabled",
 ] as const
 
 /** The sources of the plugins a project lists: the repository's and those of the examples. */
