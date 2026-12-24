@@ -121,7 +121,8 @@ My tokens are in a vault, a process of its own that makes the requests that need
 ## Checks
 
 ```bash
-pnpm typecheck && pnpm lint && pnpm test && pnpm build
+pnpm check         # lints, typechecks, tests and builds what your branch touches
+pnpm check --all   # everything
 ```
 
 ## Release
