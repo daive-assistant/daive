@@ -31,6 +31,7 @@ import type { Rules } from "./Rules.ts"
 import type { Runs } from "./Runs.ts"
 import type { ServedProcess } from "./ServedProcess.ts"
 import type { SessionEdits } from "./SessionEdits.ts"
+import type { SessionSkills } from "./SessionSkills.ts"
 import type { Sessions } from "./Sessions.ts"
 import type { SessionRules, SessionTools } from "./SessionTools.ts"
 import type { Store } from "./Store.ts"
@@ -65,6 +66,7 @@ export * from "./RunStores.ts"
 export * from "./Runs.ts"
 export * from "./ServedProcess.ts"
 export * from "./SessionEdits.ts"
+export * from "./SessionSkills.ts"
 export * from "./Sessions.ts"
 export * from "./SessionTools.ts"
 export * from "./Store.ts"
@@ -113,8 +115,8 @@ export class PluginContext extends Context.Service<
  * `extendEnv: false`: a child never sees the server's environment wholesale, nor a secret.
  * `LoopbackGate` is the one way a local service of a plugin is reached on a port; `ServedProcess`
  * runs a long process of its own, supervised (stopped with its group, idle or with Daive).
- * `SessionEdits` reads the code Claude writes, for a plugin whose manifest declares it. `Crafts`
- * gives Dave what the person writes with the plugin.
+ * `SessionEdits` reads the code Claude writes, for a plugin whose manifest declares it. `SessionSkills` gives the sessions the plugin's skills. `Crafts` gives
+ * Dave what the person writes with the plugin.
  */
 export type PluginEnv =
   | PluginContext
@@ -122,6 +124,7 @@ export type PluginEnv =
   | Plugins
   | Sessions
   | SessionEdits
+  | SessionSkills
   | SessionTools
   | SessionRules
   | Workspaces

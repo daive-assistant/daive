@@ -1,0 +1,6 @@
+{
+  "id": "skill-giver",
+  "name": "Skill giver",
+  "description": "A test plugin that gives the sessions a skill of its own.",
+  "category": "work"
+}
