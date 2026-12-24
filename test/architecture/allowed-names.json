@@ -13,5 +13,10 @@
     "path": "packages/sdk/src/server/RemoteClient.ts",
     "literal": "pages",
     "reason": "The method that reads every page of a remote list, not the plugin."
+  },
+  {
+    "path": "packages/sdk/src/contracts/plugins/Manifest.ts",
+    "literal": "knowledge",
+    "reason": "The menu's category, which the core named before a plugin took the same id."
   }
 ]
