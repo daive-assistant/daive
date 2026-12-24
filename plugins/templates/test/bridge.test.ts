@@ -18,6 +18,7 @@ describe("what a frame says", () => {
       { type: "failed", message: null },
       { type: "success", outputs: { environment: "review-7", options: ["fixtures"] } },
       { type: "error", error: { message: "No", code: "given-up", details: [1] } },
+      { type: "refresh", force: true },
     ] as const) {
       assert.deepStrictEqual(frameMessageOf(messageOf(told)), { daive: BRIDGE, ...told })
     }
@@ -41,6 +42,8 @@ describe("what a frame says", () => {
       { type: "ready" },
       { daive: "other", type: "ready" },
       { daive: BRIDGE, type: "navigate", to: "https://example.com" },
+      { daive: BRIDGE, type: "refresh" },
+      { daive: BRIDGE, type: "refresh", force: "yes" },
       { daive: BRIDGE, type: "height", height: "12" },
       { daive: BRIDGE, type: "height", height: Number.NaN },
       { daive: BRIDGE, type: "height", height: Number.POSITIVE_INFINITY },
@@ -60,11 +63,14 @@ describe("what a frame says", () => {
 })
 
 describe("what the page says", () => {
-  const show = { daive: BRIDGE, type: "show", inputs: { a: 1 }, data: { b: [1] }, theme: "dark" }
+  const what = { inputs: { a: 1 }, data: { b: [1] }, theme: "dark", refresh: null } as const
+  const show = { daive: BRIDGE, type: "show", ...what }
 
   it("is read by the frame as the page writes it", () => {
-    const sent = Schema.encodeUnknownSync(ShowMessage)(show)
-    assert.deepStrictEqual(showOf(sent), { inputs: { a: 1 }, data: { b: [1] }, theme: "dark" })
+    for (const refresh of [null, { refreshing: true, at: 12, error: "Too long" }]) {
+      const sent = Schema.encodeUnknownSync(ShowMessage)({ ...show, refresh })
+      assert.deepStrictEqual(showOf(sent), { ...what, refresh })
+    }
   })
 
   it("is dropped by the frame when it is anything else", () => {
@@ -88,6 +94,7 @@ describe("what an exported file holds", () => {
       inputs: { a: 1 },
       data: {},
       theme: "auto",
+      refresh: null,
     })
     assert.isNull(bootOf("{"))
     assert.isNull(bootOf(`{"inputs":[],"data":{}}`))

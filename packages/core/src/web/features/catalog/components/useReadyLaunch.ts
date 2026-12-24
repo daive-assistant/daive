@@ -17,7 +17,7 @@ import { useMemo, useState } from "react"
 import { holderRunAtom, launchAtom } from "../data/catalog.ts"
 import { useMenuContext, useTargets } from "../data/useCatalog.ts"
 import { CatalogWebMessages } from "../messages.ts"
-import { choicesOf, startOfLaunch } from "../model/launchModel.ts"
+import { choicesOf, requestWith, startOfLaunch } from "../model/launchModel.ts"
 import { snapshotsOf } from "../model/menuModel.ts"
 import { type Reads, useLaunchReads } from "./LaunchForm.tsx"
 
@@ -113,7 +113,7 @@ export const useReadyLaunch = (input: LaunchInput): ReadyLaunch => {
       const leaving = startOfLaunch(undefined, prefill?.start)
       const exit = await launch({
         payload: {
-          request: reuse === null ? request : { ...request, reuse },
+          request: requestWith(request, input),
           ...(leaving === undefined ? {} : { start: leaving }),
         },
       })

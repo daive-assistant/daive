@@ -83,6 +83,17 @@ export interface TemplateProps<
   readonly onSuccess: (outputs: Outputs) => void
   /** A form cannot go on: its run fails with this. Only from what the person does (a click). */
   readonly onError: (error: string | FormError) => void
+  /**
+   * Runs the script of the page again; its outputs replace \`data\` once it ends well, and the view stays as it is meanwhile. \`force\`: the script is told to use nothing it kept from before (\`pageRun.force\` of "daive:core"). One run at a time: called while one runs, it does nothing. A timer may call it: while the page is not visible, it waits until it is. The same function at each render.
+   * Absent wherever there is nothing to run again: a form, a view shown in a conversation or on a sample, an exported file. Hide its button then.
+   */
+  readonly refresh?: (options?: { readonly force?: boolean }) => void
+  /** The script runs again, and \`data\` is still the one from before. Given with \`refresh\`. */
+  readonly refreshing?: boolean
+  /** When \`data\` was made, in milliseconds since 1970. Given with \`refresh\`. */
+  readonly refreshedAt?: number | null
+  /** Why the last refresh failed (\`data\` is then the one from before), or null. Given with \`refresh\`. */
+  readonly refreshError?: string | null
 }
 
 export type Tone = "neutral" | "working" | "waiting" | "warning" | "success" | "danger" | "info"

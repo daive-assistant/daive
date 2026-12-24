@@ -59,6 +59,17 @@ export const adoptedPlaceOf = (placement: WorkspacePlacement): Placement => ({
 })
 
 /**
+ * Why a page launches an action to show what it gives: it opens, or it is read again (`refresh`);
+ * `force`: without what the action kept from before. It tells the action's body
+ * (`RunScope.run.request.reading`), and authorizes nothing.
+ */
+export const PageReading = Schema.Struct({
+  reason: Schema.Literals(["open", "refresh"]),
+  force: Schema.Boolean,
+})
+export type PageReading = typeof PageReading.Type
+
+/**
  * What the person confirmed. The server rebuilds everything else (target values, reads,
  * placement) and checks `seen`.
  */
@@ -87,6 +98,8 @@ export const LaunchRequest = Schema.Struct({
   shadow: Schema.optionalKey(Schema.Literal(true)),
   /** Start again from kept steps (`Reuse`); absent or `null`: from nothing. Mine alone. */
   reuse: Schema.optionalKey(Schema.NullOr(Reuse)),
+  /** A page launches it for its data (`PageReading`); absent: anything else launches it. */
+  reading: Schema.optionalKey(PageReading),
 })
 export type LaunchRequest = typeof LaunchRequest.Type
 

@@ -18,17 +18,20 @@ import {
   type Launchable,
   LaunchMessages,
   type LaunchPlan,
+  type LaunchRequest,
   literal,
   type MenuContext,
   NEW_SESSION,
   type Need,
   NO_CHOICES,
   needsNoTarget,
+  type PageReading,
   type PlannedPlacement,
   placeOfNew,
   type QueueView,
   type ReadRequest,
   type ReadState,
+  type Reuse,
   type RunStart,
   rankOf,
   ranksFor,
@@ -106,6 +109,16 @@ export const startOfLaunch = (
   how: RunStart | undefined,
   prefilled: RunStart | undefined,
 ): RunStart | undefined => how ?? prefilled
+
+/** `request`, as planned, with what its caller said of the launch beside its values. */
+export const requestWith = (
+  request: LaunchRequest,
+  said: { readonly reuse?: Reuse | null; readonly reading?: PageReading | undefined },
+): LaunchRequest => ({
+  ...request,
+  ...(said.reuse == null ? {} : { reuse: said.reuse }),
+  ...(said.reading === undefined ? {} : { reading: said.reading }),
+})
 
 /** The reads the plan asks for that nobody started yet. */
 export const readsToStart = (

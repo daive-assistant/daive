@@ -31,6 +31,77 @@ A page whose template has no form shows what a script gives it: the script named
 
 It runs by itself only when I have [approved the script](../../../scripts/docs/en/index.md) as it is on this machine, and when the launch needs nothing from me: a script that needs a workspace waits. Otherwise the page waits for me to click **Read the data**. A script that declares writes cannot give a page its data, since it would write each time the page opens.
 
+### Read the data again {#refresh}
+
+**Refresh**, above the view, runs the script again. The view can also ask for it itself, with a button of its own or a timer. It then gets these beside `inputs` and `data`:
+
+| Name | What it is |
+| --- | --- |
+| `refresh(options?)` | Runs the script again. `refresh({ force: true })` also tells the script to use nothing it kept from before. |
+| `refreshing` | The script runs again. |
+| `refreshedAt` | When the data shown was made, in milliseconds since 1970. |
+| `refreshError` | Why the last refresh failed, or `null`. |
+
+```tsx
+import { useEffect, useState } from "react"
+import { Button, Icon, Page, type TemplateProps } from "@daive/templates"
+
+export default function MyDay({ data, refresh, refreshing }: TemplateProps<{}, { summary?: string }>) {
+  const [auto, setAuto] = useState(false)
+  useEffect(() => {
+    if (!auto || !refresh) return
+    const id = setInterval(() => refresh(), 30 * 60_000)
+    return () => clearInterval(id)
+  }, [auto, refresh])
+  return (
+    <Page
+      title="My day"
+      aside={
+        refresh ? (
+          <span className="flex gap-1.5">
+            <Button
+              icon={<Icon name="refresh-cw" />}
+              disabled={refreshing}
+              onClick={() => refresh({ force: true })}
+            >
+              Refresh
+            </Button>
+            <Button icon={<Icon name="timer" />} pressed={auto} onClick={() => setAuto(!auto)}>
+              Every 30 min
+            </Button>
+          </span>
+        ) : undefined
+      }
+    >
+      {data.summary}
+    </Page>
+  )
+}
+```
+
+- The data shown stays until the new one is there, and stays when the run fails.
+- One run at a time: a refresh asked for while one runs does nothing.
+- While the page is hidden (another tab in front), a refresh waits: one run starts when I come back, however many were asked for. Once I leave the page, nothing starts any more.
+- Each refresh is a run like the one of the opening, in **Runs**. A view never starts a script that is not as I approved it: it says so, and I click **Refresh** above the view.
+- The four are absent from a form, from a template shown in a conversation, from a preview and from an exported file: the view then hides its buttons.
+- What the view holds itself, as `auto` here, starts over each time I open the page.
+
+The script reads why it runs in `pageRun`, for what is slow to read and kept in its `state`:
+
+```ts
+import { pageRun, state } from "daive:core"
+
+export default async function () {
+  const kept = pageRun?.force ? null : await state.get<{ at: number; summary: string }>("summary")
+  if (kept && Date.now() - kept.at < 30 * 60_000) return { summary: kept.summary }
+  const summary = `Read at ${new Date().toISOString()}`
+  await state.set("summary", { at: Date.now(), summary })
+  return { summary }
+}
+```
+
+`pageRun` is `{ reason: "open" | "refresh", force: boolean }`, and `null` when no page reads its data by this run: a form, a menu, an automation, another run.
+
 ## Create a page with Claude {#create}
 
 **Create a page** asks what the page should do. Claude then writes the template, the script and the page in a draft, beside a conversation:
@@ -67,6 +138,7 @@ Types are checked: a number is never given where a text is expected. When the sc
 
 - **What a page shows is treated as someone else's code**, even when Claude wrote it with me. It runs in a [closed frame](../../../templates/docs/en/templates.md), with no network and no access to Daive.
 - **Only my gesture sends a form.** An answer the page gives by itself is refused and said.
+- **A view that only shows can run its own script again, and nothing else**, while its page is open and visible, as I approved the script. It chooses neither the script nor its inputs.
 - **A page gives no right to its script.** The script's approval, its declared writes and the card of every other write are those of Scripts, as from anywhere else. A page that comes with a `git pull` cannot launch anything before I send its form myself.
 
 The script itself runs with my rights, on my machine, as any script of mine.

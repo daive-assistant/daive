@@ -130,6 +130,7 @@ export const makeExecution = Effect.gen(function* () {
           modules: yield* editorFiles.modules,
           variables: judged.variables,
           dryRun: run.grant.shadow,
+          pageRun: run.request.reading,
           call: judged.call,
           onLog: scope.log,
           timeout: judged.timeout,

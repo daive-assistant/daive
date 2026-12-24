@@ -7,6 +7,7 @@ import {
   useMemo,
 } from "react"
 import type {
+  PageReading,
   Reuse,
   RunStart,
   Session,
@@ -61,10 +62,13 @@ export interface LaunchInput {
    * and plans in the folder of the run it adopts. Mine alone: never with `batch`.
    */
   readonly reuse?: Reuse | null
+  /** The page launches it for the data it shows, and why (`LaunchRequest.reading`). */
+  readonly reading?: PageReading | undefined
 }
 
 /** What `Host.launchNow` launches: one action whose inputs a page already has. */
-export interface LaunchNowInput extends Pick<LaunchInput, "targets" | "prefill" | "reuse"> {
+export interface LaunchNowInput
+  extends Pick<LaunchInput, "targets" | "prefill" | "reuse" | "reading"> {
   readonly subject: Subject
   /**
    * What to do when something is missing (a workspace to pick, a value): the launch dialog asks me
