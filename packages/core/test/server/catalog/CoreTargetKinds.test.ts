@@ -21,8 +21,9 @@ describe("the core's target kinds", () => {
         const catalog = yield* Catalog
         const links = yield* Links
         const { repo } = yield* makeRepo(directory, "api")
-        const workspace = yield* (yield* Workspaces).add({ path: repo })
+        // There before its workspace: the worktrees are read when a workspace comes, then every 15 s.
         yield* git(repo, ["worktree", "add", "--quiet", "-b", "feat/x", `${directory}/api-x`])
+        const workspace = yield* (yield* Workspaces).add({ path: repo })
 
         const workspaces = yield* eventually(
           catalog.publishedOf(WORKSPACE_KIND),
@@ -33,8 +34,6 @@ describe("the core's target kinds", () => {
           [[workspace.id, `/workspaces/${workspace.id}`, "git"]],
         )
 
-        // The worktrees are read again when the workspaces change, then every 15 s.
-        yield* (yield* Workspaces).recheck
         const id = worktreeId(workspace.id, "feat/x")
         const looked = yield* catalog.lookup([ref(WORKTREE_KIND, id)])
         const found = looked[0]
@@ -76,9 +75,8 @@ describe("the core's target kinds", () => {
           }),
         )
         const { repo } = yield* makeRepo(directory, "api")
-        const workspace = yield* (yield* Workspaces).add({ path: repo })
         yield* git(repo, ["worktree", "add", "--quiet", "-b", "t-31-login", `${directory}/api-t`])
-        yield* (yield* Workspaces).recheck
+        const workspace = yield* (yield* Workspaces).add({ path: repo })
 
         const issue = ref("tracker.issue", "T-31")
         const found = yield* eventually(links.of(issue), (all) => all.length > 0)
