@@ -15,3 +15,5 @@ It opens my own VS Code (or Cursor, VS Code Insiders, VSCodium) with its command
 ## License
 
 MIT
+
+<!-- trial of the CI -->
