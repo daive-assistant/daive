@@ -1,6 +1,6 @@
 import { sessionTool } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Schema, Stream } from "effect"
+import { Effect, Exit, Schema, Scope, Stream } from "effect"
 import { redirectsOf, ToolRegistry } from "../../../src/server/sessions/index.ts"
 
 const greet = (overrides: Partial<Parameters<typeof sessionTool>[0]> = {}) =>
@@ -87,6 +87,20 @@ describe("the revision of the tools given to the sessions", () => {
         assert.strictEqual(new Set([empty, ruled, folder]).size, 3)
         assert.strictEqual(yield* registry.revision, empty)
       }),
+    ),
+  )
+
+  it.effect("keeps the folder of the version that came last, however late the other closes", () =>
+    withRegistry((registry) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const old = yield* Scope.make()
+          yield* registry.registerClaudePlugin("hello", "/p/hello/claude").pipe(Scope.provide(old))
+          yield* registry.registerClaudePlugin("hello", "/p/hello/claude")
+          yield* Scope.close(old, Exit.void)
+          assert.deepStrictEqual(yield* registry.claudePlugins, ["/p/hello/claude"])
+        }),
+      ),
     ),
   )
 

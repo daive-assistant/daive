@@ -314,15 +314,15 @@ export class ToolRegistry extends Context.Service<
         ),
         registerClaudePlugin: Effect.fn("sessions.ToolRegistry.registerClaudePlugin")(
           function* (owner, directory) {
+            const given = { plugin: owner, directory }
             yield* Effect.acquireRelease(
               SubscriptionRef.update(claudePlugins, (all) => [
                 ...all.filter((one) => one.directory !== directory),
-                { plugin: owner, directory },
+                given,
               ]),
+              // Its own registration alone: a version that closes late leaves the next one's.
               () =>
-                SubscriptionRef.update(claudePlugins, (all) =>
-                  all.filter((one) => one.directory !== directory),
-                ),
+                SubscriptionRef.update(claudePlugins, (all) => all.filter((one) => one !== given)),
             )
           },
         ),

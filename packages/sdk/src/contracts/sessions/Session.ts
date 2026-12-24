@@ -125,8 +125,8 @@ export class SessionSpec extends Schema.Class<SessionSpec>("SessionSpec")({
    */
   daiveTools: Schema.optionalKey(Schema.Array(Schema.String)),
   /**
-   * Only what Daive gives it: its tools and its plugins' Claude Code folders, none of my Claude Code
-   * settings (user, project, local: hooks, CLAUDE.md, MCP servers), plugins or connectors.
+   * Only the tools Daive gives it: none of its plugins' skills (`SessionSkills`), none of my Claude
+   * Code settings (user, project, local: hooks, CLAUDE.md, MCP servers), plugins or connectors.
    */
   isolated: Schema.optionalKey(Schema.Boolean),
   origin: Schema.optionalKey(SessionOrigin),

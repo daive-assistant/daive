@@ -66,6 +66,7 @@ import { heldRequests } from "./heldRequests.ts"
 import { pluginSessionsOf } from "./pluginSessions.ts"
 import { pluginSockets } from "./pluginSockets.ts"
 import { sessionEditsOf } from "./sessionEdits.ts"
+import { sessionSkillsOf } from "./sessionSkills.ts"
 
 /**
  * A file `name` of a plugin's data folder, as the home names it (`data/<id>/<name>`). A name that
@@ -103,7 +104,7 @@ const strayEntityOf = (
  * what it knows of itself (`PluginContext`), its own versioned files (`PluginFiles`, files of the
  * home kept as the core keeps its own), the sessions (`Sessions`, `SessionTools`, `SessionRules`),
  * the code Claude writes in them, for a plugin whose manifest declares it (`SessionEdits`, built
- * on the core's sessions, never on the plugin's facade), the workspaces, read only, its own settings and secrets (`PluginSettings`), its own store
+ * on the core's sessions, never on the plugin's facade), the skills it gives them (`SessionSkills`), the workspaces, read only, its own settings and secrets (`PluginSettings`), its own store
  * (`Store`), the events (`Events`, and `Journal` for those about a row of its store), what it
  * tells the person (`Notifications`), the catalog (`Catalog`: what it registers is its own, by its
  * local names; a target kind "of the store" is published by the catalog from its rows), the runs
@@ -537,6 +538,10 @@ export const PluginEnvLive = Layer.effect(
               held: sessions,
               scrub: (text) => Effect.map(redactor.scrub(text), scrubPatterns),
             }),
+          ),
+          Context.add(
+            Sdk.SessionSkills,
+            sessionSkillsOf(id, { directory: plugin.directory, fs, path, registry }),
           ),
           Context.add(Sdk.SessionTools, {
             register: (tool, behaviour) =>
