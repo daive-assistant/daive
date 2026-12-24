@@ -15,20 +15,22 @@ const RECHECK_MS = 5000
  * it, or with the token of an earlier run, the page says to open that link, and asks again once
  * it is opened, in another tab or in this one (`onAccessChange`), whose page then starts again on
  * the home route. While the connection is lost it asks again, as the server that comes back may be
- * a new run. A server that does not
- * answer is no refusal: the app shows, and its banner tells the connection.
+ * a new run: refused then, the page starts again too, locked. Its sockets outlive the app it no
+ * longer shows (their atoms are kept alive), and would knock at the new run every few seconds. A
+ * server that does not answer is no refusal: the app shows, and its banner tells the connection.
  */
 export const AccessGate = ({ children }: { readonly children: ReactNode }) => {
   const t = useT(ShellMessages)
   const [state, setState] = useState<AccessState | "checking">("checking")
-  const refused = useRef(false)
+  /** What the page shows, once it asked: the app, or that it is locked. */
+  const shown = useRef<"app" | "locked" | null>(null)
   const lost = useAtomValue(connectionLostAtom)
 
   const check = useCallback(async () => {
     const answer = await checkAccess()
-    // Its sockets were opened with the token it had: let in at last, the page starts again.
-    if (answer === "granted" && refused.current) return window.location.reload()
-    if (answer === "refused") refused.current = true
+    if (shown.current === "locked" && answer === "granted") return window.location.reload()
+    if (shown.current === "app" && answer === "refused") return window.location.reload()
+    shown.current = answer === "refused" ? "locked" : "app"
     setState(answer)
   }, [])
 
