@@ -1,6 +1,6 @@
 {
   "name": "@daive/plugin-schedules",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "What runs at a time in Daive: every few minutes, every day, every week, written as files of the project.",
   "license": "MIT",
   "homepage": "https://daive-assistant.github.io/daive/",

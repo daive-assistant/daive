@@ -1,6 +1,6 @@
 {
   "name": "@daive/plugin-slack",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "The Slack channels I am in, as they move, read with a Slack app of my own.",
   "license": "MIT",
   "homepage": "https://daive-assistant.github.io/daive/",
