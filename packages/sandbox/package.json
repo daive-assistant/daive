@@ -1,6 +1,6 @@
 {
   "name": "@daive/sandbox",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Daive's sandbox and test harness: a project on a temporary home, with a scripted Claude Code, never the real one.",
   "license": "MIT",
   "homepage": "https://daive-assistant.github.io/daive/",
