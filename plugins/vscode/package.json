@@ -1,6 +1,6 @@
 {
   "name": "@daive/plugin-vscode",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Every file Claude touches opens in my VS Code at the right line, in its own window or beside the conversation.",
   "license": "MIT",
   "homepage": "https://daive-assistant.github.io/daive/",

@@ -1,6 +1,6 @@
 {
   "name": "@daive/plugin-agents",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "The agents I write for Daive, launched on a target by me or by an automation.",
   "license": "MIT",
   "homepage": "https://daive-assistant.github.io/daive/",

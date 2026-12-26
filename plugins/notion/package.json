@@ -1,6 +1,6 @@
 {
   "name": "@daive/plugin-notion",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "My Notion pages in Daive: Claude reads those I show it, writes what I accept, and I am told when one changes under its feet.",
   "license": "MIT",
   "homepage": "https://daive-assistant.github.io/daive/",
