@@ -1,6 +1,6 @@
 {
   "name": "@daive/plugin-knowledge",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "What I know of my work, as a graph in my own Neo4j: I describe it, an agent fills it, my sessions ask it.",
   "license": "MIT",
   "homepage": "https://daive-assistant.github.io/daive/",

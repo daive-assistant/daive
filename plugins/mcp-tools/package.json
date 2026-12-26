@@ -1,6 +1,6 @@
 {
   "name": "@daive/plugin-mcp-tools",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "My scripts Claude can call during a session: I promote a script, say when to use it, and choose who has it.",
   "license": "MIT",
   "homepage": "https://daive-assistant.github.io/daive/",

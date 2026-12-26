@@ -1,6 +1,6 @@
 {
   "name": "@daive/plugin-browser",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Claude opens a web page beside the conversation, reads it, clicks and types, and I watch it live.",
   "license": "MIT",
   "homepage": "https://daive-assistant.github.io/daive/",
