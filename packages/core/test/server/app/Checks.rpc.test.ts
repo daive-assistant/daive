@@ -3,6 +3,7 @@ import {
   type ActionDef,
   type CatalogSnapshot,
   type Checks,
+  CORE_SOURCE,
   type LaunchRequest,
   literal,
   NO_CHOICES,
@@ -413,8 +414,8 @@ describe("the checks of a run", () => {
                 targets: [{ kind: WORKSPACE_KIND, id: workspace }],
               }),
             )
-          const first = (yield* byTrigger()).id
-          const asking = yield* runWhen(first, (run) =>
+          const initial = (yield* byTrigger()).id
+          const asking = yield* runWhen(initial, (run) =>
             run.waits.some((it) => it._tag === "Confirm"),
           )
           const card = asking.waits.find((it) => it._tag === "Confirm")
@@ -424,11 +425,11 @@ describe("the checks of a run", () => {
           )
           assert.isFalse(existsSync(`${home}/check-approvals.json`))
           yield* client.AnswerWait({
-            run: first,
+            run: initial,
             wait: card?.id ?? "",
             answer: { _tag: "Confirm", allow: true },
           })
-          const failed = yield* runWhen(first, ended)
+          const failed = yield* runWhen(initial, ended)
           assert.deepStrictEqual([failed.status, failed.checked?.state], ["failed", "failed"])
           const approvals = JSON.parse(readFileSync(`${home}/check-approvals.json`, "utf8"))
           assert.deepStrictEqual(Object.keys(approvals.workspaces[workspace]), ["false"])
@@ -437,6 +438,28 @@ describe("the checks of a run", () => {
           assert.deepStrictEqual(
             [second.status, second.checked?.state, second.waits],
             ["failed", "failed", []],
+          )
+          // Taken back on Settings › Permissions: the next one asks again.
+          const held = client
+            .WatchPermissions()
+            .pipe(
+              Stream.map((groups) => groups.find((one) => one.book === "checks")?.holders ?? []),
+            )
+          const [holder] = yield* first(held, (all) => all.length > 0)
+          assert.deepStrictEqual(
+            [holder?.id, holder?.permissions.map((one) => [one.id, one.value])],
+            [workspace, [["false", "auto"]]],
+          )
+          yield* client.SetPermissions({
+            owner: CORE_SOURCE,
+            book: "checks",
+            holder: workspace,
+            digest: holder?.digest ?? "",
+            values: { false: "ask" },
+          })
+          assert.deepStrictEqual(yield* first(held), [])
+          yield* runWhen((yield* byTrigger()).id, (run) =>
+            run.waits.some((it) => it._tag === "Confirm"),
           )
         }),
       ),

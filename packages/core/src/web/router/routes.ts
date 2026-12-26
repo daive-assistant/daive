@@ -5,6 +5,7 @@ import { routes as deskRoutes } from "../features/desk/routes.ts"
 import { routes as eventsRoutes } from "../features/events/routes.ts"
 import { routes as functionsRoutes } from "../features/functions/routes.ts"
 import { routes as notificationsRoutes } from "../features/notifications/routes.ts"
+import { routes as permissionsRoutes } from "../features/permissions/routes.ts"
 import { routes as runsRoutes } from "../features/runs/routes.ts"
 import { routes as schemasRoutes } from "../features/schemas/routes.ts"
 import { routes as secretsRoutes } from "../features/secrets/routes.ts"
@@ -41,6 +42,7 @@ export const coreRoutes: ReadonlyArray<CoreRoute> = [
   ...eventsRoutes,
   ...variablesRoutes,
   ...functionsRoutes,
+  ...permissionsRoutes,
   ...runsRoutes,
   ...automationsRoutes,
   ...spacesRoutes,

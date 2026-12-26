@@ -143,34 +143,37 @@ describe("the doors of the scripts plugin", () => {
       "server/application/Approvals.ts",
       "server/domain/approvals.ts",
     ])
-    // Who holds the service: the kind, a step's code (its own launch, or my yes), the RPC handlers, and what other plugins read my scripts
-    // with and what judges a script with its variables, which ask it whether a script is approved and
-    // no more. Never what answers a script's
-    // calls.
+    // Who holds the service: the kind, a step's code (its own launch, or my yes), the save that
+    // approves, the RPC handlers, and what only asks it whether a script is approved: what other
+    // plugins read my scripts with, what judges a script with its variables, and Settings ›
+    // Permissions. Never what answers a script's calls.
     assert.deepStrictEqual(using(/\bApprovals\b/), [
       "server/application/Approvals.ts",
       "server/application/MyScripts.ts",
       "server/application/StepCode.ts",
+      "server/application/approvedSave.ts",
+      "server/application/permissions.ts",
       "server/application/scriptKind.ts",
       "server/application/variables.ts",
       "server/index.ts",
     ])
     assert.deepStrictEqual(using(/\.approve\(/), [
       "server/application/StepCode.ts",
+      "server/application/approvedSave.ts",
       "server/application/scriptKind.ts",
-      "server/index.ts",
     ])
     // The kind approves twice: my own launch, and my yes on the card of a script not as approved.
     assert.strictEqual(count("server/application/scriptKind.ts", /\.approve\(/g), 2)
-    // The handlers approve once, after a save, and only the two saves do: SaveScript, and the
-    // first save of a draft.
+    // A save approves once, for the three that are my gesture: SaveScript, the first save of a
+    // draft, and a change on Settings › Permissions, which only the RPC of that page reaches.
+    assert.strictEqual(count("server/application/approvedSave.ts", /\.approve\(/g), 1)
+    assert.deepStrictEqual(using(/\bmakeApprovedSave\b/), [
+      "server/application/approvedSave.ts",
+      "server/application/permissions.ts",
+      "server/index.ts",
+    ])
+    assert.strictEqual(count("server/application/permissions.ts", /\bapproved\(/g), 1)
     const handlers = codeOf(join(SRC, "server/index.ts"))
-    assert.strictEqual((handlers.match(/\.approve\(/g) ?? []).length, 1)
-    const helper = handlers.slice(
-      handlers.indexOf("const approved = "),
-      handlers.indexOf("return ScriptRpcs.of("),
-    )
-    assert.include(helper, ".approve(")
     assert.deepStrictEqual(
       [...handlers.matchAll(/(\w+): \([^)]*\) =>\s+approved\(/g)].map((one) => one[1]),
       ["SaveScript", "SaveScriptDraft"],
@@ -189,7 +192,7 @@ describe("the doors of the scripts plugin", () => {
     // It is all Scripts gives out.
     assert.match(
       handlers,
-      /layer: Layer\.mergeAll\(\s*Handlers,\s*Kind,\s*AuthorTools,\s*Craft,\s*MyScripts\.layer,\s*ScriptFolders\.layer,\s*StepCode\.layer,\s*\)\.pipe\(\s*Layer\.provide\(Internal\)/,
+      /layer: Layer\.mergeAll\(\s*Handlers,\s*Kind,\s*AuthorTools,\s*Craft,\s*ScriptPermissions,\s*MyScripts\.layer,\s*ScriptFolders\.layer,\s*StepCode\.layer,\s*\)\.pipe\(\s*Layer\.provide\(Internal\)/,
     )
     // What gives my scripts to Dave gives out nothing, and gets no more than what is given out.
     assert.match(

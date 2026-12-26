@@ -1,4 +1,4 @@
-import { importedNames } from "@daive/sdk/ui"
+import { importedNames } from "@daive/sdk/contracts"
 import type { SaveApproval, ScriptFunction, ScriptModule } from "../../shared/rpcs.ts"
 import { SCRIPT_FILE, type ScriptFile, writesOf } from "../../shared/script.ts"
 
@@ -18,21 +18,6 @@ export const writeGroupsOf = (modules: ReadonlyArray<ScriptModule>): ReadonlyArr
   modules
     .map((module) => ({ module, writes: module.functions.filter((one) => one.writes) }))
     .filter((group) => group.writes.length > 0)
-
-/**
- * `file` declaring the write `id` (`on`), after those it declares already, or no longer: the key
- * goes once it declares none, as a new script's file has none.
- */
-export const withWrite = (file: ScriptFile, id: string, on: boolean): ScriptFile => {
-  const current = writesOf(file)
-  const next = on
-    ? current.includes(id)
-      ? current
-      : [...current, id]
-    : current.filter((one) => one !== id)
-  const { writes: _, ...rest } = file
-  return next.length === 0 ? rest : { ...rest, writes: next }
-}
 
 /**
  * The functions that write that `code` imports from their module without `file` declaring them:

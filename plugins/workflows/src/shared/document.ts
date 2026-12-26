@@ -496,8 +496,13 @@ export const followDocument = (
 export const typesOf = (document: WorkflowDocument): ReadonlyArray<FieldType> =>
   [
     ...(document.inputs ?? []),
-    ...allSteps(document.steps).flatMap(({ step }) =>
-      step.kind === "code" ? (step.outputs ?? []) : step.kind === "ask" ? (step.fields ?? []) : [],
+    ...allSteps(document.steps).flatMap(
+      ({ step }): ReadonlyArray<{ readonly type: FieldType }> =>
+        step.kind === "code"
+          ? (step.outputs ?? [])
+          : step.kind === "ask"
+            ? (step.fields ?? [])
+            : [],
     ),
   ].map((one) => one.type)
 

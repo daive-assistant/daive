@@ -24,6 +24,7 @@ import {
   type NotificationCenter,
   NotificationsLive,
 } from "../notifications/index.ts"
+import { PermissionRegistry } from "../permissions/index.ts"
 import {
   AccessToken,
   Confinement,
@@ -128,6 +129,7 @@ import { ClockStart } from "./ClockStart.ts"
 import { ConditionsLive } from "./ConditionsLive.ts"
 import { CoreCrafts } from "./CoreCrafts.ts"
 import { CoreEventKinds } from "./CoreEventKinds.ts"
+import { CorePermissions } from "./CorePermissions.ts"
 import { CoreRpcServer } from "./CoreRpcServer.ts"
 import { DaveTools } from "./DaveTools.ts"
 import { DevReloads } from "./DevReloads.ts"
@@ -244,6 +246,7 @@ export type CoreServices =
   | SpaceDrafts
   | SpaceAuthor
   | CraftRegistry
+  | PermissionRegistry
   | Dave
 
 export interface MakeAppOptions<E1, E2> {
@@ -340,6 +343,7 @@ export const makeApp = <E1, E2>(
         ChannelsWakeLive,
         EventTools,
         CoreCrafts,
+        CorePermissions,
         CraftToolsLive,
         Dave.layer,
         // Dave prepares a space in the drafts of the assistant.
@@ -445,6 +449,7 @@ export const makeApp = <E1, E2>(
         LoopbackGates.layer,
         // What I make with each plugin: the sessions read it (`SessionReachLive`), the plugins fill it.
         CraftRegistry.layer,
+        PermissionRegistry.layer,
         Confinement.layer,
         ShellCommands.layer,
         gateOf(options.plugins),

@@ -1,6 +1,5 @@
 import { type SecretUse, secretWriteOf, type VaultState } from "@daive/sdk/contracts"
-import { type ScriptFile, secretsOf } from "../../shared/script.ts"
-import { withWrite } from "./writes.ts"
+import { type ScriptFile, secretsOf, withWrite } from "../../shared/script.ts"
 
 /** The secrets a script declares, as its editor chooses them and reads its approval. Pure. */
 

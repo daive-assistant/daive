@@ -8,6 +8,7 @@ import { CustomEventHandlers } from "../customEvents/index.ts"
 import { DaveHandlers } from "../dave/index.ts"
 import { EventHandlers } from "../events/index.ts"
 import { NotificationHandlers } from "../notifications/index.ts"
+import { PermissionHandlers } from "../permissions/index.ts"
 import { PlatformHandlers } from "../platform/index.ts"
 import { PluginHandlers } from "../plugins/index.ts"
 import { RadarHandlers } from "../radar/index.ts"
@@ -50,6 +51,7 @@ export const CoreHandlers = Layer.mergeAll(
   VariableHandlers,
   SpaceHandlers,
   DaveHandlers,
+  PermissionHandlers,
 )
 
 /** Every core RPC (`CoreRpcs`), on one WebSocket at `/rpc`, in JSON. */

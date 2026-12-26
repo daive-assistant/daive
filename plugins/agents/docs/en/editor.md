@@ -93,7 +93,7 @@ They run in my own shell, with my rights, on the code Claude just wrote: **it is
 
 ## Autonomy {#autonomy}
 
-With **Ask me** (the default), Claude asks me before it edits a file or runs a command; with **Auto**, it acts without asking, except for what must be confirmed; with **Plan first**, it proposes a plan and waits for my approval.
+With **Ask me** (the default), Claude asks me before it edits a file or runs a command; with **Auto**, it acts without asking, except for what must be confirmed; with **Plan first**, it proposes a plan and waits for my approval. **Settings › Permissions** shows the autonomy of all my agents, and changes it there.
 
 Whatever the autonomy, every operation that writes outside asks me at each call. An automation that launches the agent alone gives its session my default permission mode at most: with nobody there, it never runs a command without asking, even when the agent says **Auto**. An automation I released myself keeps the agent's autonomy.
 

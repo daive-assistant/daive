@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect"
 import { ToolsPlugin } from "../shared/plugin.ts"
 import { ToolsRpcs } from "../shared/rpcs.ts"
 import { ToolCraft } from "./application/craft.ts"
+import { ToolPermissions } from "./application/permissions.ts"
 import { Registration } from "./application/Registration.ts"
 import { Tools } from "./application/Tools.ts"
 
@@ -25,5 +26,7 @@ const Handlers = ToolsRpcs.toLayer(
  * action, and the calls of the pages.
  */
 export default defineServerPlugin(ToolsPlugin, {
-  layer: Layer.mergeAll(Handlers, Registration, ToolCraft).pipe(Layer.provide(Tools.layer)),
+  layer: Layer.mergeAll(Handlers, Registration, ToolCraft, ToolPermissions).pipe(
+    Layer.provide(Tools.layer),
+  ),
 })

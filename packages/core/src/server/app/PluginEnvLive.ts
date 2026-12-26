@@ -37,6 +37,7 @@ import {
 import { CraftRegistry } from "../dave/index.ts"
 import { EventKinds, Events } from "../events/index.ts"
 import { NoticeKinds, NotificationCenter } from "../notifications/index.ts"
+import { PermissionRegistry } from "../permissions/index.ts"
 import {
   AppInfo,
   claudeFolderOf,
@@ -144,6 +145,7 @@ export const PluginEnvLive = Layer.effect(
     const runStore = yield* RunStore
     const registry = yield* ToolRegistry
     const crafts = yield* CraftRegistry
+    const permissions = yield* PermissionRegistry
     const workspaces = yield* Workspaces
     const settingsStore = yield* PluginSettingsStore
     const keeper = yield* Keeper
@@ -581,7 +583,11 @@ export const PluginEnvLive = Layer.effect(
             },
             names: registry.names,
           }),
-          Context.add(Sdk.Crafts, { register: (craft) => crafts.register(id, craft) }),
+          Context.merge(
+            Context.make(Sdk.Crafts, { register: (craft) => crafts.register(id, craft) }).pipe(
+              Context.add(Sdk.Permissions, { register: (book) => permissions.register(id, book) }),
+            ),
+          ),
           Context.add(Sdk.SessionRules, {
             register: (rules) => registry.registerRules(id, rules),
             redirect: (rule) => registry.registerRedirect(id, rule),

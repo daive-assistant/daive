@@ -16,11 +16,11 @@ import { Info, Plus, ShieldAlert, TriangleAlert, X } from "lucide-react"
 import { useMemo, useState } from "react"
 import { ScriptMessages } from "../../../messages.ts"
 import { writesIssues } from "../../../shared/issues.ts"
-import { secretsOf, writesOf } from "../../../shared/script.ts"
+import { secretsOf, withWrite, writesOf } from "../../../shared/script.ts"
 import { functionsAtom, scriptModulesAtom } from "../../data/scripts.ts"
 import { summaryOf } from "../../model/library.ts"
 import { withRequest } from "../../model/secrets.ts"
-import { undeclaredWritesOf, withWrite, writeGroupsOf } from "../../model/writes.ts"
+import { undeclaredWritesOf, writeGroupsOf } from "../../model/writes.ts"
 import { IssueLines, type PaneProps } from "./shared.tsx"
 
 /**

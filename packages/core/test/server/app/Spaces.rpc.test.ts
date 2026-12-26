@@ -1,6 +1,7 @@
 import {
   type ActionDef,
   type CatalogSnapshot,
+  CORE_SOURCE,
   literal,
   ME_GRANT,
   SPACE_SESSION_KIND,
@@ -459,6 +460,20 @@ describe("my spaces", () => {
           space.alone.map((one) => [subjectKey(one.subject), one.digest]),
           [[subjectKey(SUBJECT), digest]],
         )
+        // Taken back on Settings › Permissions.
+        const spacesOf = client
+          .WatchPermissions()
+          .pipe(Stream.map((all) => all.find((one) => one.book === "spaces")?.holders ?? []))
+        const [holder] = yield* first(spacesOf, (all) => all.length > 0)
+        assert.strictEqual(holder?.id, space.id)
+        yield* client.SetPermissions({
+          owner: CORE_SOURCE,
+          book: "spaces",
+          holder: space.id,
+          digest: holder?.digest ?? "",
+          values: { [subjectKey(SUBJECT)]: "ask" },
+        })
+        assert.deepStrictEqual((yield* spaceNow(space.id)).alone, [])
         const entries = yield* client.WatchSession({ id: space.buddy ?? "" }).pipe(
           Stream.takeUntil(({ event }) => event._tag === "UserMessage"),
           Stream.runCollect,

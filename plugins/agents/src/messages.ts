@@ -220,6 +220,10 @@ export const AgentMessages = defineMessages("agents", {
       "While one of its sessions is active, Claude hears about these events on what it works on.",
     "section.model": "Model and effort",
     "section.modelDescription": "The session's model, and how hard it thinks.",
+    "permissions.label": "Agents",
+    "permissions.help":
+      "What Claude does in the sessions of each agent: its edits and its commands. A write to the outside always asks me.",
+    "permissions.item": "Edit files and run commands",
     "section.autonomy": "Autonomy",
     "section.autonomyDescription": "What Claude does without asking me.",
     "section.tools": "What Claude can call",

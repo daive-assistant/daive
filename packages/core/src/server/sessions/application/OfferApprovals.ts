@@ -76,6 +76,8 @@ export class OfferApprovals extends Context.Service<
     ) => Effect.Effect<void, Refused>
     /** It asks me first again: my yes is dropped. */
     readonly askFirst: (listener: Subject, id: string) => Effect.Effect<void>
+    /** My yeses, as I gave them: what one starts may have changed since, and asks me then. */
+    readonly list: Effect.Effect<OfferApprovalsFile["allowed"]>
     /** Each change of my yeses. */
     readonly changes: Stream.Stream<void>
   }
@@ -133,6 +135,7 @@ export class OfferApprovals extends Context.Service<
           yield* PubSub.publish(changed, undefined)
         }),
 
+        list: Effect.map(file.read, (all) => all.allowed),
         changes: Stream.fromPubSub(changed),
       })
     }),

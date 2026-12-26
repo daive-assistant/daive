@@ -9,6 +9,7 @@ import { DeskWebMessages } from "./features/desk/index.ts"
 import { EventsWebMessages } from "./features/events/index.ts"
 import { FunctionsWebMessages } from "./features/functions/index.ts"
 import { NotificationsWebMessages } from "./features/notifications/index.ts"
+import { PermissionsWebMessages } from "./features/permissions/index.ts"
 import { RadarWebMessages } from "./features/radar/index.ts"
 import { ReviewsWebMessages } from "./features/reviews/index.ts"
 import { RunsWebMessages } from "./features/runs/index.ts"
@@ -40,6 +41,7 @@ export const shellCatalogs: ReadonlyArray<AnyCatalog> = [
   EventsWebMessages,
   VariablesWebMessages,
   FunctionsWebMessages,
+  PermissionsWebMessages,
   CatalogWebMessages,
   RunsWebMessages,
   AutomationsWebMessages,

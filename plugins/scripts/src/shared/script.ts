@@ -176,6 +176,21 @@ export const writesOf = (file: Pick<ScriptFile, "writes">): ReadonlyArray<string
   ...new Set(file.writes ?? []),
 ]
 
+/**
+ * `file` declaring the write `id` (`on`), after those it declares already, or no longer: the key
+ * goes once it declares none, as a new script's file has none.
+ */
+export const withWrite = (file: ScriptFile, id: string, on: boolean): ScriptFile => {
+  const current = writesOf(file)
+  const next = on
+    ? current.includes(id)
+      ? current
+      : [...current, id]
+    : current.filter((one) => one !== id)
+  const { writes: _, ...rest } = file
+  return next.length === 0 ? rest : { ...rest, writes: next }
+}
+
 /** The secrets `file` declares, once each. */
 export const secretsOf = (file: Pick<ScriptFile, "secrets">): ReadonlyArray<string> => [
   ...new Set(file.secrets ?? []),
@@ -229,6 +244,11 @@ export const ScriptInfo = Schema.Struct({
   issues: Schema.Array(Issue),
   /** The variables of the project its files import, by name; absent: none. */
   variables: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * What its files import from the plugins' modules, each as `<plugin>.<name>` with the name its
+   * module exports (`gitlab.addLabels`); absent: nothing.
+   */
+  uses: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type ScriptInfo = typeof ScriptInfo.Type
 

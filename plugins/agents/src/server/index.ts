@@ -11,6 +11,7 @@ import { AgentStore } from "./application/AgentStore.ts"
 import { AuthorTools, makeFollowRename, makeOpenAuthor } from "./application/Author.ts"
 import { registerAgentKind } from "./application/agentKind.ts"
 import { AgentCraft } from "./application/craft.ts"
+import { AgentPermissions } from "./application/permissions.ts"
 import { AGENT_KIND } from "./domain/agent.ts"
 import { rehearse } from "./domain/rehearsal.ts"
 
@@ -123,7 +124,7 @@ const Kind = Layer.effectDiscard(registerAgentKind)
  * its kind and the Author's tools through the `Catalog` facet.
  */
 export default defineServerPlugin(AgentsPlugin, {
-  layer: Layer.mergeAll(Handlers, Kind, AuthorTools, AgentCraft).pipe(
+  layer: Layer.mergeAll(Handlers, Kind, AuthorTools, AgentCraft, AgentPermissions).pipe(
     Layer.provideMerge(AgentDrafts.layer),
     Layer.provideMerge(AgentStore.layer),
   ),

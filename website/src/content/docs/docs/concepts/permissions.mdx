@@ -1,0 +1,75 @@
+---
+title: Permissions
+description: One page that says what acts in your name, and whether it asks you first.
+sidebar:
+  order: 5
+---
+
+**Settings › Permissions** lists everything that acts in your name, and lets you set each one to
+**Ask** or **Auto** where it stands. A click is saved at once.
+
+| Section | What it holds |
+| --- | --- |
+| Claude | The mode of a new session, the rules of Claude Code, and the actions of outside services, which always ask |
+| Plugins | Whether a plugin may write to its service, the sites and addresses you trust |
+| Scripts, Workflows | Each write one makes: a comment, a label, a job played |
+| Agents | Their autonomy: ask me, act alone, plan first |
+| MCP tools | Whether Claude asks before each call |
+| Automations | Whether one starts alone or waits for your yes |
+| Checks, offers, spaces | What you once let start without asking, to take back |
+| My data | Your secrets, and the plugins that read your sessions |
+
+**Without asking** keeps what acts alone, and **To review** what came from a teammate or changed
+since you approved it.
+
+## What the page changes
+
+It keeps nothing of its own. A script's **Auto** is a line of `writes` in its `script.json`, a
+workflow's is in its file, an agent's autonomy too: the page writes them as their editors do, and git
+shows the change to your team.
+
+Setting a script or a workflow there is a save of yours, so it approves it on this machine. As after
+any save:
+
+- an automation that starts it alone asks you again, since what you allowed changed;
+- a script that uses a secret needs a new approval on the page of the
+  [vault](/daive/docs/concepts/secrets/).
+
+## What it never does
+
+- Something **to review** cannot be set there: open it and read it first. Until then it asks for
+  everything, whatever its file says.
+- A request with a secret is approved in the vault alone, with your passphrase.
+- What Claude writes to an outside service from a session asks at every call. No setting changes that.
+- No script, plugin nor session can change a permission: only you, on this page.
+
+## From a plugin
+
+A setting that lets the plugin act shows there when it says so:
+
+```ts
+allowWrites: setting.toggle({
+  label: M.text("allowWrites"),
+  help: M.text("allowWritesHelp"),
+  default: false,
+  permission: true,
+}),
+```
+
+A plugin whose things act without asking gives them as a book, with the `Permissions` service of
+`@daive/sdk/server`. It says what there is (`holders`) and writes a change where its editor does
+(`set`):
+
+```ts
+const permissions = yield* Permissions
+yield* permissions.register({
+  name: "recipes",
+  label: M.text("recipes"),
+  help: M.text("recipesHelp"),
+  holders: recipes.changes.pipe(Stream.map((all) => all.map(holderOf))),
+  set: ({ holder, values }) => recipes.save(holder.id, values),
+})
+```
+
+Daive refuses a change made on something that moved since you read it (its `digest`), that waits for
+your review (`review`) or that is `locked`, before `set` is called.

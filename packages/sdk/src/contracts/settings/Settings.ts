@@ -40,6 +40,12 @@ const FieldBase = {
   section: Schema.optionalKey(Text),
 }
 
+/**
+ * It decides what acts without asking me: Settings › Permissions shows it too, beside the origins I
+ * trust, which are always one.
+ */
+const PermissionFlag = { permission: Schema.optionalKey(Schema.Boolean) }
+
 /** A field of a plugin's settings tab, declared statically (a `setting` of `@daive/sdk/plugin`). */
 export const SettingsField = Schema.Union([
   Schema.Struct({
@@ -66,10 +72,16 @@ export const SettingsField = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("select"),
     ...FieldBase,
+    ...PermissionFlag,
     options: Schema.Array(Schema.Struct({ value: Schema.String, label: Text })),
     default: Schema.String,
   }),
-  Schema.Struct({ type: Schema.Literal("toggle"), ...FieldBase, default: Schema.Boolean }),
+  Schema.Struct({
+    type: Schema.Literal("toggle"),
+    ...FieldBase,
+    ...PermissionFlag,
+    default: Schema.Boolean,
+  }),
   Schema.Struct({
     type: Schema.Literal("number"),
     ...FieldBase,
@@ -107,6 +119,11 @@ export const SettingsField = Schema.Union([
   }),
 ]).pipe(Schema.toTaggedUnion("type"))
 export type SettingsField = typeof SettingsField.Type
+
+/** Whether `field` decides what acts without asking me (Settings › Permissions). */
+export const isPermissionField = (field: SettingsField): boolean =>
+  field.type === "origins" ||
+  ((field.type === "toggle" || field.type === "select") && field.permission === true)
 
 /**
  * One secret of a plugin, as far as the vault says: never its value nor a part of it. `closed`: the

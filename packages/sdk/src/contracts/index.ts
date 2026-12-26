@@ -22,6 +22,8 @@ import { CatalogRpcs } from "./launch/CatalogRpcs.ts"
 import { LaunchMessages } from "./launch/messages.ts"
 import { NotificationsMessages } from "./notifications/messages.ts"
 import { NotificationRpcs } from "./notifications/NotificationRpcs.ts"
+import { PermissionsMessages } from "./permissions/messages.ts"
+import { PermissionRpcs } from "./permissions/Permission.ts"
 import { PlatformMessages } from "./platform/messages.ts"
 import { PlatformRpcs } from "./platform/PlatformRpcs.ts"
 import { PluginsMessages } from "./plugins/messages.ts"
@@ -122,6 +124,8 @@ export * from "./notifications/Notification.ts"
 export * from "./notifications/NotificationRpcs.ts"
 export * from "./pageContext/PageContext.ts"
 export * from "./pageContext/Sensitivity.ts"
+export * from "./permissions/messages.ts"
+export * from "./permissions/Permission.ts"
 export * from "./platform/Access.ts"
 export * from "./platform/messages.ts"
 export * from "./platform/PlatformRpcs.ts"
@@ -224,6 +228,7 @@ export * from "./triggers/TriggerRpcs.ts"
 export * from "./values/FieldType.ts"
 export * from "./values/fingerprint.ts"
 export * from "./values/Issue.ts"
+export * from "./values/importedNames.ts"
 export * from "./values/issueWords.ts"
 export * from "./values/jsonSchema.ts"
 export * from "./values/jsonText.ts"
@@ -285,6 +290,7 @@ export const CoreRpcs = PlatformRpcs.merge(
   VariableRpcs,
   SpaceRpcs,
   DaveRpcs,
+  PermissionRpcs,
 )
 
 /** The core's message catalogs, to register in the web's and the server's `CatalogRegistry`. */
@@ -322,4 +328,5 @@ export const coreCatalogs: ReadonlyArray<AnyCatalog> = [
   VariablesMessages,
   SpacesMessages,
   DaveMessages,
+  PermissionsMessages,
 ]

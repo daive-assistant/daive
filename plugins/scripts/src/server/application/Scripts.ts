@@ -1,6 +1,7 @@
 import {
   followSpecs,
   type Issue,
+  importedNames,
   issueOf,
   type NamedSchema,
   Refused,
@@ -30,10 +31,12 @@ import type { ScriptSource } from "../../shared/rpcs.ts"
 import {
   emptyScriptFile,
   isScriptName,
+  RESERVED_SCRIPT_MODULES,
   SCRIPT_FILE,
   SCRIPT_PROGRAM,
   type ScriptFile,
   type ScriptInfo,
+  scriptModuleOf,
   TSCONFIG_FILE,
 } from "../../shared/script.ts"
 import {
@@ -87,6 +90,16 @@ export interface ScriptReading {
 
 /** The files of a folder a script may run: those read for the variables they import. */
 const isCodePath = (path: string): boolean => /\.[cm]?[jt]s$/.test(path)
+
+/** What `code` imports from the plugins' modules (`ScriptInfo.uses`). */
+const usesOf = (code: string): ReadonlyArray<string> =>
+  [...new Set([...code.matchAll(PLUGIN_MODULE)].map(([, plugin = ""]) => plugin))].flatMap(
+    (plugin) =>
+      RESERVED_SCRIPT_MODULES.includes(plugin)
+        ? []
+        : importedNames(code, scriptModuleOf(plugin)).map((name) => `${plugin}.${name}`),
+  )
+const PLUGIN_MODULE = /["']daive:([a-z][a-z0-9-]*)["']/g
 
 /** One script's folder, read. */
 export interface ScriptFolder extends ScriptReading {
@@ -143,6 +156,9 @@ export const readScriptFolder = (
       isCodePath(file) ? [variableImportsOf(text)] : [],
     )
     const variables = [...new Set(imports.flatMap((one) => one.names))]
+    const uses = [
+      ...new Set([...texts].flatMap(([file, text]) => (isCodePath(file) ? usesOf(text) : []))),
+    ]
     const facts = {
       hasProgram,
       variablesWhole: imports.some((one) => one.otherwise),
@@ -152,7 +168,14 @@ export const readScriptFolder = (
       read._tag === "Read" ? scriptIssues(name, file, facts) : unreadableIssues(read.reason, facts)
     const digest = digestOfFingerprints(fingerprints)
     const loaded: ScriptFolder = {
-      script: { name, file, digest, issues, ...(variables.length === 0 ? {} : { variables }) },
+      script: {
+        name,
+        file,
+        digest,
+        issues,
+        ...(variables.length === 0 ? {} : { variables }),
+        ...(uses.length === 0 ? {} : { uses }),
+      },
       source: { name, file, code: codeText ?? "", digest },
       raw: read._tag === "Read" ? read.raw : {},
       texts: { file: fileText, code: codeText },

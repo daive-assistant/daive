@@ -76,6 +76,12 @@ interface Base {
   readonly section?: Text
 }
 
+/** A setting that may decide what acts without asking me. */
+interface PermissionBase extends Base {
+  /** It does: Settings › Permissions shows it too. */
+  readonly permission?: boolean
+}
+
 interface TextOptions extends Base {
   readonly placeholder?: string
   /** A regular expression the value must match. */
@@ -134,11 +140,11 @@ export const setting = {
   }),
   /** A number: one that is not reads as its `default`; within its bounds, whole when `step` is. */
   number: (options: NumberOptions): SettingDecl<number> => declared({ type: "number", ...options }),
-  toggle: (options: Base & { readonly default: boolean }): SettingDecl<boolean> =>
+  toggle: (options: PermissionBase & { readonly default: boolean }): SettingDecl<boolean> =>
     declared({ type: "toggle", ...options }),
   /** One of `options`: anything else reads as its `default`. */
   select: <const V extends string>(
-    options: Base & {
+    options: PermissionBase & {
       readonly options: ReadonlyArray<{ readonly value: V; readonly label: Text }>
       readonly default: NoInfer<V>
     },

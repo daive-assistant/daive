@@ -166,6 +166,11 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "editor.startsFromHelp": "What I launch it on. Nothing: it is launched by itself.",
     "editor.budget": "Its budget",
     "editor.budgetHelp": "Once a run has spent it, the run asks me before it goes on.",
+    "permissions.label": "Workflows",
+    "permissions.help":
+      "Each write the steps of a workflow make through a plugin: it asks me every time, or leaves by itself.",
+    "permissions.review": "Not as I approved it on this machine: each of its writes asks me.",
+    "permissions.variables": "It uses variables I have not approved: each of its writes asks me.",
     "editor.writes": "What it writes",
     "editor.writesHelp":
       "Each write its steps make through a plugin: whether it asks me before it leaves. My save approves what I allow, on this machine; a try always asks.",
