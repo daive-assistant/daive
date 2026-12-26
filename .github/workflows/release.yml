@@ -1,0 +1,81 @@
+name: Release
+
+# A tag `v<version>` publishes the packages on npm, then makes the GitHub release. The version is
+# the manifests', on main before the tag. Run again, it carries on where it stopped.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# One publication at a time, and none is cut half way.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: The tag names the version of the packages
+        run: |
+          version="$(jq -r .version packages/sdk/package.json)"
+          [ "$GITHUB_REF_NAME" = "v$version" ] && exit 0
+          echo "::error::The tag is $GITHUB_REF_NAME, and the packages are at $version."
+          exit 1
+      - name: Its commit is on main
+        run: |
+          git merge-base --is-ancestor HEAD origin/main && exit 0
+          echo "::error::Only what is on main is published."
+          exit 1
+
+  # Everything is proven on the tag, and the archives pack-check has proven are kept.
+  ci:
+    name: CI
+    needs: tag
+    uses: ./.github/workflows/ci.yml
+
+  # The one job npm trusts (`npm trust`, by the name of this file): no token is kept anywhere.
+  # Nothing is installed in it, so that no dependency's code runs beside that right.
+  publish:
+    name: Publish
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      # Its npm knows trusted publishing (11.5.1 at least), which Node 22's does not.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: archives
+          path: ${{ runner.temp }}/archives
+      - run: node scripts/release.mjs --proven "$RUNNER_TEMP/archives"
+
+  release:
+    name: GitHub release
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PRERELEASE: ${{ contains(github.ref_name, '-') }}
+    steps:
+      - run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --prerelease="$PRERELEASE"

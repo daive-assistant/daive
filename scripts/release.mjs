@@ -1,26 +1,33 @@
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, relative } from "node:path"
+import { join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { parseArgs } from "node:util"
 import { environment, published } from "./pack-check.mjs"
 
 /**
- * Publishes the packages on npm, by hand: every check of the repository, `pack-check` (which
- * proves the archives install and run outside the workspace), then those very archives, one after
- * the other, each after the packages it depends on.
+ * Publishes the packages on npm. A tag does it, in the CI (`.github/workflows/release.yml`); by
+ * hand it is for what npm does not let the CI do, the first version of a new package. By hand:
+ * every check of the repository, `pack-check` (which proves the archives install and run outside
+ * the workspace), then those very archives, one after the other, each after the packages it
+ * depends on.
  *
  *   pnpm release --dry-run    everything but the publication: says what would leave, and sends
  *                             nothing (npm is not called at all)
  *   pnpm release              asks npm who I am, then checks, then publishes
  *   pnpm release --registry http://127.0.0.1:4873
  *                             the same on a registry of this machine, to try it
+ *   node scripts/release.mjs --proven <folder>
+ *                             publishes the archives of that folder and checks nothing: for the
+ *                             workflow, whose other jobs have proven the tag and these archives.
+ *                             npm knows the workflow itself, at each publication (`npm trust`)
  *
  * The version is the manifests' (one for all, `manifests.rules.ts`). One with a prerelease is
  * published under the tag it names (`0.1.0-alpha.0`: `alpha`), any other under `latest`.
  *
- * What is published cannot be changed, so nothing leaves from anything but `main` as it is on
- * GitHub. When a publication fails part way, the same command carries on: a package npm already
+ * What is published cannot be changed, so by hand nothing leaves from anything but `main` as it is
+ * on GitHub. When a publication fails part way, the same command carries on: a package npm already
  * has at this version is left as it is.
  *
  * A test that fails only while the whole suite loads the machine does not stop it: the files that
@@ -69,11 +76,10 @@ export const inOrder = (packages) => {
   return ordered
 }
 
-/** The registry the options name: npm's, or one of this machine. */
-export const registryOf = (options) => {
-  const at = options.indexOf("--registry")
-  if (at < 0) return NPM
-  const url = URL.parse(options[at + 1] ?? "")
+/** The registry `--registry` names: npm's without it, or one of this machine. */
+const registryOf = (named) => {
+  if (named === undefined) return NPM
+  const url = URL.parse(named)
   if (url?.protocol !== "http:" || url.hostname !== "127.0.0.1") {
     throw new Error("--registry takes a registry of this machine, http://127.0.0.1:<port>")
   }
@@ -158,17 +164,42 @@ const notMain = () => {
     : `this is not origin/main (${here.slice(0, 7)}, ${there.slice(0, 7)})`
 }
 
-const main = async () => {
-  const options = process.argv.slice(2)
-  const dry = options.includes("--dry-run")
-  const registry = registryOf(options)
-  const known = options.filter(
-    (option, at) =>
-      option === "--dry-run" || option === "--registry" || options[at - 1] === "--registry",
-  )
-  if (known.length < options.length) {
-    throw new Error(`Unknown option ${options.filter((one) => !known.includes(one)).join(" ")}`)
+/** What the command's options say; an unknown one, or one without its value, is refused. */
+export const optionsOf = (options) => {
+  const { values } = parseArgs({
+    args: options,
+    options: {
+      "dry-run": { type: "boolean", default: false },
+      registry: { type: "string" },
+      proven: { type: "string" },
+    },
+  })
+  return {
+    dry: values["dry-run"],
+    registry: registryOf(values.registry),
+    proven: values.proven === undefined ? null : resolve(values.proven),
   }
+}
+
+/**
+ * Every check of the repository, then the archives, proven and left in `archives`. Gives the test
+ * files that failed, then passed.
+ */
+const prove = (archives) => {
+  const reports = mkdtempSync(join(tmpdir(), "daive-release-tests-"))
+  try {
+    for (const check of ["typecheck", "lint"]) show("pnpm", ["run", check])
+    const unsteady = testsAgain(runTests(reports))
+    show("pnpm", ["run", "build"])
+    show("node", ["scripts/pack-check.mjs", "--archives", archives])
+    return unsteady
+  } finally {
+    rmSync(reports, { recursive: true, force: true })
+  }
+}
+
+const main = async () => {
+  const { dry, registry, proven } = optionsOf(process.argv.slice(2))
 
   const packages = inOrder(published())
   const [version, ...others] = new Set(packages.map(({ json }) => json.version))
@@ -179,36 +210,33 @@ const main = async () => {
 
   // `@daive:registry` too: a registry of my npm configuration for the scope would win otherwise.
   const to = [`--registry=${registry}`, `--@daive:registry=${registry}`]
-  const archives = mkdtempSync(join(tmpdir(), "daive-release-"))
-  const reports = mkdtempSync(join(tmpdir(), "daive-release-tests-"))
+  const archives = proven ?? mkdtempSync(join(tmpdir(), "daive-release-"))
   // npm runs where no project's configuration is.
   const npm = (...args) => ask("npm", [...args, ...to], archives)
   try {
-    const refused = notMain()
-    if (refused !== null) {
-      if (!dry) throw new Error(`Only main, as it is on GitHub, is published: ${refused}`)
-      console.log(`\nIt would be refused now: ${refused}`)
+    if (proven === null) {
+      const refused = notMain()
+      if (refused !== null) {
+        if (!dry) throw new Error(`Only main, as it is on GitHub, is published: ${refused}`)
+        console.log(`\nIt would be refused now: ${refused}`)
+      }
+      if (!dry) {
+        const me = npm("whoami")
+        if (!me.ok) throw new Error(`npm does not know me on ${registry}: run npm login first`)
+        console.log(`\nPublished as ${me.out}`)
+      }
     }
-    if (!dry) {
-      const me = npm("whoami")
-      if (!me.ok) throw new Error(`npm does not know me on ${registry}: run npm login first`)
-      console.log(`\nPublished as ${me.out}`)
-    }
-
-    for (const check of ["typecheck", "lint"]) show("pnpm", ["run", check])
-    const unsteady = testsAgain(runTests(reports))
+    const unsteady = proven === null ? prove(archives) : []
     const sayUnsteady = () => {
       if (unsteady.length === 0) return
       console.log("\nThese tests failed, then passed by themselves: to be repaired.")
       for (const file of unsteady) console.log(`  ${file}`)
     }
-    show("pnpm", ["run", "build"])
-    show("node", ["scripts/pack-check.mjs", "--archives", archives])
 
     const files = readdirSync(archives)
     const left = packages.map(({ json }) => {
       const file = `${json.name.replace("@", "").replace("/", "-")}-${version}.tgz`
-      if (!files.includes(file)) throw new Error(`pack-check left no ${file}`)
+      if (!files.includes(file)) throw new Error(`there is no archive ${file}`)
       return { name: json.name, args: ["publish", `./${file}`, "--tag", tag, "--access", "public"] }
     })
 
@@ -243,8 +271,7 @@ const main = async () => {
     }
     sayUnsteady()
   } finally {
-    rmSync(archives, { recursive: true, force: true })
-    rmSync(reports, { recursive: true, force: true })
+    if (proven === null) rmSync(archives, { recursive: true, force: true })
   }
 }
 
