@@ -46,6 +46,7 @@ export const ScriptsPlugin = definePlugin("scripts", {
     // Not `plan`: an author that only plans writes nothing. `auto` holds within my own mode, as
     // for any session a plugin opens.
     authorMode: setting.select({
+      permission: true,
       label: ScriptMessages.text("settings.authorMode"),
       help: ScriptMessages.text("settings.authorMode.help"),
       section: ScriptMessages.text("settings.author"),

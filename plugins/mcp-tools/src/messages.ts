@@ -100,6 +100,11 @@ export const ToolsMessages = defineMessages("mcp-tools", {
     "field.description": "Description for Claude",
     "field.description.help":
       "In English: when to use it, and what it gives back. This is what makes Claude call it.",
+    "permissions.label": "MCP Tools",
+    "permissions.help": "My scripts that Claude calls by itself in a session.",
+    "permissions.call": "Call it",
+    "permissions.outside": "It acts outside: every call asks me.",
+    "permissions.review": "Not as I accepted it on this machine: no session has it.",
     "field.writes": "Acts outside",
     "field.writes.help":
       "It posts, pushes or sends something outside Daive. Every call asks me first, and Daive refuses it in a session nobody is behind.",

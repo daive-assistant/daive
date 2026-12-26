@@ -1,8 +1,8 @@
 import { literal } from "@daive/sdk/contracts"
 import { describe, expect, it } from "vitest"
 import type { ScriptFunction, ScriptModule } from "../../shared/rpcs.ts"
-import { emptyScriptFile } from "../../shared/script.ts"
-import { newWritesOf, undeclaredWritesOf, withWrite, writeGroupsOf } from "./writes.ts"
+import { emptyScriptFile, withWrite } from "../../shared/script.ts"
+import { newWritesOf, undeclaredWritesOf, writeGroupsOf } from "./writes.ts"
 
 const fn = (name: string, id: string, writes: boolean): ScriptFunction => ({
   name,

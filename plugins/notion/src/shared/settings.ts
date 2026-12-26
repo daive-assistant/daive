@@ -29,6 +29,7 @@ export const SETTINGS = {
     label: M.text("settings.allowWrites"),
     help: M.text("settings.allowWrites.help"),
     default: false,
+    permission: true,
     section: M.text("settings.writes"),
   }),
   url: setting.url({

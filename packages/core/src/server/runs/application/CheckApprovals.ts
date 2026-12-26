@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Layer, Schema } from "effect"
+import { Clock, Context, Effect, Layer, Schema, Stream, SubscriptionRef } from "effect"
 import { Home } from "../../platform/index.ts"
 
 export const CHECK_APPROVALS_FILE = "check-approvals.json"
@@ -43,12 +43,27 @@ export const withApproved = (
   }
 }
 
+/** `file` with `commands` asking me again in `workspace`. Pure. */
+export const withoutApproved = (
+  file: CheckApprovalsFile,
+  workspace: string,
+  commands: ReadonlyArray<string>,
+): CheckApprovalsFile => {
+  const { [workspace]: before = {}, ...others } = file.workspaces
+  const left = Object.entries(before).filter(([command]) => !commands.includes(command))
+  return {
+    version: CHECK_APPROVALS_VERSION,
+    workspaces: left.length === 0 ? others : { ...others, [workspace]: Object.fromEntries(left) },
+  }
+}
+
 /**
  * The check commands I approved, by workspace, in `check-approvals.json` of the home (`0600`):
  * what a run nobody launched by hand (a rule alone, a plugin's trigger) may run without asking me.
  * What I approve is the command in that workspace, never the code it runs. Three gestures of mine
  * write it, through the launcher alone: my launch, my yes on the card of its checks, my yes to a
- * rule that starts alone on that very action. No RPC nor plugin's facade reaches it.
+ * rule that starts alone on that very action. No RPC nor plugin's facade approves one; Settings ›
+ * Permissions shows them and takes them back (`forget`).
  *
  * A file a newer Daive wrote is never overwritten, and approves nothing.
  */
@@ -62,6 +77,10 @@ export class CheckApprovals extends Context.Service<
     ) => Effect.Effect<boolean>
     /** Approves `commands` in the workspace `workspace`, now. */
     readonly approve: (workspace: string, commands: ReadonlyArray<string>) => Effect.Effect<void>
+    /** `commands` ask me again in the workspace `workspace`. */
+    readonly forget: (workspace: string, commands: ReadonlyArray<string>) => Effect.Effect<void>
+    /** The commands approved, by workspace, at once and on every change. */
+    readonly changes: Stream.Stream<Readonly<Record<string, ReadonlyArray<string>>>>
   }
 >()("@daive/core/server/runs/CheckApprovals") {
   static readonly layer = Layer.effect(
@@ -81,7 +100,31 @@ export class CheckApprovals extends Context.Service<
         ),
       )
 
+      const revision = yield* SubscriptionRef.make(0)
+      const changed = SubscriptionRef.update(revision, (count) => count + 1)
+      const all = Effect.gen(function* () {
+        const held = yield* opened
+        if (held === null) return {}
+        const { workspaces } = yield* held.read
+        return Object.fromEntries(
+          Object.entries(workspaces).map(([workspace, commands]) => [
+            workspace,
+            Object.keys(commands).toSorted(),
+          ]),
+        )
+      })
+
       return CheckApprovals.of({
+        changes: SubscriptionRef.changes(revision).pipe(Stream.mapEffect(() => all)),
+        forget: Effect.fn("runs.CheckApprovals.forget")(function* (
+          workspace: string,
+          commands: ReadonlyArray<string>,
+        ) {
+          const held = yield* opened
+          if (held === null) return
+          yield* held.update((current) => withoutApproved(current, workspace, commands))
+          yield* changed
+        }),
         approved: Effect.fn("runs.CheckApprovals.approved")(function* (
           workspace: string,
           commands: ReadonlyArray<string>,
@@ -98,6 +141,7 @@ export class CheckApprovals extends Context.Service<
           if (held === null || commands.length === 0) return
           const at = yield* Clock.currentTimeMillis
           yield* held.update((current) => withApproved(current, workspace, commands, at))
+          yield* changed
         }),
       })
     }),

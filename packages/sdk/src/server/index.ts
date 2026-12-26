@@ -24,6 +24,7 @@ import type { PluginFiles } from "./Files.ts"
 import type { Journal } from "./Journal.ts"
 import type { LoopbackGate } from "./LoopbackGate.ts"
 import type { Notifications } from "./Notifications.ts"
+import type { Permissions } from "./Permissions.ts"
 import type { PluginSettings } from "./PluginSettings.ts"
 import type { Plugins } from "./Plugins.ts"
 import type { Redactor } from "./Redactor.ts"
@@ -57,6 +58,7 @@ export * from "./NamedFilters.ts"
 export * from "./NamedSchemas.ts"
 export * from "./Notifications.ts"
 export * from "./OperationFailed.ts"
+export * from "./Permissions.ts"
 export * from "./PluginSettings.ts"
 export * from "./Plugins.ts"
 export * from "./Redactor.ts"
@@ -119,7 +121,8 @@ export class PluginContext extends Context.Service<
  * runs a long process of its own, supervised (stopped with its group, idle or with Daive).
  * `SessionEdits` reads the code Claude writes, and `SessionTexts` what was said, each for a plugin
  * whose manifest declares it. `SessionSkills` gives the sessions the plugin's skills. `Crafts` gives
- * Dave what the person writes with the plugin.
+ * Dave what the person writes with the plugin. `Permissions` gives Settings › Permissions what of it
+ * acts without asking.
  */
 export type PluginEnv =
   | PluginContext
@@ -143,6 +146,7 @@ export type PluginEnv =
   | Triggers
   | Rules
   | Crafts
+  | Permissions
   | HttpClient.HttpClient
   | Socket.WebSocketConstructor
   | ChildEnv

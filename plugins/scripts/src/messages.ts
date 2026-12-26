@@ -293,6 +293,15 @@ export const ScriptMessages = defineMessages("scripts", {
     "writes.noneDescription":
       "No plugin of this project offers a function that writes: every call of this script only reads.",
 
+    // Its line in Settings › Permissions.
+    "permissions.label": "Scripts",
+    "permissions.help":
+      "Each write a script makes through a plugin: it asks me every time, or leaves by itself. Auto is written in its script.json, and approved on this machine.",
+    "permissions.review":
+      "Not as I approved it on this machine: it asks before it starts alone and before each write.",
+    "permissions.variables": "It uses variables I have not approved: everything it writes asks me.",
+    "permissions.vault": "The vault decides this one, on its own page.",
+
     "writes.request": "Send this request with a secret",
 
     // The secrets of mine its requests name.

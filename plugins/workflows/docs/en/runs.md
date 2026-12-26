@@ -26,6 +26,7 @@ In the panel of **Launch**, **What it writes** lists each write the **Function**
 - A try always asks, and a dry run sends nothing. The setting of GitLab or Linear that refuses writes still does.
 - The code of a **Code** step always asks. An action (a script, another workflow) follows its own settings.
 - A save is refused while Claude is changing a workflow that allows writes: it would approve what I have not seen.
+- **Settings › Permissions** shows the writes of all my workflows, each on **Ask** or **Auto**: a change there is a save of the workflow, which approves it.
 
 ## Its budget
 

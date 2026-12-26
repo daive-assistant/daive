@@ -1,18 +1,18 @@
-import type { Refused } from "@daive/sdk/contracts"
 import { Catalog, defineServerPlugin } from "@daive/sdk/server"
 import { Effect, Layer } from "effect"
-import { writesIssues } from "../shared/issues.ts"
 import { ScriptsPlugin } from "../shared/plugin.ts"
 import { declaredWritesOf, ScriptRpcs } from "../shared/rpcs.ts"
-import { SCRIPT_FILE, SCRIPT_PROGRAM, type ScriptInfo } from "../shared/script.ts"
+import { SCRIPT_FILE, SCRIPT_PROGRAM } from "../shared/script.ts"
 import { ToolSocketLive } from "./adapters/ToolSocket.ts"
 import { Approvals } from "./application/Approvals.ts"
 import { Asks } from "./application/Asks.ts"
 import { AuthorTools, makeOpenAuthor, makeScriptAuthors } from "./application/Author.ts"
+import { makeApprovedSave } from "./application/approvedSave.ts"
 import { ScriptCraft } from "./application/craft.ts"
 import { checkedScripts, functionsNow } from "./application/declaredWrites.ts"
 import { EditorFiles } from "./application/EditorFiles.ts"
 import { MyScripts } from "./application/MyScripts.ts"
+import { ScriptPermissions } from "./application/permissions.ts"
 import { ScriptCalls } from "./application/ScriptCalls.ts"
 import { ScriptDrafts } from "./application/ScriptDrafts.ts"
 import { ScriptFolders } from "./application/ScriptFolders.ts"
@@ -34,26 +34,7 @@ const Handlers = ScriptRpcs.toLayer(
     const tests = yield* ScriptTests
     const openAuthor = yield* makeOpenAuthor
     const authors = yield* makeScriptAuthors
-    /**
-     * A save is my gesture in Daive's editor: the folder it leaves is approved as saved, so that an
-     * automation may start the script alone, and the writes it declares leave without asking. A
-     * folder that changed again before it was read is not what I saved, and one Claude writes in
-     * now (a turn begun during the save) is not approved (`Approvals.approve` refuses): either is
-     * left for the card to ask. Nor is one that declares a name no function writes by today: the
-     * day a plugin offers it as a write, the script would make it alone, and I never saw it as
-     * one. It does not start anyway, and its first start then asks, naming it. The save itself
-     * went through.
-     */
-    const approved = (save: Effect.Effect<ScriptInfo, Refused>) =>
-      Effect.gen(function* () {
-        const saved = yield* save
-        const { script, fingerprints } = yield* scripts.reading(saved.name)
-        const strays = writesIssues(script.file, yield* functionsNow(catalog))
-        if (script.digest === saved.digest && strays.length === 0) {
-          yield* approvals.approve(saved.name, fingerprints).pipe(Effect.ignore)
-        }
-        return saved
-      })
+    const approved = yield* makeApprovedSave
     return ScriptRpcs.of({
       WatchScripts: () => checkedScripts(scripts, catalog),
       ListScriptSource: ({ name }) => scripts.source(name),
@@ -128,6 +109,7 @@ export default defineServerPlugin(ScriptsPlugin, {
     Kind,
     AuthorTools,
     Craft,
+    ScriptPermissions,
     MyScripts.layer,
     ScriptFolders.layer,
     StepCode.layer,

@@ -44,7 +44,7 @@ Each kind of row a plugin keeps (`store.merge_request`) lists its fields with th
 
 ## Writes
 
-The **Writes** tab lists every function that writes, grouped by plugin, each with what it does and its id. Ticking one adds it to `writes` of `script.json`: once I save or launch the script, its calls go without asking me, also when an automation or a plugin starts it. A change of the folder afterwards waits for my yes before the script runs alone, and a test asks for every write all the same. A function left unticked asks me before each call, with what it sends.
+The **Writes** tab lists every function that writes, grouped by plugin, each with what it does and its id. Ticking one adds it to `writes` of `script.json`: once I save or launch the script, its calls go without asking me, also when an automation or a plugin starts it. A change of the folder afterwards waits for my yes before the script runs alone, and a test asks for every write all the same. A function left unticked asks me before each call, with what it sends. **Settings › Permissions** shows the writes of all my scripts together, each on **Ask** or **Auto**, and changes the same `writes`: a change there is a save, which approves the script.
 
 A name in `writes` that no plugin of this project offers, or that does not write, is listed apart with why: **Take it out** removes it. When the code imports a function that writes and is not ticked, the tab says so: each of its calls will ask me.
 

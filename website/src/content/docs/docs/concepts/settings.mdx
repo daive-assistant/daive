@@ -33,6 +33,9 @@ or else the declared default (`null` for a field with none). It never fails: a v
 read as its type (an address that is not http or https, a number out of its bounds, a choice the
 setting does not offer) reads as the default. A name mistyped is an error of `pnpm typecheck`.
 
+A setting that lets the plugin act in your name says `permission: true`: it is then listed in
+[Settings › Permissions](/daive/docs/concepts/permissions/) too.
+
 ## Secrets
 
 A field of type `secret` is typed on the page of the [vault](/daive/docs/concepts/secrets/), never in

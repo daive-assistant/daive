@@ -1,6 +1,7 @@
 import {
   type ActionDef,
   type CatalogSnapshot,
+  CORE_SOURCE,
   Deny,
   type EventKind,
   literal,
@@ -393,7 +394,22 @@ describe("an offer that starts alone", () => {
         const session = yield* launch
         yield* happen
         yield* letterWhen(session, (text) => text.includes('start="alone"'))
-        yield* client.AskOfferFirst({ listener: WATCH, id: LISTEN.id })
+        // Where every yes of mine is: Settings › Permissions, which takes it back as its editor does.
+        const groups = yield* first(client.WatchPermissions(), (all) =>
+          all.some((one) => one.book === "offers" && one.holders.length > 0),
+        )
+        const holder = groups.find((one) => one.book === "offers")?.holders[0]
+        assert.deepStrictEqual(
+          [holder?.id, holder?.permissions.map((one) => [one.id, one.value])],
+          [subjectKey(WATCH), [[LISTEN.id, "auto"]]],
+        )
+        yield* client.SetPermissions({
+          owner: CORE_SOURCE,
+          book: "offers",
+          holder: holder?.id ?? "",
+          digest: holder?.digest ?? "",
+          values: { [LISTEN.id]: "ask" },
+        })
         const now = yield* letterWhen(session, (text) => text.includes('start="ask"'))
         assert.notInclude(now, "without asking for this event")
         assert.strictEqual(

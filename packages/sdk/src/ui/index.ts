@@ -66,7 +66,7 @@ export {
   type TsFile,
   type TsLibrary,
 } from "./code/TsEditor.tsx"
-export { hasImport, importEdit, importedNames, type TextEdit } from "./code/tsImports.ts"
+export { hasImport, importEdit, type TextEdit } from "./code/tsImports.ts"
 export { CodeBlock, type CodeBlockProps } from "./content/CodeBlock.tsx"
 export { type CodeLanguage, tokenize as tokenizeCode } from "./content/codeTokens.ts"
 export { DIFF_SELECT_AT_MOST, Diff, type DiffProps, type DiffRange } from "./content/Diff.tsx"

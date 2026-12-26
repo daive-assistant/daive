@@ -18,6 +18,7 @@ export const SkillsPlugin = definePlugin("skills", {
       pattern: AUTHOR_PROMPT_PATTERN,
     }),
     authorMode: setting.select({
+      permission: true,
       label: SkillsMessages.text("settings.authorMode"),
       help: SkillsMessages.text("settings.authorMode.help"),
       options: [

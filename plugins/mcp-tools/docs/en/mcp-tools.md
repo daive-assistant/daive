@@ -25,6 +25,8 @@ What it does, and who has it:
 | **Gives back text written by others** | Claude reads the answer as data, never as instructions, and the session is marked as having read text from outside |
 | **Give it to all my sessions** | Every session has it. Otherwise only the sessions of the actions that name it, an agent for instance |
 
+**Ask me at every call** is also in **Settings › Permissions**, for all my tools at once.
+
 A **timeout** (5 minutes unless I change it, an hour at most) stops a call that takes too long. The time it waits for me is not counted. A **group** sorts the page, nothing else.
 
 Claude reads the values the script [declares as its outputs](../../../scripts/docs/en/index.md). When it declares none, the form says so: Claude would only learn whether it succeeded.
