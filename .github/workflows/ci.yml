@@ -6,13 +6,16 @@ on:
   # pull request starts from.
   push:
     branches: [main]
+  # A release proves its tag the same way (`release.yml`), and publishes the archives proven here.
+  workflow_call:
 
 permissions:
   contents: read
 
-# A new push to a pull request stops the run of the one before; a commit of main is always proven.
+# A new push to a pull request stops the run of the one before; a commit of main is always proven,
+# and its tag's run is another one.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || format('{0}-{1}', github.ref, github.sha) }}
   cancel-in-progress: true
 
 # The job Select reads what the pull request touches, and names the stages to run (one per package
@@ -114,7 +117,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
-      - run: pnpm pack-check
+      - run: |
+          mkdir "$RUNNER_TEMP/archives"
+          pnpm pack-check --archives "$RUNNER_TEMP/archives"
+      - if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: archives
+          path: ${{ runner.temp }}/archives
+          if-no-files-found: error
+          retention-days: 7
 
   # The one check main's ruleset asks for: a job added above is added here, never to the ruleset.
   # It always runs, as GitHub takes a skipped check for a passed one. A job may be skipped only

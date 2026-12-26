@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { failedFilesOf, inOrder, registryOf, tagOf, testsAgain } from "./release.mjs"
+import { failedFilesOf, inOrder, optionsOf, tagOf, testsAgain } from "./release.mjs"
 
 const one = (name, dependencies = {}, peerDependencies = {}) => ({
   json: { name, dependencies, peerDependencies },
@@ -39,18 +39,36 @@ describe("inOrder: the packages, each after those it needs", () => {
   })
 })
 
-describe("registryOf: where they go", () => {
-  it("is npm, or a registry of this machine", () => {
-    expect(registryOf(["--dry-run"])).toBe("https://registry.npmjs.org/")
-    expect(registryOf(["--registry", "http://127.0.0.1:4873"])).toBe("http://127.0.0.1:4873/")
+describe("optionsOf: what the command is asked", () => {
+  it("publishes on npm, or on a registry of this machine", () => {
+    expect(optionsOf(["--dry-run"])).toEqual({
+      dry: true,
+      registry: "https://registry.npmjs.org/",
+      proven: null,
+    })
+    expect(optionsOf(["--registry", "http://127.0.0.1:4873"]).registry).toBe(
+      "http://127.0.0.1:4873/",
+    )
     for (const url of [
       "https://example.com",
       "http://example.com",
       "http://127.0.0.1.example.com",
     ]) {
-      expect(() => registryOf(["--registry", url]), url).toThrow(/of this machine/)
+      expect(() => optionsOf(["--registry", url]), url).toThrow(/of this machine/)
     }
-    expect(() => registryOf(["--registry"])).toThrow(/of this machine/)
+  })
+
+  it("takes the folder of the archives already proven", () => {
+    expect(optionsOf(["--proven", "/tmp/archives"])).toMatchObject({
+      dry: false,
+      proven: "/tmp/archives",
+    })
+  })
+
+  it("refuses an option it does not know, or without its value", () => {
+    for (const options of [["--dry"], ["now"], ["--registry"], ["--proven"]]) {
+      expect(() => optionsOf(options), options.join(" ")).toThrow()
+    }
   })
 })
 

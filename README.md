@@ -140,19 +140,32 @@ pnpm check --all   # everything
 
 ## Release
 
-The packages (`packages/*`, `plugins/*`) share one version, set in their `package.json` and the root's. From `main`, as it is on GitHub:
+The packages (`packages/*`, `plugins/*`) share one version, set in their `package.json` and the root's. Once the commit that changes it is on `main`, its tag releases it:
 
 ```bash
-pnpm release --dry-run
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
-runs every check, packs the packages, proves the archives in projects outside the repository, and says what would be published, in which order and under which tag. It publishes nothing. The few test files that fail in the whole run are run again by themselves, twice at most: those that then pass are named at the end, to be repaired; one that keeps failing stops the release. Then, once `npm login` is done,
+`.github/workflows/release.yml` then checks that the tag names the packages' version and is on `main`, runs the whole CI on it, publishes the archives the CI has proven, and makes the GitHub release with its notes. A version with a prerelease goes under the tag it names (`0.1.0-alpha.0`: `alpha`), any other under `latest`. If it stops part way, run its failed jobs again: what npm already has is left as it is.
+
+npm knows the workflow by itself ([trusted publishing](https://docs.npmjs.com/trusted-publishers)): there is no token to keep. Each package says so once, with npm 11.15 or later, from an account with two-factor authentication; npm forgets it when nothing is published in the next two days:
 
 ```bash
-pnpm release
+for name in $(jq -r 'select(.private != true).name' packages/*/package.json plugins/*/package.json); do
+  npx npm@11 trust github "$name" --file release.yml --repo daive-assistant/daive --allow-publish --yes
+  sleep 2
+done
 ```
 
-does it all again and publishes those very archives. A version with a prerelease goes under the tag it names (`0.1.0-alpha.0`: `alpha`), any other under `latest`. If it stops part way, the same command carries on where it stopped.
+npm only takes this for a package it already has, so the first version of a new package is published by hand, before the tag, from `main` as it is on GitHub and once `npm login` is done:
+
+```bash
+pnpm release --dry-run   # every check, and what would be published: sends nothing
+pnpm release             # the same, then publishes
+```
+
+By hand, the few test files that fail in the whole run are run again by themselves, twice at most: those that then pass are named at the end, to be repaired; one that keeps failing stops the release.
 
 ## License
 
