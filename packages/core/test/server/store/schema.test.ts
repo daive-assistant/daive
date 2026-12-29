@@ -86,6 +86,38 @@ describe("a store's declaration, checked", () => {
     )
   })
 
+  it("keeps the key and the label of a kind, each a field of one text or number", () => {
+    const user = { id: "string", fields: { login: "string", name: "string" } } as const
+    const declaration = {
+      kinds: { user: { ...user, keyField: "login", labelField: "name" } },
+      sources: {},
+    }
+    const checked = checkStore(declaration, PATTERNS)
+    assert.strictEqual(checked._tag, "Checked")
+    if (checked._tag !== "Checked") return
+    const [kind] = declaredStoreOf("forge", checked.schema).kinds
+    assert.deepStrictEqual([kind?.keyField, kind?.labelField], ["login", "name"])
+    // The rows are kept the same way: nothing is read again for it.
+    assert.strictEqual(
+      fingerprintTextOf(declaration),
+      fingerprintTextOf({ kinds: { user }, sources: {} }),
+    )
+    assert.deepStrictEqual(
+      problemsOf({
+        kinds: {
+          user: {
+            id: "string",
+            fields: { isMe: "boolean" },
+            keyField: "gone",
+            labelField: "isMe",
+          },
+        },
+        sources: {},
+      }),
+      ["declaration.identity", "declaration.identity"],
+    )
+  })
+
   it("refuses two owners, an owner that is owned, and a value read on demand named as a field", () => {
     assert.deepStrictEqual(
       problemsOf({

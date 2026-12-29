@@ -24,6 +24,10 @@ export const DeclaredKind = Schema.Struct({
    * does not declare; what it reads on demand for one row (`KindSpec.lazy`) is not among them.
    */
   fields: Schema.Record(Schema.String, DeclaredField),
+  /** The field a relation keeps of a row; without it, its id. */
+  keyField: Schema.optionalKey(Schema.String),
+  /** The field a row is called by; without it, the one that says best what it is. */
+  labelField: Schema.optionalKey(Schema.String),
 })
 export type DeclaredKind = typeof DeclaredKind.Type
 

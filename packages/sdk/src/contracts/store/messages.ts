@@ -109,6 +109,8 @@ export const StoreMessages = defineMessages("core.store", {
       `${p.kind} is owned by ${p.owner}, which is owned too: ownership has one level.`,
     "declaration.unknownIndex": (p: { kind: string; name: string }) =>
       `The index ${p.name} of ${p.kind} is not one of its fields.`,
+    "declaration.identity": (p: { kind: string; name: string }) =>
+      `The key or the label ${p.name} of ${p.kind} is not one of its fields that hold a text or a number.`,
     "declaration.lazyIsField": (p: { kind: string; name: string }) =>
       `${p.name} is a field of ${p.kind} already: a value read on demand takes another name.`,
     "declaration.unknownSourceKind": (p: { source: string; kind: string }) =>

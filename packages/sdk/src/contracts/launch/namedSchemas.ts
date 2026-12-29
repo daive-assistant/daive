@@ -159,7 +159,7 @@ const rowsOf = (store: DeclaredStore): ReadonlyArray<CatalogSchema> => {
     if (typeof field === "string") return field
     return store.kinds.find((one) => one.kind === field.ref)?.id ?? "string"
   }
-  return store.kinds.map(({ kind, id, fields }) => ({
+  return store.kinds.map(({ kind, id, fields, keyField, labelField }) => ({
     name: `${kind}.row`,
     plugin: store.plugin,
     label: literal(kind),
@@ -171,6 +171,8 @@ const rowsOf = (store: DeclaredStore): ReadonlyArray<CatalogSchema> => {
       },
       required: ["id"],
     },
+    ...(keyField === undefined ? {} : { keyField }),
+    ...(labelField === undefined ? {} : { labelField }),
     source: "row",
     of: null,
   }))

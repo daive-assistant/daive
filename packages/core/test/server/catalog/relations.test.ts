@@ -73,4 +73,34 @@ describe("the rows of a store", () => {
       ],
     )
   })
+
+  it("are known by the key and called by the label their plugin says, by their id without a value", () => {
+    const [project] = STORE.kinds
+    assert.isDefined(project)
+    const store: DeclaredStore = {
+      ...STORE,
+      kinds: [
+        {
+          ...project,
+          fields: { name: "string", path: "string" },
+          keyField: "path",
+          labelField: "path",
+        },
+      ],
+    }
+    const rows = [
+      { id: "7", data: { name: "api", path: "team/api" } },
+      { id: "8", data: { name: "web" } },
+    ] as unknown as Parameters<typeof itemsOfRows>[2]
+    assert.deepStrictEqual(
+      itemsOfRows("forge.project.row", store, rows).map(({ target }) => [
+        target.ref.id,
+        target.label,
+      ]),
+      [
+        ["team/api", "team/api"],
+        ["8", "8"],
+      ],
+    )
+  })
 })

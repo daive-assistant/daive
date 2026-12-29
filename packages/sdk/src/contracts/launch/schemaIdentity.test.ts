@@ -52,6 +52,24 @@ describe("the key and the label of a schema", () => {
     })
   })
 
+  it("of a row are those its plugin says, else its id and the field that names best", () => {
+    const row = (patch: Partial<CatalogSchema> = {}) =>
+      schema({
+        source: "row",
+        type: { record: { id: "string", isMe: "boolean", login: "string" }, required: ["id"] },
+        ...patch,
+      })
+    expect(identityOf(row())).toEqual({ key: "id", label: "login" })
+    expect(identityOf(row({ keyField: "login", labelField: "login" }))).toEqual({
+      key: "login",
+      label: "login",
+    })
+    expect(identityOf(row({ type: { record: { id: "string" }, required: ["id"] } }))).toEqual({
+      key: "id",
+      label: "id",
+    })
+  })
+
   it("are read on one line, nothing being none", () => {
     expect(identityText("a\n b")).toBe("a b")
     expect(identityText(12, "integer")).toBe("12")
