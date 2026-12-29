@@ -8,6 +8,7 @@ import { singularOf, titleOf } from "../../shared/store.ts"
 import { addPreview, givenItem, queryOf, removePreview, updatePreview } from "../domain/calls.ts"
 import { indexesOf } from "../domain/query.ts"
 import { itemRoute } from "../domain/routes.ts"
+import { Alone, type Gesture } from "./Alone.ts"
 import { type Hand, Items } from "./Items.ts"
 import { failedOf } from "./Kinds.ts"
 import { openOf, Stores } from "./Stores.ts"
@@ -26,14 +27,27 @@ const handOf = ({ session }: SessionCall): Hand => ({
 
 /**
  * What Claude does with my stores in any session: it reads them freely, and asks me before each
- * write, with what it holds. What it writes after it read text from outside is marked so.
+ * write, with what it holds, but those I let it make alone in that store (`Alone`). What it writes after it read text from outside is marked so.
  */
 export const Tools = Layer.effectDiscard(
   Effect.gen(function* () {
     const tools = yield* SessionTools
     const stores = yield* Stores
     const items = yield* Items
+    const alone = yield* Alone
     const { list_stores, find_items, add_item, update_item, remove_item } = StoresPlugin.tools
+
+    /**
+     * A write asks me, is held in a dry run and refused with nobody behind the session: what I let
+     * Claude do alone lifts the first of the three only.
+     */
+    const unlessAlone = (gesture: Gesture) => ({
+      acts: true,
+      when: ({ store }: { readonly store: string }, { session: { grant } }: SessionCall) =>
+        grant.shadow || grant.behind === "nobody"
+          ? Effect.succeed(true)
+          : Effect.map(alone.allows(store, gesture), (allowed) => !allowed),
+    })
 
     const markRead = (read: ReadonlyArray<Item>, call: SessionCall) =>
       read.some((item) => item.outside === true) && call.markOutside !== undefined
@@ -103,9 +117,9 @@ export const Tools = Layer.effectDiscard(
     yield* tools.register(add_item, {
       everywhere: true,
       offered: true,
-      writes: true,
       label: t("tool.add"),
       confirm: {
+        ...unlessAlone("add"),
         preview: ({ store: name, values }) =>
           items.prepare(name, values).pipe(
             Effect.map(({ store, given }) => addPreview(store, given)),
@@ -123,9 +137,9 @@ export const Tools = Layer.effectDiscard(
     yield* tools.register(update_item, {
       everywhere: true,
       offered: true,
-      writes: true,
       label: t("tool.update"),
       confirm: {
+        ...unlessAlone("update"),
         preview: ({ store: name, id, values }) =>
           items.prepare(name, values, id).pipe(
             Effect.map(({ store, before, given }) => updatePreview(store, before, given)),
@@ -143,9 +157,9 @@ export const Tools = Layer.effectDiscard(
     yield* tools.register(remove_item, {
       everywhere: true,
       offered: true,
-      writes: true,
       label: t("tool.remove"),
       confirm: {
+        ...unlessAlone("remove"),
         preview: ({ store: name, id }) =>
           Effect.gen(function* () {
             return removePreview(yield* stores.open(name), yield* items.get(name, id))

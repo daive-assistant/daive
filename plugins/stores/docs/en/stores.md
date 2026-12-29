@@ -92,6 +92,8 @@ The last three ask me, unless the script declares them and I approved it.
 
 In a session, Claude lists my stores and finds items freely. It asks me before it adds, changes or deletes one, with exactly what it would write.
 
+To let it go without asking, I open **Settings › Permissions**, section **Stores**: each store has its own **Ask** or **Auto**, for all it does or for adding, changing and deleting apart. It holds on this machine alone, and a store I create asks. A dry run still writes nothing, and a session nobody is behind is still refused.
+
 An item written by a script, or by a session that read text from outside, is marked **May hold text from outside**: a session that reads it is then treated as one that read such text itself.
 
 Dave creates and arranges a store for me: I tell it what I want to keep.

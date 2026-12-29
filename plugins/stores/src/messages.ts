@@ -65,6 +65,12 @@ export const StoresMessages = defineMessages("stores", {
     "card.remove": (p: { name: string }) => `Delete from my store, for good: ${p.name}`,
     "card.allow": "Allow",
 
+    "permissions.label": "Stores",
+    "permissions.help": "What Claude changes in my stores, in a session.",
+    "permissions.add": "Adds an item",
+    "permissions.update": "Changes an item",
+    "permissions.remove": "Deletes an item, for good",
+
     "tool.list": "Lists my stores",
     "tool.find": "Finds items of a store",
     "tool.add": "Adds an item to a store",

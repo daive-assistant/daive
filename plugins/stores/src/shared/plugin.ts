@@ -64,7 +64,7 @@ export const StoresPlugin = definePlugin("stores", {
     }),
     add_item: tool({
       description:
-        "Adds an item to a store of the person. It asks them first, with what the item holds.",
+        "Adds an item to a store of the person. It asks them first, with what the item holds, unless they let this store take it.",
       parameters: Schema.Struct({
         store: Store,
         values: Values.annotate({ description: "What it holds, by field, as list_stores says." }),
@@ -72,7 +72,7 @@ export const StoresPlugin = definePlugin("stores", {
     }),
     update_item: tool({
       description:
-        "Changes some fields of an item of a store of the person; those left out stay, null empties one. It asks them first, with what changes.",
+        "Changes some fields of an item of a store of the person; those left out stay, null empties one. It asks them first, with what changes, unless they let this store take it.",
       parameters: Schema.Struct({
         store: Store,
         id: Id,
@@ -80,7 +80,8 @@ export const StoresPlugin = definePlugin("stores", {
       }),
     }),
     remove_item: tool({
-      description: "Deletes an item of a store of the person, for good. It asks them first.",
+      description:
+        "Deletes an item of a store of the person, for good. It asks them first, unless they let this store take it.",
       parameters: Schema.Struct({ store: Store, id: Id }),
     }),
   },
