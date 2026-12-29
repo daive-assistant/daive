@@ -53,6 +53,16 @@ export const KindSpec = Schema.Struct({
    * costly to read for every row (a merge request's commits). Not fields: a name of their own.
    */
   lazy: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * The field a relation keeps of a row, a text or a number of its own for each (a login); without
+   * it, the row's id. Relations already made keep what they were made with: choose it once.
+   */
+  keyField: Schema.optionalKey(Schema.String),
+  /**
+   * The field a row is called by where the person picks one, a text or a number; without it, its
+   * title, its name, its label or its first text.
+   */
+  labelField: Schema.optionalKey(Schema.String),
 })
 export type KindSpec = typeof KindSpec.Type
 

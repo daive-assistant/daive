@@ -23,6 +23,8 @@ export interface KindDeclaration {
   readonly fields: Readonly<Record<string, FieldDeclaration>>
   readonly indexes?: ReadonlyArray<string>
   readonly lazy?: ReadonlyArray<string>
+  readonly keyField?: string
+  readonly labelField?: string
 }
 
 export interface SourceDeclaration {
@@ -61,6 +63,8 @@ export interface KindSchema {
   readonly indexes: ReadonlyArray<string>
   /** The values read on demand, each once. */
   readonly lazy: ReadonlyArray<string>
+  /** The field a relation keeps of a row, and the one it is called by, when it says them. */
+  readonly identity: Pick<KindDeclaration, "keyField" | "labelField">
 }
 
 /** A data source, once its declaration is checked. */
@@ -97,12 +101,18 @@ export const EMPTY_SCHEMA: StoreSchema = {
 const isRef = (field: FieldDeclaration): field is { readonly ref: string; readonly owner?: true } =>
   typeof field === "object"
 
+/** What `spec` says its rows are known by and called by. */
+const identityIn = ({ keyField, labelField }: KindDeclaration): KindSchema["identity"] => ({
+  ...(keyField === undefined ? {} : { keyField }),
+  ...(labelField === undefined ? {} : { labelField }),
+})
+
 const unique = (names: ReadonlyArray<string>): ReadonlyArray<string> => [...new Set(names)]
 
 /**
  * The store `declaration` declares, or every reason it is not one, in the order of the
  * declaration: a name that cannot be one, a reference or an index to something not declared, more
- * than one level of ownership, a data source that lists what is not a kind or what is owned, a
+ * than one level of ownership, a key or a label that is no field of one text or number, a data source that lists what is not a kind or what is owned, a
  * channel that speaks for what is not a data source. Pure.
  */
 export const checkStore = (
@@ -137,6 +147,12 @@ export const checkStore = (
     for (const name of spec.indexes ?? []) {
       if (!Object.hasOwn(spec.fields, name)) {
         problems.push(StoreMessages.text("declaration.unknownIndex", { kind, name }))
+      }
+    }
+    for (const name of Object.values(identityIn(spec))) {
+      const type = Object.hasOwn(spec.fields, name) ? spec.fields[name] : undefined
+      if (type !== "string" && type !== "number") {
+        problems.push(StoreMessages.text("declaration.identity", { kind, name }))
       }
     }
     for (const name of spec.lazy ?? []) {
@@ -199,6 +215,7 @@ export const checkStore = (
         owns: declared.flatMap(([other]) => (ownerOf.get(other)?.kind === name ? [other] : [])),
         indexes: unique(spec.indexes ?? []),
         lazy: unique(spec.lazy ?? []),
+        identity: identityIn(spec),
       },
     ]),
   )
@@ -233,6 +250,7 @@ export const declaredStoreOf = (owner: string, schema: StoreSchema): DeclaredSto
       fields: Object.fromEntries(
         Object.entries(kind.fields).map(([name, field]) => [name, fieldOf(field)]),
       ),
+      ...kind.identity,
     })),
     sources: [...schema.sources.values()].map((source) => ({
       source: whole(source.name),
@@ -245,8 +263,8 @@ export const declaredStoreOf = (owner: string, schema: StoreSchema): DeclaredSto
 /**
  * What of a declaration decides how rows are kept, as one text: two declarations that give the
  * same text keep their rows the same way, so what one wrote the other reads. Its digest is the
- * store's fingerprint. A data source's label is not in it, nor a channel: neither changes anything
- * of the rows. Pure.
+ * store's fingerprint. A data source's label is not in it, nor a channel, nor the key and the label
+ * of a kind: none changes anything of the rows. Pure.
  */
 export const fingerprintTextOf = (declaration: StoreDeclaration): string =>
   stableJson({

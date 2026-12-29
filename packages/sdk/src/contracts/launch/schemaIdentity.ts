@@ -74,7 +74,7 @@ export const identityIn = (
 /**
  * The identity of what `schema` shapes, `null` when a relation cannot point to it: a choice, a list,
  * or what a function gives or takes, which nothing keeps. A target is known by the id of its kind and
- * a row of a store by its own.
+ * a row of a store by the field its plugin says, else by its own.
  */
 export const identityOf = (schema: CatalogSchema): SchemaIdentity | null => {
   const { type, source } = schema
@@ -84,8 +84,10 @@ export const identityOf = (schema: CatalogSchema): SchemaIdentity | null => {
       return identityIn(type, schema)
     case "target":
       return { key: null, label: "label" }
-    case "row":
-      return { key: "id", label: guessedLabelOf(withoutId(type)) ?? "id" }
+    case "row": {
+      const { key, label } = identityIn(withoutId(type), schema)
+      return { key: key ?? "id", label: label ?? "id" }
+    }
     default:
       return null
   }

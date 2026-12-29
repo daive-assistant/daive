@@ -4,7 +4,8 @@ import { LinearMessages as M } from "../messages.ts"
 /**
  * What the plugin keeps of Linear, in the core's store: a copy of the issues of my teams and of
  * mine, and what they name (teams with their states, labels, projects, people). A row holds what
- * the page shows; the fields declared here are only those the store reads.
+ * the page shows; the fields declared here are those the store reads, and those a relation or a
+ * script of mine may read of it (a person's name).
  *
  * - `issue`: `{ key, team (its key), parent (its parent's id, or null), open, mine, updatedAt,
  *   issue }`, `issue` the whole issue (`Issue`), its description included.
@@ -37,7 +38,11 @@ export const LINEAR_STORE = defineStore({
     team: { id: "string", fields: { key: "string" } },
     label: { id: "string", fields: { name: "string" } },
     project: { id: "string", fields: { name: "string" } },
-    user: { id: "string", fields: { isMe: "boolean" } },
+    user: {
+      id: "string",
+      fields: { name: "string", handle: "string", isMe: "boolean" },
+      labelField: "name",
+    },
     view: { id: "string", fields: { issues: "string[]" } },
     cursor: { id: "string", fields: {} },
   },

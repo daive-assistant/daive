@@ -82,6 +82,13 @@ describe("the sandbox of the Linear plugin", () => {
       )
       assert.isTrue(mine.items.every((one) => one.issue.mine))
 
+      // A relation to a person of Linear shows and finds them by their name.
+      const people = yield* core.ListRelationItems({ kind: "linear.user.row", search: "ada" })
+      assert.deepStrictEqual(
+        people.map((one) => one.label),
+        ["Ada Lovelace"],
+      )
+
       // Linear out of reach: the copy stays, the source says why.
       yield* sandbox.Happen({ cue: "linear-down" })
       const down = yield* until(core.WatchDataSources(), (all) =>

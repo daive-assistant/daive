@@ -17,7 +17,7 @@ import {
 
 /**
  * What a relation (`{ target }`) points to, as one shape: a target by the id of its kind, an item of
- * a schema by its key, a row of a store by its id. Pure.
+ * a schema by its key, a row of a store by the key its plugin says, else by its id. Pure.
  */
 
 const summaryOf = (snapshot: TargetSnapshot): TargetSummary => {
@@ -84,19 +84,20 @@ export const itemsOfRows = (
   }).filter((one) => one.name === name)
   if (schema === undefined || !isRecordType(schema.type)) return []
   const { record } = schema.type
-  const label = identityOf(schema)?.label ?? null
+  const { key, label } = identityOf(schema) ?? { key: null, label: null }
   return rows.map(({ id, data }) => {
     const values: Record<string, Value> = { id }
     for (const field of Object.keys(record)) {
       const value = data[field]
       if (field !== "id" && isValue(value)) values[field] = value
     }
-    const called = label === null ? null : identityText(values[label], record[label])
+    const known = (key === null ? null : identityText(values[key], record[key])) ?? String(id)
+    const called = (label === null ? null : identityText(values[label], record[label])) ?? known
     return {
       target: {
-        ref: { kind: name, id: String(id) },
-        label: called ?? String(id),
-        title: called ?? String(id),
+        ref: { kind: name, id: known },
+        label: called,
+        title: called,
         url: null,
         href: null,
         stages: [],

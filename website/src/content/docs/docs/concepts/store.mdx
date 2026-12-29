@@ -47,6 +47,28 @@ properties the store itself reads (to match, to index, to link rows). A kind can
 merge request owns its threads), which are deleted with it. A `lazy` value is read on demand for one
 row and kept until the row changes.
 
+### What a row is known by
+
+A [relation](/daive/docs/reference/types/) may point to a row: a contact of yours to a person of the
+service. The kind says how:
+
+```ts
+user: {
+  id: "string",
+  fields: { login: "string", name: "string", isMe: "boolean" },
+  keyField: "login",
+  labelField: "name",
+},
+```
+
+- `keyField` is what a relation keeps of the row, its own for each; without it, the row's id. Choose
+  it once: a relation keeps what it was made with.
+- `labelField` is what the row is called where you pick one; without it, its `title`, `name` or
+  `label`, else its first text.
+
+Each is one of the kind's `fields`, a text or a number: anything else fails the plugin's load, with
+why. Changing one reads nothing again.
+
 ## Reading
 
 The plugin's layer gives each source its reader and opens its instances with their parameters:
