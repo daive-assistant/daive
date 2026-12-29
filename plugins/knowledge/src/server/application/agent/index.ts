@@ -44,7 +44,7 @@ export const makeAgentSide = (graph: { readonly file: OntologyFile; readonly bas
     const feeding = yield* makeFeed({ english, inbox })
     const drafts = yield* makeOntologyDrafts
     const author = yield* makeAuthor({ drafts, base, english })
-    yield* registerReadingTools({ file, base, inbox, english })
+    yield* registerReadingTools({ file, base, inbox, feeding, english })
     yield* registerKeepingTools({ file, base, inbox, suggestions, feeding, english })
     yield* registerWriteTool({ file, base, inbox, english })
     yield* registerCraft({ file, base, english })

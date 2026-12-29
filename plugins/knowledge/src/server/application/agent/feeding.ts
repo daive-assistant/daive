@@ -35,6 +35,8 @@ export interface Feed {
   readonly changes: Stream.Stream<Feeding | null>
   /** `null`: the base is no longer fed by itself. */
   readonly save: (feeding: Feeding | null) => Effect.Effect<void, Refused>
+  /** Why nothing reads the inbox by itself now; `null`: the agent does. */
+  readonly idle: Effect.Effect<"unset" | "paused" | "unfit" | null>
   /** The run `run` took something out of the inbox: what it leaves there is for the next one. */
   readonly took: (run: string | null) => Effect.Effect<void>
 }
@@ -150,6 +152,12 @@ export const makeFeed = (parts: {
       took: (run) => Effect.sync(() => void (run === null || taking.add(run))),
       now: SubscriptionRef.get(held),
       changes: SubscriptionRef.changes(held),
+      idle: Effect.gen(function* () {
+        const feeding = yield* SubscriptionRef.get(held)
+        if (feeding === null) return "unset"
+        if (feeding.paused) return "paused"
+        return fits(yield* snapshotNow, feeding.agent) ? null : "unfit"
+      }),
       save: Effect.fn("knowledge.Feed.save")(function* (feeding) {
         if (feeding !== null) {
           const snapshot = yield* snapshotNow

@@ -37,7 +37,7 @@ layer(Layer.merge(TestApp({ plugins: [PLUGIN] }), NodeServices.layer), {
         Stream.runCollect,
         Effect.timeout("20 seconds"),
       )
-      assert.include(JSON.stringify(entries), "Kept: the agent")
+      assert.include(JSON.stringify(entries), "Kept, but it only waits.")
       const home = yield* until(knowledge.WatchHome(), ({ inbox }) => inbox.length > 0)
       assert.strictEqual(home.inbox[0]?.title, note.note)
       yield* knowledge.SkipItem({ id: home.inbox[0]?.id ?? "" })
