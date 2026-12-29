@@ -5,6 +5,7 @@ import { KnowledgeMessages as M } from "../../../messages.ts"
 import { CONTRADICTS, KnowledgePlugin, LIMITS } from "../../../shared/index.ts"
 import type { Base, OntologyFile } from "../../ports.ts"
 import type { English } from "./english.ts"
+import type { Feed } from "./feeding.ts"
 import type { Inbox } from "./inbox.ts"
 import { answer, relationLine, rowLine, thingLine, trustOfAll } from "./words.ts"
 
@@ -15,14 +16,25 @@ import { answer, relationLine, rowLine, thingLine, trustOfAll } from "./words.ts
 
 const LEAD = "What Claude wrote is a lead to check, not a proof."
 
+/** What the person does for the notes to be read, by why nothing reads them (`Feed.idle`). */
+const TO_READ_THEM = {
+  unset:
+    "No agent reads the notes yet. Tell the person: on the Knowledge page, under Feeding, « Set up » picks the agent that writes the base, or makes one.",
+  paused:
+    "The person paused the agent that reads the notes. Tell them: on the Knowledge page, under Feeding, « Change » ends the pause.",
+  unfit:
+    "The agent that reads the notes cannot start. Tell the person: on the Knowledge page, under Feeding, « Change » picks another one.",
+} as const
+
 export const registerReadingTools = (parts: {
   readonly file: OntologyFile
   readonly base: Base
   readonly inbox: Inbox
+  readonly feeding: Pick<Feed, "idle">
   readonly english: English
 }): Effect.Effect<void, never, SessionTools | Redactor | Scope.Scope> =>
   Effect.gen(function* () {
-    const { file, base, inbox, english } = parts
+    const { file, base, inbox, feeding, english } = parts
     const tools = yield* SessionTools
     const redactor = yield* Redactor
     const scrubbed = (lines: ReadonlyArray<string>) => redactor.scrub(lines.join("\n"))
@@ -180,9 +192,17 @@ export const registerReadingTools = (parts: {
             session: call.session.id,
             outside: call.session.readOutside,
           })
-          return kept
-            ? "Kept: the agent that writes the knowledge base will put it in its place."
-            : "Too many notes wait already: this one was not kept. Tell the person."
+          const idle = yield* feeding.idle
+          if (kept) {
+            return idle === null
+              ? "Kept: the agent that writes the knowledge base will put it in its place."
+              : `Kept, but it only waits. ${TO_READ_THEM[idle]}`
+          }
+          return `Too many notes wait already: this one was not kept. ${
+            idle === null
+              ? "The agent reads them run after run: one may wait for the person's go-ahead, in Runs. Tell them, and leave it again once fewer wait."
+              : TO_READ_THEM[idle]
+          }`
         }),
     })
   })

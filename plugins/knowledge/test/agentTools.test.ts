@@ -418,6 +418,22 @@ describe("the feeding", () => {
     }),
   )
 
+  it.effect("a note says what to do when nothing reads it", () =>
+    Effect.gen(function* () {
+      const { call, side } = yield* begin
+      const left = Effect.map(call("remember", { note: "Beware." }), ({ answer }) => String(answer))
+      assert.match(yield* left, /^Kept, but it only waits\. .*« Set up »/)
+      yield* side.handlers.SaveFeeding({ feeding: { ...FEEDING, paused: true } })
+      assert.match(yield* left, /ends the pause/)
+      yield* side.handlers.SaveFeeding({ feeding: FEEDING })
+      assert.match(yield* left, /will put it in its place/)
+      while ((yield* side.inbox.now).length < 200) yield* left
+      assert.match(yield* left, /^Too many notes.*go-ahead, in Runs/)
+      yield* side.handlers.SaveFeeding({ feeding: null })
+      assert.match(yield* left, /^Too many notes.*« Set up »/)
+    }),
+  )
+
   it.effect("tells again what waits already, once it is turned on or goes on", () =>
     Effect.gen(function* () {
       const { call, side, told } = yield* begin
