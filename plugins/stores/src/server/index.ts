@@ -2,6 +2,7 @@ import { defineServerPlugin } from "@daive/sdk/server"
 import { Effect, Layer, Stream } from "effect"
 import { StoresPlugin } from "../shared/plugin.ts"
 import { type StoreEntry, StoresRpcs } from "../shared/rpcs.ts"
+import { Alone } from "./application/Alone.ts"
 import { StoreCraft } from "./application/craft.ts"
 import { type Hand, Items } from "./application/Items.ts"
 import { Kinds } from "./application/Kinds.ts"
@@ -15,6 +16,7 @@ const Handlers = StoresRpcs.toLayer(
   Effect.gen(function* () {
     const stores = yield* Stores
     const items = yield* Items
+    const alone = yield* Alone
     return StoresRpcs.of({
       WatchStores: () =>
         Stream.zipLatest(stores.changes, items.changes).pipe(
@@ -29,7 +31,10 @@ const Handlers = StoresRpcs.toLayer(
           Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
         ),
       SaveStore: (input) => stores.save(input),
-      DeleteStore: ({ name, base }) => Effect.andThen(stores.remove(name, base), items.clear(name)),
+      DeleteStore: ({ name, base }) =>
+        stores
+          .remove(name, base)
+          .pipe(Effect.andThen(items.clear(name)), Effect.andThen(alone.forget(name))),
       WatchItems: ({ store, query }) => items.watch(store, query),
       ListItems: ({ store, query }) => items.find(store, query),
       WatchItem: ({ store, id }) =>
@@ -53,7 +58,7 @@ const Handlers = StoresRpcs.toLayer(
  */
 export default defineServerPlugin(StoresPlugin, {
   layer: Layer.mergeAll(Handlers, Kinds, Tools, StoreCraft).pipe(
-    Layer.provideMerge(Items.layer),
+    Layer.provideMerge(Layer.mergeAll(Items.layer, Alone.layer)),
     Layer.provideMerge(Stores.layer),
   ),
 })

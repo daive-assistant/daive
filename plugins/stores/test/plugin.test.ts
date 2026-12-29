@@ -1,5 +1,5 @@
 import { coreClient, pluginClient, textKeyOf, until } from "@daive/sandbox/testing"
-import { Allow, type CatalogSnapshot } from "@daive/sdk/contracts"
+import { Allow, type CatalogSnapshot, Deny } from "@daive/sdk/contracts"
 import { copyIssues } from "@daive/sdk/i18n"
 import { assert, describe, expect, it, vi } from "@effect/vitest"
 import { Effect, FileSystem, Path } from "effect"
@@ -315,9 +315,56 @@ describe("stores", () => {
           stores.WatchItem({ store: "contacts", id: "grace" }),
           (one) => one?.values.status === "active",
         )
+
+        // I let Claude change this store alone: no card for a change, one still for the rest.
+        const book = yield* until(core.WatchPermissions(), (all) =>
+          all.some((one) => one.owner === "stores" && one.holders.length === 3),
+        )
+        const holder = book
+          .find((one) => one.owner === "stores")
+          ?.holders.find((one) => one.id === "contacts")
+        assert.isTrue(holder?.permissions.every((one) => one.value === "ask"))
+        yield* core.SetPermissions({
+          owner: "stores",
+          book: "stores",
+          holder: "contacts",
+          digest: holder?.digest ?? "",
+          values: { update: "auto" },
+        })
+        yield* callTool(id, "update_item", {
+          store: "contacts",
+          id: "grace",
+          values: { status: "lead" },
+        })
+        assert.isFalse((yield* answered(id, 3)).isError)
+        yield* until(
+          stores.WatchItem({ store: "contacts", id: "grace" }),
+          (one) => one?.values.status === "lead",
+        )
+        yield* callTool(id, "remove_item", { store: "contacts", id: "grace" })
+        const kept = yield* askedBy(id)
+        yield* core.AnswerPermission({ id, requestId: kept.id, decision: new Deny({ reason: "" }) })
+        assert.isTrue((yield* answered(id, 4)).isError)
+
+        // Deleted, a store takes my yes with it.
+        const { digest } = yield* storeWhen("contacts")
+        yield* stores.DeleteStore({ name: "contacts", base: digest })
+        yield* stores.SaveStore({ name: "contacts", document: CONTACTS, base: null })
+        const again = yield* until(core.WatchPermissions(), (all) =>
+          all.some(
+            (one) =>
+              one.owner === "stores" &&
+              one.holders.some(
+                ({ id: name, permissions }) =>
+                  name === "contacts" && permissions.every(({ value }) => value === "ask"),
+              ),
+          ),
+        )
+        assert.isDefined(again)
+
         // What does not fit is refused before any card, with why.
         yield* callTool(id, "add_item", { store: "contacts", values: { name: "Nobody" } })
-        const refused = yield* answered(id, 3)
+        const refused = yield* answered(id, 5)
         assert.isTrue(refused.isError)
         assert.include(JSON.stringify(refused), "status")
       }),
