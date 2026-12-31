@@ -175,6 +175,25 @@ describe("the sections a plugin brings", () => {
     assert.strictEqual(currentIn(entries, "/p/pages/d/1")?.path, "/p/pages")
     assert.isNull(currentIn(entries, "/sessions"))
   })
+
+  // DAIVE-1 · Preuve (caractérisation, passe déjà) : le mode Édition d'une page, sous sa route,
+  // garde sa ligne allumée.
+  it("light a page's row on its edit mode too", () => {
+    const entries = [
+      pluginEntry("pages", { label: text("Board"), icon: Icon, path: "/v/board" }),
+      pluginEntry("pages", { label: text("All pages"), icon: Icon }),
+    ]
+    assert.strictEqual(currentIn(entries, "/p/pages/v/board/edit")?.path, "/p/pages/v/board")
+  })
+
+  // DAIVE-1 · Preuve : le crayon d'une page dans le menu est l'action de sa ligne, que la barre
+  // dessine déjà au survol. Échoue tant que `pluginEntry` ne reporte pas `action`.
+  it("keep the button a row of a plugin gives, shown on hover", () => {
+    const action = { label: text("Edit the page"), icon: Icon, to: "/p/pages/v/board/edit" }
+    const row = { label: text("Board"), icon: Icon, path: "/v/board", action } as NavigationEntry
+    assert.deepStrictEqual(pluginEntry("pages", row).action, action)
+    assert.isUndefined(pluginEntry("pages", { label: text("All pages"), icon: Icon }).action)
+  })
 })
 
 describe("the room kept for the plugins' entries", () => {
