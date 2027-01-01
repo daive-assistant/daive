@@ -19,3 +19,17 @@ What a tool has on its own is an extra, beside the contract.
 - Knowledge is written again without a graph database. What links a PRD to its issues and their merge requests is read from the tools.
 - Scripts, agents, workflows, templates, pages, skills, stores and MCP tools are no longer plugins: a domain plugin is made of them, so they belong to the core.
 - The names of targets and events change (`gitlab.merge_request`), and with them every file that names one.
+
+## What the prototype showed
+
+A throwaway contract for merge requests, fed by the GitLab and GitHub plugins as they read today, gave the stages, the blocks and the events from one set of rules. On every read of both sandboxes, and on every combination of states tried, it said what each plugin says now, but for the blocks of GitLab below.
+
+- The connector says what is missing before a merge, and the domain derives the rest. Only the tool knows the rules of its branches.
+- "Not to be reviewed yet" is a word of the contract. GitHub fills it with its drafts, GitLab with the label of the team.
+- Changes requested by a reviewer hold a merge request back on GitLab too. The plugin reads them today and makes nothing of them.
+- Unresolved threads hold it back whatever its stage, on GitLab as on GitHub.
+- Creating and merging are actions of the contract that no plugin has today. So is the stack, which is read from the branches: one that targets the branch of another.
+- Merging acts on the lowest merge request of a stack only. GitHub can merge those below at once, GitLab goes one by one, so this is what both do alike.
+- Running one job by hand, the approval rules and the issues a merge closes stay extras.
+
+Not proven: the actions, which were compared on paper, and the replies and pushes, which are read from the discussions.
